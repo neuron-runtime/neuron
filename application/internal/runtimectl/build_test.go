@@ -470,6 +470,54 @@ func TestBuildEnvironmentAllowlist(t *testing.T) {
 	}
 }
 
+// TestBuildEnvironmentForwardsGoCachePaths proves a local build command can
+// reuse the caller's Go module and build caches. Without them a `go build`
+// command re-downloads its module graph whenever the caller's HOME changes,
+// which makes generated-runtime builds hostage to network latency.
+func TestBuildEnvironmentForwardsGoCachePaths(t *testing.T) {
+	root := t.TempDir()
+	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
+	spec, err := local.DiscoverVersion(root, "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("GOCACHE", t.TempDir())
+	t.Setenv("GOMODCACHE", t.TempDir())
+	t.Setenv("NEURON_TEST_TOKEN", "secret")
+
+	env := buildEnvironment(root, spec.Root)
+	forwarded := map[string]bool{}
+	for _, entry := range env {
+		if strings.HasPrefix(entry, "NEURON_TEST_TOKEN=") {
+			t.Errorf("build environment leaked a secret: %v", env)
+		}
+		for _, name := range []string{"GOCACHE", "GOMODCACHE"} {
+			if entry == name+"="+os.Getenv(name) {
+				forwarded[name] = true
+			}
+		}
+	}
+	for _, name := range []string{"GOCACHE", "GOMODCACHE"} {
+		if !forwarded[name] {
+			t.Errorf("build environment dropped %s: %v", name, env)
+		}
+	}
+
+	first, err := computeBuildFingerprint(spec, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOMODCACHE", t.TempDir())
+	changed, err := computeBuildFingerprint(spec, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed == first {
+		t.Error("fingerprint did not change with the module cache path")
+	}
+}
+
 // TestBuildCommandRespectsCanceledContext pins the exec.CommandContext boundary:
 // a canceled context must stop the build before the shell command runs.
 func TestBuildCommandRespectsCanceledContext(t *testing.T) {

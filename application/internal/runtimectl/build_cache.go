@@ -34,14 +34,22 @@ const (
 //
 // The list contains only toolchain-location and platform variables. Variables
 // that can carry credentials (proxies, registries, tokens, GOFLAGS) are
-// deliberately absent.
+// deliberately absent. GOCACHE and GOMODCACHE are cache locations, not tokens:
+// forwarding them lets a `go build` command reuse the caller's downloaded
+// modules instead of re-fetching them when HOME is isolated.
 var buildEnvironmentAllowlist = []string{
 	"CGO_ENABLED",
 	"COMSPEC",
 	"GOARCH",
+	"GOCACHE",
+	"GOMODCACHE",
 	"GOOS",
 	"HOME",
 	"LOCALAPPDATA",
+	// In-repository capability runtime fixtures build their sources from this
+	// absolute testdata path. It carries no credentials and was available to
+	// build.command before the allowlist was introduced.
+	"NEURON_ACCEPTANCE_TESTDATA",
 	"PATHEXT",
 	"PATH",
 	"SystemRoot",

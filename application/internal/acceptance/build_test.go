@@ -3,12 +3,34 @@ package acceptance
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
+
+// TestMain replaces HOME with a disposable directory before any binary is
+// built. Go otherwise derives GOCACHE and GOMODCACHE from HOME, so each generated
+// capability runtime would re-download its module graph over the network and
+// make this suite depend on proxy latency. Resolve the toolchain's paths while
+// the caller's HOME is still in effect and export them for every child process.
+func init() {
+	out, err := exec.Command("go", "env", "GOCACHE", "GOMODCACHE").Output()
+	if err != nil {
+		panic("resolve Go cache paths for acceptance builds: " + err.Error())
+	}
+	paths := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(paths) != 2 || paths[0] == "" || paths[1] == "" {
+		panic("resolve Go cache paths for acceptance builds: unexpected output " + string(out))
+	}
+	for i, name := range []string{"GOCACHE", "GOMODCACHE"} {
+		if err := os.Setenv(name, paths[i]); err != nil {
+			panic("export " + name + " for acceptance builds: " + err.Error())
+		}
+	}
+}
 
 // overwriteFailingAssembly replaces the fixture's failing Assembly with content
 // that must be rejected during the build.
