@@ -20,9 +20,79 @@ type NameSplit struct {
 	PathSegments []string // e.g. ["github", "read"]
 }
 
+// ValidatePathSegment reports whether segment is safe to use as one component
+// of a capability runtime name or store path. It is the single authoritative
+// path-safety rule shared by name parsing, manifest validation, and store path
+// resolution. Validation never rewrites the value: identity and the on-disk
+// layout must use the same string.
+//
+// A valid segment is non-empty, is neither "." nor "..", and contains no
+// separators, NUL, reserved ':' characters, or drive designators. The check is
+// host-independent and performs no I/O, so the same name is portable across
+// store backends and operating systems.
+func ValidatePathSegment(segment string) error {
+	if segment == "" || strings.TrimSpace(segment) == "" {
+		return fmt.Errorf("path segment is empty")
+	}
+	if segment == "." || segment == ".." {
+		return fmt.Errorf("path segment %q is reserved", segment)
+	}
+	if strings.ContainsRune(segment, 0) {
+		return fmt.Errorf("path segment %q contains NUL", segment)
+	}
+	if strings.HasPrefix(segment, "/") {
+		return fmt.Errorf("path segment %q is absolute", segment)
+	}
+	if isDriveSegment(segment) {
+		return fmt.Errorf("path segment %q is a drive designator", segment)
+	}
+	if strings.ContainsAny(segment, `/\`) {
+		return fmt.Errorf("path segment %q contains a path separator", segment)
+	}
+	if strings.Contains(segment, ":") {
+		return fmt.Errorf("path segment %q contains a reserved ':' character", segment)
+	}
+	return nil
+}
+
+// validateRelativePath validates a slash-joined relative path by applying
+// ValidatePathSegment to every segment. Manifest entrypoints and artifact
+// names use it; callers that require a single segment call
+// ValidatePathSegment directly.
+func validateRelativePath(path string) error {
+	if path == "" {
+		return fmt.Errorf("path is empty")
+	}
+	if strings.HasPrefix(path, "/") {
+		return fmt.Errorf("path %q is absolute", path)
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if err := ValidatePathSegment(segment); err != nil {
+			return fmt.Errorf("path %q: %w", path, err)
+		}
+	}
+	return nil
+}
+
+// isDriveSegment reports whether segment is a Windows drive designator such
+// as "C:" or the start of "C:/x". A value like "a:b" is not a drive, so the
+// reserved ':' rule reports it instead. Such a value is never a safe relative
+// segment, even on hosts where the OS would not interpret it as a drive.
+func isDriveSegment(segment string) bool {
+	if len(segment) < 2 || segment[1] != ':' {
+		return false
+	}
+	if !((segment[0] >= 'a' && segment[0] <= 'z') || (segment[0] >= 'A' && segment[0] <= 'Z')) {
+		return false
+	}
+	return len(segment) == 2 || segment[2] == '/' || segment[2] == '\\'
+}
+
 // ParseType decomposes a logical capability runtime name such as "neuron-runtime:github:read"
 // or "github:read". The first segment is always the owner; at least one
-// functional segment must follow it.
+// functional segment must follow it. Every segment is checked with
+// ValidatePathSegment so the result can be joined into a store-relative path
+// without further containment checks.
 func ParseType(capabilityRuntimeType string) (*NameSplit, error) {
 	parts := strings.Split(capabilityRuntimeType, ":")
 	if len(parts) < 2 {
@@ -33,11 +103,17 @@ func ParseType(capabilityRuntimeType string) (*NameSplit, error) {
 	if owner == "" {
 		return nil, fmt.Errorf("invalid capability runtime type format %q; owner segment is empty", capabilityRuntimeType)
 	}
+	if err := ValidatePathSegment(owner); err != nil {
+		return nil, fmt.Errorf("invalid capability runtime type %q: owner: %w", capabilityRuntimeType, err)
+	}
 
 	rest := make([]string, 0, len(parts)-1)
-	for _, seg := range parts[1:] {
+	for i, seg := range parts[1:] {
 		if seg == "" {
 			return nil, fmt.Errorf("invalid capability runtime type format %q; empty path segment", capabilityRuntimeType)
+		}
+		if err := ValidatePathSegment(seg); err != nil {
+			return nil, fmt.Errorf("invalid capability runtime type %q: path segment %d: %w", capabilityRuntimeType, i, err)
 		}
 		rest = append(rest, seg)
 	}
@@ -61,6 +137,9 @@ func (n *NameSplit) ToGitHubRepo() string {
 // ToLocalPath builds the multi-level fileassembly path segments used under the
 // capability runtime store. The ':' delimiters become directory separators, which is
 // both cross-platform safe and keeps related capability runtimes grouped by owner.
+// The NameSplit is expected to come from ParseType, which validates every
+// segment with ValidatePathSegment; a hand-built NameSplit is the caller's
+// responsibility.
 func (n *NameSplit) ToLocalPath() string {
 	return joinSegments(append([]string{n.Owner}, n.PathSegments...))
 }

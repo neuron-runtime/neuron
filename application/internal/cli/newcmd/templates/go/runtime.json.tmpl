@@ -1,30 +1,30 @@
 {
-  "apiVersion": "neuron/v1",
-  "kind": "CapabilityRuntime",
+  "apiVersion": {{.APIVersion}},
+  "kind": {{.Kind}},
   "metadata": {
-    "name": "{{.Type}}",
-    "version": "{{.Version}}",
-    "description": "{{.Description}}"
+    "name": {{.NameJSON}},
+    "version": {{.VersionJSON}},
+    "description": {{.DescriptionJSON}}
   },
   "runtime": {
     "type": "process",
-    "entrypoint": "{{.BinaryName}}",
-    "protocol": "neuron/capability-runtime-v1-json",
+    "entrypoint": {{.BinaryJSON}},
+    "protocol": {{.ProtocolJSON}},
     "maxWorkers": 4
   },
   "capabilities": [
-    "{{.CapabilityName}}"
+    {{.CapabilityJSON}}
   ],
   "features": [],
   "build": {
     "command": "./build.sh"
   },
   "artifact": {
-    "path": "{{.BinaryName}}"
+    "path": {{.BinaryJSON}}
   },
   "platforms": {
-    "{{.Platform}}": {
-      "artifact": "{{.BinaryName}}"
+    {{.PlatformJSON}}: {
+      "artifact": {{.BinaryJSON}}
     }
   }
 }

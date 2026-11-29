@@ -1,7 +1,20 @@
 module {{.Module}}
 
-go 1.22
+go {{.GoVersion}}
 
-// This is a dependency-free capability runtime template.
-// It uses the stdio JSON protocol (neuron/capability-runtime-v1-json)
-// and does not depend on any external SDK.
+require (
+	{{.SDKModule}} v0.0.0
+{{.RequireBlock}})
+
+// TEMPORARY LOCAL REPLACES — this generated project is not portable.
+// These absolute paths point at the SDK and shared contracts inside the Neuron
+// source tree at generation time. Copying the project to another machine
+// requires editing both paths.
+//
+// Removal condition: delete these replace directives only after the shared
+// contracts module is tagged and served by the Go module proxy, the official
+// Go SDK replaces its placeholder shared requirement with that published
+// version, and its own replace directive is removed. Until then both replaces
+// are required for the generated runtime to build.
+replace {{.SDKModule}} => {{.SDKRoot}}
+replace {{.SharedModule}} => {{.SharedRoot}}

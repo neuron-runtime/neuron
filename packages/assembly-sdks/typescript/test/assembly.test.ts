@@ -567,3 +567,32 @@ describe("Assembly with full ecommerce pipeline", () => {
     });
   });
 });
+
+describe("Assembly schema hardening", () => {
+  it("rejects conflicting schema declarations at runtime", () => {
+    const typed = Assembly().paramsSchema<{ order: object }>();
+    expect(() =>
+      (typed as unknown as { paramsSchema: (schema: object) => unknown }).paramsSchema({
+        order: record().required(),
+      })
+    ).toThrow(/params schema is already declared/);
+  });
+
+  it("does not mutate an assembly when another capability is composed onto it", () => {
+    const base = Assembly().run(Capability("a").withParams({}));
+    const before = JSON.stringify(base.toManifest());
+
+    base.run(Capability("b").withParams({}));
+
+    expect(JSON.stringify(base.toManifest())).toBe(before);
+  });
+
+  it("rejects a computed expression operator result as an assembly result mapping", () => {
+    const source = Capability("source").resultSchema<{ active: boolean }>();
+    const assembly = Assembly().resultSchema<{ active: boolean }>();
+
+    expect(() =>
+      assembly.result({ active: source.result.active.equals(true) } as never)
+    ).toThrow(/expression operator result/);
+  });
+});

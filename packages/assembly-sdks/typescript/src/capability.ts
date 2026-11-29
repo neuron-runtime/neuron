@@ -4,7 +4,9 @@ import type {
   CapabilityRuntimeManifest,
   ValueRefManifest,
 } from "./manifest.js";
+import { SdkError } from "./diagnostics.js";
 import {
+  cloneValueRef,
   createExpressionProxy,
   createSourceContext,
   expressionRef,
@@ -13,7 +15,7 @@ import {
   type Expressionify,
   type SourceContext,
 } from "./expression.js";
-import { cloneFieldRules, schemaToManifest, type FieldRules, type InferSchema, type SchemaObject } from "./schema.js";
+import { cloneRuleManifest, schemaToManifest, type InferSchema, type RuleManifest, type SchemaObject } from "./schema.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -37,11 +39,6 @@ export interface RuntimeConfig {
   execution?: RuntimeExecution;
   /** Whether and how a failed invocation is retried. Defaults to no retry. */
   retry?: RuntimeRetry;
-  /**
-   * Runtime execution constraints. Currently a reserved group: no backend
-   * enforces resource limits yet, so nothing may be declared here.
-   */
-  resources?: RuntimeResources;
 }
 
 export interface RuntimeExecution {
@@ -75,8 +72,6 @@ export interface RuntimeRetry {
   /** Caps the growing delay. Only meaningful for `exponential`. */
   maxBackoff?: string;
 }
-
-export interface RuntimeResources {}
 
 /**
  * RuntimeDeclaration is the runtime a capability is executed through, plus the
@@ -118,7 +113,8 @@ export type Condition = {
   message?: string;
 };
 
-export type ParamValue<T> = T | Expression<T> | Expressionify<Exclude<T, undefined>>;
+/** A mapping value is a literal or a plain data reference, never a predicate. */
+export type ParamValue<T> = T | Expressionify<Exclude<T, undefined>>;
 
 type RequiredKeys<T extends object> = {
   [K in keyof T]-?: {} extends Pick<T, K> ? never : K;
@@ -183,7 +179,9 @@ type CapabilityState = {
   runtime: CapabilityRuntimeManifest;
   paramPorts: PortManifest[];
   resultPorts: PortManifest[];
-  paramRules: Record<string, FieldRules>;
+  paramRules: Record<string, RuleManifest>;
+  paramSchemaMode: SchemaMode;
+  resultSchemaMode: SchemaMode;
 };
 
 // ---------------------------------------------------------------------------
@@ -281,10 +279,21 @@ export class Composition<TResult extends object = object> {
 // CapabilityDefinition — immutable capability blueprint
 // ---------------------------------------------------------------------------
 
-export class CapabilityDefinition<TParams extends object = object, TResult extends object = object>
-  implements CapabilityReference<TParams, TResult> {
+/** Tracks which schema form declared a contract so conflicting forms cannot be combined. */
+export type SchemaMode = "none" | "typed" | "runtime";
+
+export class CapabilityDefinition<
+  TParams extends object = object,
+  TResult extends object = object,
+  TParamMode extends SchemaMode = "none",
+  TResultMode extends SchemaMode = "none"
+> implements CapabilityReference<TParams, TResult> {
   readonly ref: string;
   private readonly _state: CapabilityState;
+  // Compile-time-only brands. They carry schema declaration modes through the
+  // type system so conflicting schema forms are rejected before any build.
+  private readonly __paramSchemaMode!: TParamMode;
+  private readonly __resultSchemaMode!: TResultMode;
 
   constructor(ref: string, state?: Partial<CapabilityState>) {
     this.ref = ref;
@@ -293,6 +302,8 @@ export class CapabilityDefinition<TParams extends object = object, TResult exten
       paramPorts: state?.paramPorts ?? [],
       resultPorts: state?.resultPorts ?? [],
       paramRules: state?.paramRules ?? {},
+      paramSchemaMode: state?.paramSchemaMode ?? "none",
+      resultSchemaMode: state?.resultSchemaMode ?? "none",
     };
   }
 
@@ -311,20 +322,48 @@ export class CapabilityDefinition<TParams extends object = object, TResult exten
     return this.clone({ runtime: resolveRuntimeDeclaration(declaration) }) as this;
   }
 
-  paramsSchema<T extends object>(): CapabilityDefinition<T, TResult>;
-  paramsSchema<S extends SchemaObject>(schema: S): CapabilityDefinition<InferSchema<S>, TResult>;
-  paramsSchema(schema?: SchemaObject): CapabilityDefinition<object, TResult> {
-    if (!schema) return this.clone();
+  paramsSchema<T extends object>(
+    this: CapabilityDefinition<object, object, "none", TResultMode>
+  ): CapabilityDefinition<T, TResult, "typed", TResultMode>;
+  paramsSchema<S extends SchemaObject>(
+    this: CapabilityDefinition<object, object, "none", TResultMode>,
+    schema: S
+  ): CapabilityDefinition<InferSchema<S>, TResult, "runtime", TResultMode>;
+  paramsSchema(this: any, schema?: SchemaObject): any {
+    if (this._state.paramSchemaMode !== "none") {
+      throw new SdkError({
+        code: "SCHEMA_DECLARATION_CONFLICT",
+        message: "Capability params schema is already declared. Declare it once before .withParams(...).",
+      });
+    }
+    const next = this.clone();
+    next._state.paramSchemaMode = schema ? "runtime" : "typed";
+    if (!schema) return next;
     const { ports, rules } = schemaToManifest(schema);
-    return this.clone({ paramPorts: ports, paramRules: rules });
+    next._state.paramPorts = ports;
+    next._state.paramRules = rules;
+    return next;
   }
 
-  resultSchema<T extends object>(): CapabilityDefinition<TParams, T>;
-  resultSchema<S extends SchemaObject>(schema: S): CapabilityDefinition<TParams, InferSchema<S>>;
-  resultSchema(schema?: SchemaObject): CapabilityDefinition<TParams, object> {
-    if (!schema) return this.clone();
-    const { ports } = schemaToManifest(schema);
-    return this.clone({ resultPorts: ports });
+  resultSchema<T extends object>(
+    this: CapabilityDefinition<TParams, object, TParamMode, "none">
+  ): CapabilityDefinition<TParams, T, TParamMode, "typed">;
+  resultSchema<S extends SchemaObject>(
+    this: CapabilityDefinition<TParams, object, TParamMode, "none">,
+    schema: S
+  ): CapabilityDefinition<TParams, InferSchema<S>, TParamMode, "runtime">;
+  resultSchema(this: any, schema?: SchemaObject): any {
+    if (this._state.resultSchemaMode !== "none") {
+      throw new SdkError({
+        code: "SCHEMA_DECLARATION_CONFLICT",
+        message: "Capability result schema is already declared. Declare it once before .withParams(...).",
+      });
+    }
+    const next = this.clone();
+    next._state.resultSchemaMode = schema ? "runtime" : "typed";
+    if (!schema) return next;
+    next._state.resultPorts = schemaToManifest(schema).ports;
+    return next;
   }
 
   get result(): Expressionify<TResult> {
@@ -348,7 +387,7 @@ export class CapabilityDefinition<TParams extends object = object, TResult exten
         })),
       });
     }
-    const { bindings, sources } = bindingsFromObject(bindingsOrConnection);
+    const { bindings, sources } = bindingsFromObject(bindingsOrConnection, this.ref);
     return new CompositionNode<TParams, TResult>(this.ref, {
       capabilityDef: this as unknown as CapabilityDefinition<object, object>,
       bindings,
@@ -399,10 +438,18 @@ export class CapabilityDefinition<TParams extends object = object, TResult exten
     return resolveRuntimeDeclaration(this._state.runtime);
   }
 
-  private clone<TNextParams extends object = TParams, TNextResult extends object = TResult>(
-    patch: Partial<CapabilityState> = {}
-  ): CapabilityDefinition<TNextParams, TNextResult> {
-    return new CapabilityDefinition<TNextParams, TNextResult>(this.ref, {
+  private clone<
+    TNextParams extends object = TParams,
+    TNextResult extends object = TResult,
+    TNextParamMode extends SchemaMode = TParamMode,
+    TNextResultMode extends SchemaMode = TResultMode
+  >(patch: Partial<CapabilityState> = {}): CapabilityDefinition<
+    TNextParams,
+    TNextResult,
+    TNextParamMode,
+    TNextResultMode
+  > {
+    return new CapabilityDefinition<TNextParams, TNextResult, TNextParamMode, TNextResultMode>(this.ref, {
       ...this._state,
       runtime: this.manifestRuntime(),
       paramPorts: [...this._state.paramPorts],
@@ -414,10 +461,13 @@ export class CapabilityDefinition<TParams extends object = object, TResult exten
 }
 
 function clonePortManifest(port: PortManifest): PortManifest {
-  return {
-    ...port,
-    rules: port.rules ? cloneFieldRules(port.rules as FieldRules) : undefined,
+  const clone: PortManifest = {
+    name: port.name,
+    type: port.type,
+    required: port.required,
   };
+  if (port.rules) clone.rules = cloneRuleManifest(port.rules);
+  return clone;
 }
 
 /**
@@ -431,7 +481,6 @@ function cloneRuntimeConfig(config: RuntimeConfig): RuntimeConfig {
   const clone: RuntimeConfig = {};
   if (config.execution) clone.execution = { ...config.execution };
   if (config.retry) clone.retry = { ...config.retry };
-  if (config.resources) clone.resources = { ...config.resources };
   return clone;
 }
 
@@ -481,7 +530,7 @@ export function makeConnection<TSource extends object, TTarget extends object>(
   conditions: Array<{ expression: string; message: string }> = []
 ): Connection<TSource, TTarget> {
   const entries = Object.entries(bindings).flatMap(([target, value]) =>
-    value === undefined ? [] : [{ target, source: toValueRef(value) }]
+    value === undefined ? [] : [{ target, source: toValueRef(value, `connection binding "${target}"`) }]
   );
   return {
     __kind: "connection",
@@ -547,7 +596,11 @@ function toNodes<TParams extends object, TResult extends object>(
     };
     return [applyCondition(comp, condition)];
   }
-  throw new Error("Invalid node provided to a `.bind()` chain");
+  throw new SdkError({
+    code: "INVALID_COMPOSITION",
+    message: "Invalid node provided to a `.bind()` chain",
+    hint: "Pass a capability, composition, connection, or composition node.",
+  });
 }
 
 function applyCondition(comp: CapabilityComposition, condition?: Condition): CapabilityComposition {
@@ -563,7 +616,7 @@ function applyCondition(comp: CapabilityComposition, condition?: Condition): Cap
   };
 }
 
-function bindingsFromObject<T extends object>(bindings: ParamBindings<T>): {
+function bindingsFromObject<T extends object>(bindings: ParamBindings<T>, capabilityRef: string): {
   bindings: Record<string, ValueRefManifest>;
   sources: string[];
 } {
@@ -573,13 +626,15 @@ function bindingsFromObject<T extends object>(bindings: ParamBindings<T>): {
     if (value === undefined) continue;
     const ref = expressionRef(value);
     if (ref) sources.add(ref);
-    map[name] = toValueRef(value);
+    map[name] = toValueRef(value, `capability "${capabilityRef}" binding "${name}"`);
   }
   return { bindings: map, sources: [...sources] };
 }
 
 function bindingsFromConnection(connection: Connection<object, object>): Record<string, ValueRefManifest> {
-  return Object.fromEntries(connection.__bindings.map((b) => [b.target, b.source]));
+  return Object.fromEntries(
+    connection.__bindings.map((b) => [b.target, cloneValueRef(b.source, `connection binding "${b.target}"`)])
+  );
 }
 
 function cloneComposition(node: CapabilityComposition): CapabilityComposition {
@@ -587,7 +642,9 @@ function cloneComposition(node: CapabilityComposition): CapabilityComposition {
     kind: "capability",
     capabilityRef: node.capabilityRef,
     capabilityDef: node.capabilityDef,
-    bindings: { ...node.bindings },
+    bindings: Object.fromEntries(
+      Object.entries(node.bindings).map(([name, source]) => [name, cloneValueRef(source, `binding "${name}"`)])
+    ),
     incomingConditions: node.incomingConditions.map((c) => ({ ...c })),
     sources: [...node.sources],
     anchor: node.anchor,

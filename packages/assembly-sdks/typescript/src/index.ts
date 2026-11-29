@@ -41,8 +41,22 @@ export type {
   RuntimeDeclaration,
   RuntimeExecution,
   RuntimeRetry,
-  RuntimeResources,
+  SchemaMode,
 } from "./capability.js";
+
+export {
+  SdkError,
+  formatDiagnostic,
+  type SdkErrorCode,
+  type SdkDiagnostic,
+  type SdkErrorOptions,
+  type DiagnosticFormat,
+} from "./diagnostics.js";
+
+export type {
+  ComputedExpression,
+  DataExpression,
+} from "./expression.js";
 
 export type {
   AssemblyManifest,

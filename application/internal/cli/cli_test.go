@@ -88,6 +88,34 @@ func TestCommandTreeResolvesDocumentedSurfaces(t *testing.T) {
 	}
 }
 
+// TestBuildCommandForceFlagResolvesOnTheCommandTree proves `neuron build --force`
+// resolves to the build command's own flag rather than only the root persistent
+// flag, so the build handler sees the intended cache-bypass value.
+func TestBuildCommandForceFlagResolvesOnTheCommandTree(t *testing.T) {
+	cmd, rest, err := RootCmd.Find([]string{"build", "--force"})
+	if err != nil {
+		t.Fatalf("Find: %v", err)
+	}
+	if cmd.Name() != "build" {
+		t.Fatalf("resolved command = %q, want build", cmd.Name())
+	}
+	if len(rest) != 1 || rest[0] != "--force" {
+		t.Fatalf("unresolved args = %v, want [--force]", rest)
+	}
+	flag := cmd.Flags().Lookup("force")
+	if flag == nil {
+		t.Fatal("build command does not own a --force flag")
+	}
+	t.Cleanup(func() { _ = cmd.Flags().Set("force", "false") })
+	if err := cmd.Flags().Set("force", "true"); err != nil {
+		t.Fatalf("set --force: %v", err)
+	}
+	forced, err := cmd.Flags().GetBool("force")
+	if err != nil || !forced {
+		t.Fatalf("GetBool(force) = %v, %v; want true", forced, err)
+	}
+}
+
 // TestUndocumentedCapabilityListIsNotACommand keeps the accidental
 // `neuron capability list` form (a side effect of the old collapsed Use
 // string) from reappearing: only `capability runtime list` is the surface.

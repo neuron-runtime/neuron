@@ -23,7 +23,7 @@ export type SetResultType = Record<string, unknown>;
  *
  * @param name the capability's logical identity in the assembly.
  */
-export function set(name: string): CapabilityDefinition<SetParamsType, SetResultType> {
+export function set(name: string): CapabilityDefinition<SetParamsType, SetResultType, "typed", "typed"> {
   return Capability(name)
     .runtime({ name: "neuron:core:set" })
     .paramsSchema<SetParamsType>()

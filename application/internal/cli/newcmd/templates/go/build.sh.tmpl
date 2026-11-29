@@ -1,13 +1,14 @@
 #!/bin/sh
-# Build script for {{.Name}} capability runtime
-# This script is invoked by `neuron build` via the runtime.json build.command
+# Build script for {{.NameGo}} capability runtime
+# Invoked by `neuron build` through runtime.json build.command.
 
 set -e
 
-# The version directory is the working directory
+# The version directory is the working directory.
 cd "$(dirname "$0")"
 
-# Build the binary
-go build -o {{.BinaryName}} .
+# The generated module is standalone: an enclosing Go workspace would reject it,
+# and its go.sum is generated once at generation time so builds stay immutable.
+GOWORK=off go build -o {{.BinaryName}} .
 
 echo "Built {{.BinaryName}}"

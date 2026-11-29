@@ -3,6 +3,7 @@ package runtimectl
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,6 +63,35 @@ func writePoweredLocalCapabilityRuntime(t *testing.T, root, typ, version, buildC
 	}
 }
 
+// writeCachedBuildFixture lays out a buildable runtime whose script appends one
+// byte to counterPath on every execution. The counter lives under .neuron so it
+// is metadata, not a cache input.
+func writeCachedBuildFixture(t *testing.T, root, typ, version, artifactPath, counterPath string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(root, ".neuron"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("printf x >> %q\nmkdir -p dist && printf '#!/bin/sh\\n' > dist/run.sh && chmod +x dist/run.sh\n", counterPath)
+	writePoweredLocalCapabilityRuntime(t, root, typ, version, "sh build.sh", script, artifactPath)
+	typePath, err := capabilityrt.TypePath(typ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(root, typePath, version, "build.sh")
+}
+
+func buildCount(t *testing.T, counterPath string) int {
+	t.Helper()
+	data, err := os.ReadFile(counterPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0
+		}
+		t.Fatal(err)
+	}
+	return strings.Count(string(data), "x")
+}
+
 func testCatalog(t *testing.T, root string) *Catalog {
 	t.Helper()
 	fsStore, err := store.NewFileassemblyStore(filepath.Join(t.TempDir(), "store"))
@@ -99,7 +129,7 @@ func TestBuildLocalRunsBuildAndStages(t *testing.T) {
 		statuses = append(statuses, typ+"@"+version+":"+msg)
 	}}
 
-	if err := catalog.BuildLocal(context.Background(), opts); err != nil {
+	if _, err := catalog.BuildLocal(context.Background(), opts); err != nil {
 		t.Fatalf("BuildLocal: %v", err)
 	}
 
@@ -121,7 +151,7 @@ func TestBuildLocalRunsBuildAndStages(t *testing.T) {
 
 	// Second run is a cache hit: no rebuild, no reinstantiation, a note.
 	statuses = nil
-	if err := catalog.BuildLocal(context.Background(), opts); err != nil {
+	if _, err := catalog.BuildLocal(context.Background(), opts); err != nil {
 		t.Fatalf("second BuildLocal: %v", err)
 	}
 	if len(statuses) != 1 || !strings.Contains(statuses[0], "using cached version") {
@@ -138,7 +168,7 @@ func TestBuildLocalRebuildsMissingPayloadDespiteCachedVersion(t *testing.T) {
 		"sh build.sh", "mkdir -p dist && printf '#!/bin/sh\\n' > dist/run.sh && chmod +x dist/run.sh", "./dist")
 
 	catalog := testCatalog(t, root)
-	if err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1}); err != nil {
+	if _, err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Join(root, "example", "echo", "1.0.0", "dist")); err != nil {
@@ -149,7 +179,7 @@ func TestBuildLocalRebuildsMissingPayloadDespiteCachedVersion(t *testing.T) {
 	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root, Status: func(typ, version, msg string) {
 		statuses = append(statuses, msg)
 	}}
-	if err := catalog.BuildLocal(context.Background(), opts); err != nil {
+	if _, err := catalog.BuildLocal(context.Background(), opts); err != nil {
 		t.Fatalf("BuildLocal with cached version and missing payload: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "example", "echo", "1.0.0", "dist", "run.sh")); err != nil {
@@ -165,7 +195,7 @@ func TestBuildLocalMissingPayloadNoBuildIsFatal(t *testing.T) {
 	writePoweredLocalCapabilityRuntime(t, root, "example:broken", "1.0.0", "", "", "./dist")
 
 	catalog := testCatalog(t, root)
-	err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1})
+	_, err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1})
 	if err == nil {
 		t.Fatal("expected BuildLocal to fail for an capability runtime with no artifact and no build.command")
 	}
@@ -174,22 +204,286 @@ func TestBuildLocalMissingPayloadNoBuildIsFatal(t *testing.T) {
 	}
 }
 
-func TestBuildLocalForceRebuilds(t *testing.T) {
+func assertBuildAction(t *testing.T, report *BuildReport, want RuntimeBuildAction) {
+	t.Helper()
+	if report == nil || len(report.Runtimes) != 1 {
+		t.Fatalf("BuildReport = %#v, want one capability runtime result", report)
+	}
+	if got := report.Runtimes[0].Action; got != want {
+		t.Fatalf("build action = %q, want %q", got, want)
+	}
+}
+
+// TestBuildLocalCacheHitStaleSourceAndManifestRebuild proves all three cache
+// decisions through the stable report: first build, reuse, and rebuild when a
+// source or manifest input changes. Changing only the declared output must not
+// invalidate the cache.
+func TestBuildLocalCacheHitStaleSourceAndManifestRebuild(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
-		"sh build.sh", "mkdir -p dist && printf '#!/bin/sh\\n' > dist/run.sh && chmod +x dist/run.sh", "./dist")
+	counter := filepath.Join(root, ".neuron", "build-count")
+	buildScript := writeCachedBuildFixture(t, root, "example:echo", "1.0.0", "./dist", counter)
 
 	catalog := testCatalog(t, root)
-	if err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1}); err != nil {
-		t.Fatal(err)
+	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root}
+
+	report, err := catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("initial BuildLocal: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionBuilt)
+	if n := buildCount(t, counter); n != 1 {
+		t.Fatalf("build command ran %d times, want 1", n)
 	}
 
-	// --force removes and reinstalls, running the build command again.
-	if err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1, Force: true}); err != nil {
+	report, err = catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("cached BuildLocal: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionCached)
+	if n := buildCount(t, counter); n != 1 {
+		t.Fatalf("cache hit rebuilt: build command ran %d times, want 1", n)
+	}
+
+	versionDir := filepath.Join(root, "example", "echo", "1.0.0")
+	output := filepath.Join(versionDir, "dist", "run.sh")
+	if err := os.WriteFile(output, []byte("#!/bin/sh\necho changed\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	report, err = catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("BuildLocal after output change: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionCached)
+	if n := buildCount(t, counter); n != 1 {
+		t.Fatalf("declared output was hashed as an input: build command ran %d times", n)
+	}
+
+	original, err := os.ReadFile(buildScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(buildScript, append(original, []byte("\n# touched\n")...), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	report, err = catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("BuildLocal after source change: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionRebuilt)
+	if n := buildCount(t, counter); n != 2 {
+		t.Fatalf("stale source did not force one rebuild: build command ran %d times", n)
+	}
+
+	manifestPath := filepath.Join(versionDir, capabilityrt.ManifestFile)
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m capabilityrt.Manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	m.Metadata.Description = "changed after build"
+	data, err = json.MarshalIndent(&m, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(manifestPath, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err = catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("BuildLocal after manifest change: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionRebuilt)
+	if n := buildCount(t, counter); n != 3 {
+		t.Fatalf("stale manifest did not force one rebuild: build command ran %d times", n)
+	}
+
+	cachePath, err := buildCachePath(root, "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(cachePath); err != nil {
+		t.Fatalf("cache metadata not written under the project-local .neuron directory: %v", err)
+	}
+}
+
+// TestBuildLocalForceBypassesCache proves --force reruns the build command and
+// reinstalls even when every cached input is unchanged.
+func TestBuildLocalForceBypassesCache(t *testing.T) {
+	root := t.TempDir()
+	counter := filepath.Join(root, ".neuron", "build-count")
+	writeCachedBuildFixture(t, root, "example:echo", "1.0.0", "./dist", counter)
+
+	catalog := testCatalog(t, root)
+	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root}
+	report, err := catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("initial BuildLocal: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionBuilt)
+
+	opts.Force = true
+	report, err = catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
 		t.Fatalf("force BuildLocal: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionRebuilt)
+	if n := buildCount(t, counter); n != 2 {
+		t.Fatalf("--force did not rerun the build command exactly once: ran %d times", n)
 	}
 	if _, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0"); err != nil {
 		t.Fatalf("capability runtime gone after force rebuild: %v", err)
+	}
+}
+
+// TestBuildLocalCacheMetadataRebuildsWhenMissing proves a deleted cache record
+// is a miss rather than a silent reuse of a possibly stale payload.
+func TestBuildLocalCacheMetadataRebuildsWhenMissing(t *testing.T) {
+	root := t.TempDir()
+	counter := filepath.Join(root, ".neuron", "build-count")
+	writeCachedBuildFixture(t, root, "example:echo", "1.0.0", "./dist", counter)
+
+	catalog := testCatalog(t, root)
+	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root}
+	if _, err := catalog.BuildLocal(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	cachePath, err := buildCachePath(root, "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(cachePath); err != nil {
+		t.Fatal(err)
+	}
+	report, err := catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("BuildLocal without cache metadata: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionRebuilt)
+	if n := buildCount(t, counter); n != 2 {
+		t.Fatalf("missing cache metadata did not force a rebuild: ran %d times", n)
+	}
+}
+
+// TestBuildLocalStalePrebuiltArtifactForcesReinstall covers a version directory
+// with no build command: the shipped artifact is an input, so changing it must
+// replace the previously installed copy.
+func TestBuildLocalStalePrebuiltArtifactForcesReinstall(t *testing.T) {
+	root := t.TempDir()
+	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
+	versionDir := filepath.Join(root, "example", "echo", "1.0.0")
+	artifact := filepath.Join(versionDir, "run.sh")
+	if err := os.WriteFile(artifact, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	catalog := testCatalog(t, root)
+	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root}
+	report, err := catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("initial BuildLocal: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionInstalled)
+
+	report, err = catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("cached BuildLocal: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionCached)
+
+	if err := os.WriteFile(artifact, []byte("#!/bin/sh\necho new bytes\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	report, err = catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("BuildLocal after artifact change: %v", err)
+	}
+	assertBuildAction(t, report, RuntimeBuildActionInstalled)
+	if _, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0"); err != nil {
+		t.Fatalf("capability runtime not installed after artifact change: %v", err)
+	}
+}
+
+// TestBuildEnvironmentAllowlist proves build commands and fingerprints see only
+// the explicit allowlist. Token-bearing variables must never be forwarded or
+// hashed into a record persisted under .neuron.
+func TestBuildEnvironmentAllowlist(t *testing.T) {
+	root := t.TempDir()
+	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+		"sh build.sh", "exit 0", "./dist")
+	spec, err := local.DiscoverVersion(root, "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("NEURON_TEST_TOKEN", "first-secret")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("CGO_ENABLED", "0")
+
+	env := buildEnvironment(root, spec.Root)
+	for _, forbidden := range []string{"NEURON_TEST_TOKEN=", "GOFLAGS="} {
+		for _, entry := range env {
+			if strings.HasPrefix(entry, forbidden) {
+				t.Errorf("build environment leaked %s: %v", forbidden, env)
+			}
+		}
+	}
+	for _, want := range []string{
+		"CGO_ENABLED=0",
+		"NEURON_PROJECT_ROOT=" + root,
+		"NEURON_CAPABILITY_RUNTIME_DIR=" + spec.Root,
+		"NEURON_EXECUTOR_DIR=" + spec.Root,
+	} {
+		found := false
+		for _, entry := range env {
+			if entry == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("build environment missing %q: %v", want, env)
+		}
+	}
+
+	first, err := computeBuildFingerprint(spec, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NEURON_TEST_TOKEN", "another-secret")
+	same, err := computeBuildFingerprint(spec, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first != same {
+		t.Error("fingerprint changed with a non-allowlisted, secret-bearing variable")
+	}
+	t.Setenv("CGO_ENABLED", "1")
+	changed, err := computeBuildFingerprint(spec, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed == first {
+		t.Error("fingerprint did not change with an allowlisted build variable")
+	}
+}
+
+// TestBuildCommandRespectsCanceledContext pins the exec.CommandContext boundary:
+// a canceled context must stop the build before the shell command runs.
+func TestBuildCommandRespectsCanceledContext(t *testing.T) {
+	root := t.TempDir()
+	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+		"sh build.sh", "exit 0", "./dist")
+	spec, err := local.DiscoverVersion(root, "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := runCapabilityRuntimeBuild(ctx, spec, root); err == nil {
+		t.Fatal("build command succeeded with an already-canceled context")
 	}
 }
 
@@ -199,7 +493,7 @@ func TestBuildLocalBuildFailingCommandIsFatal(t *testing.T) {
 		"sh build.sh", "exit 1", "./dist")
 
 	catalog := testCatalog(t, root)
-	err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1})
+	_, err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1})
 	if err == nil {
 		t.Fatal("expected BuildLocal to fail when the build command exits non-zero")
 	}
@@ -215,7 +509,7 @@ func TestBuildLocalBareArtifactFile(t *testing.T) {
 		"sh build.sh", "printf '#!/bin/sh\\n' > run.sh && chmod +x run.sh", "./run.sh")
 
 	catalog := testCatalog(t, root)
-	if err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1}); err != nil {
+	if _, err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1}); err != nil {
 		t.Fatalf("BuildLocal: %v", err)
 	}
 	if _, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0"); err != nil {

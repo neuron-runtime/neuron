@@ -64,7 +64,10 @@ func (c *Compiler) Compile(m *manifest.Assembly) (*core.Assembly, error) {
 
 	// The Assembly's params and result are part of its public contract, so
 	// they are validated and carried into core before the assembly is hashed.
-	params := convertPorts(canonical.Params)
+	params, err := convertPorts(canonical.Params)
+	if err != nil {
+		return nil, err
+	}
 	result, err := compileAssemblyResult(canonical, capabilityMap)
 	if err != nil {
 		return nil, err
@@ -114,16 +117,24 @@ func (c *Compiler) InstanceKey(m *manifest.Assembly, env string) (protocol.Insta
 // names keep the author's exact casing, exactly as capability param/result
 // ports do today: only identifier tokens that participate in expression
 // resolution are ever snake_cased, and a declared contract is not one.
-func convertPorts(ports []manifest.Port) []core.Port {
+//
+// Rules are validated before conversion because they do not yet exist on
+// core.Port: an unsupported rule would otherwise be dropped silently. The
+// validation is source-language independent — it runs on the canonical
+// manifest for YAML, TypeScript, or any other authoring surface.
+func convertPorts(ports []manifest.Port) ([]core.Port, error) {
 	out := make([]core.Port, 0, len(ports))
 	for _, p := range ports {
+		if err := manifest.ValidatePortRules(p); err != nil {
+			return nil, fmt.Errorf("port %q: %w", p.Name, err)
+		}
 		out = append(out, core.Port{
 			Name:     p.Name,
 			Type:     core.ValueType(p.Type),
 			Required: p.Required,
 		})
 	}
-	return out
+	return out, nil
 }
 
 // compileAssemblyResult validates the Assembly's declared result contract
@@ -140,8 +151,12 @@ func compileAssemblyResult(m *manifest.Assembly, capabilityMap map[string]core.C
 		return nil, nil
 	}
 
+	schema, err := convertPorts(m.Result.Schema)
+	if err != nil {
+		return nil, err
+	}
 	result := &core.AssemblyResult{
-		Schema: convertPorts(m.Result.Schema),
+		Schema: schema,
 	}
 	schemaNames := make(map[string]bool, len(result.Schema))
 	for _, port := range result.Schema {
@@ -206,20 +221,13 @@ func hasPort(ports []core.Port, name string) bool {
 }
 
 func convertCapability(s manifest.Capability) (core.Capability, error) {
-	var params, results []core.Port
-	for _, p := range s.Params {
-		params = append(params, core.Port{
-			Name:     p.Name,
-			Type:     core.ValueType(p.Type),
-			Required: p.Required,
-		})
+	params, err := convertPorts(s.Params)
+	if err != nil {
+		return core.Capability{}, fmt.Errorf("capability %s params: %w", s.Name, err)
 	}
-	for _, p := range s.Results {
-		results = append(results, core.Port{
-			Name:     p.Name,
-			Type:     core.ValueType(p.Type),
-			Required: p.Required,
-		})
+	results, err := convertPorts(s.Results)
+	if err != nil {
+		return core.Capability{}, fmt.Errorf("capability %s results: %w", s.Name, err)
 	}
 
 	// The runtime configuration is authored per capability runtime
