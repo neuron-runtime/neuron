@@ -2,6 +2,7 @@ package artifact
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"errors"
 	"fmt"
@@ -33,10 +34,11 @@ func IsArchive(path string) bool {
 	return head[0] == 0x1f && head[1] == 0x8b
 }
 
-// ExtractTarGz extracts a .tar.gz archive into dst. When every entry shares a
-// single top-level directory (the common release layout: <name>-v1.2.0/...)
-// that directory is stripped so the payload lands directly in dst.
-//
+// ExtractTarGz extracts a .tar.gz archive into dst.
+// If every entry shares a single common top-level directory
+// (that directory is a prefix for all entries), that directory
+// is stripped so the payload lands directly in dst.
+// Otherwise the original paths are preserved (flat archives).
 // Only regular files and directories are accepted. Symlinks, hardlinks, device
 // entries, names that are not strictly relative and contained in dst, and
 // writes through pre-existing symlinks are rejected with an error wrapping
@@ -77,10 +79,18 @@ func ExtractTarGz(archivePath, dst string) error {
 	}
 	defer root.Close()
 
+	// Read all entries into memory so we can analyse the common prefix
+	// before extracting. This prevents the heuristic from prematurely
+	// committing to a prefix based on the first entry only.
+	type entry struct {
+		name string
+		typ  byte
+		mode int64
+		body []byte
+	}
+
+	var entries []entry
 	tr := tar.NewReader(gz)
-
-	var prefix string
-
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -98,13 +108,57 @@ func ExtractTarGz(archivePath, dst string) error {
 		if err := checkArchiveName(clean); err != nil {
 			return err
 		}
-		top := topLevel(clean)
 
-		if prefix == "" && top != "" {
-			prefix = top + "/"
+		var bod []byte
+		if hdr.Typeflag == tar.TypeReg || hdr.Typeflag == tar.TypeRegA {
+			bod, err = io.ReadAll(tr)
+			if err != nil {
+				return err
+			}
 		}
 
-		rel := clean
+		entries = append(entries, entry{
+			name: clean,
+			typ:  hdr.Typeflag,
+			mode: hdr.Mode,
+			body: bod,
+		})
+	}
+
+	// Determine the common top-level prefix.
+	// If ALL entries share the same top-level directory, strip it.
+	// Otherwise (flat archives) no prefix is stripped, preserving original paths.
+	prefix := ""
+	if len(entries) > 0 {
+		commonTop := topLevel(entries[0].name)
+		if commonTop != "" {
+			allShare := true
+			for _, e := range entries[1:] {
+				if topLevel(e.name) != commonTop {
+					allShare = false
+					break
+				}
+			}
+			if allShare {
+				prefix = commonTop + "/"
+			}
+		}
+	}
+
+	// Re-initialise the root for extraction (dst may already exist).
+	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(dst, 0o755); err != nil {
+			return err
+		}
+	}
+	root, err = os.OpenRoot(dst)
+	if err != nil {
+		return err
+	}
+
+	// Extract entries with the computed prefix stripping.
+	for _, ent := range entries {
+		rel := ent.name
 		if after, ok := strings.CutPrefix(rel, prefix); ok {
 			rel = after
 		}
@@ -116,7 +170,7 @@ func ExtractTarGz(archivePath, dst string) error {
 			return err
 		}
 
-		switch hdr.Typeflag {
+		switch ent.typ {
 		case tar.TypeDir:
 			if err := ensureArchiveDir(root, rel); err != nil {
 				return err
@@ -130,11 +184,11 @@ func ExtractTarGz(archivePath, dst string) error {
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-			out, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, os.FileMode(hdr.Mode)&0o777)
+			out, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, os.FileMode(ent.mode)&0o777)
 			if err != nil {
 				return err
 			}
-			_, copyErr := io.Copy(out, tr)
+			_, copyErr := io.Copy(out, bytes.NewReader(ent.body))
 			closeErr := out.Close()
 			if copyErr != nil {
 				return copyErr
