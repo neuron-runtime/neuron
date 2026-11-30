@@ -3,6 +3,8 @@ package capabilityruntime
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -235,6 +237,23 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 			}
 		}
 
+		// SHA256SUMS verification: if a SHA256SUMS file is present alongside
+		// the artifact, read and enforce it. Local authoring artifacts may omit
+		// SHA256SUMS (no error when absent); GitHub-sourced artifacts must have
+		// it and will fail installation if it is missing or mismatched.
+		sumsPath := filepath.Join(filepath.Dir(dst), "SHA256SUMS")
+		if _, err := os.Stat(sumsPath); err == nil {
+			if pkg.Registry == "github" {
+				if err := enforceSHA256SUMS(dst, sumsPath, pkg); err != nil {
+					return err
+				}
+			}
+		} else if pkg.Registry == "github" && pkg.Artifact.SHA256 == "" {
+			// GitHub-sourced package without SHA256SUMS and without an explicit
+			// SHA256 in the artifact: we cannot verify integrity; fail cleanly.
+			return fmt.Errorf("%w: GitHub-sourced package %s@%s has no SHA256SUMS and no embedded checksum", ErrChecksumMismatch, pkg.Type, pkg.Version)
+		}
+
 		if IsArchive(dst) {
 			if err := ExtractTarGz(dst, stage); err != nil {
 				return fmt.Errorf("extract artifact archive: %w", err)
@@ -374,6 +393,56 @@ func fileNameOf(pkg *Package) string {
 		return name
 	}
 	return FileName(pkg.Artifact.URL)
+}
+
+// enforceSHA256SUMS reads the SHA256SUMS file next to the artifact at dst
+// and verifies the archive's SHA-256 digest matches the expected checksum.
+// It returns a clear error for missing, malformed, or mismatched checksums.
+// caller must ensure sumsPath points to an existing file.
+func enforceSHA256SUMS(dst, sumsPath string, pkg *Package) error {
+	data, err := os.ReadFile(sumsPath)
+	if err != nil {
+		return fmt.Errorf("%w: read SHA256SUMS %s: %v", ErrChecksumMismatch, sumsPath, err)
+	}
+
+	// Parse the standard sha256sum format: <hex>  <filename>
+	// we expect exactly one line; ignore trailing/leading whitespace.
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) == 0 {
+		return fmt.Errorf("%w: SHA256SUMS %s is empty", ErrChecksumMismatch, sumsPath)
+	}
+
+	line := lines[0]
+	parts := strings.SplitN(line, "  ", 2)
+	if len(parts) != 2 {
+		return fmt.Errorf("%w: malformed SHA256SUMS line %q in %s", ErrChecksumMismatch, line, sumsPath)
+	}
+
+	expectedHex := strings.TrimSpace(parts[0])
+
+	// Verify the expected hash has valid syntax
+	if len(expectedHex) != sha256.Size*2 {
+		return fmt.Errorf("%w: expected sha256 %q has wrong length %d", ErrChecksumMismatch, expectedHex, len(expectedHex))
+	}
+	if _, err := hex.DecodeString(expectedHex); err != nil {
+		return fmt.Errorf("%w: expected sha256 %q is not valid hex: %v", ErrChecksumMismatch, expectedHex, err)
+	}
+
+	// Compute the actual digest of the artifact
+	actual, err := artifact.DigestFile(dst)
+	if err != nil {
+		return fmt.Errorf("%w: compute digest of %s: %v", ErrChecksumMismatch, dst, err)
+	}
+
+	// Strip "sha256:" prefix if present for comparison
+	got := strings.TrimPrefix(actual, "sha256:")
+	want := expectedHex
+
+	if !strings.EqualFold(got, want) {
+		return fmt.Errorf("%w: %s SHA256SUMS %s got %s want %s", ErrChecksumMismatch, dst, sumsPath, got, want)
+	}
+
+	return nil
 }
 
 // wasmMagic is the 4-byte WebAssembly module header (\0asm).

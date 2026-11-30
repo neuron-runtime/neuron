@@ -48,7 +48,6 @@ func (d *HTTPDownloader) Download(ctx context.Context, rawURL, dst string) error
 		return fmt.Errorf("unsupported artifact url scheme %q", u.Scheme)
 	}
 }
-
 func (d *HTTPDownloader) downloadRemote(ctx context.Context, rawURL, dst string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -57,12 +56,13 @@ func (d *HTTPDownloader) downloadRemote(ctx context.Context, rawURL, dst string)
 
 	resp, err := d.Client.Do(req)
 	if err != nil {
-		return fmt.Errorf("download %s: %w", rawURL, err)
+		return fmt.Errorf("download %s: %w", scrubURL(rawURL), err)
 	}
+
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: unexpected status %d", rawURL, resp.StatusCode)
+		return fmt.Errorf("download %s: unexpected status %d", scrubURL(rawURL), resp.StatusCode)
 	}
 
 	out, err := os.Create(dst)
@@ -72,9 +72,21 @@ func (d *HTTPDownloader) downloadRemote(ctx context.Context, rawURL, dst string)
 	defer out.Close()
 
 	if _, err := io.Copy(out, resp.Body); err != nil {
-		return fmt.Errorf("download %s: %w", rawURL, err)
+		return fmt.Errorf("download %s: %w", scrubURL(rawURL), err)
 	}
 	return nil
+}
+
+// scrubURL returns url with credentials masked for safe logging/diagnostics.
+func scrubURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	if u.User != nil {
+		u.User = nil
+	}
+	return u.String()
 }
 
 func copyLocal(source, dst string) error {

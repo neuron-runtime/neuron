@@ -3,11 +3,13 @@ package artifact
 import (
 	"archive/tar"
 	"compress/gzip"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -133,4 +135,54 @@ func writeArchiveFile(tw *tar.Writer, file ArchiveFile) error {
 		return err
 	}
 	return nil
+}
+
+// WriteSHA256SUMS writes a SHA256SUMS file next to the archive at dst.
+// The archiveDigest is the SHA-256 hex digest of the archive bytes (without the
+// "sha256:" prefix). The SUMS file uses the standard sha256sum format:
+//
+//	<hexdigest>  <archive-basename>
+//
+// If dst already has a SHA256SUMS file at the same path with "SHA256SUMS" name,
+// it is overwritten. An error is returned if the digest is not a valid 64-hex
+// string.
+func WriteSHA256SUMS(dst string, archiveDigest string) error {
+	hex := strings.TrimPrefix(archiveDigest, "sha256:")
+	if len(hex) != sha256.Size*2 {
+		return fmt.Errorf("invalid archive digest %q: expected %x-length hex string", archiveDigest, sha256.Size)
+	}
+	if !validHex(hex) {
+		return fmt.Errorf("invalid archive digest %q: expected 64 hex characters, got %q", archiveDigest, hex)
+	}
+
+	dir := filepath.Dir(dst)
+	sumsPath := filepath.Join(dir, "SHA256SUMS")
+
+	archiveName := filepath.Base(dst)
+
+	f, err := os.Create(sumsPath)
+	if err != nil {
+		return fmt.Errorf("write SHA256SUMS %s: %w", sumsPath, err)
+	}
+	defer f.Close()
+
+	if _, err := fmt.Fprintf(f, "%s  %s\n", hex, archiveName); err != nil {
+		return fmt.Errorf("write SHA256SUMS %s: %w", sumsPath, err)
+	}
+
+	return f.Sync()
+}
+
+// validHex reports whether s is a string of 64 hexadecimal digits.
+func validHex(s string) bool {
+	if len(s) != sha256.Size*2 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }
