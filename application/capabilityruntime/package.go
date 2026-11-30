@@ -123,7 +123,7 @@ func Pack(opts PackOptions) (*PackResult, error) {
 	if err := artifact.WriteTarGz(archivePath, files); err != nil {
 		return nil, fmt.Errorf("write package archive: %w", err)
 	}
- digest, err := artifact.DigestFile(archivePath)
+	digest, err := artifact.DigestFile(archivePath)
 	if err != nil {
 		return nil, err
 	}
