@@ -37,7 +37,7 @@ func (c *claimCommitter) allow(executionID, capabilityID, attemptID core.ID) {
 	c.available[claimKey(executionID, capabilityID, attemptID)] = true
 }
 
-func (c *claimCommitter) SaveTransition(context.Context, *exec.Execution, []*exec.DispatchIntent) error {
+func (c *claimCommitter) SaveTransition(_ context.Context, _ *exec.Execution, _ []*exec.DispatchIntent, _ string, _ uint64) error {
 	return nil
 }
 
@@ -65,6 +65,10 @@ func (c *claimCommitter) CompleteDispatchIntent(_ context.Context, executionID, 
 	key := claimKey(executionID, capabilityID, attemptID)
 	delete(c.claimed, key)
 	delete(c.available, key)
+	return nil
+}
+
+func (c *claimCommitter) ClaimFencingByOwner(context.Context, string) error {
 	return nil
 }
 

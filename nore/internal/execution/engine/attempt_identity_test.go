@@ -24,7 +24,7 @@ type identityClaimCommitter struct {
 	completed []core.ID
 }
 
-func (c *identityClaimCommitter) SaveTransition(context.Context, *exec.Execution, []*exec.DispatchIntent) error {
+func (c *identityClaimCommitter) SaveTransition(_ context.Context, _ *exec.Execution, _ []*exec.DispatchIntent, _ string, _ uint64) error {
 	return nil
 }
 
@@ -43,6 +43,10 @@ func (c *identityClaimCommitter) CompleteDispatchIntent(_ context.Context, _, _,
 	c.mu.Lock()
 	c.completed = append(c.completed, attemptID)
 	c.mu.Unlock()
+	return nil
+}
+
+func (c *identityClaimCommitter) ClaimFencingByOwner(context.Context, string) error {
 	return nil
 }
 
