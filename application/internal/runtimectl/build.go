@@ -21,17 +21,48 @@ type BuildOptions struct {
 	// Zero means one at a time (the safe default: builds share the project).
 	MaxWorkers int
 
-	// Force rebuilds every capability runtime and re-stages it even when the store
-	// already holds a fresh copy.
+	// Force rebuilds every capability runtime even when its cached inputs are
+	// unchanged, then reinstalls it from the freshly built payload.
 	Force bool
 
 	// ProjectRoot is exported to build commands as NEURON_PROJECT_ROOT so a
-	// package can reference sibling source in its monorepo.
+	// package can reference sibling source in its monorepo. It also locates the
+	// project-local .neuron build cache; without it builds run uncached.
 	ProjectRoot string
 
 	// Status receives one line per capability runtime decision (cached / built /
 	// installed / error). Used by the CLI to render aggregate progress.
 	Status func(typ, version, message string)
+}
+
+// RuntimeBuildAction is the stable description of what BuildLocal did for one
+// capability runtime. Status messages are human-facing; these values are for
+// callers that need to assert cache behavior.
+type RuntimeBuildAction string
+
+const (
+	// RuntimeBuildActionBuilt means build.command ran to produce a missing payload.
+	RuntimeBuildActionBuilt RuntimeBuildAction = "built"
+	// RuntimeBuildActionRebuilt means build.command ran because inputs changed or
+	// --force was set.
+	RuntimeBuildActionRebuilt RuntimeBuildAction = "rebuilt"
+	// RuntimeBuildActionCached means an unchanged build and installed copy were reused.
+	RuntimeBuildActionCached RuntimeBuildAction = "cached"
+	// RuntimeBuildActionInstalled means a prebuilt payload was installed without a command.
+	RuntimeBuildActionInstalled RuntimeBuildAction = "installed"
+)
+
+// RuntimeBuildResult is one capability runtime's outcome in a BuildReport.
+type RuntimeBuildResult struct {
+	Type    string             `json:"type"`
+	Version string             `json:"version"`
+	Action  RuntimeBuildAction `json:"action"`
+}
+
+// BuildReport is the stable, ordered outcome of BuildLocal. Entries follow the
+// discovery order of the local roots, not completion order.
+type BuildReport struct {
+	Runtimes []RuntimeBuildResult `json:"runtimes"`
 }
 
 // localJob pairs a local search root with one discovered version directory.
@@ -41,40 +72,44 @@ type localJob struct {
 }
 
 // BuildLocal materializes every capability runtime under the catalog's local roots into
-// the store. CapabilityRuntimes whose payload is missing run their declared
-// build.command first (in the version directory), then the produced payload
-// is staged and installed. CapabilityRuntimes already installed are skipped with a
-// "using cached version" note unless Force is set.
+// the store. A capability runtime whose build inputs changed (or whose payload is
+// missing) runs build.command in its version directory and is reinstalled from the
+// produced payload. Unchanged inputs reuse both the built artifact and the installed
+// copy through the project-local .neuron cache. Force disables that reuse.
 //
 // A local capability runtime with neither an existing payload nor a build.command is a
 // hard error naming the capability runtime; builds never silently skip a broken
-// definition.
-func (c *Catalog) BuildLocal(ctx context.Context, opts BuildOptions) error {
+// definition. Callers without a ProjectRoot run uncached with the original
+// "build only when the payload is missing" behavior.
+func (c *Catalog) BuildLocal(ctx context.Context, opts BuildOptions) (*BuildReport, error) {
 	if opts.MaxWorkers < 1 {
 		opts.MaxWorkers = 1
 	}
 
 	jobs, err := collectLocalJobs(c.Roots())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(jobs) == 0 {
-		return nil
+		return &BuildReport{}, nil
 	}
 
+	report := &BuildReport{Runtimes: make([]RuntimeBuildResult, len(jobs))}
 	sem := make(chan struct{}, opts.MaxWorkers)
 	var wg sync.WaitGroup
 	mu := sync.Mutex{}
 	var firstErr error
 
-	for _, job := range jobs {
+	for i, job := range jobs {
 		wg.Add(1)
-		go func(job localJob) {
+		go func(index int, job localJob) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			if err := c.ensureLocalCapabilityRuntime(ctx, job, opts); err != nil {
+			result, err := c.ensureLocalCapabilityRuntime(ctx, job, opts)
+			report.Runtimes[index] = result
+			if err != nil {
 				mu.Lock()
 				if firstErr == nil {
 					firstErr = err
@@ -82,26 +117,45 @@ func (c *Catalog) BuildLocal(ctx context.Context, opts BuildOptions) error {
 				mu.Unlock()
 				notifyStatus(opts.Status, job.spec.Type, job.spec.Version, "failed: "+err.Error())
 			}
-		}(job)
+		}(i, job)
 	}
 
 	wg.Wait()
-	return firstErr
+	return report, firstErr
 }
 
 // ensureLocalCapabilityRuntime makes sure job's version dir is buildable and installed.
-func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob, opts BuildOptions) error {
+func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob, opts BuildOptions) (RuntimeBuildResult, error) {
 	spec := job.spec
+	result := RuntimeBuildResult{Type: spec.Type, Version: spec.Version}
+
+	cacheEnabled := opts.ProjectRoot != ""
+	var fingerprint string
+	cached := false
+	if cacheEnabled {
+		var err error
+		fingerprint, err = computeBuildFingerprint(spec, opts.ProjectRoot)
+		if err != nil {
+			return result, err
+		}
+		path, err := buildCachePath(opts.ProjectRoot, spec.Type, spec.Version)
+		if err != nil {
+			return result, err
+		}
+		cached = readBuildCache(path, fingerprint)
+	}
 
 	// The local payload must exist even when the store already holds this
 	// version: a later resolve reads the local package and materializes its
-	// artifact, so a cached skip without a payload fails registration. Build
-	// first, then decide whether the installed artifact can be reused.
-	if !payloadExists(spec.Artifact) && spec.BuildCommand != "" {
+	// artifact, so a cached skip without a payload fails registration.
+	payloadPresent := payloadExists(spec.Artifact)
+	needsBuild := !payloadPresent || opts.Force || (cacheEnabled && !cached)
+	built := false
+	if needsBuild && spec.BuildCommand != "" {
 		notifyStatus(opts.Status, spec.Type, spec.Version, "building")
 
 		if err := runCapabilityRuntimeBuild(ctx, spec, opts.ProjectRoot); err != nil {
-			return fmt.Errorf("build capability runtime %s@%s: %w", spec.Type, spec.Version, err)
+			return result, fmt.Errorf("build capability runtime %s@%s: %w", spec.Type, spec.Version, err)
 		}
 
 		// Re-discover: the build should have produced the payload. It may
@@ -109,47 +163,82 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 		// canonical archive when artifact.path pointed at a directory).
 		red, err := local.DiscoverVersion(job.root, spec.Type, spec.Version)
 		if err != nil {
-			return fmt.Errorf("capability runtime %s@%s: after build.command the payload is unresolvable: %w", spec.Type, spec.Version, err)
+			return result, fmt.Errorf("capability runtime %s@%s: after build.command the payload is unresolvable: %w", spec.Type, spec.Version, err)
 		}
 		spec = red
-
-		if !payloadExists(spec.Artifact) {
-			hint := fmt.Sprintf("artifact %q was not produced", spec.Artifact)
-			if spec.Manifest != nil && spec.Manifest.Artifact != nil && spec.Manifest.Artifact.Path != "" {
-				hint = fmt.Sprintf("artifact.path %q was not produced by the build command", spec.Manifest.Artifact.Path)
-			}
-			return fmt.Errorf("build capability runtime %s@%s: command ran but %s", spec.Type, spec.Version, hint)
-		}
+		built = true
 	}
 
-	if !opts.Force && payloadExists(spec.Artifact) {
+	if !payloadExists(spec.Artifact) {
+		hint := fmt.Sprintf("artifact %q was not produced", spec.Artifact)
+		if spec.Manifest != nil && spec.Manifest.Artifact != nil && spec.Manifest.Artifact.Path != "" {
+			hint = fmt.Sprintf("artifact.path %q was not produced by the build command", spec.Manifest.Artifact.Path)
+		}
+		return result, fmt.Errorf("build capability runtime %s@%s: command ran but %s", spec.Type, spec.Version, hint)
+	}
+
+	// Only an unchanged cached build may reuse the installed copy. A rebuilt or
+	// forced artifact must replace it, otherwise the stale store entry wins.
+	if !opts.Force && !built && (cached || !cacheEnabled) {
 		if installed, err := c.Store.Get(ctx, spec.Type, spec.Version); err == nil && installed != nil {
 			notifyStatus(opts.Status, spec.Type, spec.Version, "using cached version")
-			return nil
+			result.Action = RuntimeBuildActionCached
+			return result, nil
 		}
 	}
 
-	if !payloadExists(spec.Artifact) && spec.BuildCommand == "" {
-		return fmt.Errorf("capability runtime %s@%s has no artifact to install and no build.command", spec.Type, spec.Version)
-	}
-
-	if opts.Force {
+	// A cache miss is explicit authorization to replace the installed copy:
+	// the fingerprint says local inputs changed. The installer still verifies
+	// the new package and computes its digest; removing the old immutable entry
+	// here is what allows a changed prebuilt artifact to be installed instead
+	// of failing with an integrity conflict.
+	replaceInstalled := opts.Force || built || (cacheEnabled && !cached)
+	if replaceInstalled {
 		if err := c.Store.Remove(ctx, spec.Type, spec.Version); err != nil && !isStoreNotFound(err) {
-			return fmt.Errorf("force-reinstall capability runtime %s@%s: %w", spec.Type, spec.Version, err)
+			verb := "reinstall"
+			if opts.Force {
+				verb = "force-reinstall"
+			}
+			return result, fmt.Errorf("%s capability runtime %s@%s: %w", verb, spec.Type, spec.Version, err)
 		}
 	}
 
 	pkg := local.PackageFromSpec(spec)
-	result, err := c.Installer.Install(ctx, pkg)
+	installResult, err := c.Installer.Install(ctx, pkg)
 	if err != nil {
-		return fmt.Errorf("install capability runtime %s@%s: %w", spec.Type, spec.Version, err)
+		return result, fmt.Errorf("install capability runtime %s@%s: %w", spec.Type, spec.Version, err)
 	}
-	if result.AlreadyPresent {
+	if installResult.AlreadyPresent {
 		notifyStatus(opts.Status, spec.Type, spec.Version, "using cached version")
-		return nil
+		result.Action = RuntimeBuildActionCached
+	} else {
+		notifyStatus(opts.Status, spec.Type, spec.Version, "installed")
+		switch {
+		case built && payloadPresent:
+			result.Action = RuntimeBuildActionRebuilt
+		case built:
+			result.Action = RuntimeBuildActionBuilt
+		default:
+			result.Action = RuntimeBuildActionInstalled
+		}
 	}
-	notifyStatus(opts.Status, spec.Type, spec.Version, "installed")
-	return nil
+
+	if cacheEnabled {
+		// Fingerprint after the build so files generated by build.command are
+		// included in the record that the next run compares against.
+		finalFingerprint, err := computeBuildFingerprint(spec, opts.ProjectRoot)
+		if err != nil {
+			return result, err
+		}
+		path, err := buildCachePath(opts.ProjectRoot, spec.Type, spec.Version)
+		if err != nil {
+			return result, err
+		}
+		if err := writeBuildCache(path, finalFingerprint); err != nil {
+			return result, fmt.Errorf("record capability runtime %s@%s build cache: %w", spec.Type, spec.Version, err)
+		}
+	}
+	return result, nil
 }
 
 // collectLocalJobs walks every local root for version directories and derives
@@ -215,17 +304,12 @@ func payloadExists(path string) bool {
 }
 
 // runCapabilityRuntimeBuild executes the manifest build.command in the version
-// directory, exporting NEURON_PROJECT_ROOT and NEURON_EXECUTOR_DIR. The
-// command is run through the platform shell and inherits the parent
-// environment.
+// directory through the platform shell. It receives only the allowlisted
+// environment from buildEnvironment and remains bound to ctx for cancellation.
 func runCapabilityRuntimeBuild(ctx context.Context, spec *local.VersionSpec, projectRoot string) error {
 	full := spec.BuildCommand
 	dir := spec.Root
-
-	env := append(os.Environ(),
-		"NEURON_PROJECT_ROOT="+projectRoot,
-		"NEURON_EXECUTOR_DIR="+dir,
-	)
+	env := buildEnvironment(projectRoot, dir)
 
 	var shell, flag string
 	if runtime.GOOS == "windows" {

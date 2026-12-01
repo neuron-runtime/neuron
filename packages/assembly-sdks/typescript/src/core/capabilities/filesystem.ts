@@ -48,7 +48,7 @@ export type FilesystemResultType = {
  *
  * @param name the capability's logical identity in the assembly.
  */
-export function filesystem(name: string): CapabilityDefinition<FilesystemParamsType, FilesystemResultType> {
+export function filesystem(name: string): CapabilityDefinition<FilesystemParamsType, FilesystemResultType, "typed", "typed"> {
     return Capability(name)
         .runtime({ name: "neuron:core:filesystem" })
         .paramsSchema<FilesystemParamsType>()

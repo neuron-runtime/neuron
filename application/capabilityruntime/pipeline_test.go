@@ -13,6 +13,7 @@ import (
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
 	"github.com/neuron-runtime/neuron/application/capabilityruntime/source/local"
 	execstore "github.com/neuron-runtime/neuron/application/capabilityruntime/store"
+	"github.com/neuron-runtime/neuron/application/internal/artifact"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
@@ -852,5 +853,205 @@ func TestPackageArchiveResolveInstallProcess(t *testing.T) {
 	want := "capabilityruntime.sh"
 	if installed.Runtime.Entrypoint != want {
 		t.Errorf("installed entrypoint = %q, want %q", installed.Runtime.Entrypoint, want)
+	}
+}
+
+// fixedDownloader serves one immutable payload byte stream for every artifact
+// URL, so identity tests can isolate the staged tree from network behavior.
+type fixedDownloader struct {
+	data []byte
+}
+
+func (d fixedDownloader) Download(_ context.Context, _ string, dst string) error {
+	return os.WriteFile(dst, d.data, 0o755)
+}
+
+// packageManifestBytes builds a valid runtime.json with optional authoring
+// hints. The installer must strip those hints before recording identity.
+func packageManifestBytes(t *testing.T, typ, version, entrypoint, runtimeType, description, buildCommand string) []byte {
+	t.Helper()
+
+	platform := capabilityrt.HostPlatform()
+	if runtimeType == capabilityrt.RuntimeKindWasm {
+		platform = capabilityrt.PlatformWasm
+	}
+	m := &capabilityrt.Manifest{
+		APIVersion: capabilityrt.APIVersion,
+		Kind:       capabilityrt.Kind,
+		Metadata: capabilityrt.ManifestMetadata{
+			Name:        typ,
+			Version:     version,
+			Description: description,
+		},
+		Runtime: capabilityrt.ManifestRuntime{
+			Type:       runtimeType,
+			Entrypoint: entrypoint,
+			Protocol:   capabilityrt.ProtocolJSONV1,
+		},
+		Capabilities: []string{"echo"},
+		Platforms: map[string]capabilityrt.Platform{
+			platform: {Artifact: entrypoint},
+		},
+	}
+	if buildCommand != "" {
+		m.Build = &capabilityrt.ManifestBuild{Command: buildCommand}
+		m.Artifact = &capabilityrt.ManifestArtifact{Path: entrypoint}
+	}
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// installStagedPackage installs a single-file package from an explicit
+// manifest and payload, returning the committed record.
+func installStagedPackage(t *testing.T, manifest, payload []byte, artifactName string) *capabilityruntime.Installed {
+	t.Helper()
+
+	storeRoot := filepath.Join(t.TempDir(), "store")
+	fsStore, err := execstore.NewFileassemblyStore(storeRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installer := &capabilityruntime.Installer{
+		Store:      fsStore,
+		Downloader: fixedDownloader{data: payload},
+	}
+	pkg := &capabilityruntime.Package{
+		Type:     "example:echo",
+		Version:  "1.0.0",
+		Artifact: capabilityruntime.Artifact{URL: "file:///payload/echo.bin", Name: artifactName},
+		Manifest: manifest,
+	}
+	res, err := installer.Install(context.Background(), pkg)
+	if err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	return res.Installed
+}
+
+// installedTreeDigest digests a copy of the committed tree with install.json
+// removed. The copy leaves the installed artifact untouched.
+func installedTreeDigest(t *testing.T, root string) string {
+	t.Helper()
+
+	copyRoot := t.TempDir()
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if rel == capabilityrt.InstallFile {
+			return nil
+		}
+		target := filepath.Join(copyRoot, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		t.Fatalf("copy installed tree: %v", err)
+	}
+	digest, err := artifact.DigestTree(copyRoot)
+	if err != nil {
+		t.Fatalf("DigestTree: %v", err)
+	}
+	return digest
+}
+
+// TestInstallIdentityUsesSanitizedManifest pins the identity contract: the
+// installed-tree digest covers the sanitized runtime.json, ignores authoring
+// hints stripped from it, and never covers the generated install.json.
+func TestInstallIdentityUsesSanitizedManifest(t *testing.T) {
+	const typ = "example:echo"
+	const version = "1.0.0"
+
+	first := installStagedPackage(t,
+		packageManifestBytes(t, typ, version, "echo.wasm", capabilityrt.RuntimeKindWasm, "first", "build-one"),
+		wasmMagicHeader, "echo.wasm")
+	// A different authoring hint must not change the installed tree.
+	same := installStagedPackage(t,
+		packageManifestBytes(t, typ, version, "echo.wasm", capabilityrt.RuntimeKindWasm, "first", "build-two"),
+		wasmMagicHeader, "echo.wasm")
+	// A change that survives sanitization must change identity.
+	changed := installStagedPackage(t,
+		packageManifestBytes(t, typ, version, "echo.wasm", capabilityrt.RuntimeKindWasm, "second", "build-one"),
+		wasmMagicHeader, "echo.wasm")
+
+	if first.Digest != same.Digest {
+		t.Errorf("authoring-only build hint changed identity: %q vs %q", first.Digest, same.Digest)
+	}
+	if changed.Digest == first.Digest {
+		t.Errorf("sanitized manifest change did not change identity: %q", changed.Digest)
+	}
+
+	for _, installed := range []*capabilityruntime.Installed{first, same, changed} {
+		if got := installedTreeDigest(t, installed.RootDir); got != installed.Digest {
+			t.Errorf("recorded digest %q does not reproduce committed tree %q", installed.Digest, got)
+		}
+		m, err := installed.Manifest()
+		if err != nil {
+			t.Fatalf("read installed manifest: %v", err)
+		}
+		if m.Build != nil || m.Artifact != nil {
+			t.Errorf("installed manifest retained authoring hints: %+v", m)
+		}
+	}
+
+	recordPath := filepath.Join(first.RootDir, capabilityrt.InstallFile)
+	rawBefore, err := artifact.DigestTree(first.RootDir)
+	if err != nil {
+		t.Fatalf("DigestTree with install.json: %v", err)
+	}
+	if err := os.WriteFile(recordPath, []byte(`{"type":"tampered"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rawAfter, err := artifact.DigestTree(first.RootDir)
+	if err != nil {
+		t.Fatalf("DigestTree after install.json change: %v", err)
+	}
+	if rawBefore == rawAfter {
+		t.Error("raw tree digest ignored an install.json change")
+	}
+	if got := installedTreeDigest(t, first.RootDir); got != first.Digest {
+		t.Errorf("install.json change altered identity: %q, want %q", got, first.Digest)
+	}
+}
+
+// TestInstallRejectsArtifactNameEscapingStage proves the installer never
+// derives a filesystem path outside the staging root from an artifact name.
+func TestInstallRejectsArtifactNameEscapingStage(t *testing.T) {
+	ctx := context.Background()
+	storeRoot := filepath.Join(t.TempDir(), "store")
+	fsStore, err := execstore.NewFileassemblyStore(storeRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installer := &capabilityruntime.Installer{
+		Store:      fsStore,
+		Downloader: fixedDownloader{data: []byte("#!/bin/sh\necho '{\"output\":{}}'\n")},
+	}
+	manifest := packageManifestBytes(t, "example:escape", "1.0.0", "echo.sh", capabilityrt.RuntimeKindProcess, "", "")
+
+	_, err = installer.Install(ctx, &capabilityruntime.Package{
+		Type:     "example:escape",
+		Version:  "1.0.0",
+		Artifact: capabilityruntime.Artifact{URL: "file:///payload/echo.bin", Name: "../escaped"},
+		Manifest: manifest,
+	})
+	if err == nil {
+		t.Fatal("Install accepted an artifact name that escapes the staging root")
+	}
+	if _, statErr := os.Stat(filepath.Join(storeRoot, "escaped")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("escaped artifact was written outside the staging root: %v", statErr)
 	}
 }

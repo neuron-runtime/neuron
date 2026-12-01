@@ -3,10 +3,34 @@ package acceptance
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
+
+// TestMain replaces HOME with a disposable directory before any binary is
+// built. Go otherwise derives GOCACHE and GOMODCACHE from HOME, so each generated
+// capability runtime would re-download its module graph over the network and
+// make this suite depend on proxy latency. Resolve the toolchain's paths while
+// the caller's HOME is still in effect and export them for every child process.
+func init() {
+	out, err := exec.Command("go", "env", "GOCACHE", "GOMODCACHE").Output()
+	if err != nil {
+		panic("resolve Go cache paths for acceptance builds: " + err.Error())
+	}
+	paths := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(paths) != 2 || paths[0] == "" || paths[1] == "" {
+		panic("resolve Go cache paths for acceptance builds: unexpected output " + string(out))
+	}
+	for i, name := range []string{"GOCACHE", "GOMODCACHE"} {
+		if err := os.Setenv(name, paths[i]); err != nil {
+			panic("export " + name + " for acceptance builds: " + err.Error())
+		}
+	}
+}
 
 // overwriteFailingAssembly replaces the fixture's failing Assembly with content
 // that must be rejected during the build.
@@ -357,11 +381,62 @@ func generatedRuntimeProject(t *testing.T, runtimeType string) project {
 	if res := runNeuron(t, p.root, nil, "new", "capability-runtime", runtimeType); res.code != 0 {
 		t.Fatalf("new capability-runtime exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
+	assertGeneratedProtocol(t, p.root, runtimeType)
 	writeFile(t, filepath.Join(p.root, "capabilities", "generated-echo.yaml"), generatedCapabilityYAML(runtimeType))
 	writeFile(t, filepath.Join(p.root, "assemblies", p.assembly, "assembly.yaml"), generatedAssemblyYAML())
 	writeFile(t, filepath.Join(p.root, "assemblies", p.failing, "assembly.yaml"), generatedAssemblyYAML())
 	buildProject(t, p.root)
 	return p
+}
+
+// assertGeneratedProtocol checks the generated manifest at the acceptance
+// boundary so a regression from gRPC back to the legacy JSON protocol fails
+// the build/install/run proof.
+func assertGeneratedProtocol(t *testing.T, root, runtimeType string) {
+	t.Helper()
+	typePath, err := capabilityrt.TypePath(runtimeType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "neuron", "capabilityRuntimes", typePath, "1.0.0", "runtime.json")
+	var manifest capabilityrt.Manifest
+	if err := json.Unmarshal(readFile(t, path), &manifest); err != nil {
+		t.Fatalf("decode generated manifest: %v", err)
+	}
+	if manifest.Runtime.Protocol != capabilityrt.ProtocolV1 {
+		t.Errorf("generated protocol = %q, want %q", manifest.Runtime.Protocol, capabilityrt.ProtocolV1)
+	}
+}
+
+// Nested capability runtime names must produce a nested generated tree and run
+// through the same build/install/execute path as a two-segment name.
+func TestGeneratedNestedCapabilityRuntimeBuildsInstallsAndExecutes(t *testing.T) {
+	p := generatedRuntimeProject(t, "acctest:nested:echo")
+	startRuntime(t, p.root)
+
+	result := runNeuron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
+	if result.code != 0 {
+		t.Fatalf("run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
+	}
+	if got := decodeSingleJSON(t, result.stdout)["message"]; got != "Hello, World!" {
+		t.Errorf("message = %v, want the generated nested capability runtime output", got)
+	}
+}
+
+// Generation must refuse an unsafe name through the CLI boundary and leave no
+// trace of a generated catalog.
+func TestGeneratedCapabilityRuntimeRefusesUnsafeName(t *testing.T) {
+	p := writeProject(t)
+	res := runNeuron(t, p.root, nil, "new", "capability-runtime", "acctest:../escape")
+	if res.code == 0 {
+		t.Fatalf("unsafe name was accepted\nstdout: %s", res.stdout)
+	}
+	if !strings.Contains(res.stderr, "unsupported character") {
+		t.Errorf("stderr does not explain the unsafe name: %s", res.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(p.root, "neuron")); !os.IsNotExist(err) {
+		t.Errorf("generation created a catalog before rejecting the name: %v", err)
+	}
 }
 
 // A frozen build executes from the installed artifact set: removing the local

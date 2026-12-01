@@ -27,9 +27,15 @@ import (
 
 var cfgFile string
 
+// buildProjectBeforeRun is the same pipeline used by `neuron build`.
+// Keeping this seam makes the bare-command ordering testable without a runtime
+// registry or a live N.O.R.E. process.
+var buildProjectBeforeRun = build.ExecuteWith
+
 var RootCmd = &cobra.Command{
 	Use:     command.Neuron,
-	Short:   "Neuron CLI",
+	Short:   "Build the project and start its foreground runtime.",
+	Long:    "With no subcommand, Neuron builds and registers the project's Assemblies using the same pipeline as `neuron build`, then starts the foreground project runtime. Use `neuron build` to build and register without starting that runtime.",
 	Version: buildversion.String(),
 	RunE:    runProjectRuntime,
 }
@@ -83,6 +89,7 @@ func init() {
 		register.New(),
 		instance.New(),
 		capabilityruntime.New(),
+		capabilityruntime.NewDeprecatedAlias(),
 		capabilityruntime.NewAddCmd(),
 		capabilityruntime.NewRemoveCmd(),
 		newcmd.New(),
@@ -166,6 +173,20 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("no Neuron project found in current directory or ancestors; run `neuron init` first")
 	}
 
+	// Bare `neuron` is the development entry point: build and register the
+	// project's declared Assemblies before starting N.O.R.E. This uses exactly
+	// the same pipeline as `neuron build`, including manifest compilation,
+	// capability-runtime resolution, and immutable build-record persistence.
+	verbose, _ := cmd.Flags().GetBool("verbose")
+	force, _ := cmd.Flags().GetBool("force")
+	if err := buildProjectBeforeRun(cmd, build.Options{
+		Root:    cfg.ProjectDir,
+		Verbose: verbose,
+		Force:   force,
+	}); err != nil {
+		return fmt.Errorf("build project before starting runtime: %w", err)
+	}
+
 	// Build the nore command
 	noreBin, err := bootstrap.NoreBinaryPath(cfg)
 	if err != nil {
@@ -229,6 +250,24 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 	if cfg.Runtime.Execution.Retention.MaxArtifactsPerVersion > 0 {
 		noreArgs = append(noreArgs, "--retention-max-artifacts-per-version", fmt.Sprintf("%d", cfg.Runtime.Execution.Retention.MaxArtifactsPerVersion))
 	}
+
+	// Operational wait/timer policy is deployment-level: the project file
+	// rejects it, so the effective values come from global config, the
+	// environment, or compiled defaults. Forward what Load validated so the
+	// runtime enforces the same policy Neuron resolved.
+	if policy := cfg.Runtime.Execution.WaitDeadlinePolicy; policy != "" {
+		noreArgs = append(noreArgs, "--wait-deadline-policy", policy)
+	}
+	if lifetime := cfg.Runtime.Execution.MaxLifetime; lifetime != "" {
+		noreArgs = append(noreArgs, "--execution-max-lifetime", lifetime)
+	}
+	if interval := cfg.Runtime.Execution.TimerPoll.Interval; interval != "" {
+		noreArgs = append(noreArgs, "--timer-poll-interval", interval)
+	}
+	if batchSize := cfg.Runtime.Execution.TimerPoll.BatchSize; batchSize > 0 {
+		noreArgs = append(noreArgs, "--timer-poll-batch-size", fmt.Sprintf("%d", batchSize))
+	}
+
 	// The built-in capability policy travels with the runtime: it states what
 	// the built-in capability runtimes may reach, and the runtime enforces it.
 	policy, err := cfg.BuiltinPolicy()

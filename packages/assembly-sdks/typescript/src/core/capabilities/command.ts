@@ -58,7 +58,7 @@ export type CommandResultType = {
  *
  * @param name the capability's logical identity in the assembly.
  */
-export function command(name: string): CapabilityDefinition<CommandParamsType, CommandResultType> {
+export function command(name: string): CapabilityDefinition<CommandParamsType, CommandResultType, "typed", "typed"> {
     return Capability(name)
         .runtime({ name: "neuron:core:command" })
         .paramsSchema<CommandParamsType>()

@@ -205,21 +205,44 @@ type instanceAdapter struct {
 }
 
 // Execute runs one execution through the runtime-backed instance.
-func (a *instanceAdapter) Execute(ctx context.Context, execution contracts.ExecutionContext) (map[string]any, error) {
+//
+// A runtime's suspend response is an outcome, not a failure: it is mapped into
+// CapabilityOutcome.Suspend so the engine can enter its durable wait instead of
+// completing an empty result. Result and error behavior is unchanged.
+func (a *instanceAdapter) Execute(ctx context.Context, execution contracts.ExecutionContext) (contracts.CapabilityOutcome, error) {
 	// Store attempt_id and logical_operation_id in the context so the
-	// worker can populate them on the gRPC ExecuteRequest.
-	ctx = context.WithValue(ctx, "neuron:attempt_id", execution.AttemptID)
-	ctx = context.WithValue(ctx, "neuron:logical_operation_id", execution.LogicalOperationID)
+	// worker can populate them on the gRPC ExecuteRequest. The values must be
+	// plain strings: the worker reads them with a string type assertion, so
+	// storing a named core.ID directly would send empty identity fields.
+	ctx = context.WithValue(ctx, "neuron:attempt_id", string(execution.AttemptID))
+	ctx = context.WithValue(ctx, "neuron:logical_operation_id", string(execution.LogicalOperationID))
 
-	req := &capabilityrt.Request{Params: execution.Params}
+	var resume *capabilityrt.ResumeInput
+	if execution.Resume != nil {
+		// Payload is derived from Params, the single authority for resume input.
+		resume = &capabilityrt.ResumeInput{
+			Cause:      string(execution.Resume.Cause),
+			SignalName: execution.Resume.SignalName,
+			DeliveryID: execution.Resume.DeliveryID,
+			Payload:    execution.Params,
+		}
+	}
+	req := &capabilityrt.Request{Params: execution.Params, Resume: resume}
 	resp, err := a.instance.Execute(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("capability runtime %s: %w", a.typ, err)
+		return contracts.CapabilityOutcome{}, fmt.Errorf("capability runtime %s: %w", a.typ, err)
 	}
 	if resp.Error != "" {
-		return nil, fmt.Errorf("capability runtime %s: %s", a.typ, resp.Error)
+		return contracts.CapabilityOutcome{}, fmt.Errorf("capability runtime %s: %s", a.typ, resp.Error)
 	}
-	return resp.Result, nil
+	if resp.Suspend != nil {
+		suspend, err := process.MapSuspend(resp.Suspend)
+		if err != nil {
+			return contracts.CapabilityOutcome{}, fmt.Errorf("capability runtime %s: %w", a.typ, err)
+		}
+		return contracts.CapabilityOutcome{Suspend: suspend}, nil
+	}
+	return contracts.CapabilityOutcome{Result: resp.Result}, nil
 }
 
 // Close releases the runtime-backed instance.

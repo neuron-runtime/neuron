@@ -1,5 +1,6 @@
 export { Capability, CapabilityDefinition, CompositionNode, Composition, type CapabilityComposition } from "./capability.js";
 export { Assembly, AssemblyDefinition } from "./assembly.js";
+export type { AssemblyResultBindings } from "./assembly.js";
 export { connect } from "./connection.js";
 
 export {
@@ -40,8 +41,22 @@ export type {
   RuntimeDeclaration,
   RuntimeExecution,
   RuntimeRetry,
-  RuntimeResources,
+  SchemaMode,
 } from "./capability.js";
+
+export {
+  SdkError,
+  formatDiagnostic,
+  type SdkErrorCode,
+  type SdkDiagnostic,
+  type SdkErrorOptions,
+  type DiagnosticFormat,
+} from "./diagnostics.js";
+
+export type {
+  ComputedExpression,
+  DataExpression,
+} from "./expression.js";
 
 export type {
   AssemblyManifest,

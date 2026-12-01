@@ -197,6 +197,38 @@ describe("Capability schemas", () => {
     expect(manifest.params).toEqual([]);
     expect(manifest.results).toEqual([]);
   });
+
+  it("rejects a runtime schema after a type-only schema declaration", () => {
+    const typed = Capability("my-capability").paramsSchema<{ name: string }>();
+    expect(() => (typed as unknown as { paramsSchema: (schema: object) => unknown }).paramsSchema({
+      name: string(),
+    })).toThrow(/params schema is already declared/);
+  });
+});
+
+describe("CapabilityDefinition manifest snapshots", () => {
+  it("does not expose mutable internal port rules through toManifest", () => {
+    const capability = Capability("read")
+      .resultSchema({ content: string().min(3) });
+
+    const first = capability.toManifest();
+    first.results[0]!.rules!.minLength = 99;
+
+    expect(capability.toManifest().results[0]?.rules?.minLength).toBe(3);
+  });
+
+  it("detaches literal binding values from caller-owned objects", () => {
+    const payload = { nested: { value: 1 } };
+    const node = Capability("write")
+      .paramsSchema({ payload: record().required() })
+      .withParams({ payload });
+
+    payload.nested.value = 99;
+    expect(node.bindings.payload).toEqual({
+      kind: "literal",
+      value: { nested: { value: 1 } },
+    });
+  });
 });
 
 describe("Capability.withParams()", () => {
@@ -252,6 +284,15 @@ describe("Capability.withParams()", () => {
     const svc = Capability("a").resultSchema({ content: string(), sha: string() });
     expect(String(svc.result.content)).toBe("source.result.content");
     expect(String(svc.result.sha)).toBe("source.result.sha");
+  });
+
+  it("rejects a computed expression operator result as a binding value", () => {
+    const source = createSourceContext<{ active: boolean }>();
+    const target = Capability("b").paramsSchema({ active: boolean().required() });
+
+    expect(() =>
+      target.withParams({ active: source.result.active.equals(true) } as never)
+    ).toThrow(/expression operator result/);
   });
 });
 

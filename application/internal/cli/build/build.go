@@ -52,7 +52,8 @@ type Options struct {
 	// Verbose toggles project-build verbose output.
 	Verbose bool
 
-	// Force replaces a registered Assembly even when one exists.
+	// Force rebuilds local capability runtimes even when their cached inputs
+	// are unchanged and replaces registered Assemblies even when one exists.
 	Force bool
 
 	// Lang overrides the project authoring language. Empty resolves from the
@@ -80,7 +81,9 @@ func New() *cobra.Command {
 		Long: "Build every declared Assembly for the given authoring language, compile each " +
 			"manifest to a core.Assembly, build and install any local capability runtimes, " +
 			"resolve and freeze each Assembly's exact capability runtime set, and register the " +
-			"compiled Assemblies with the Neuron runtime. The outcome is persisted in .neuron/builds, which " +
+			"compiled Assemblies with the Neuron runtime. Unchanged local capability runtime " +
+			"inputs are reused from the project-local .neuron cache; --force rebuilds them and " +
+			"replaces registered Assemblies. The outcome is persisted in .neuron/builds, which " +
 			"`neuron run` uses to address a registered Assembly.",
 		RunE: Handler,
 	}
@@ -89,6 +92,7 @@ func New() *cobra.Command {
 	f.StringP("lang", "l", "", "project authoring language (yaml, yml, typescript, ts)")
 	f.StringP("root", "r", "", "project root (defaults to the current directory)")
 	f.StringP("assembly", "a", "", "build only the named Assembly (default: all declared Assemblies)")
+	f.Bool("force", false, "rebuild local capability runtimes and replace registered Assemblies even when inputs are unchanged")
 
 	return cmd
 }
@@ -228,7 +232,16 @@ func ExecuteWith(cmd *cobra.Command, opts Options) error {
 			return fmt.Errorf("persist assembly %q manifest: %w", decl.Name, err)
 		}
 
-		result, resolved, providers, err := register(ctx, c, cfg, m, opts.Force)
+		// A rebuild without local sources must resolve from the artifacts frozen
+		// by the current build record. An explicit --force rebuild asks for fresh
+		// resolution instead, so it never reuses those pins.
+		var priorFrozen []capabilityrt.ResolvedCapabilityRuntime
+		if !opts.Force && previous != nil {
+			if prior, ok := previous.FindAssembly(decl.Name); ok {
+				priorFrozen = prior.CapabilityRuntimes
+			}
+		}
+		result, resolved, providers, err := register(ctx, c, cfg, m, opts.Force, priorFrozen)
 		if err != nil {
 			return fmt.Errorf("register assembly %q: %w", decl.Name, err)
 		}
@@ -314,9 +327,9 @@ func projectFingerprint(root string, cfg config.Config, entries []string) (strin
 }
 
 // buildLocalCapabilityRuntimes materializes every local capability runtime under the project's
-// local roots into the immutable store. CapabilityRuntimes lacking a payload run their
-// declared build.command first; executers already installed are skipped with a
-// cache note. A local capability runtime with neither a payload nor a build command is a
+// local roots into the immutable store. Unchanged build inputs are reused from the
+// project-local .neuron cache; changed inputs and --force rerun build.command and
+// reinstall. A local capability runtime with neither a payload nor a build command is a
 // hard error.
 func buildLocalCapabilityRuntimes(ctx context.Context, cfg config.Config, root string, force bool, maxWorkers int, rep *progress.Reporter) error {
 	// BuildLocal renders through its Status callback (one line per capability runtime
@@ -331,7 +344,7 @@ func buildLocalCapabilityRuntimes(ctx context.Context, cfg config.Config, root s
 		return fmt.Errorf("build capability runtime catalog: %w", err)
 	}
 
-	if err := catalog.BuildLocal(ctx, runtimectl.BuildOptions{
+	if _, err := catalog.BuildLocal(ctx, runtimectl.BuildOptions{
 		MaxWorkers:  maxWorkers,
 		Force:       force,
 		ProjectRoot: root,
@@ -369,7 +382,7 @@ func saveBuildRecord(root, fingerprint string, assemblies []project.AssemblyBuil
 // through the shared client. It returns the registration response, the frozen
 // capability runtime set, and the frozen provider set used to serve
 // executions.
-func register(ctx context.Context, c *client.Client, cfg config.Config, m *manifest.Assembly, force bool) (*protocol.RegisterResponse, []capabilityrt.ResolvedCapabilityRuntime, []providertypes.ResolvedProvider, error) {
+func register(ctx context.Context, c *client.Client, cfg config.Config, m *manifest.Assembly, force bool, priorFrozen []capabilityrt.ResolvedCapabilityRuntime) (*protocol.RegisterResponse, []capabilityrt.ResolvedCapabilityRuntime, []providertypes.ResolvedProvider, error) {
 	// Compile the manifest into the runtime core.Assembly representation.
 	comp := compiler.New()
 	sys, err := comp.Compile(m)
@@ -389,7 +402,7 @@ func register(ctx context.Context, c *client.Client, cfg config.Config, m *manif
 	// Resolve the capability runtime requirements declared by capabilities and freeze the
 	// exact dependency set into the register payload, so N.O.R.E. can launch
 	// Instances without resolving or installing anything itself.
-	resolved, err := resolveFrozenCapabilityRuntimes(ctx, cfg, configs.CapabilityRuntimeRequirements, nil)
+	resolved, err := resolveFrozenCapabilityRuntimes(ctx, cfg, configs.CapabilityRuntimeRequirements, priorFrozen, nil)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -474,8 +487,10 @@ func buildExecutionConfigurations(cfg config.Config, m *manifest.Assembly) compi
 
 // resolveFrozenCapabilityRuntimes resolves each capability runtime requirement through the wired
 // catalog and freezes the results into the wire format persisted in a
-// Deployment.
-func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, requirements []manifest.CapabilityRuntimeRequirement, observer capabilityruntime.Observer) ([]capabilityrt.ResolvedCapabilityRuntime, error) {
+// Deployment. priorFrozen is the exact set recorded by the current build; it is
+// consulted only when a floating requirement can no longer reach the registry
+// that supplied the frozen artifact.
+func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, requirements []manifest.CapabilityRuntimeRequirement, priorFrozen []capabilityrt.ResolvedCapabilityRuntime, observer capabilityruntime.Observer) ([]capabilityrt.ResolvedCapabilityRuntime, error) {
 	if len(requirements) == 0 {
 		return nil, nil
 	}
@@ -487,6 +502,11 @@ func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, req
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build capability runtime catalog: %w", err)
+	}
+
+	priorVersions := make(map[string]capabilityrt.ResolvedCapabilityRuntime, len(priorFrozen))
+	for _, frozen := range priorFrozen {
+		priorVersions[frozen.Type] = frozen
 	}
 
 	capabilityRuntimeReqs := make([]capabilityruntime.Requirement, 0, len(requirements))
@@ -510,7 +530,11 @@ func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, req
 		if req.Registry != "" {
 			registries = []string{req.Registry}
 		}
-		capabilityRuntimeReqs = append(capabilityRuntimeReqs, catalog.Require(req.Name, req.Version, registries))
+		runtimeReq := catalog.Require(req.Name, req.Version, registries)
+		if pinned := pinnedFrozenVersion(runtimeReq, catalog, priorVersions); pinned != "" {
+			runtimeReq.Version = pinned
+		}
+		capabilityRuntimeReqs = append(capabilityRuntimeReqs, runtimeReq)
 	}
 
 	env, err := catalog.Resolve(ctx, capabilityRuntimeReqs)
@@ -518,9 +542,11 @@ func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, req
 		return nil, fmt.Errorf("resolve capability runtimes: %w", err)
 	}
 
-	requested := make(map[string]string, len(capabilityRuntimeReqs))
-	for _, req := range capabilityRuntimeReqs {
-		requested[req.Type] = req.Version
+	// Record what the author asked for, not the version pinned from the build
+	// record, so the frozen dependency keeps its original floating constraint.
+	requested := make(map[string]string, len(requirements))
+	for _, req := range requirements {
+		requested[req.Name] = req.Version
 	}
 
 	frozen := make([]capabilityrt.ResolvedCapabilityRuntime, 0, len(env.CapabilityRuntimes))
@@ -528,6 +554,34 @@ func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, req
 		frozen = append(frozen, *installed.Frozen(requested[installed.Type]))
 	}
 	return frozen, nil
+}
+
+// pinnedFrozenVersion returns the exact version from the current build record
+// when a floating requirement's supplying registry is no longer wired. A frozen
+// build can then resolve its already-installed artifact without local sources.
+// Available registries still decide the version, and a registry that never
+// supplied a frozen artifact still fails with the resolver's clear error.
+func pinnedFrozenVersion(req capabilityruntime.Requirement, catalog *runtimectl.Catalog, prior map[string]capabilityrt.ResolvedCapabilityRuntime) string {
+	if req.Version != "" || len(req.Registries) == 0 {
+		return ""
+	}
+	frozen, ok := prior[req.Type]
+	if !ok || frozen.ResolvedVersion == "" || frozen.Registry == "" {
+		return ""
+	}
+	supplierRequested := false
+	for _, name := range req.Registries {
+		if name == frozen.Registry {
+			supplierRequested = true
+		}
+		if _, wired := catalog.Registry.Get(name); wired {
+			return ""
+		}
+	}
+	if !supplierRequested {
+		return ""
+	}
+	return frozen.ResolvedVersion
 }
 
 // freezeProviders maps the frozen capability runtime set's runtime kinds to

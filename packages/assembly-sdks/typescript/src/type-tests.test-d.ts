@@ -1,4 +1,16 @@
-import { Capability, Assembly, connect, number, string, type Expression } from "./index.js";
+import {
+  Capability,
+  Assembly,
+  connect,
+  list,
+  number,
+  string,
+  type DataExpression,
+  type Expression,
+  type Expressionify,
+  type ListField,
+  type Schema,
+} from "./index.js";
 
 interface GitHubReadParams {
     owner: string;
@@ -106,6 +118,14 @@ Assembly()
         })
     );
 
+const booleanCapability = Capability("boolean-result").resultSchema<{ active: boolean }>();
+  booleanCapability.result.active.and(booleanCapability.result.active);
+  // @ts-expect-error boolean expressions cannot be ordered.
+  booleanCapability.result.active.greaterThan(true);
+  // @ts-expect-error string expressions do not support ordered comparison.
+  githubRead.result.content.greaterThan("abc");
+  githubRead.result.metadata.size.greaterThan(10);
+
 // ---------------------------------------------------------------------------
 // Fan-in: multiple sources binding to the same target capability field
 // ---------------------------------------------------------------------------
@@ -151,6 +171,56 @@ Assembly()
         summary: analyzeContent.result.summary,
         sha: githubRead.result.sha,
     });
+
+const noResultType = Assembly().resultSchema();
+
+// @ts-expect-error type-only Assembly result schemas must declare their TypeScript result type.
+noResultType.result({ summary: "ok", sha: "abc" });
+
+const typedAssemblyResult = Assembly().resultSchema<AssemblyResult>();
+typedAssemblyResult.result({ summary: "ok", sha: "abc" });
+
+// @ts-expect-error required assembly result fields cannot be omitted.
+typedAssemblyResult.result({ summary: "ok" });
+
+// @ts-expect-error assembly result fields must use the declared value types.
+typedAssemblyResult.result({ summary: 42, sha: "abc" });
+
+// @ts-expect-error undeclared assembly result fields are rejected.
+typedAssemblyResult.result({ summary: "ok", sha: "abc", extra: true });
+
+type UndefinedValueResult = { requiredValue: string | undefined; optionalValue?: string };
+const resultWithUndefined = Assembly().resultSchema<UndefinedValueResult>();
+resultWithUndefined.result({ requiredValue: "present" });
+
+// @ts-expect-error a required property remains required even if its value includes undefined.
+resultWithUndefined.result({ optionalValue: "optional" });
+
+// @ts-expect-error undefined is not a valid mapped result value.
+resultWithUndefined.result({ requiredValue: undefined });
+
+const paramsWithUndefined = Capability("params-with-undefined").paramsSchema<{
+    requiredValue: string | undefined;
+}>();
+
+// @ts-expect-error a required capability parameter cannot be omitted.
+paramsWithUndefined.withParams({});
+paramsWithUndefined.withParams({ requiredValue: "present" });
+
+// @ts-expect-error undefined is not a valid capability parameter binding.
+paramsWithUndefined.withParams({ requiredValue: undefined });
+
+const runtimeAssemblyResult = Assembly().resultSchema({
+    name: string().required(),
+    count: number().required(),
+});
+runtimeAssemblyResult.result({ name: "sample", count: 1 });
+
+// @ts-expect-error runtime schema field values are type checked.
+runtimeAssemblyResult.result({ name: "sample", count: "one" });
+
+// @ts-expect-error an Assembly must declare resultSchema before result.
+Assembly().result({ summary: "ok" });
 
 // The type-only resultSchema form and the schema form both accept `.result()`.
 Assembly().resultSchema({ summary: string(), sha: string() });
@@ -229,8 +299,69 @@ httpCall.result.status_code satisfies Expression<number>;
 httpCall.result.content_type satisfies Expression<string>;
 commandRun.result.exit_code satisfies Expression<number>;
 commandRun.result.timed_out satisfies Expression<boolean>;
-filesystemRead.result.exists satisfies Expression<boolean | undefined>;
+const maybeExists = filesystemRead.result.exists;
+maybeExists satisfies Expression<boolean | undefined> | undefined;
 
 // The body of a response can be narrowed by the author.
 const typedCall = http<{ id: string }>("typed-call");
 typedCall.result.body satisfies { readonly id: Expression<string> } | Expression<string>;
+
+// ---------------------------------------------------------------------------
+// T-018 hardening: mapping values, schema modes, optionality, and exports
+// ---------------------------------------------------------------------------
+
+const booleanSource = Capability("boolean-source").resultSchema<{ active: boolean }>();
+const booleanTarget = Capability("boolean-target").paramsSchema<{ active: boolean }>();
+
+booleanTarget.withParams({ active: booleanSource.result.active });
+
+// @ts-expect-error computed predicates are conditions, not mapping values.
+booleanTarget.withParams({ active: booleanSource.result.active.equals(true) });
+
+const computedAssemblyResult = Assembly().resultSchema<{ active: boolean }>();
+computedAssemblyResult.result({ active: booleanSource.result.active });
+
+// @ts-expect-error computed predicates are conditions, not result mappings.
+computedAssemblyResult.result({ active: booleanSource.result.active.equals(true) });
+
+// @ts-expect-error a typed capability params schema cannot be declared twice.
+Capability("twice-typed-params").paramsSchema<{ a: string }>().paramsSchema<{ b: string }>();
+
+// @ts-expect-error a runtime schema cannot overwrite a typed capability params schema.
+Capability("twice-mixed-params").paramsSchema<{ a: string }>().paramsSchema({ a: string() });
+
+// @ts-expect-error a typed capability result schema cannot be declared twice.
+Capability("twice-typed-result").resultSchema<{ a: string }>().resultSchema<{ b: string }>();
+
+// @ts-expect-error an Assembly params schema cannot be declared twice.
+Assembly().paramsSchema<{ a: string }>().paramsSchema<{ b: string }>();
+
+interface OptionalShape {
+  required: string;
+  optional?: number;
+}
+
+declare const requiredExpression: DataExpression<string>;
+const optionalExpression: Expressionify<OptionalShape> = { required: requiredExpression };
+void optionalExpression;
+
+// @ts-expect-error Expressionify preserves optionality; required fields remain required.
+const missingRequiredExpression: Expressionify<OptionalShape> = {};
+
+const optionalSchema: Schema<OptionalShape> = { required: string().required() };
+void optionalSchema;
+
+// @ts-expect-error Schema preserves optionality; required fields remain required.
+const missingRequiredSchema: Schema<OptionalShape> = {};
+
+list().of(string()) satisfies ListField<string, false>;
+list().required().of(string()) satisfies ListField<string, true>;
+
+// @ts-expect-error .of() preserves TRequired; a required field is not optional.
+const widenedList: ListField<string, false> = list().required().of(string());
+void widenedList;
+
+import * as sdk from "./index.js";
+
+// @ts-expect-error RuntimeResources is not exported from the TypeScript SDK.
+sdk.RuntimeResources;

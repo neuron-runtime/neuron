@@ -5,15 +5,17 @@ import type {
   ValueRefManifest,
   PortManifest,
 } from "./manifest.js";
-import { createExecutionContext, toValueRef, type Expressionify } from "./expression.js";
+import { SdkError } from "./diagnostics.js";
+import { cloneValueRef, createExecutionContext, toValueRef, type Expressionify } from "./expression.js";
 import {
   Composition,
   CompositionNode,
   CapabilityDefinition,
   type CapabilityComposition,
   type ParamValue,
+  type SchemaMode,
 } from "./capability.js";
-import { schemaToManifest, type InferSchema, type SchemaObject } from "./schema.js";
+import { cloneRuleManifest, schemaToManifest, type InferSchema, type SchemaObject } from "./schema.js";
 
 // A value that produces one or more flat capability invocations. Edges between
 // them are derived at compilation time from the data each node references;
@@ -25,24 +27,94 @@ export type Runnable<TParams extends object = object> =
   | CapabilityComposition
   | Runnable<TParams>[];
 
-export class AssemblyDefinition<TParams extends object = object> {
+type RequiredResultKeys<T extends object> = {
+  [K in keyof T]-?: {} extends Pick<T, K> ? never : K;
+}[keyof T];
+
+type OptionalResultKeys<T extends object> = Exclude<keyof T, RequiredResultKeys<T>>;
+
+/**
+ * Result mappings follow the declared result object: required fields must be
+ * mapped, optional fields may be omitted, and every value must match its field.
+ */
+export type AssemblyResultBindings<T extends object> =
+  keyof T extends never ? never : {
+    [K in RequiredResultKeys<T>]: ParamValue<Exclude<T[K], undefined>>;
+  } & {
+    [K in OptionalResultKeys<T>]?: ParamValue<Exclude<T[K], undefined>>;
+  };
+
+type MissingResultSchema = {
+  readonly __resultSchemaRequired:
+    "Call .resultSchema<ResultType>() or .resultSchema({...}) before .result({...}).";
+};
+
+type ResultArgument<T extends object> =
+  [T] extends [never] ? MissingResultSchema : AssemblyResultBindings<T>;
+
+interface AssemblyState {
+  nodes: CapabilityComposition[];
+  paramPorts: PortManifest[];
+  paramSchemaMode: SchemaMode;
+  resultPorts: PortManifest[];
+  resultFields: AssemblyResultFieldManifest[];
+  resultSchemaMode: SchemaMode;
+}
+
+export class AssemblyDefinition<
+  TParams extends object = object,
+  TResult extends object = never,
+  TParamMode extends SchemaMode = "none",
+  TResultMode extends SchemaMode = "none"
+> {
   private _nodes: CapabilityComposition[] = [];
   private _paramPorts: PortManifest[] = [];
+  private _paramSchemaMode: SchemaMode = "none";
   private _resultPorts: PortManifest[] = [];
   private _resultFields: AssemblyResultFieldManifest[] = [];
+  private _resultSchemaMode: SchemaMode = "none";
+  // Compile-time-only brands keeping declaration modes in the public type.
+  private readonly __paramSchemaMode!: TParamMode;
+  private readonly __resultSchemaMode!: TResultMode;
 
-  paramsSchema<T extends object>(): AssemblyDefinition<T>;
-  paramsSchema<S extends SchemaObject>(schema: S): AssemblyDefinition<InferSchema<S>>;
-  paramsSchema(schema?: SchemaObject): AssemblyDefinition<object> {
-    const next = new AssemblyDefinition<object>();
-    next._nodes = [...this._nodes];
-    if (schema) {
-      next._paramPorts = schemaToManifest(schema).ports;
-    } else {
-      next._paramPorts = [...this._paramPorts];
+  paramsSchema<T extends object>(
+    this: AssemblyDefinition<object, TResult, "none", TResultMode>
+  ): AssemblyDefinition<T, TResult, "typed", TResultMode>;
+  paramsSchema<S extends SchemaObject>(
+    this: AssemblyDefinition<object, TResult, "none", TResultMode>,
+    schema: S
+  ): AssemblyDefinition<InferSchema<S>, TResult, "runtime", TResultMode>;
+  paramsSchema(this: any, schema?: SchemaObject): any {
+    if (this._paramSchemaMode !== "none") {
+      throw new SdkError({
+        code: "SCHEMA_DECLARATION_CONFLICT",
+        message: "Assembly params schema is already declared. Declare it once before .run(...).",
+      });
     }
-    next._resultPorts = [...this._resultPorts];
-    next._resultFields = [...this._resultFields];
+    const next = this.clone();
+    next._paramPorts = schema ? schemaToManifest(schema).ports : [...this._paramPorts];
+    next._paramSchemaMode = schema ? "runtime" : "typed";
+    return next;
+  }
+
+  private clone<
+    TNextParams extends object = TParams,
+    TNextResult extends object = TResult,
+    TNextParamMode extends SchemaMode = TParamMode,
+    TNextResultMode extends SchemaMode = TResultMode
+  >(patch: Partial<AssemblyState> = {}): AssemblyDefinition<
+    TNextParams,
+    TNextResult,
+    TNextParamMode,
+    TNextResultMode
+  > {
+    const next = new AssemblyDefinition<TNextParams, TNextResult, TNextParamMode, TNextResultMode>();
+    next._nodes = patch.nodes ?? [...this._nodes];
+    next._paramPorts = patch.paramPorts ?? [...this._paramPorts];
+    next._paramSchemaMode = patch.paramSchemaMode ?? this._paramSchemaMode;
+    next._resultPorts = patch.resultPorts ?? [...this._resultPorts];
+    next._resultFields = patch.resultFields ?? [...this._resultFields];
+    next._resultSchemaMode = patch.resultSchemaMode ?? this._resultSchemaMode;
     return next;
   }
 
@@ -52,14 +124,23 @@ export class AssemblyDefinition<TParams extends object = object> {
    * the typed result ports that every `.result({...})` field must be declared
    * against.
    */
-  resultSchema<T extends object = object>(): AssemblyDefinition<TParams>;
-  resultSchema<S extends SchemaObject>(schema: S): AssemblyDefinition<TParams>;
-  resultSchema(schema?: SchemaObject): AssemblyDefinition<TParams> {
-    const next = new AssemblyDefinition<TParams>();
-    next._nodes = [...this._nodes];
-    next._paramPorts = [...this._paramPorts];
+  resultSchema<T extends object = never>(
+    this: AssemblyDefinition<TParams, never, TParamMode, "none">
+  ): AssemblyDefinition<TParams, T, TParamMode, "typed">;
+  resultSchema<S extends SchemaObject>(
+    this: AssemblyDefinition<TParams, never, TParamMode, "none">,
+    schema: S
+  ): AssemblyDefinition<TParams, InferSchema<S>, TParamMode, "runtime">;
+  resultSchema(this: any, schema?: SchemaObject): any {
+    if (this._resultSchemaMode !== "none") {
+      throw new SdkError({
+        code: "SCHEMA_DECLARATION_CONFLICT",
+        message: "Assembly result schema is already declared. Declare it once, then provide its mapping with .result({...}).",
+      });
+    }
+    const next = this.clone();
     next._resultPorts = schema ? schemaToManifest(schema).ports : [...this._resultPorts];
-    next._resultFields = [...this._resultFields];
+    next._resultSchemaMode = schema ? "runtime" : "typed";
     return next;
   }
 
@@ -70,31 +151,116 @@ export class AssemblyDefinition<TParams extends object = object> {
    * `.withParams()`: a capability `.result`/`.params` field, an assembly
    * `.params` field, or a literal.
    */
-  result(fields: Record<string, ParamValue<unknown>>): this {
-    for (const [name, value] of Object.entries(fields)) {
-      if (value === undefined) continue;
-      const source = toResultSource(name, value);
-      this._resultFields.push({ name, source });
+  result(fields: ResultArgument<TResult>): AssemblyDefinition<TParams, TResult, TParamMode, TResultMode> {
+    const invalidAssembly = (message: string, path?: string) =>
+      new SdkError({ code: "INVALID_ASSEMBLY", message, path });
+
+    if (this._resultSchemaMode === "none") {
+      throw invalidAssembly(
+        "Cannot declare Assembly result mappings before a result schema. " +
+        "Call .resultSchema<ResultType>() or .resultSchema({...}) first."
+      );
     }
-    return this;
+    if (this._resultFields.length > 0) {
+      throw invalidAssembly(
+        "Assembly result mappings are already defined. Combine all output fields into one .result({...}) call."
+      );
+    }
+    if (fields === null || typeof fields !== "object" || Array.isArray(fields)) {
+      throw invalidAssembly("Assembly .result(...) expects an object mapping result field names to references or literal values.");
+    }
+
+    const entries = Object.entries(fields as Record<string, unknown>);
+    if (entries.length === 0) {
+      throw invalidAssembly("Assembly .result(...) must map at least one result field.");
+    }
+
+    if (this._resultSchemaMode === "runtime") {
+      const schemaNames = new Set(this._resultPorts.map((port) => port.name));
+      const suppliedNames = new Set(entries.map(([name]) => name));
+      for (const [name] of entries) {
+        if (!schemaNames.has(name)) {
+          const declared = this._resultPorts.map((port) => port.name);
+          throw invalidAssembly(
+            `Assembly result field "${name}" is not declared by .resultSchema(...). ` +
+            `Declared fields: ${declared.length ? declared.join(", ") : "(none)"}.`,
+            `assembly.result.fields.${name}`
+          );
+        }
+      }
+      for (const port of this._resultPorts) {
+        if (port.required && !suppliedNames.has(port.name)) {
+          throw invalidAssembly(
+            `Assembly result schema marks "${port.name}" as required, but .result({...}) does not map it. ` +
+            `Add "${port.name}" to the result mapping or make the schema field optional.`,
+            `assembly.result.fields.${port.name}`
+          );
+        }
+      }
+    }
+
+    // Build all mappings off to the side. If one reference is invalid, leave
+    // the Assembly untouched so the author can correct and retry the call.
+    const typeOnlyPorts = this._resultSchemaMode === "typed"
+      ? entries.map(([name]) => ({ name, type: "any" as const, required: true }))
+      : undefined;
+    const mappedFields: AssemblyResultFieldManifest[] = [];
+
+    for (const [name, value] of entries) {
+      const fieldPath = `assembly.result.fields.${name}`;
+      if (value === undefined) {
+        throw invalidAssembly(
+          `Assembly result field "${name}" is undefined. Provide a capability reference or a literal value.`,
+          fieldPath
+        );
+      }
+      let source: ValueRefManifest;
+      try {
+        source = toResultSource(name, value);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new SdkError({
+          code: "INVALID_ASSEMBLY",
+          message: `Assembly result field "${name}" could not be mapped: ${detail}`,
+          path: fieldPath,
+          cause: error,
+        });
+      }
+      mappedFields.push({ name, source });
+    }
+
+    return this.clone({
+      resultPorts: typeOnlyPorts ?? this._resultPorts,
+      resultFields: mappedFields,
+    });
   }
 
   get params(): Expressionify<TParams> {
     return createExecutionContext<TParams>().params;
   }
 
-  withParams(define: (data: Expressionify<TParams>) => Runnable): this {
+  withParams(define: (data: Expressionify<TParams>) => Runnable): AssemblyDefinition<TParams, TResult, TParamMode, TResultMode> {
     return this.run(define(this.params));
   }
 
-  run(node: Runnable): this {
-    this._nodes.push(...toNodeList(node));
-    return this;
+  run(node: Runnable): AssemblyDefinition<TParams, TResult, TParamMode, TResultMode> {
+    return this.clone({ nodes: [...this._nodes, ...toNodeList(node)] });
   }
 
   toManifest(): AssemblyManifest {
     if (this._nodes.length === 0) {
-      throw new Error("Assembly has no definition");
+      throw new SdkError({
+        code: "INVALID_ASSEMBLY",
+        message: "Assembly has no capability definitions. Add at least one capability with .run(...) or .withParams(...).",
+        path: "assembly",
+      });
+    }
+    if (this._resultSchemaMode !== "none" && this._resultFields.length === 0) {
+      throw new SdkError({
+        code: "INVALID_ASSEMBLY",
+        message: "Assembly result schema was declared but no result mapping was provided. Add .result({...}) after .resultSchema(...).",
+        path: "assembly.result",
+      });
     }
 
     const capabilityDefs = new Map<string, CapabilityDefinition<object, object>>();
@@ -117,16 +283,16 @@ export class AssemblyDefinition<TParams extends object = object> {
     };
 
     if (this._paramPorts.length > 0) {
-      manifest.params = this._paramPorts.map((p) => ({ ...p }));
+      manifest.params = this._paramPorts.map(clonePortManifest);
     }
 
     if (this._resultFields.length > 0) {
       this.validateResultFields(capabilityDefs);
       manifest.result = {
-        schema: this._resultPorts.map((p) => ({ ...p })),
+        schema: this._resultPorts.map(clonePortManifest),
         fields: this._resultFields.map((f) => ({
           name: f.name,
-          source: cloneSource(f.source),
+          source: cloneValueRef(f.source, `assembly.result.fields.${f.name}`),
         })),
       };
     }
@@ -143,41 +309,60 @@ export class AssemblyDefinition<TParams extends object = object> {
    * contract and are matched exactly.
    */
   private validateResultFields(capabilityDefs: Map<string, CapabilityDefinition<object, object>>): void {
+    const invalidField = (path: string, message: string) =>
+      new SdkError({ code: "INVALID_ASSEMBLY", message, path });
     const schemaNames = new Set(this._resultPorts.map((p) => p.name));
     for (const field of this._resultFields) {
       const prefix = `assembly result field "${field.name}"`;
+      const path = `assembly.result.fields.${field.name}`;
       if (!schemaNames.has(field.name)) {
-        throw new Error(`${prefix}: the assembly result schema declares no field named "${field.name}"`);
+        throw invalidField(path, `${prefix}: the assembly result schema declares no field named "${field.name}"`);
       }
       const source = field.source;
       if (source.kind === "capabilityResult" || source.kind === "capabilityParams") {
         const capability = source.capability;
         if (!capability) {
-          throw new Error(`${prefix}: ${source.kind} reference has no capability identity`);
+          throw invalidField(path, `${prefix}: ${source.kind} reference has no capability identity`);
         }
         const def = capabilityDefs.get(capability);
         if (!def) {
-          throw new Error(`${prefix}: references unknown capability "${capability}"`);
+          throw invalidField(path, `${prefix}: references unknown capability "${capability}"`);
         }
         if (!source.path || source.path.length === 0) {
-          throw new Error(
+          throw invalidField(
+            path,
             `${prefix}: ${source.kind} reference to capability "${capability}" has an empty path; it must name one declared port`
           );
         }
         const ports = source.kind === "capabilityResult" ? def.toManifest().results : def.toManifest().params;
         const root = camelToSnake(source.path[0]!);
-        if (!ports.some((p) => camelToSnake(p.name) === root)) {
-          throw new Error(
+        // An empty port list means the capability uses a type-only/untyped
+        // contract (for example a built-in whose result shape is owned by N.O.R.E.).
+        // There is no runtime port metadata to validate against; TypeScript's
+        // declared result type remains the authoring-time check.
+        if (ports.length > 0 && !ports.some((p) => camelToSnake(p.name) === root)) {
+          throw invalidField(
+            path,
             `${prefix}: capability "${capability}" declares no ${
               source.kind === "capabilityResult" ? "result" : "param"
             } port matching "${source.path[0]}" (snake_case: "${root}")`
           );
         }
       } else if (source.kind !== "assemblyParams" && source.kind !== "literal") {
-        throw new Error(`${prefix}: source kind "${source.kind}" is not supported for assembly result fields`);
+        throw invalidField(path, `${prefix}: source kind "${source.kind}" is not supported for assembly result fields`);
       }
     }
   }
+}
+
+function clonePortManifest(port: PortManifest): PortManifest {
+  const clone: PortManifest = {
+    name: port.name,
+    type: port.type,
+    required: port.required,
+  };
+  if (port.rules) clone.rules = cloneRuleManifest(port.rules);
+  return clone;
 }
 
 // ---------------------------------------------------------------------------
@@ -219,7 +404,12 @@ function toNodeList(value: Runnable): CapabilityComposition[] {
   if (isCapabilityComposition(value)) {
     return [normalizeNode(value)];
   }
-  throw new Error("Invalid node provided to Assembly.run(...)");
+  throw new SdkError({
+    code: "INVALID_COMPOSITION",
+    message: "Invalid node provided to Assembly.run(...)",
+    path: "assembly.nodes",
+    hint: "Pass a capability, composition, connection, or composition node.",
+  });
 }
 
 function normalizeNode(node: CapabilityComposition): CapabilityComposition {
@@ -227,9 +417,11 @@ function normalizeNode(node: CapabilityComposition): CapabilityComposition {
     kind: "capability",
     capabilityRef: node.capabilityRef,
     capabilityDef: node.capabilityDef,
-    bindings: node.bindings ?? {},
-    incomingConditions: node.incomingConditions ?? [],
-    sources: node.sources ?? [],
+    bindings: Object.fromEntries(
+      Object.entries(node.bindings ?? {}).map(([name, source]) => [name, cloneValueRef(source, `binding "${name}"`)])
+    ),
+    incomingConditions: (node.incomingConditions ?? []).map((c) => ({ ...c })),
+    sources: [...(node.sources ?? [])],
     anchor: node.anchor,
   };
 }
@@ -275,10 +467,12 @@ function collectMissingRefs(
   }
   for (const ref of referenced) {
     if (!capabilityDefs.has(ref)) {
-      throw new Error(
-        `Capability "${ref}" is referenced in the assembly definition but not defined. ` +
-        `Ensure the capability was created with Capability("${ref}") and used via .withParams(), .connect(), .bind(), or .result().`
-      );
+      throw new SdkError({
+        code: "INVALID_ASSEMBLY",
+        message: `Capability "${ref}" is referenced in the assembly definition but not defined. ` +
+          `Ensure the capability was created with Capability("${ref}") and used via .withParams(), .connect(), .bind(), or .result().`,
+        path: "assembly.capabilities",
+      });
     }
   }
 }
@@ -340,7 +534,7 @@ function bindingMappings(
     // always included.
     const isCapRef = mapped.kind === "capabilityResult" || mapped.kind === "capabilityParams";
     if (isCapRef && mapped.capability !== fromRef) return null;
-    return { target: name, source: mapped };
+    return { target: name, source: cloneValueRef(mapped, `binding "${name}"`) };
   }).filter((m): m is NonNullable<typeof m> => m !== null);
   if (explicit.length > 0) return explicit;
 
@@ -377,9 +571,11 @@ function qualifySource(
   if (source.kind !== "capabilityResult" && source.kind !== "capabilityParams") return source;
   if (source.capability) return source;
   if (!fromRef) {
-    throw new Error(
-      `Capability "${toRef}" maps target "${target}" from "source.*" but no source capability is known for the binding`
-    );
+    throw new SdkError({
+      code: "INVALID_MAPPING",
+      message: `Capability "${toRef}" maps target "${target}" from "source.*" but no source capability is known for the binding`,
+      path: `binding "${target}"`,
+    });
   }
   return { ...source, capability: fromRef };
 }
@@ -401,24 +597,20 @@ interface CapabilityTarget {
  * source capability to qualify an unqualified `source.*` reference against.
  */
 function toResultSource(name: string, value: unknown): ValueRefManifest {
-  const source = toValueRef(value);
+  const path = `assembly.result.fields.${name}`;
+  const source = toValueRef(value, path);
   if (
     (source.kind === "capabilityResult" || source.kind === "capabilityParams") &&
     !source.capability
   ) {
-    throw new Error(
-      `assembly result field "${name}" references source.* but no capability is known; ` +
-      `reference a capability's .result or .params directly`
-    );
+    throw new SdkError({
+      code: "INVALID_MAPPING",
+      message: `assembly result field "${name}" references source.* but no capability is known; ` +
+        `reference a capability's .result or .params directly`,
+      path,
+    });
   }
-  return cloneSource(source);
-}
-
-function cloneSource(source: ValueRefManifest): ValueRefManifest {
-  return {
-    ...source,
-    path: source.path ? [...source.path] : undefined,
-  };
+  return cloneValueRef(source, path);
 }
 
 /**

@@ -1,34 +1,54 @@
 declare const expressionBrand: unique symbol;
+declare const computedExpressionBrand: unique symbol;
 
+import { SdkError } from "./diagnostics.js";
+import { cloneJsonValue, type JsonValue } from "./json.js";
 import type { ValueRefManifest } from "./manifest.js";
 
-export interface Expression<T = unknown> {
+type OrderingOperators<T> = T extends number ? {
+  greaterThan(value: T): ComputedExpression<boolean>;
+  greaterThanOrEqualTo(value: T): ComputedExpression<boolean>;
+  lessThan(value: T): ComputedExpression<boolean>;
+  lessThanOrEqualTo(value: T): ComputedExpression<boolean>;
+} : {};
+
+type BooleanOperators<T> = T extends boolean ? {
+  and(other: Expression<boolean>): ComputedExpression<boolean>;
+  or(other: Expression<boolean>): ComputedExpression<boolean>;
+} : {};
+
+/**
+ * A reference to data exposed by a capability or the assembly. Operators on a
+ * reference produce a computed predicate, which is deliberately not a valid
+ * mapping value.
+ */
+export type Expression<T = unknown> = {
   readonly [expressionBrand]: T;
-  equals(value: T): Expression<boolean>;
-  notEquals(value: T): Expression<boolean>;
-  greaterThan(value: T): Expression<boolean>;
-  greaterThanOrEqualTo(value: T): Expression<boolean>;
-  lessThan(value: T): Expression<boolean>;
-  lessThanOrEqualTo(value: T): Expression<boolean>;
-  and(other: Expression<boolean>): Expression<boolean>;
-  or(other: Expression<boolean>): Expression<boolean>;
+  equals(value: T): ComputedExpression<boolean>;
+  notEquals(value: T): ComputedExpression<boolean>;
   toString(): string;
   valueOf(): string;
-}
+} & OrderingOperators<T> & BooleanOperators<T>;
+
+/** The result of a comparison or boolean operator. Useful in conditions only. */
+export type ComputedExpression<T = boolean> = Expression<T> & { readonly [computedExpressionBrand]: true };
+
+/** A plain data reference: accepts references, rejects computed predicates. */
+export type DataExpression<T = unknown> = Expression<T> & { readonly [computedExpressionBrand]?: never };
 
 type Primitive = string | number | boolean | bigint | null | undefined;
 
 export type Expressionify<T> =
-  T extends Primitive
-    ? Expression<T>
+  [T] extends [Primitive]
+    ? DataExpression<T>
     : T extends readonly (infer U)[]
       ? ExpressionArray<U>
       : T extends object
-        ? { readonly [K in keyof T]-?: Expressionify<T[K]> }
-        : Expression<T>;
+        ? { readonly [K in keyof T]: Expressionify<T[K]> }
+        : DataExpression<T>;
 
 export type ExpressionArray<T> = {
-  readonly length: Expression<number>;
+  readonly length: DataExpression<number>;
   readonly [index: number]: Expressionify<T>;
 };
 
@@ -43,6 +63,7 @@ export interface ExecutionContext<TParams extends object> {
 interface ExpressionRecord {
   ref?: string;
   segments: string[];
+  computed?: boolean;
 }
 
 const expressionRecords = new WeakMap<object, ExpressionRecord>();
@@ -58,7 +79,12 @@ const expressionRecords = new WeakMap<object, ExpressionRecord>();
  * semantic segments the path is made of (for example ["source", "result"] as
  * the root) so that mappings can be emitted structurally.
  */
-export function createExpressionProxy<T>(path: string, ref?: string, segments: string[] = []): Expressionify<T> {
+export function createExpressionProxy<T>(
+  path: string,
+  ref?: string,
+  segments: string[] = [],
+  computed = false
+): Expressionify<T> {
   const handler: ProxyHandler<(...args: unknown[]) => string> = {
     get(_target, prop) {
       if (prop === Symbol.toPrimitive || prop === "toString" || prop === "valueOf") {
@@ -85,7 +111,7 @@ export function createExpressionProxy<T>(path: string, ref?: string, segments: s
   };
 
   const proxy = new Proxy(() => path, handler) as unknown as Expressionify<T>;
-  expressionRecords.set(proxy as unknown as object, { ref, segments });
+  expressionRecords.set(proxy as unknown as object, { ref, segments, computed });
   return proxy;
 }
 
@@ -110,30 +136,46 @@ export function expressionRef(value: unknown): string | undefined {
  * capability identity. When it is absent the caller must qualify the reference
  * with the binding's source capability before emitting the mapping.
  */
-export function toValueRef(value: unknown): ValueRefManifest {
+export function toValueRef(value: unknown, path = "mapping"): ValueRefManifest {
   if (typeof value === "function") {
     const record = expressionRecords.get(value as unknown as object);
-    if (!record || record.segments.length < 2) {
-      throw new Error(
-        `mapping value "${String(value)}" is an expression operator result; mapping values must be plain references or literals`
-      );
+    if (!record || record.segments.length < 2 || record.computed) {
+      throw new SdkError({
+        code: "INVALID_MAPPING",
+        message: `mapping value "${String(value)}" is an expression operator result; mapping values must be plain references or literals`,
+        path,
+        hint: "Use a condition for predicates and a capability field or literal for mapping values.",
+      });
     }
     const [root, scope] = record.segments;
-    const path = record.segments.slice(2);
+    const refPath = record.segments.slice(2);
     if (root === "source" && scope === "result") {
-      return { kind: "capabilityResult", capability: record.ref, path };
+      return { kind: "capabilityResult", capability: record.ref, path: refPath };
     }
     if (root === "source" && scope === "params") {
-      return { kind: "capabilityParams", capability: record.ref, path };
+      return { kind: "capabilityParams", capability: record.ref, path: refPath };
     }
     if (root === "execution" && scope === "params") {
-      return { kind: "assemblyParams", path };
+      return { kind: "assemblyParams", path: refPath };
     }
-    throw new Error(
-      `mapping value "${String(value)}" is not a supported reference; use a capability result/params field or an assembly param`
-    );
+    throw new SdkError({
+      code: "INVALID_MAPPING",
+      message: `mapping value "${String(value)}" is not a supported reference; use a capability result/params field or an assembly param`,
+      path,
+    });
   }
-  return { kind: "literal", value: cloneValue(value) };
+  return { kind: "literal", value: cloneJsonValue(value, `${path}.value`) };
+}
+
+/** Detaches a value reference and its literal payload from a composition. */
+export function cloneValueRef(source: ValueRefManifest, path = "mapping"): ValueRefManifest {
+  const cloned: ValueRefManifest = { kind: source.kind };
+  if (source.capability !== undefined) cloned.capability = source.capability;
+  if (source.path !== undefined) cloned.path = [...source.path];
+  if (source.value !== undefined) {
+    cloned.value = cloneJsonValue(source.value, `${path}.value`) as JsonValue;
+  }
+  return cloned;
 }
 
 export function createSourceContext<TResult extends object>(): SourceContext<TResult> {
@@ -152,25 +194,8 @@ export function createExecutionContext<TParams extends object>(): ExecutionConte
   };
 }
 
-function comparison(path: string, ref?: string): Expression<boolean> {
-  return createExpressionProxy<boolean>(path, ref) as Expression<boolean>;
-}
-
-function cloneValue(value: unknown): unknown {
-  if (typeof value === "function") {
-    throw new Error("expression references cannot be nested inside literal mapping values");
-  }
-  if (Array.isArray(value)) {
-    return value.map(cloneValue);
-  }
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      out[key] = cloneValue(entry);
-    }
-    return out;
-  }
-  return value;
+function comparison(path: string, ref?: string): ComputedExpression<boolean> {
+  return createExpressionProxy<boolean>(path, ref, [], true) as unknown as ComputedExpression<boolean>;
 }
 
 function serialize(value: unknown): string {

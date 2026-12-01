@@ -1,5 +1,7 @@
 # Neuron
 
+> **Run a project:** from a directory containing `neuron.config.*`, run `neuron`. The bare command builds and registers the project's declared Assemblies, then starts the foreground runtime. Use `neuron build` to build without starting the runtime.
+
 ![Neuron](https://raw.githubusercontent.com/neuron-runtime/.github/main/profile/brand.png)
 
 A runtime for building and operating complex software systems from composable, executable capabilities.
@@ -41,6 +43,8 @@ An assembly can be authored in any programming language that produces the Neuron
 
 At build time, Neuron compiles the manifest, resolves required external capability runtimes to exact versions, and freezes them. At run time, a project runtime executes the assembly according to the compiled plan and returns the assembly result. Because capabilities are reached through contracts, the physical location of a capability — in-process, a local worker, or a remote host — does not change the shape of the assembly.
 
+A capability may suspend instead of completing: it declares a signal or timer wait, and a later invocation of the same logical operation resumes it with a delivery payload. This protocol extension is additive and feature-gated. Durable instances run a bounded, instance-scoped poll loop that resumes elapsed timer waits, expires execution deadlines, and reconciles ready dispatch intents; non-durable instances remain event-driven. A resumed or retried invocation carries a fresh attempt ID while the logical operation ID stays stable, so capability runtimes must deduplicate on the logical operation ID and delivery ID, never on the attempt ID. Instance CLI commands prefer a discovered live project runtime when no explicit remote is set. End-to-end restart and idempotency tests are implemented and pass, and the final Phase 5 validation gate (T-032) passed after T-081 (`./scripts/script.sh` printed `All modules built and tested successfully.`). See [Waiting and signals](./docs/ARCHITECTURE.md#waiting-and-signals).
+
 ## Why Neuron
 
 The boundary Neuron introduces is between the definition of an assembly and the mechanisms that execute it.
@@ -54,10 +58,7 @@ Capabilities are reached through contracts, not through integration code that mi
 git clone https://github.com/neuron-runtime/neuron.git
 cd neuron/examples/hello
 
-# Build the assembly
-neuron build
-
-# Start the project runtime in one terminal
+# Build/register the assembly automatically and start the project runtime
 neuron
 
 # Run the assembly in another terminal

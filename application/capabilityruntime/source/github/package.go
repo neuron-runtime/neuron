@@ -2,6 +2,8 @@ package github
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -46,7 +48,7 @@ func (r *Registry) buildPackage(
 
 	// Package archive distribution.
 	if asset, ok := packageArchiveAsset(release, typ, version); ok {
-		return &capabilityruntime.Package{
+		pkg := &capabilityruntime.Package{
 			Type:     typ,
 			Version:  version,
 			Registry: r.Name(),
@@ -54,7 +56,40 @@ func (r *Registry) buildPackage(
 				URL:  asset.BrowserDownloadURL,
 				Name: asset.Name,
 			},
-		}, nil
+		}
+
+		// Read SHA256SUMS from the release assets and set the artifact checksum.
+		// The GitHub release workflow uploads a SHA256SUMS asset alongside the
+		// archive; reading it here ensures the installed artifact's integrity is
+		// verified before installation. Local authoring artifacts may omit checksums.
+		if sumsAsset, ok := release.AssetByName("SHA256SUMS"); ok {
+			sumsData, err := r.client.Get(ctx, sumsAsset.BrowserDownloadURL)
+			if err == nil {
+				sumsStr := string(sumsData)
+				// Parse the standard sha256sum format: <hex>  <filename>
+				// Find the line matching this archive's name.
+				for _, line := range strings.Split(sumsStr, "\n") {
+					line = strings.TrimSpace(line)
+					if line == "" {
+						continue
+					}
+					parts := strings.SplitN(line, "  ", 2)
+					if len(parts) == 2 {
+						hexPart := strings.TrimSpace(parts[0])
+						filePart := strings.TrimSpace(parts[1])
+						if filePart == asset.Name {
+							if len(hexPart) == sha256.Size*2 {
+								if decoded, hexErr := hex.DecodeString(hexPart); hexErr == nil && len(decoded) == sha256.Size {
+									pkg.Artifact.SHA256 = hexPart
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+
+		return pkg, nil
 	}
 
 	// Legacy per-platform distribution.

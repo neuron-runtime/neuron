@@ -1,12 +1,18 @@
 package build
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/neuron-runtime/neuron/application/capabilityruntime"
 	"github.com/neuron-runtime/neuron/application/compiler/manifest"
 	"github.com/neuron-runtime/neuron/application/config"
 	"github.com/neuron-runtime/neuron/application/project"
+	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
 func testConfig() config.Config {
@@ -37,6 +43,27 @@ func testM() *manifest.Assembly {
 				},
 			},
 		},
+	}
+}
+
+// TestBuildCommandExposesForceFlag pins the explicit `neuron build --force`
+// surface. The same flag set is read by Handler, so a registered flag is what
+// makes --force reach the build pipeline.
+func TestBuildCommandExposesForceFlag(t *testing.T) {
+	cmd := New()
+	flag := cmd.Flags().Lookup("force")
+	if flag == nil {
+		t.Fatal("`neuron build` has no explicit --force flag")
+	}
+	if flag.DefValue != "false" {
+		t.Errorf("--force default = %q, want false", flag.DefValue)
+	}
+	if err := cmd.Flags().Set("force", "true"); err != nil {
+		t.Fatalf("set --force: %v", err)
+	}
+	forced, err := cmd.Flags().GetBool("force")
+	if err != nil || !forced {
+		t.Fatalf("GetBool(force) = %v, %v; want true", forced, err)
 	}
 }
 
@@ -94,5 +121,113 @@ func TestCarryForwardMissesAreRebuilt(t *testing.T) {
 	record := &project.BuildRecord{Assemblies: []project.AssemblyBuild{{Name: "x"}}}
 	if _, ok := carryForward(record, "y"); ok {
 		t.Error("carryForward reused an entry for an Assembly with no prior build")
+	}
+}
+
+// writeFrozenInstalledRuntime places an installed artifact in the store and returns
+// the matching entry from a prior build record. No local source root is created:
+// the installed artifact is the only source a frozen build can use.
+func writeFrozenInstalledRuntime(t *testing.T, storeDir, typ, version, registry string) capabilityrt.ResolvedCapabilityRuntime {
+	t.Helper()
+	typePath, err := capabilityrt.TypePath(typ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(storeDir, filepath.FromSlash(typePath), version, "test-digest")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(dir, capabilityrt.ManifestFile)
+	manifest := `{"apiVersion":"neuron/v1","kind":"CapabilityRuntime","metadata":{"name":"` + typ + `","version":"` + version + `"},"runtime":{"type":"process","entrypoint":"run.sh"},"capabilities":["echo"]}`
+	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runtime := capabilityruntime.RuntimeSpec{Type: capabilityrt.RuntimeKindProcess, Entrypoint: "run.sh"}
+	record := capabilityruntime.InstallRecord{
+		Type:         typ,
+		Version:      version,
+		Digest:       "test-digest",
+		Registry:     registry,
+		RootDir:      dir,
+		ManifestPath: manifestPath,
+		Runtime:      runtime,
+	}
+	if err := capabilityruntime.WriteInstallRecord(filepath.Join(dir, capabilityrt.InstallFile), record); err != nil {
+		t.Fatal(err)
+	}
+	return capabilityrt.ResolvedCapabilityRuntime{
+		Type:            typ,
+		ResolvedVersion: version,
+		Registry:        registry,
+		Digest:          record.Digest,
+		Runtime: capabilityrt.RuntimeInfo{
+			Type:       runtime.Type,
+			Entrypoint: runtime.Entrypoint,
+		},
+	}
+}
+
+func frozenTestConfig(root string) config.Config {
+	cfg := testConfig()
+	cfg.ProjectDir = root
+	cfg.CapabilityRuntimes.Registries = nil
+	cfg.CapabilityRuntimes.LocalRoots = nil
+	cfg.CapabilityRuntimes.StoreDir = filepath.Join(root, "store")
+	cfg.CapabilityRuntimes.DefaultRegistries = []string{"local"}
+	return cfg
+}
+
+// A frozen rebuild has no local sources, so its floating requirement must be
+// pinned to the exact version already resolved by the current build record.
+func TestResolveFrozenCapabilityRuntimesUsesInstalledArtifactWhenRegistryUnavailable(t *testing.T) {
+	root := t.TempDir()
+	cfg := frozenTestConfig(root)
+	frozen := writeFrozenInstalledRuntime(t, cfg.CapabilityRuntimes.StoreDir, "example:echo", "1.0.0", "local")
+	requirements := []manifest.CapabilityRuntimeRequirement{{Name: "example:echo"}}
+
+	got, err := resolveFrozenCapabilityRuntimes(context.Background(), cfg, requirements, []capabilityrt.ResolvedCapabilityRuntime{frozen}, nil)
+	if err != nil {
+		t.Fatalf("resolve frozen capability runtimes: %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("resolved %d capability runtimes, want 1: %#v", len(got), got)
+	}
+	if got[0].ResolvedVersion != "1.0.0" {
+		t.Errorf("resolved version = %q, want the frozen 1.0.0 artifact", got[0].ResolvedVersion)
+	}
+	if got[0].RequestedVersion != "" {
+		t.Errorf("requested version = %q, want the author's floating requirement", got[0].RequestedVersion)
+	}
+	if got[0].Digest != frozen.Digest {
+		t.Errorf("digest = %q, want the installed artifact digest %q", got[0].Digest, frozen.Digest)
+	}
+}
+
+// Reusing a frozen artifact must not hide a registry that was never configured
+// or that differs from the one named by the previous build record.
+func TestResolveFrozenCapabilityRuntimesUnconfiguredRegistryStillErrors(t *testing.T) {
+	root := t.TempDir()
+	cfg := frozenTestConfig(root)
+	requirements := []manifest.CapabilityRuntimeRequirement{{Name: "example:echo", Registry: "local"}}
+
+	cases := []struct {
+		name  string
+		prior []capabilityrt.ResolvedCapabilityRuntime
+	}{
+		{name: "no prior build"},
+		{name: "prior build from another registry", prior: []capabilityrt.ResolvedCapabilityRuntime{{
+			Type: "example:echo", ResolvedVersion: "1.0.0", Registry: "github",
+		}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := resolveFrozenCapabilityRuntimes(context.Background(), cfg, requirements, tc.prior, nil)
+			if err == nil {
+				t.Fatal("resolution succeeded with an unconfigured registry")
+			}
+			if !strings.Contains(err.Error(), `capability runtime registry not configured: "local"`) {
+				t.Errorf("error = %q, want an unconfigured local registry error", err)
+			}
+		})
 	}
 }

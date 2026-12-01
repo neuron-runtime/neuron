@@ -89,11 +89,10 @@ func (s *FileassemblyStore) Commit(ctx context.Context, stage, typ, version, dig
 // the scan; if it cannot be migrated and no content-addressed copy exists,
 // the migration error is surfaced instead of a misleading not-found.
 func (s *FileassemblyStore) Get(ctx context.Context, typ, version string) (*capabilityruntime.Installed, error) {
-	base, err := s.typeDir(typ)
+	versionDir, err := s.versionDir(typ, version)
 	if err != nil {
 		return nil, err
 	}
-	versionDir := filepath.Join(base, strings.TrimSpace(version))
 	_, migrateErr := migrateFlatInstall(versionDir)
 	entries, err := os.ReadDir(versionDir)
 	if err != nil {
@@ -204,11 +203,10 @@ func (s *FileassemblyStore) walkInstallDirs(root string) []string {
 // Stale flat-layout files (pre-content-addressed installs) are deleted along
 // with the digest directories so removal always empties the version.
 func (s *FileassemblyStore) Remove(ctx context.Context, typ, version string) error {
-	base, err := s.typeDir(typ)
+	versionDir, err := s.versionDir(typ, version)
 	if err != nil {
 		return err
 	}
-	versionDir := filepath.Join(base, strings.TrimSpace(version))
 	entries, err := os.ReadDir(versionDir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -240,13 +238,42 @@ func (s *FileassemblyStore) installedDir(typ, version, digest string) (string, e
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(version) == "" {
-		return "", fmt.Errorf("capability runtime version is required")
+	versionPart, err := validateStoreSegment("version", version)
+	if err != nil {
+		return "", err
 	}
-	if strings.TrimSpace(digest) == "" {
-		return "", fmt.Errorf("capability runtime digest is required")
+	trimmedDigest := strings.TrimSpace(digest)
+	// The digest prefix is part of the digest format, not a path component.
+	if _, err := validateStoreSegment("digest", strings.TrimPrefix(trimmedDigest, "sha256:")); err != nil {
+		return "", err
 	}
-	return filepath.Join(base, strings.TrimSpace(version), strings.TrimSpace(digest)), nil
+	return filepath.Join(base, versionPart, trimmedDigest), nil
+}
+
+// versionDir returns the store path for one exact version. The version is a
+// single path segment, so every reader and mutator shares the same containment
+// check before touching the filesystem.
+func (s *FileassemblyStore) versionDir(typ, version string) (string, error) {
+	base, err := s.typeDir(typ)
+	if err != nil {
+		return "", err
+	}
+	part, err := validateStoreSegment("version", version)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, part), nil
+}
+
+// validateStoreSegment applies the shared capability runtime path rule to a
+// single store path component. It never rewrites the value: identity and the
+// on-disk layout must use the same string.
+func validateStoreSegment(kind, value string) (string, error) {
+	part := strings.TrimSpace(value)
+	if err := capabilityrt.ValidatePathSegment(part); err != nil {
+		return "", fmt.Errorf("capability runtime %s %q: %w", kind, value, err)
+	}
+	return part, nil
 }
 
 // typeDir maps a logical capability runtime name to its store branch:

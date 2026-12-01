@@ -41,13 +41,14 @@ const DefaultDispatchLease = 30 * time.Second
 const dispatchCompleteTimeout = 5 * time.Second
 
 type CapabilityRuntimeEngine struct {
-	bus        contracts.EventBus
-	registry   contracts.CapabilityRuntimeRegistry
-	executions contracts.ExecutionRepository
-	scopes     *exec.ScopeRegistry
-	committer  contracts.TransitionCommitter
-	ready      event.Subscription
-	semaphore  chan struct{}
+	bus           contracts.EventBus
+	registry      contracts.CapabilityRuntimeRegistry
+	executions    contracts.ExecutionRepository
+	scopes        *exec.ScopeRegistry
+	committer     contracts.TransitionCommitter
+	waitLifecycle WaitLifecycle
+	ready         event.Subscription
+	semaphore     chan struct{}
 
 	// owner identifies this engine when it claims dispatch intents. It is stable
 	// for the engine's lifetime so a worker cannot release or complete a claim
@@ -227,30 +228,87 @@ func (e *CapabilityRuntimeEngine) executeCapability(ctx context.Context, receive
 		return
 	}
 
+	// Read the durable resume descriptor before invoking the capability. It is
+	// part of the resumed invocation's identity, not a property of the wait that
+	// may be entered again by the outcome of this same call.
+	resume := execution.CapabilityState(capabilityID).Resume
+
+	// Snapshot the dispatch generation once. A peer resolving a wait can rotate
+	// the execution's attempt ID while policy.run retries inline; re-reading it
+	// inside the attempt would change an in-flight invocation's wire identity.
+	attemptID, logicalOperationID := execution.AttemptIdentity()
+
+	// A suspend is an outcome rather than an error, so retry treats it as a
+	// success. Remember the last successful outcome's suspend so the engine can
+	// either enter the wait or fail closed: completing with the empty result
+	// would report a suspend as a success.
+	var suspend *contracts.CapabilitySuspend
 	output, err := policy.run(invocationCtx, capabilityID,
 		func(attemptCtx context.Context) (map[string]any, error) {
-			return cr.Execute(attemptCtx, contracts.ExecutionContext{
+			outcome, err := cr.Execute(attemptCtx, contracts.ExecutionContext{
 				ExecutionID: execution.ID, CorrelationID: execution.CorrelationID,
+				AttemptID: attemptID, LogicalOperationID: logicalOperationID,
 				Capability: node.Capability, Params: input, CapabilityConfigurations: resolvedConfig,
+				Resume: resume,
 				// The runtime configuration comes from the capability's runtime
 				// declaration, never from its input. The planner resolved defaults onto
 				// the plan, so this is always complete.
 				RuntimeConfig: node.Capability.RuntimeConfig,
 				Logger:        newExecLogger(e.bus, execution.ID, execution.CorrelationID, capabilityID),
 			})
+			if err != nil {
+				return nil, err
+			}
+			suspend = outcome.Suspend
+			return outcome.Result, nil
 		},
-		func(retry retryNotice) {
+		func(retry retryNotice) error {
+			// The retry is announced before the lifecycle commits anything, in
+			// both modes. The intent is progress, not a new execution.
 			_ = e.bus.Publish(ctx, event.New(event.CapabilityRetry, execution.ID, execution.CorrelationID, capabilityID, event.CapabilityRetryPayload{
 				Attempt: retry.attempt, NextAttempt: retry.nextAttempt,
 				Delay: retry.delay.String(), Message: retry.err.Error(),
 			}))
+			if e.waitLifecycle == nil {
+				// Non-durable mode keeps the inline backoff in invocation.run.
+				return nil
+			}
+			nextAttemptAt := time.Now().UTC().Add(retry.delay)
+			if err := e.waitLifecycle.BeginRetryWait(ctx, execution.ID, capabilityID, nextAttemptAt); err != nil {
+				return fmt.Errorf("begin retry wait for capability %s: %w", capabilityID, err)
+			}
+			return errRetryDeferred
 		})
 	if err != nil {
+		// A deferred retry is not an outcome: its worker and dispatch claim are
+		// released by the surrounding defers, and no terminal event is emitted.
+		if errors.Is(err, errRetryDeferred) {
+			return
+		}
 		// This is the one place a capability can stop without an outcome of its
 		// own, because the execution's scope may be cancelled underneath it.
 		// publishStopped decides whether that is a failure or a consequence of
 		// someone else's decision; a timeout N.O.R.E. imposed is still a failure.
 		e.publishStopped(ctx, invocationCtx, execution, capabilityID, err)
+		return
+	}
+	if suspend != nil {
+		if e.waitLifecycle == nil {
+			e.publishFailure(ctx, execution, capabilityID, ErrSuspendLifecycleUnavailable)
+			return
+		}
+		spec, err := waitSpecFromSuspend(suspend)
+		if err != nil {
+			e.publishFailure(ctx, execution, capabilityID, err)
+			return
+		}
+		// EnterWait uses the engine's context, not the attempt context: the
+		// wait must survive an attempt whose deadline or cancellation ended.
+		if err := e.waitLifecycle.EnterWait(ctx, execution.ID, capabilityID, spec); err != nil {
+			e.publishFailure(ctx, execution, capabilityID, err)
+			return
+		}
+		// Entering a wait is not a completion and produces no new event.
 		return
 	}
 	if output == nil {
@@ -279,7 +337,11 @@ func (e *CapabilityRuntimeEngine) claimDispatch(ctx context.Context, execution *
 	if e.committer == nil {
 		return func() {}, true, nil
 	}
-	intent := exec.NewDispatchIntent(execution.ID, capabilityID, execution.AttemptID)
+	// Capture the generation once. Another capability's wait resolution can
+	// rotate the shared execution between the claim and its completion; both
+	// operations must address the intent this worker actually claimed.
+	attemptID, _ := execution.AttemptIdentity()
+	intent := exec.NewDispatchIntent(execution.ID, capabilityID, attemptID)
 	lease := DefaultDispatchLease
 	if policy.timeout > 0 {
 		lease += policy.timeout
@@ -292,7 +354,7 @@ func (e *CapabilityRuntimeEngine) claimDispatch(ctx context.Context, execution *
 	return func() {
 		completeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchCompleteTimeout)
 		defer cancel()
-		if err := e.committer.CompleteDispatchIntent(completeCtx, execution.ID, capabilityID, execution.AttemptID, e.owner); err != nil {
+		if err := e.committer.CompleteDispatchIntent(completeCtx, execution.ID, capabilityID, attemptID, e.owner); err != nil {
 			slog.Error("complete dispatch intent",
 				slog.String("execution_id", string(execution.ID)),
 				slog.String("capability_id", string(capabilityID)),

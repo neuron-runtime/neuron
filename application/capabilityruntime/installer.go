@@ -6,13 +6,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
+	"github.com/neuron-runtime/neuron/application/internal/artifact"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
@@ -21,8 +22,9 @@ import (
 // inside the store, and the capability runtime only becomes visible after a final
 // rename.
 //
-//	stage        → download → verify → extract → validate runtime.json → write install.json
-//	rename       → <root>/<owner>/<...segments>/<version>/   (only now installed)
+//	stage        → materialize → sanitize runtime.json → digest staged tree
+//	             → write install.json → rename
+//	rename       → <root>/<owner>/<...segments>/<version>/<digest>/   (only now installed)
 type Installer struct {
 	Store      Store
 	Downloader Downloader
@@ -36,34 +38,16 @@ type Installer struct {
 type InstallResult struct {
 	Installed *Installed
 	// AlreadyPresent is true when the exact version was already installed and
-	// the call was idempotent (no download occurred).
+	// the staged tree reproduced its identity, so nothing was committed.
 	AlreadyPresent bool
 }
 
 // Install materializes pkg into the store, returning the installed record.
-// The exact version already being installed is not an error.
+// The exact version already being installed is not an error when the staged
+// tree reproduces the installed identity.
 func (i *Installer) Install(ctx context.Context, pkg *Package) (*InstallResult, error) {
 	if pkg == nil {
 		return nil, fmt.Errorf("package is nil")
-	}
-
-	// A locally sourced package may not carry a digest until its artifact is
-	// materialized. The conflict check therefore has to wait for the staged
-	// digest in that case; comparing an empty digest against the installed one
-	// would reject an idempotent reinstall of identical content.
-	var existing *Installed
-	if found, err := i.Store.Get(ctx, pkg.Type, pkg.Version); err == nil && found != nil {
-		if pkg.Digest != "" {
-			if found.Digest == pkg.Digest {
-				notify(i.Observer, func(o Observer) {
-					o.Installed(InstallResult{Installed: found, AlreadyPresent: true})
-				})
-				return &InstallResult{Installed: found, AlreadyPresent: true}, nil
-			}
-			return nil, fmt.Errorf("%w: %s@%s already installed with digest %s, refusing to replace with %s",
-				ErrIntegrityConflict, pkg.Type, pkg.Version, found.Digest, pkg.Digest)
-		}
-		existing = found
 	}
 
 	notify(i.Observer, func(o Observer) { o.Installing(*pkg) })
@@ -77,28 +61,6 @@ func (i *Installer) Install(ctx context.Context, pkg *Package) (*InstallResult, 
 	// 1. Materialize the artifact into the staging directory.
 	if err := i.materialize(ctx, pkg, stage); err != nil {
 		return nil, fmt.Errorf("install capability runtime %s@%s: %w", pkg.Type, pkg.Version, err)
-	}
-
-	// Ensure we have a content digest. For single-file artifacts, materialize
-	// already computed it. For directory payloads, compute it from the staged
-	// artifact directory now.
-	if pkg.Digest == "" {
-		if err := computeStagedDigest(pkg, stage); err != nil {
-			return nil, fmt.Errorf("compute digest for %s@%s: %w", pkg.Type, pkg.Version, err)
-		}
-	}
-
-	// The staged digest is now known, so a previously deferred store lookup can
-	// decide whether this is the same immutable artifact or a conflicting one.
-	if existing != nil {
-		if existing.Digest == pkg.Digest {
-			notify(i.Observer, func(o Observer) {
-				o.Installed(InstallResult{Installed: existing, AlreadyPresent: true})
-			})
-			return &InstallResult{Installed: existing, AlreadyPresent: true}, nil
-		}
-		return nil, fmt.Errorf("%w: %s@%s already installed with digest %s, refusing to replace with %s",
-			ErrIntegrityConflict, pkg.Type, pkg.Version, existing.Digest, pkg.Digest)
 	}
 
 	// 2. runtime.json must be present and authoritative.
@@ -151,7 +113,34 @@ func (i *Installer) Install(ctx context.Context, pkg *Package) (*InstallResult, 
 		return nil, err
 	}
 
-	// 4. Derive the final installed directory from the content digest and
+	// 4. Compute identity from the staged tree. install.json is generated
+	// below and is deliberately excluded: it records this digest and must not
+	// contribute to it. Every other staged file, including the sanitized
+	// runtime.json, is covered by artifact.DigestTree.
+	if err := os.Remove(filepath.Join(stage, capabilityrt.InstallFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	digest, err := artifact.DigestTree(stage)
+	if err != nil {
+		return nil, fmt.Errorf("compute digest for %s@%s: %w", pkg.Type, pkg.Version, err)
+	}
+
+	// Idempotency and conflict detection use the staged identity, never a
+	// caller-supplied digest. This also makes an exact reinstall compare the
+	// actual tree it would commit.
+	if existing, err := i.Store.Get(ctx, pkg.Type, pkg.Version); err == nil && existing != nil {
+		if existing.Digest == digest {
+			notify(i.Observer, func(o Observer) {
+				o.Installed(InstallResult{Installed: existing, AlreadyPresent: true})
+			})
+			return &InstallResult{Installed: existing, AlreadyPresent: true}, nil
+		}
+		return nil, fmt.Errorf("%w: %s@%s already installed with digest %s, refusing to replace with %s",
+			ErrIntegrityConflict, pkg.Type, pkg.Version, existing.Digest, digest)
+	}
+	pkg.Digest = digest
+
+	// 5. Derive the final installed directory from the staged digest and
 	// write the install record with final paths. The record is complete
 	// before the rename, so the committed directory is never rewritten in
 	// place.
@@ -182,7 +171,7 @@ func (i *Installer) Install(ctx context.Context, pkg *Package) (*InstallResult, 
 		return nil, err
 	}
 
-	// 5. Atomic commit: rename the staging directory into its final
+	// 6. Atomic commit: rename the staging directory into its final
 	// content-addressed location. The install record already carries the
 	// final paths, so no post-rename rewrite is needed.
 	installed, err := i.Store.Commit(ctx, stage, pkg.Type, pkg.Version, pkg.Digest)
@@ -239,19 +228,30 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 		return err
 	}
 
-	// Checksum verification: mandatory for single-file artifacts.
+	// Transport checksum verification stays separate from installed-tree
+	// identity: it validates the downloaded bytes, not the staged tree.
 	if !info.IsDir() {
 		if pkg.Artifact.SHA256 != "" {
 			if err := VerifySHA256(dst, pkg.Artifact.SHA256); err != nil {
 				return err
 			}
 		}
-		if pkg.Digest == "" {
-			digest, err := DigestFile(dst)
-			if err != nil {
-				return err
+
+		// SHA256SUMS verification: if a SHA256SUMS file is present alongside
+		// the artifact, read and enforce it. Local authoring artifacts may omit
+		// SHA256SUMS (no error when absent); GitHub-sourced artifacts must have
+		// it and will fail installation if it is missing or mismatched.
+		sumsPath := filepath.Join(filepath.Dir(dst), "SHA256SUMS")
+		if _, err := os.Stat(sumsPath); err == nil {
+			if pkg.Registry == "github" {
+				if err := enforceSHA256SUMS(dst, sumsPath, pkg); err != nil {
+					return err
+				}
 			}
-			pkg.Digest = digest
+		} else if pkg.Registry == "github" && pkg.Artifact.SHA256 == "" {
+			// GitHub-sourced package without SHA256SUMS and without an explicit
+			// SHA256 in the artifact: we cannot verify integrity; fail cleanly.
+			return fmt.Errorf("%w: GitHub-sourced package %s@%s has no SHA256SUMS and no embedded checksum", ErrChecksumMismatch, pkg.Type, pkg.Version)
 		}
 
 		if IsArchive(dst) {
@@ -268,96 +268,29 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 	return copyDirStage(dst, stage)
 }
 
-// computeStagedDigest computes a SHA-256 digest of the staged artifact
-// directory. It creates a deterministic tar archive of the staged directory
-// (excluding the install record and manifest which are generated) and returns
-// its SHA-256 hash in the format "sha256:...".
-func computeStagedDigest(pkg *Package, stage string) error {
-	// Create a temporary file for the tar archive.
-	tmp, err := os.CreateTemp("", "staged-digest-*.tar")
-	if err != nil {
-		return err
+// validateInstallRelativePath applies the shared ValidatePathSegment rule to
+// every component of a slash-joined path before it is joined to the staging
+// root. It keeps installer path resolution aligned with manifest validation.
+func validateInstallRelativePath(path string) error {
+	if path == "" {
+		return fmt.Errorf("path is empty")
 	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	tmp.Close()
-
-	// Create a deterministic tar of the stage directory.
-	// We use a fixed timestamp and sorted file order for reproducibility.
-	tarFile, err := os.Create(tmpPath)
-	if err != nil {
-		return err
+	if strings.HasPrefix(path, "/") {
+		return fmt.Errorf("path %q is absolute", path)
 	}
-	defer tarFile.Close()
-
-	// Walk the stage directory and add files to the tar archive.
-	// We skip the install.json and runtime.json as they are generated.
-	entries, err := os.ReadDir(stage)
-	if err != nil {
-		return err
-	}
-
-	// Sort entries for deterministic order
-	var names []string
-	for _, e := range entries {
-		if e.Name() == InstallFile || e.Name() == capabilityrt.ManifestFile {
-			continue
+	for _, segment := range strings.Split(path, "/") {
+		if err := capabilityrt.ValidatePathSegment(segment); err != nil {
+			return fmt.Errorf("path %q: %w", path, err)
 		}
-		names = append(names, e.Name())
-	}
-
-	// Simple deterministic tar - in production we'd use a proper tar library
-	// but for digest computation, we can use a simple approach.
-	// For now, compute a hash of all file contents in sorted order.
-	hasher := sha256.New()
-	for _, name := range names {
-		path := filepath.Join(stage, name)
-		if err := hashPath(hasher, path); err != nil {
-			return err
-		}
-	}
-
-	pkg.Digest = "sha256:" + hex.EncodeToString(hasher.Sum(nil))
-	return nil
-}
-
-// hashPath recursively adds file contents to the hasher in a deterministic way.
-func hashPath(hasher io.Writer, path string) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if info.IsDir() {
-		entries, err := os.ReadDir(path)
-		if err != nil {
-			return err
-		}
-		// Sort entries for deterministic order
-		var names []string
-		for _, e := range entries {
-			names = append(names, e.Name())
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			if err := hashPath(hasher, filepath.Join(path, name)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	// Regular file: hash its contents
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if _, err := hasher.Write(data); err != nil {
-		return err
 	}
 	return nil
 }
 
 func (i *Installer) resolveEntrypoint(pkg *Package, stage, manifestEntrypoint string) (string, error) {
 	if manifestEntrypoint != "" {
+		if err := validateInstallRelativePath(manifestEntrypoint); err != nil {
+			return "", fmt.Errorf("%w: entrypoint %q: %v", ErrManifestInvalid, manifestEntrypoint, err)
+		}
 		p := filepath.Join(stage, filepath.FromSlash(manifestEntrypoint))
 		if _, err := os.Stat(p); err == nil {
 			return filepath.ToSlash(manifestEntrypoint), nil
@@ -368,6 +301,9 @@ func (i *Installer) resolveEntrypoint(pkg *Package, stage, manifestEntrypoint st
 	// packages whose manifest entrypoint did not match the file name).
 	name := fileNameOf(pkg)
 	if name != "" {
+		if err := validateInstallRelativePath(name); err != nil {
+			return "", fmt.Errorf("%w: artifact entrypoint %q: %v", ErrManifestInvalid, name, err)
+		}
 		if _, err := os.Stat(filepath.Join(stage, name)); err == nil {
 			return name, nil
 		}
@@ -379,6 +315,10 @@ func (i *Installer) resolveEntrypoint(pkg *Package, stage, manifestEntrypoint st
 func placeBinary(src, stage, name string) error {
 	if name == "" {
 		return fmt.Errorf("cannot place binary artifact: no file name")
+	}
+	// This name becomes a path inside stage; validate before any write.
+	if err := validateInstallRelativePath(name); err != nil {
+		return fmt.Errorf("%w: artifact name %q: %v", ErrManifestInvalid, name, err)
 	}
 	data, err := os.ReadFile(src)
 	if err != nil {
@@ -453,6 +393,56 @@ func fileNameOf(pkg *Package) string {
 		return name
 	}
 	return FileName(pkg.Artifact.URL)
+}
+
+// enforceSHA256SUMS reads the SHA256SUMS file next to the artifact at dst
+// and verifies the archive's SHA-256 digest matches the expected checksum.
+// It returns a clear error for missing, malformed, or mismatched checksums.
+// caller must ensure sumsPath points to an existing file.
+func enforceSHA256SUMS(dst, sumsPath string, pkg *Package) error {
+	data, err := os.ReadFile(sumsPath)
+	if err != nil {
+		return fmt.Errorf("%w: read SHA256SUMS %s: %v", ErrChecksumMismatch, sumsPath, err)
+	}
+
+	// Parse the standard sha256sum format: <hex>  <filename>
+	// we expect exactly one line; ignore trailing/leading whitespace.
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) == 0 {
+		return fmt.Errorf("%w: SHA256SUMS %s is empty", ErrChecksumMismatch, sumsPath)
+	}
+
+	line := lines[0]
+	parts := strings.SplitN(line, "  ", 2)
+	if len(parts) != 2 {
+		return fmt.Errorf("%w: malformed SHA256SUMS line %q in %s", ErrChecksumMismatch, line, sumsPath)
+	}
+
+	expectedHex := strings.TrimSpace(parts[0])
+
+	// Verify the expected hash has valid syntax
+	if len(expectedHex) != sha256.Size*2 {
+		return fmt.Errorf("%w: expected sha256 %q has wrong length %d", ErrChecksumMismatch, expectedHex, len(expectedHex))
+	}
+	if _, err := hex.DecodeString(expectedHex); err != nil {
+		return fmt.Errorf("%w: expected sha256 %q is not valid hex: %v", ErrChecksumMismatch, expectedHex, err)
+	}
+
+	// Compute the actual digest of the artifact
+	actual, err := artifact.DigestFile(dst)
+	if err != nil {
+		return fmt.Errorf("%w: compute digest of %s: %v", ErrChecksumMismatch, dst, err)
+	}
+
+	// Strip "sha256:" prefix if present for comparison
+	got := strings.TrimPrefix(actual, "sha256:")
+	want := expectedHex
+
+	if !strings.EqualFold(got, want) {
+		return fmt.Errorf("%w: %s SHA256SUMS %s got %s want %s", ErrChecksumMismatch, dst, sumsPath, got, want)
+	}
+
+	return nil
 }
 
 // wasmMagic is the 4-byte WebAssembly module header (\0asm).

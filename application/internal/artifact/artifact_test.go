@@ -113,6 +113,200 @@ func TestExtractTarGzRejectsTraversal(t *testing.T) {
 	}
 }
 
+func TestExtractTarGzRejectsSymlinkEntries(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(dir, "outside.txt")
+	if err := os.WriteFile(outside, []byte("keep"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	archive := filepath.Join(dir, "symlink.tar.gz")
+	writeArchiveEntries(t, archive, []archiveEntry{
+		{header: tar.Header{Name: "pkg/", Typeflag: tar.TypeDir, Mode: 0o755}},
+		{header: tar.Header{Name: "pkg/link", Typeflag: tar.TypeSymlink, Linkname: outside, Mode: 0o777}},
+	})
+
+	dst := filepath.Join(dir, "out")
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatalf("mkdir destination: %v", err)
+	}
+	extractErr := ExtractTarGz(archive, dst)
+	if _, statErr := os.Lstat(filepath.Join(dst, "link")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("symlink entry was created: %v", statErr)
+	}
+	data, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatalf("read outside file: %v", err)
+	}
+	if string(data) != "keep" {
+		t.Fatalf("outside file changed to %q", data)
+	}
+	if !errors.Is(extractErr, ErrManifestInvalid) {
+		t.Fatalf("symlink entry: want ErrManifestInvalid, got %v", extractErr)
+	}
+}
+
+func TestExtractTarGzRejectsNonRegularEntries(t *testing.T) {
+	cases := []struct {
+		name     string
+		typeflag byte
+		linkname string
+	}{
+		{name: "hardlink", typeflag: tar.TypeLink, linkname: "pkg/target"},
+		{name: "character device", typeflag: tar.TypeChar},
+		{name: "fifo", typeflag: tar.TypeFifo},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			archive := filepath.Join(dir, "special.tar.gz")
+			writeArchiveEntries(t, archive, []archiveEntry{
+				{header: tar.Header{Name: "pkg/target", Mode: 0o644, Size: 4}, body: "data"},
+				{header: tar.Header{Name: "pkg/entry", Typeflag: tc.typeflag, Linkname: tc.linkname, Mode: 0o644}},
+			})
+
+			dst := filepath.Join(dir, "out")
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				t.Fatalf("mkdir destination: %v", err)
+			}
+			if err := ExtractTarGz(archive, dst); !errors.Is(err, ErrManifestInvalid) {
+				t.Fatalf("%s entry: want ErrManifestInvalid, got %v", tc.name, err)
+			}
+			if _, err := os.Lstat(filepath.Join(dst, "entry")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s entry was created: %v", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestExtractTarGzRejectsNamesOutsideDestination(t *testing.T) {
+	names := []string{
+		"/absolute/escape",
+		"../escape",
+		"pkg/../escape",
+		"pkg/sub/../../escape",
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			archive := filepath.Join(dir, "traversal.tar.gz")
+			writeArchiveEntries(t, archive, []archiveEntry{
+				{header: tar.Header{Name: name, Mode: 0o644, Size: 3}, body: "bad"},
+			})
+
+			dst := filepath.Join(dir, "out")
+			if err := os.MkdirAll(dst, 0o755); err != nil {
+				t.Fatalf("mkdir destination: %v", err)
+			}
+			if err := ExtractTarGz(archive, dst); !errors.Is(err, ErrManifestInvalid) {
+				t.Fatalf("name %q: want ErrManifestInvalid, got %v", name, err)
+			}
+		})
+	}
+}
+
+func TestExtractTarGzRejectsWriteThroughSymlinkedParent(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(dir, "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatalf("mkdir outside: %v", err)
+	}
+	dst := filepath.Join(dir, "out")
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatalf("mkdir destination: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dst, "link")); err != nil {
+		t.Fatalf("symlink parent: %v", err)
+	}
+
+	archive := filepath.Join(dir, "parent.tar.gz")
+	writeArchiveEntries(t, archive, []archiveEntry{
+		{header: tar.Header{Name: "pkg/link/payload", Mode: 0o644, Size: 3}, body: "bad"},
+	})
+	err := ExtractTarGz(archive, dst)
+	if _, statErr := os.Stat(filepath.Join(outside, "payload")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("wrote through symlinked parent: %v", statErr)
+	}
+	if !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("symlinked parent: want ErrManifestInvalid, got %v", err)
+	}
+}
+
+func TestExtractTarGzRejectsWriteThroughSymlinkFile(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(dir, "outside.txt")
+	if err := os.WriteFile(outside, []byte("keep"), 0o644); err != nil {
+		t.Fatalf("write outside file: %v", err)
+	}
+	dst := filepath.Join(dir, "out")
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatalf("mkdir destination: %v", err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dst, "link")); err != nil {
+		t.Fatalf("symlink file: %v", err)
+	}
+
+	archive := filepath.Join(dir, "file.tar.gz")
+	writeArchiveEntries(t, archive, []archiveEntry{
+		{header: tar.Header{Name: "pkg/link", Mode: 0o644, Size: 3}, body: "bad"},
+	})
+	extractErr := ExtractTarGz(archive, dst)
+	data, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatalf("read outside file: %v", err)
+	}
+	if string(data) != "keep" {
+		t.Fatalf("outside file changed to %q", data)
+	}
+	if !errors.Is(extractErr, ErrManifestInvalid) {
+		t.Fatalf("symlinked file: want ErrManifestInvalid, got %v", extractErr)
+	}
+}
+
+func TestExtractTarGzRejectsSymlinkedDestination(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(dir, "outside")
+	if err := os.MkdirAll(outside, 0o755); err != nil {
+		t.Fatalf("mkdir outside: %v", err)
+	}
+	dst := filepath.Join(dir, "out")
+	if err := os.Symlink(outside, dst); err != nil {
+		t.Fatalf("symlink destination: %v", err)
+	}
+
+	archive := filepath.Join(dir, "destination.tar.gz")
+	writeArchiveEntries(t, archive, []archiveEntry{
+		{header: tar.Header{Name: "pkg/file", Mode: 0o644, Size: 3}, body: "bad"},
+	})
+	err := ExtractTarGz(archive, dst)
+	if _, statErr := os.Stat(filepath.Join(outside, "file")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("wrote through symlinked destination: %v", statErr)
+	}
+	if !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("symlinked destination: want ErrManifestInvalid, got %v", err)
+	}
+}
+
+func TestExtractTarGzAllowsDirectoryEntries(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "dirs.tar.gz")
+	writeArchiveEntries(t, archive, []archiveEntry{
+		{header: tar.Header{Name: "pkg/", Typeflag: tar.TypeDir, Mode: 0o755}},
+		{header: tar.Header{Name: "pkg/bin/", Typeflag: tar.TypeDir, Mode: 0o755}},
+		{header: tar.Header{Name: "pkg/bin/tool", Mode: 0o755, Size: 3}, body: "run"},
+	})
+
+	dst := filepath.Join(dir, "out")
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatalf("mkdir destination: %v", err)
+	}
+	if err := ExtractTarGz(archive, dst); err != nil {
+		t.Fatalf("ExtractTarGz: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "bin", "tool")); err != nil {
+		t.Fatalf("expected nested payload: %v", err)
+	}
+}
+
 func TestDigestTreeIsDeterministicAndPathSensitive(t *testing.T) {
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, "provider.runtime.json"), []byte("{}"), 0o644); err != nil {
@@ -154,6 +348,40 @@ func TestDigestTreeIsDeterministicAndPathSensitive(t *testing.T) {
 	}
 	if moved == first {
 		t.Fatalf("DigestTree ignored a renamed file")
+	}
+}
+
+type archiveEntry struct {
+	header tar.Header
+	body   string
+}
+
+func writeArchiveEntries(t *testing.T, path string, entries []archiveEntry) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	gw := gzip.NewWriter(f)
+	tw := tar.NewWriter(gw)
+	for _, entry := range entries {
+		hdr := entry.header
+		hdr.Size = int64(len(entry.body))
+		if err := tw.WriteHeader(&hdr); err != nil {
+			t.Fatalf("write header: %v", err)
+		}
+		if _, err := tw.Write([]byte(entry.body)); err != nil {
+			t.Fatalf("write body: %v", err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("close tar: %v", err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatalf("close gzip: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("close file: %v", err)
 	}
 }
 

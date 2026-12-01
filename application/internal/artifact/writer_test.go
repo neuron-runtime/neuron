@@ -1,0 +1,169 @@
+package artifact
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestWriteTarGzIsDeterministicAndExtractable(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	if err := os.MkdirAll(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(src, "runtime.json")
+	payload := filepath.Join(src, "tool")
+	if err := os.WriteFile(manifest, []byte(`{"kind":"CapabilityRuntime"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(payload, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deliberately unsorted input: the writer must order entries itself.
+	files := []ArchiveFile{
+		{Name: "tool", Path: payload},
+		{Name: "runtime.json", Path: manifest},
+	}
+	first := filepath.Join(dir, "out", "first.tar.gz")
+	second := filepath.Join(dir, "second.tar.gz")
+	for _, dst := range []string{first, second} {
+		if err := WriteTarGz(dst, files); err != nil {
+			t.Fatalf("WriteTarGz(%s): %v", dst, err)
+		}
+	}
+	one, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := os.ReadFile(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(one, two) {
+		t.Fatal("identical inputs produced different archive bytes")
+	}
+
+	f, err := os.Open(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gz.Close()
+	var names []string
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			t.Errorf("entry %q has type %d, want regular", hdr.Name, hdr.Typeflag)
+		}
+		if !hdr.ModTime.Equal(time.Unix(0, 0).UTC()) {
+			t.Errorf("entry %q has non-fixed modtime %v", hdr.Name, hdr.ModTime)
+		}
+		names = append(names, hdr.Name)
+		wantMode := int64(0o644)
+		if hdr.Name == "tool" {
+			wantMode = 0o755
+		}
+		if hdr.Mode != wantMode {
+			t.Errorf("entry %q mode = %o, want %o", hdr.Name, hdr.Mode, wantMode)
+		}
+	}
+	if len(names) != 2 || names[0] != "runtime.json" || names[1] != "tool" {
+		t.Fatalf("archive entries = %v, want [runtime.json tool]", names)
+	}
+
+	out := filepath.Join(dir, "extracted")
+	if err := ExtractTarGz(first, out); err != nil {
+		t.Fatalf("ExtractTarGz: %v", err)
+	}
+	gotPayload, err := os.ReadFile(filepath.Join(out, "tool"))
+	if err != nil || string(gotPayload) != "binary" {
+		t.Fatalf("extracted payload = %q, err %v", gotPayload, err)
+	}
+	info, err := os.Stat(filepath.Join(out, "tool"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Error("extracted payload lost its executable bit")
+	}
+}
+
+func TestWriteTarGzRejectsInvalidInputs(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "good.bin")
+	if err := os.WriteFile(good, []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "other.bin")
+	if err := os.WriteFile(other, []byte("other"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.bin")
+	if err := os.Symlink(good, link); err != nil {
+		t.Fatal(err)
+	}
+	subdir := filepath.Join(dir, "subdir")
+	if err := os.MkdirAll(subdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name         string
+		dst          string
+		files        []ArchiveFile
+		wantSentinel bool
+	}{
+		{name: "traversal", files: []ArchiveFile{{Name: "../escape", Path: good}}, wantSentinel: true},
+		{name: "absolute", files: []ArchiveFile{{Name: "/abs", Path: good}}, wantSentinel: true},
+		{name: "dot segment", files: []ArchiveFile{{Name: "a/./b", Path: good}}, wantSentinel: true},
+		{name: "backslash", files: []ArchiveFile{{Name: `a\b`, Path: good}}, wantSentinel: true},
+		{name: "empty name", files: []ArchiveFile{{Name: "", Path: good}}, wantSentinel: true},
+		{name: "duplicate name", files: []ArchiveFile{{Name: "dup", Path: good}, {Name: "dup", Path: other}}, wantSentinel: true},
+		{name: "missing source", files: []ArchiveFile{{Name: "missing", Path: filepath.Join(dir, "nope")}}},
+		{name: "no source path", files: []ArchiveFile{{Name: "nosource"}}},
+		{name: "symlink source", files: []ArchiveFile{{Name: "link", Path: link}}, wantSentinel: true},
+		{name: "directory source", files: []ArchiveFile{{Name: "dir", Path: subdir}}, wantSentinel: true},
+		{name: "empty archive", files: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dst := tc.dst
+			if dst == "" {
+				dst = filepath.Join(t.TempDir(), "nested", "out.tar.gz")
+			}
+			err := WriteTarGz(dst, tc.files)
+			if err == nil {
+				t.Fatal("WriteTarGz succeeded for invalid input")
+			}
+			if tc.wantSentinel && !errors.Is(err, ErrManifestInvalid) {
+				t.Errorf("error = %v, want ErrManifestInvalid", err)
+			}
+			if _, statErr := os.Stat(dst); !errors.Is(statErr, os.ErrNotExist) {
+				t.Errorf("partial archive left at %s: %v", dst, statErr)
+			}
+		})
+	}
+
+	if err := WriteTarGz("", []ArchiveFile{{Name: "x", Path: good}}); err == nil {
+		t.Error("empty destination succeeded")
+	}
+}

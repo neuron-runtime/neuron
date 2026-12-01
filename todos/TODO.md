@@ -696,7 +696,7 @@ Append new findings here as checklist items.
 - [x] **F4-8** Durability was not forwarded through every launch path. Defect: `daemon.ConfigFromEffective` omitted `--durability`, and the CLI exposed no `--durability` flag even though the validation error told operators to use one. Evidence: `application/daemon/config.go` and `application/internal/cli/cli.go`. Intended fix: add one persistent CLI flag, map it to `runtime.execution.durability`, and forward it from `ConfigFromEffective`.
 - [x] **F4-9** `storage.Config.Durability` was dead and referenced a nonexistent package. Defect: the field was only assigned, never read, and its comment pointed at `nore-config`. Evidence: `nore/internal/storage/provider.go` and the two `storage.Open` call sites. Intended fix: remove the field; durability belongs to the instance/runtime layer, not the storage backend contract.
 - [x] **F4-10** A stray tracked file named `nore/internal/storage/postgres/postgres.go | head -80` existed in the tree. Defect: accidental shell output was committed as a source file. Evidence: `git status` showed it as a tracked path containing a pipe and a shell command. Intended fix: delete it and verify the postgres package still builds.
-- [ ] **F4-11** Recovery now restores running executions, pending executions, recorded joins, and detached tasks against the pinned immutable artifact, and fails executions whose artifact is gone. It does not yet restore retry timers or suspended waits: a `retry_wait` with a future `next_attempt_at` is left in place without a durable timer, and a `waiting` capability is left suspended. Those belong to Phase 5 (R5-1, R5-10), so R4-14 step 5 remains open.
+- [ ] **F4-11** Recovery restores running executions, pending executions, recorded joins, and detached tasks against the pinned immutable artifact, and fails executions whose artifact is gone. Domain-level elapsed-wait recovery exists and is unit-tested: `Execution.RecoverableDispatch` resumes elapsed timer/deadline waits (non-nil, past `WaitUntil`) and elapsed `retry_wait` (`NextAttemptAt`) through `instance.RecoverExecution` (`nore/internal/execution/execution.go:445-474`, `nore/internal/execution/recovery_wait_test.go:40-103`, `nore/internal/instance/instance.go:462-494`, `nore/internal/instance/manager.go:271,301`); a nil `WaitUntil` or a signal wait still stays waiting. Still open: production end-to-end restoration of retry timers and suspended waits across a process restart, pending T-025/T-050 wiring and T-030 restart tests. R4-14 step 5 remains open until that is proven.
 
 ---
 
@@ -731,49 +731,83 @@ Exit criteria:
 
 ### 5.2 Signals
 
-- [ ] **R5-4** Define a general signal primitive, for example
+- [x] **R5-4** Define a general signal primitive, for example
       `POST /v1/executions/{executionId}/signals/{signalName}`, with a unique delivery event ID
       in the payload. This is a runtime primitive, not a Telegram/Slack-specific integration.
+      Closed by T-027 (`1b79c6e`) with the authoritative delivery boundary from T-055 (`c575bce`):
+      execution-scoped POST route with required `deliveryId`; full `scripts/script.sh` gate passed
+      after T-027.
 - [ ] **R5-5** Authenticate signals with the existing API token mechanism and authorize them
       against the specific execution and wait state. A signal for an execution that is not
       waiting for that signal returns a precise error.
-- [ ] **R5-6** Persist the signal before acknowledging receipt, then resume scheduling. A signal
+- [x] **R5-6** Persist the signal before acknowledging receipt, then resume scheduling. A signal
       must not be lost between HTTP acceptance and execution resumption.
+      Closed by T-027 (`1b79c6e`): `deliverSignal` acknowledges only after `Instance.DeliverSignal`
+      commits (`TestSignalExecutionBothRoutesCommitBeforeAck`); full `scripts/script.sh` gate passed
+      after T-027.
 - [ ] **R5-7** Handle duplicate delivery idempotently: the same signal ID must not advance the
       execution twice.
-- [ ] **R5-8** Define signal payload validation against the declared wait schema.
-- [ ] **R5-9** Define behavior for a signal arriving after the wait deadline or after
+- [x] **R5-8** Define signal payload validation against the declared wait schema.
+      Closed by T-027 (`1b79c6e`) using the authoritative stdlib-only validator from T-055 (`c575bce`);
+      full `scripts/script.sh` gate passed after T-027.
+- [x] **R5-9** Define behavior for a signal arriving after the wait deadline or after
       cancellation.
+      Closed by T-027 (`1b79c6e`): terminal/expired waits return 410
+      (`TestSignalExecutionTerminalAndExpired`); full `scripts/script.sh` gate passed after T-027.
 
 ### 5.3 Durable timers
 
-- [ ] **R5-10** Persist scheduled work with a due time (`next_attempt_at`, wake-at) rather than
+- [x] **R5-10** Persist scheduled work with a due time (`next_attempt_at`, wake-at) rather than
       sleeping a goroutine. Retry backoff becomes durable scheduling, replacing the in-memory
       sleep at `nore/internal/execution/engine/invocation.go:232-244` for durable executions.
+      Closed by T-025 (`30ccbd0`, with the T-022/T-024 substrate): durable retry calls `BeginRetryWait`
+      with `nextAttemptAt` and releases the worker (`TestEngineDefersDurableRetryWithoutInlineSleep`);
+      full `scripts/script.sh` gate passed after T-025. Production timer/deadline polling was wired
+      by T-063/T-065 and bounded dispatch-intent reconciliation by T-074 (`c33a8dc`); end-to-end
+      restart and idempotency acceptance tests pass; the final Phase 5 validation gate (T-032)
+      passed after T-081 (result recorded under R5-28).
 - [x] **R5-11** Add a timer index/claim operation so a restarted runtime can find due and
       future timers efficiently and claim them safely. Closed by T-022: `due_at` column and
       `idx_timer_store_due_key` index (migration v3) plus bounded `DueTimers`, lease-aware
       `ClaimTimer`/`RenewTimer`/`DeleteTimerOwned` on Memory/SQLite/PostgreSQL; shared contract
       tests pass under `-race`. PostgreSQL parity remains DSN-gated/unverified.
-- [ ] **R5-12** Implement a timer poller that claims due timers and resumes the associated
+- [x] **R5-12** Implement a timer poller that claims due timers and resumes the associated
       executions. Define the polling interval and its interaction with latency.
-- [ ] **R5-13** Handle clock changes and missed timers: a timer whose due time passed while the
+      Closed by T-063/T-064/T-065: durable instances run an instance-scoped timer/deadline poll
+      loop with bounded due discovery (100ms minimum, 1s default, 1m maximum interval) and clean
+      shutdown; full `scripts/script.sh` gate passed.
+- [x] **R5-13** Handle clock changes and missed timers: a timer whose due time passed while the
       process was down fires on recovery.
+      Closed by T-064/T-066: bounded startup backfill and raw-KV restart tests prove elapsed
+      timers and re-stamped deadlines leave exactly one current index entry across repeated
+      restarts; full `scripts/script.sh` gate passed. T-030 (`e0a4aa5`) adds end-to-end coverage
+      with `TestR5_23_R5_13_DurableTimerFiresAfterRestartIncludingMissedDue`. PostgreSQL parity is
+      not claimed.
 
 ### 5.4 Deadlines and lifetime
 
-- [ ] **R5-14** Separate per-capability timeout from the maximum lifetime of an execution. A
+- [x] **R5-14** Separate per-capability timeout from the maximum lifetime of an execution. A
       multi-day composition must not inherit a 30-minute capability timeout as its lifetime.
-- [ ] **R5-15** Add a wait deadline policy (fail, cancel, or continue) and an execution-level
+      Closed by T-028 (`c1b5f41`, forwarded by T-056 `373d671`): `runtime.execution.maxLifetime`
+      defaults to 30 days and is distinct from capability timeout
+      (`TestMaxLifetimeIsDistinctFromCapabilityTimeout`); full `scripts/script.sh` gate passed
+      after T-028.
+- [x] **R5-15** Add a wait deadline policy (fail, cancel, or continue) and an execution-level
       maximum lifetime.
+      Closed by T-028 (`c1b5f41`, forwarded by T-056 `373d671`): validated deployment-level
+      `waitDeadlinePolicy` (`fail|cancel|continue`, default `fail`) plus bounded max lifetime;
+      full `scripts/script.sh` gate passed after T-028.
 - [x] **R5-16** On deadline expiry, apply the policy transactionally and record why.
       Closed by `2b9dcaa` (fail/cancel/continue deadline policy, committed via `7e7e633`);
       `scripts/script.sh` passed in full at `cf3e6a6`.
 
 ### 5.5 Cancel and resume
 
-- [ ] **R5-17** Allow an authorized caller to cancel a waiting durable execution and to list
+- [x] **R5-17** Allow an authorized caller to cancel a waiting durable execution and to list
       suspended executions with their wait reason and deadline.
+      Closed by T-029/T-059: `instance cancel` and status-filtered execution listing with wait
+      reason, expected signal/timer, correlation key, and deadline are implemented and documented
+      in `application/README.md`; full `scripts/script.sh` gate passed after T-029.
 - [x] **R5-18** Define whether a cancelled wait can be resumed and how buffered state is handled.
       Prefer terminal cancellation unless a concrete need appears.
       Closed by `ffa4d57` (terminal cancellation, wait metadata retained, join inputs discarded,
@@ -788,22 +822,53 @@ Exit criteria:
       conformance); `scripts/script.sh` passed in full at `cf3e6a6`.
 - [x] **R5-20** If the protocol is extended, version it and update every SDK README and the
       conformance tests. Keep it language-independent.
-      Closed by `157ac66` (versioned additive protocol, Go/.NET SDK updates and conformance, with
-      `18dc6a6` and `100d9dd`); `scripts/script.sh` passed in full at `cf3e6a6`.
-- [ ] **R5-21** Ensure the engine still enforces cancellation and deadlines on suspended work.
+      Closed by T-023/T-026/T-057/T-061: the additive, feature-gated suspend/resume protocol and
+      Go/.NET conformance (`157ac66`, `18dc6a6`, `100d9dd`), process/WASM and production adapter
+      mapping (`f886b20`, `f4d8b7c`), and Go/.NET SDK READMEs (`dc2b907`) are in place; no
+      TypeScript executor SDK exists. Full `scripts/script.sh` gate passed.
+- [x] **R5-21** Ensure the engine still enforces cancellation and deadlines on suspended work.
+      Closed by T-025 (`30ccbd0`, with the T-024 domain deadline/cancellation policy): suspended
+      waits enter on the engine context, so cancellation and deadlines remain authoritative;
+      full `scripts/script.sh` gate passed after T-025. Host wait-lifecycle and bounded dispatch
+      reconciliation are wired in durable instances (`c33a8dc`); the final Phase 5 validation gate
+      (T-032) passed after T-081 (result recorded under R5-28).
 
 ### 5.7 Validation
 
-- [ ] **R5-22** Test suspending for approval, restarting the runtime, delivering the signal, and
+- [x] **R5-22** Test suspending for approval, restarting the runtime, delivering the signal, and
       resuming the execution with the approval payload.
-- [ ] **R5-23** Test a durable timer firing after a restart.
+      Closed by T-030 (`e0a4aa5`): `TestR5_22_SuspendRestartDeliverSignalResumesWithPayload` covers
+      restart, signal delivery, and payload resume. The full acceptance suite passed after T-030.
+- [x] **R5-23** Test a durable timer firing after a restart.
+      Closed by T-030 (`e0a4aa5`): `TestR5_23_R5_13_DurableTimerFiresAfterRestartIncludingMissedDue`
+      covers the missed-due path; the full acceptance suite passed.
 - [ ] **R5-24** Test duplicate signal delivery and duplicate timer fires; assert one state
       transition each.
-- [ ] **R5-25** Test unauthorized signal rejection and signal-to-wrong-execution rejection.
-- [ ] **R5-26** Test that a waiting execution does not occupy a worker (observe pool usage while
+      Duplicate-signal idempotency is closed by T-030 (`2d9fda5`,
+      `TestR5_24_DuplicateSignalDeliveryCausesOneResume`). Duplicate-timer fencing is proven by
+      T-079 at the scheduler boundary: `TestTwoPollersWithStaleTimerLeaseCommitOneResume` in
+      `nore/internal/execution/scheduler/timer_poller_test.go` asserts one `CapabilityReady` event,
+      one timer delete, distinct fence owners, and one claimable dispatch intent under stale-lease
+      takeover. Decision 0011 records this as scheduler-boundary proof, not public acceptance
+      coverage, and makes acceptance-level duplicate-timer delivery out of scope: the
+      nondeterministic two-runtime acceptance test was removed, and no public timer
+      claim/lease-expiry/delivery injection route exists to prove it. R5-24 therefore remains
+      unchecked; the final Phase 5 validation gate passed, but acceptance-level duplicate-timer
+      delivery remains unproven and only the scheduler-boundary proof from T-079 exists.
+- [x] **R5-25** Test unauthorized signal rejection and signal-to-wrong-execution rejection.
+      Closed by T-030 (`2d9fda5`): `TestR5_25_SignalDeliveryRejectsUnauthorizedAndWrongExecution`;
+      the full acceptance suite passed.
+- [x] **R5-26** Test that a waiting execution does not occupy a worker (observe pool usage while
       suspended).
-- [ ] **R5-27** Test deadline expiry policies.
-- [ ] **R5-28** Run `scripts/script.sh` and record the result in this phase.
+      Closed by T-030 (`2d9fda5`): `TestR5_26_WaitingExecutionsDoNotOccupyWorkers`; the full
+      acceptance suite passed.
+- [x] **R5-27** Test deadline expiry policies.
+      Closed by T-030 (`2d9fda5`): `TestR5_27_DeadlinePoliciesFailCancelContinue`; the full
+      acceptance suite passed.
+- [x] **R5-28** Run `scripts/script.sh` and record the result in this phase.
+      Final Phase 5 validation gate (T-032) passed after T-081: `./scripts/script.sh` printed
+      `All modules built and tested successfully.`; the full acceptance suite also passed.
+      PostgreSQL parity is unverified without a test DSN, and no .NET result is claimed by this gate.
 
 ### Findings during Phase 5 implementation
 
@@ -811,13 +876,13 @@ Append new findings here as checklist items.
 
 - [x] **F5-1: CapabilityWaiting is never entered and wait fields have no writers.** Defect: the durable execution state never transitions into `CapabilityWaiting`; `StatusWaiting`, `WaitUntil`, and `DispatchState` have no writers, so the modeled wait state is unreachable in practice. Evidence: `nore/internal/execution/execution.go`. Impact: waiting cannot be represented, persisted, or excluded from scheduling as required by R5-1..R5-3, blocking durable suspension semantics. Intended fix: make wait transitions explicit and persist wait metadata atomically when entering/leaving a wait. Closed by `2b9dcaa` (typed wait model and mutators, with `7e7e633` and `059cae7` adding durable writers); `scripts/script.sh` passed in full at `cf3e6a6`.
 - [ ] **F5-2: Signal handler mutates memory only and lacks delivery/authorization guarantees.** Defect: `SignalExecution` only mutates in-memory state, with no request body, delivery ID, payload handling, idempotency, persistence, or dispatch/resume side effects, and it does not verify execution ownership. Evidence: `nore/internal/api/handlers/instances/instance_executions.go:257-328`. Impact: signals can be lost across restart, duplicated, unauthenticated to the execution/wait, or applied without durable effect, violating R5-4..R5-8. Intended fix: define an authenticated, execution-bound signal API with delivery IDs, validation, transactional persistence-before-ack, and idempotent resume.
-- [ ] **F5-3: Timer records exist but are unconsumed with no due-time scheduling path.** Defect: timer KV/claim primitives exist but there are no consumers, no due-time index, and no poller to claim and fire due timers. Evidence: timer storage/claim primitives without consumers (no due-time index or poller). Impact: persisted `next_attempt_at`/wake times cannot drive recovery or resumption, so R5-10..R5-13 cannot be satisfied. Intended fix: add an indexed due-time claim/query and a timer poller that claims, fires, and resumes executions durably.
+- [x] **F5-3: The bounded dispatch-intent reconciler was missing after the timer/deadline loop was wired.** Defect: T-063/T-065 wired the durable host loop that polls instance-scoped due timers and expires deadlines through bounded discovery, with a 100ms minimum poll interval and clean shutdown; the bounded dispatch-intent claim (`ExecutionStore.ClaimReadyDispatchIntents`) had no production reconciler caller. Closed by T-074 (`c33a8dc`): a consumer-local reconciler in `nore/internal/execution/reconciler` claims bounded per-instance batches with a fresh fencing token per pass, releases each claim before publishing `CapabilityReady` on its own instance bus, and never completes intents; durable instances start and stop one loop with resolved policy and clean shutdown. End-to-end restart and idempotency acceptance tests pass (`e0a4aa5`, `2d9fda5`); the final Phase 5 validation gate (T-032) passed after T-081 (result recorded under R5-28). PostgreSQL parity is not claimed without a test DSN.
 - [x] **F5-4: Recovery mishandles nil `WaitUntil` and miscounts in-flight waiting work.** Defect: recovery resumes `CapabilityWaiting` when `WaitUntil == nil || elapsed` and counts waiting in `inFlight` on the elapsed path. Evidence: `nore/internal/execution/execution.go:443-499`. Impact: indefinite waits can be resumed prematurely, and waiting work can occupy in-flight/worker accounting, violating R5-1, R5-2, and recovery expectations. Intended fix: treat nil deadlines as still waiting, keep waits out of in-flight accounting, and only resume when a concrete wait condition is satisfied. Closed by `059cae7` (nil-`WaitUntil` polling and in-flight handling, with `e7ab02e` for StatusWaiting recovery); `scripts/script.sh` passed in full at `cf3e6a6`.
-- [ ] **F5-5: Retry backoff still blocks workers with in-memory sleeps.** Defect: retry handling still sleeps in the worker path instead of scheduling durable wake times for durable executions. Evidence: `nore/internal/execution/engine/invocation.go:132-139,232-244`. Impact: restarts lose pending retries, workers are occupied during backoff, and durable retry scheduling required by R5-10 is not achieved. Intended fix: persist retry wake times and let a durable timer/scheduler resume attempts without sleeping workers.
-- [ ] **F5-6: No execution maximum lifetime or wait-deadline policy.** Defect: there is no execution-level maximum lifetime and no wait-deadline policy to govern suspended executions. Evidence: absence of execution lifetime/wait-deadline policy in execution/runtime configuration and state handling (no enforced max lifetime or deadline policy). Impact: long-running or stuck waits have no bounded, policy-driven outcome, blocking R5-14..R5-16. Intended fix: introduce explicit execution lifetime and wait-deadline policies and apply expiry transitions transactionally with recorded reasons.
+- [x] **F5-5: Retry backoff still blocks workers with in-memory sleeps.** Defect: retry handling still sleeps in the worker path instead of scheduling durable wake times for durable executions. Evidence: `nore/internal/execution/engine/invocation.go:132-139,232-244`. Impact: restarts lose pending retries, workers are occupied during backoff, and durable retry scheduling required by R5-10 is not achieved. Intended fix: persist retry wake times and let a durable timer/scheduler resume attempts without sleeping workers. Closed by T-025 (`30ccbd0`, with T-024 domain support): durable retries call `BeginRetryWait` and release the worker instead of sleeping (`TestEngineDefersDurableRetryWithoutInlineSleep`); non-durable mode keeps inline backoff by design. Full `scripts/script.sh` gate passed after T-025. Bounded dispatch reconciliation is wired by T-074 (`c33a8dc`); the final Phase 5 validation gate (T-032) passed after T-081 (result recorded under R5-28).
+- [x] **F5-6: Wait deadline and maximum lifetime expiry are now proven end to end.** Defect: the domain wait-deadline policy is applied transactionally (`WaitDeadlinePolicy` fail/cancel/continue in `nore/internal/execution/wait.go:79-107,329-365`; R5-16 checked) and deployment-level `runtime.execution.maxLifetime`/`waitDeadlinePolicy` configuration exists (T-028 `c1b5f41`, T-056 `373d671`; R5-14/R5-15 checked), but no end-to-end test exercised fail/cancel/continue expiry. Closed by T-030 (`2d9fda5`): `TestR5_27_DeadlinePoliciesFailCancelContinue` exercises the configured policies through a durable runtime, and the full acceptance suite passed after all T-030 additions (`e0a4aa5`, `2d9fda5`). The final Phase 5 validation gate (T-032) passed after T-081 (result recorded under R5-28). PostgreSQL parity is not claimed without a test DSN.
 - [x] **F5-7: Capability runtime protocol lacks a suspension outcome.** Defect: the capability runtime protocol defines no suspend/wait outcome for a capability to request durable suspension. Evidence: `shared/protocol/capabilityruntime/v1/capability_runtime.proto` (no capability suspend outcome). Impact: capabilities cannot request waits through a general, language-independent protocol primitive, blocking R5-19/R5-20. Intended fix: version and extend the protocol with a suspension outcome carrying wait/correlation metadata and update all SDKs and conformance tests. Closed by `157ac66` (additive suspend outcome, with `18dc6a6` and `100d9dd` for SDK conformance); `scripts/script.sh` passed in full at `cf3e6a6`.
 - [x] **F5-8: Pre-existing baseline failures block clean Phase 5 validation.** Defect: the baseline has unrelated build/format/acceptance failures that obscure Phase 5 verification. Evidence: four test packages do not compile because fakes lack `WithTimer`/`ClaimTimer` (`nore/internal/storage/fake_test.go`, `nore/internal/execution/store_failure_test.go`, `nore/internal/instance/metadata_store_test.go`, `nore/cmd/nore/main_test.go`); acceptance `TestR4_24SigKill*` hangs due to non-idempotent stop; `gofmt -l` reports drift in `nore/internal/storage/memory.go` and `nore/internal/storage/postgres/postgres.go`. Impact: full validation cannot be treated as green, and regressions introduced by Phase 5 work are harder to isolate. Intended fix: repair the fake/store timer contract, make stop idempotent for the acceptance harness, and normalize formatting as separate, bounded fixes with recorded validation. Closed by `0a4b42d` (fake/timer contract and gofmt repairs, with `3d2e6d5` for the acceptance harness); `scripts/script.sh` passed in full at `cf3e6a6`.
-- [ ] **F5-9: Concurrent shared wait transitions can duplicate commit/publish.** Defect: ExecutionStore.Get returns a shared mutable *Execution; ResolveSignal and PollDueTimers mutate outside saveMu, while revision CAS validates against the same shared object. Two transitions can both pass a waiting precheck, commit, and publish CapabilityReady or inconsistent terminal events. Evidence: reviewer T-024c1b1-review (nore/internal/execution/store.go:99-108, :464-482, :993-994; scheduler/wait.go:251-253; scheduler/timer_poller.go:106-190). Impact: latent duplicate publish/inconsistent state before T-025/T-027 wiring. Intended fix: T-041 serialization or durable re-read with loser rejection before publication.
+- [x] **F5-9: Concurrent shared wait transitions can duplicate commit/publish.** Defect: ExecutionStore.Get returns a shared mutable *Execution; ResolveSignal and PollDueTimers mutate outside saveMu, while revision CAS validates against the same shared object. Two transitions can both pass a waiting precheck, commit, and publish CapabilityReady or inconsistent terminal events. Evidence: reviewer T-024c1b1-review (nore/internal/execution/store.go:99-108, :464-482, :993-994; scheduler/wait.go:251-253; scheduler/timer_poller.go:106-190). Impact: latent duplicate publish/inconsistent state before T-025/T-027 wiring. Intended fix: T-041 serialization or durable re-read with loser rejection before publication. Closed by `aa24624` (T-041 serialized shared wait transitions through `Execution.RunTransition` across signal, timer, and recovery drivers; concurrent regression tests prove exactly one commit and no duplicate `CapabilityReady` publish); `scripts/script.sh` passed in full at `aa24624`.
 - [ ] **F5-10: Scheduler/acceptance tests were observed flaky under full validation.** Defect: TestStoppedCapabilityPublishesCancellationNotFailure timed out and TestConcurrentClaimDispatchIntentWinnerLoserAndRecovery reported more than one concurrent claim winner during review; both passed five times in isolation. Evidence: reviewer T-024c1b1-review. Impact: full validation signal is noisy. Intended fix: T-042 source-level synchronization repair, not retries or skips.
 
 ---
