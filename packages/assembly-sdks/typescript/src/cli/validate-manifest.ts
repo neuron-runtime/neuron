@@ -141,13 +141,16 @@ function validateRuntimeConfig(value: unknown, path: string): void {
 
 function validatePort(value: unknown, path: string): void {
   if (!isPlainObject(value)) throw invalidManifest(path, "expected an object");
-  assertKeys(value, ["name", "type", "required", "rules"], path);
+  assertKeys(value, ["name", "type", "required", "nullable", "rules"], path);
   requireNonEmptyString(value.name, `${path}.name`);
   if (typeof value.type !== "string" || !PORT_TYPES.has(value.type)) {
     throw invalidManifest(`${path}.type`, "expected a supported port type");
   }
   if (typeof value.required !== "boolean") {
     throw invalidManifest(`${path}.required`, "expected a boolean");
+  }
+  if (typeof value.nullable !== "boolean") {
+    throw invalidManifest(`${path}.nullable`, "expected a boolean");
   }
   if (value.rules !== undefined) {
     if (!isPlainObject(value.rules)) throw invalidManifest(`${path}.rules`, "expected an object");

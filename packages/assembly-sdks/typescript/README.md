@@ -140,22 +140,43 @@ The generic form produces type-safe expressions everywhere: `validateOrder.resul
 
 ### Runtime schema builders
 
-For cases where runtime validation rules are needed — maximum lengths, required fields, format constraints — the SDK provides builder functions:
+For cases where runtime validation rules are needed — maximum lengths, presence and nullability, format constraints — the SDK provides builder functions:
 
 ```ts
 import { string, number, boolean } from "@neuronruntime/sdk";
 
 const authorizePayment = Capability("payment.authorize").paramsSchema({
-  orderId: string().required(),
+  orderId: string(),
   amountCents: number().min(1),
-  currency: string().required(),
+  currency: string(),
 }).resultSchema({
-  authorizationId: string().required(),
+  authorizationId: string(),
   approved: boolean(),
 });
 ```
 
-Runtime rules are encoded into the manifest alongside the structural schema, giving the runtime validation information it can enforce before execution.
+Every field is **required and non-null by default**. A required, non-null field emits `{ required: true, nullable: false }`, and its inferred TypeScript value type is `T`. Opt out explicitly only where omission or `null` is meaningful:
+
+```ts
+const profileUpdate = Capability("profile.update").paramsSchema({
+  id: string(),                         // string; required, non-null
+  displayName: string().optional(),     // string | undefined; property may be omitted
+  nickname: string().nullable(),        // string | null; property must be present, may be null
+  bio: string().optional().nullable(),  // string | null | undefined; omitted or null
+  alias: string().nullable().optional(), // same inferred type and emitted port as `bio`
+});
+```
+
+`.optional()` affects presence only; `.nullable()` affects null acceptance only. They are independent and compose in either order, so `string().optional().nullable()` and `string().nullable().optional()` produce the same TypeScript type (`T | null | undefined`, with an optional property) and the same emitted port (`{ required: false, nullable: true }`):
+
+| Builder | Inferred value type | Emitted port flags |
+| --- | --- | --- |
+| `string()` | `string` | `{ required: true, nullable: false }` |
+| `string().optional()` | `string \| undefined` | `{ required: false, nullable: false }` |
+| `string().nullable()` | `string \| null` | `{ required: true, nullable: true }` |
+| `string().optional().nullable()` / `string().nullable().optional()` | `string \| null \| undefined` | `{ required: false, nullable: true }` |
+
+Runtime rules are encoded into the manifest alongside the structural schema, giving the runtime validation information it can enforce before execution. Presence and nullability are port contract states, not schema rules.
 
 > [!NOTE]
 > You cannot mix the generic form and the builder form for the same capability. Choose the form that best fits the capability's contract.
@@ -396,7 +417,7 @@ const a = Capability("a").resultSchema({ value: number() });
 const b = Capability("b").resultSchema({ value: number() });
 const sum = Capability("values.sum")
   .runtime({ name: "my:sum" })
-  .paramsSchema({ left: number().required(), right: number().required() });
+  .paramsSchema({ left: number(), right: number() });
 
 const sys = Assembly().run([
   a.withParams({}),
@@ -469,8 +490,8 @@ a literal. Make one `.result({...})` call containing the complete mapping:
 const assembly = Assembly()
   .paramsSchema<{ orderId: string }>()
   .resultSchema({
-    orderId: string().required(),
-    status: string().required(),
+    orderId: string(),
+    status: string(),
   });
 
 const manifest = assembly

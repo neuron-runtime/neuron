@@ -8,9 +8,14 @@ import {
   type DataExpression,
   type Expression,
   type Expressionify,
+  type FieldRules,
+  type InferSchema,
   type ListField,
+  type PortManifest,
   type Schema,
+  type StringField,
 } from "./index.js";
+import { schemaToManifest } from "./schema.js";
 
 interface GitHubReadParams {
     owner: string;
@@ -99,8 +104,8 @@ connect<GitHubReadResult, AnalyzeParams>((source) => ({
 
 const fromRuntimeSchema = Capability("runtime")
     .paramsSchema({
-        requiredName: string().required(),
-        optionalName: string(),
+        requiredName: string(),
+        optionalName: string().optional(),
     });
 
 fromRuntimeSchema.withParams({ requiredName: "ok" });
@@ -142,8 +147,8 @@ githubRead.result.path satisfies Expression<string>;
 // This is now allowed — R3-10 duplicate-target rejection removed.
 // The withParams calls below should type-check successfully now that R3-10 is removed.
 const targetSame = Capability("target-same").paramsSchema({ count: number() });
-const aSame = Capability("a-same").resultSchema({ value: number().required() });
-const bSame = Capability("b-same").resultSchema({ value: number().required() });
+const aSame = Capability("a-same").resultSchema({ value: number() });
+const bSame = Capability("b-same").resultSchema({ value: number() });
 // Both a and b contribute to the same target field `count` — now permitted.
 targetSame.withParams({ count: aSame.result.value });
 targetSame.withParams({ count: bSame.result.value });
@@ -211,8 +216,8 @@ paramsWithUndefined.withParams({ requiredValue: "present" });
 paramsWithUndefined.withParams({ requiredValue: undefined });
 
 const runtimeAssemblyResult = Assembly().resultSchema({
-    name: string().required(),
-    count: number().required(),
+    name: string(),
+    count: number(),
 });
 runtimeAssemblyResult.result({ name: "sample", count: 1 });
 
@@ -348,20 +353,68 @@ void optionalExpression;
 // @ts-expect-error Expressionify preserves optionality; required fields remain required.
 const missingRequiredExpression: Expressionify<OptionalShape> = {};
 
-const optionalSchema: Schema<OptionalShape> = { required: string().required() };
+const optionalSchema: Schema<OptionalShape> = { required: string(), optional: number().optional() };
 void optionalSchema;
 
 // @ts-expect-error Schema preserves optionality; required fields remain required.
 const missingRequiredSchema: Schema<OptionalShape> = {};
 
-list().of(string()) satisfies ListField<string, false>;
-list().required().of(string()) satisfies ListField<string, true>;
+list().of(string()) satisfies ListField<string>;
+list().optional().of(string()) satisfies ListField<string, false>;
 
 // @ts-expect-error .of() preserves TRequired; a required field is not optional.
-const widenedList: ListField<string, false> = list().required().of(string());
+const widenedList: ListField<string, false> = list().of(string());
 void widenedList;
 
 import * as sdk from "./index.js";
 
 // @ts-expect-error RuntimeResources is not exported from the TypeScript SDK.
 sdk.RuntimeResources;
+
+// ---------------------------------------------------------------------------
+// T-111: required/non-null by default; optional and nullable are independent.
+// ---------------------------------------------------------------------------
+
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
+type Expect<T extends true> = T;
+
+type OptionalField = ReturnType<StringField["optional"]>;
+type NullableField = ReturnType<StringField["nullable"]>;
+type OptionalNullableField = ReturnType<OptionalField["nullable"]>;
+type NullableOptionalField = ReturnType<NullableField["optional"]>;
+
+type DefaultState = Expect<Equal<[StringField["__required"], StringField["__nullable"]], [true, false]>>;
+type OptionalState = Expect<Equal<[OptionalField["__required"], OptionalField["__nullable"]], [false, false]>>;
+type NullableState = Expect<Equal<[NullableField["__required"], NullableField["__nullable"]], [true, true]>>;
+type BothState = Expect<Equal<[OptionalNullableField["__required"], OptionalNullableField["__nullable"]], [false, true]>>;
+type BothOrderIndependent = Expect<Equal<OptionalNullableField, NullableOptionalField>>;
+void (0 as unknown as DefaultState);
+void (0 as unknown as OptionalState);
+void (0 as unknown as NullableState);
+void (0 as unknown as BothState);
+void (0 as unknown as BothOrderIndependent);
+
+declare const defaultInferred: InferSchema<{ value: StringField }>;
+declare const optionalInferred: InferSchema<{ value: OptionalField }>;
+declare const nullableInferred: InferSchema<{ value: NullableField }>;
+declare const bothInferred: InferSchema<{ value: OptionalNullableField }>;
+
+defaultInferred satisfies { value: string };
+optionalInferred satisfies { value?: string | undefined };
+nullableInferred satisfies { value: string | null };
+bothInferred satisfies { value?: string | null | undefined };
+
+// @ts-expect-error default fields are non-null.
+const invalidDefault: InferSchema<{ value: StringField }> = { value: null };
+void invalidDefault;
+
+declare const port: PortManifest;
+port.nullable satisfies boolean;
+const ports = schemaToManifest({ value: string() }).ports;
+ports[0]! satisfies { required: boolean; nullable: boolean; type: string; name: string };
+
+declare const rules: FieldRules;
+// @ts-expect-error presence flags are port-level, not schema rules.
+rules.required;
+// @ts-expect-error nullability is port-level, not a schema rule.
+rules.nullable;

@@ -78,7 +78,10 @@ export interface CapabilityRuntimeManifest {
 export interface PortManifest {
   name: string;
   type: "any" | "string" | "number" | "boolean" | "object" | "array";
+  /** False only when the field was declared with `.optional()`. */
   required: boolean;
+  /** True only when the field was declared with `.nullable()`. */
+  nullable: boolean;
   rules?: Record<string, unknown>;
 }
 

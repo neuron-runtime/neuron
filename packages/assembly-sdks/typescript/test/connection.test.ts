@@ -54,7 +54,7 @@ describe("connect()", () => {
 
   it("works with a capability's .withParams()", () => {
     const verify = Capability("verify").resultSchema({ id: string() });
-    const save = Capability("save").paramsSchema({ id: string().required() });
+    const save = Capability("save").paramsSchema({ id: string() });
 
     const conn = connect((src) => ({ id: src.result.id }));
     const node = save.withParams(conn);

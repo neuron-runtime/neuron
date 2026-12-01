@@ -202,7 +202,7 @@ export class AssemblyDefinition<
     // Build all mappings off to the side. If one reference is invalid, leave
     // the Assembly untouched so the author can correct and retry the call.
     const typeOnlyPorts = this._resultSchemaMode === "typed"
-      ? entries.map(([name]) => ({ name, type: "any" as const, required: true }))
+      ? entries.map(([name]) => ({ name, type: "any" as const, required: true, nullable: false }))
       : undefined;
     const mappedFields: AssemblyResultFieldManifest[] = [];
 
@@ -360,6 +360,7 @@ function clonePortManifest(port: PortManifest): PortManifest {
     name: port.name,
     type: port.type,
     required: port.required,
+    nullable: port.nullable,
   };
   if (port.rules) clone.rules = cloneRuleManifest(port.rules);
   return clone;

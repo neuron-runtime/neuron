@@ -60,8 +60,8 @@ describe("Assembly", () => {
       ignored: number(),
     });
     const b = Capability("b").paramsSchema({
-      content: string().required(),
-      path: string().required(),
+      content: string(),
+      path: string(),
       count: number(),
     });
 
@@ -75,7 +75,7 @@ describe("Assembly", () => {
 
   it("produces a manifest with mappings from withParams bindings", () => {
     const a = Capability("a").resultSchema({ data: string(), valid: boolean() });
-    const b = Capability("b").paramsSchema({ data: string().required() });
+    const b = Capability("b").paramsSchema({ data: string() });
 
     const sys = Assembly().run(
       a.bind(
@@ -215,7 +215,7 @@ describe("Assembly", () => {
   it("supports connect() connections with when() conditions", () => {
     const verify = Capability("verify")
       .resultSchema({ verified: boolean(), id: string() });
-    const save = Capability("save").paramsSchema({ id: string().required() });
+    const save = Capability("save").paramsSchema({ id: string() });
 
     const source = createSourceContext<{ verified: boolean }>();
     const verifyToSave = connect<{ verified: boolean; id: string }, { id: string }>((src) => ({ id: src.result.id }))
@@ -241,14 +241,14 @@ describe("Assembly result contract", () => {
   it("emits assembly params and a structured result contract", () => {
     const exec = createExecutionContext<{ order: { id: string } }>();
     const validate = Capability("validate")
-      .paramsSchema({ order: record().required() })
+      .paramsSchema({ order: record() })
       .resultSchema({ orderId: string(), valid: boolean() });
     const ship = Capability("ship")
-      .paramsSchema({ orderId: string().required() })
+      .paramsSchema({ orderId: string() })
       .resultSchema({ tracking: string(), carrier: string() });
 
     const sys = Assembly()
-      .paramsSchema({ order: record().required() })
+      .paramsSchema({ order: record() })
       .resultSchema({ passed: boolean(), shipment: string(), carrier: string() })
       .withParams((data) =>
         validate
@@ -320,7 +320,7 @@ describe("Assembly result contract", () => {
   it("requires mappings for required schema fields", () => {
     const validate = Capability("validate").resultSchema({ valid: boolean() });
     const sys = Assembly()
-      .resultSchema({ status: string().required(), note: string() })
+      .resultSchema({ status: string(), note: string().optional() })
       .run(validate.withParams({}));
 
     expect(() => (sys as any).result({ note: "optional note" })).toThrow(
@@ -352,15 +352,15 @@ describe("Assembly result contract", () => {
       .toManifest();
 
     expect(manifest.result?.schema).toEqual([
-      { name: "statusCode", type: "any", required: true },
-      { name: "message", type: "any", required: true },
+      { name: "statusCode", type: "any", required: true, nullable: false },
+      { name: "message", type: "any", required: true, nullable: false },
     ]);
   });
 
   it("allows references to runtime-owned built-in result contracts", () => {
     const request = http("request");
     const manifest = Assembly()
-      .resultSchema({ statusCode: number().required() })
+      .resultSchema({ statusCode: number() })
       .run(request.withParams({ url: "https://example.com" }))
       .result({ statusCode: request.result.status_code })
       .toManifest();
@@ -436,23 +436,23 @@ describe("Assembly with full ecommerce pipeline", () => {
     }>();
     const validateOrder = Capability("validate-order")
       .runtime({ name: "set" })
-      .paramsSchema({ order: record().required() })
+      .paramsSchema({ order: record() })
       .resultSchema({ valid: boolean(), status: string() });
 
     const parseOrder = Capability("parse-order")
       .runtime({ name: "set" })
-      .paramsSchema({ validationData: record().required() })
+      .paramsSchema({ validationData: record() })
       .resultSchema({ currency: string(), items: record() });
 
     const enrichCustomer = Capability("enrich-customer")
       .runtime({ name: "set" })
-      .paramsSchema({ customerId: string().required() })
+      .paramsSchema({ customerId: string() })
       .resultSchema({ customerData: record() });
 
     const calculateTotals = Capability("calculate-totals")
       .runtime({ name: "set" })
       .paramsSchema({
-        items: record().required(),
+        items: record(),
         customerTier: string(),
         shippingState: string(),
         email: string().email(),
@@ -462,21 +462,21 @@ describe("Assembly with full ecommerce pipeline", () => {
     const authorizePayment = Capability("authorize-payment")
       .runtime({ name: "set" })
       .paramsSchema({
-        amountCents: number().required(),
-        currency: string().required(),
+        amountCents: number(),
+        currency: string(),
         email: string().email(),
       })
       .resultSchema({ paymentIntent: record() });
 
     const capturePayment = Capability("capture-payment")
       .runtime({ name: "set" })
-      .paramsSchema({ paymentIntentId: string().required() })
+      .paramsSchema({ paymentIntentId: string() })
       .resultSchema({ captureResult: record() });
 
     const createShipment = Capability("create-shipment")
       .runtime({ name: "set" })
       .paramsSchema({
-        order: record().required(),
+        order: record(),
         email: string().email(),
       })
       .resultSchema({ shipment: record() });
@@ -573,7 +573,7 @@ describe("Assembly schema hardening", () => {
     const typed = Assembly().paramsSchema<{ order: object }>();
     expect(() =>
       (typed as unknown as { paramsSchema: (schema: object) => unknown }).paramsSchema({
-        order: record().required(),
+        order: record(),
       })
     ).toThrow(/params schema is already declared/);
   });

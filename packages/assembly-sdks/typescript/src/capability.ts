@@ -465,6 +465,7 @@ function clonePortManifest(port: PortManifest): PortManifest {
     name: port.name,
     type: port.type,
     required: port.required,
+    nullable: port.nullable,
   };
   if (port.rules) clone.rules = cloneRuleManifest(port.rules);
   return clone;
