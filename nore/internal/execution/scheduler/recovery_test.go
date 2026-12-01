@@ -351,9 +351,9 @@ func (c *orderedRecoveryCommitter) ClearDispatchIntents(context.Context, core.ID
 	return nil
 }
 
-func (c *orderedRecoveryCommitter) SaveTransition(ctx context.Context, execution *executionmodel.Execution, intents []*executionmodel.DispatchIntent) error {
+func (c *orderedRecoveryCommitter) SaveTransition(ctx context.Context, execution *executionmodel.Execution, intents []*executionmodel.DispatchIntent, ownerID string, expectedRevision uint64) error {
 	c.order.add("commit")
-	return c.fakeCommitter.SaveTransition(ctx, execution, intents)
+	return c.fakeCommitter.SaveTransition(ctx, execution, intents, ownerID, expectedRevision)
 }
 
 // TestRecoverExecutionClearsStaleIntentsBeforePostRotationRebuild covers ADR

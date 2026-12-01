@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +49,15 @@ type Manager struct {
 	// executionPolicy is the resolved deployment policy every instance created
 	// by this manager applies to waits, timers, and execution lifetime.
 	executionPolicy runtimeconfig.ExecutionPolicy
+
+	// ownerRole is the desired owner role for this manager. Used to determine
+	// lease preference when acquiring the execution owner lease.
+	ownerRole storage.OwnerRole
+
+	// ownerLease is the current execution owner lease for this store. It is
+	// acquired at manager startup and checked before every durable mutation.
+	ownerLease *storage.OwnerLeaseModel
+	ownerID    string
 }
 
 // ErrActiveExecutions reports a destructive operation refused because an
@@ -80,6 +90,12 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 			return nil, fmt.Errorf("resolve default execution policy: %w", err)
 		}
 	}
+	// Determine the owner role from options, defaulting to Project.
+	role := storage.OwnerRoleProject
+	if optsApplied.ownerRole != "" {
+		role = optsApplied.ownerRole
+	}
+
 	m := &Manager{
 		instancesByKey:       make(map[protocol.InstanceKey]*Instance),
 		instancesByID:        make(map[string]*Instance),
@@ -92,10 +108,34 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 		builtinPolicy:        optsApplied.builtinPolicy,
 		durability:           durability,
 		executionPolicy:      executionPolicy,
+		ownerRole:            role,
 	}
+
+	// Acquire the execution owner lease BEFORE recovering executions so that
+	// recovery and dispatch are fenced to the lease holder. The project
+	// runtime has preference over the daemon; if another process already owns
+	// the lease, the new manager records a conflict so mutable operations are
+	// rejected and recovery is deferred to the existing owner.
+	ownerID := string(core.NewID("manager_"))
+	lease, err := m.store.AcquireOwnerLease(m.parent, ownerID, role)
+	if err != nil {
+		// If we cannot acquire the lease (e.g., daemon holds it and project
+		// cannot preempt because daemon lease is still live), we still allow
+		// the manager to start but mark it as a non-owner so that mutable
+		// operations are rejected.
+		slog.Warn("could not acquire execution owner lease", slog.String("error", err.Error()))
+		lease = &storage.OwnerLeaseModel{
+			OwnerID: ownerID,
+			Role:    role,
+		}
+	}
+	m.ownerLease = lease
+	m.ownerID = ownerID
+
 	if err := m.reconcile(parent); err != nil {
 		return nil, err
 	}
+
 	return m, nil
 }
 
@@ -133,6 +173,10 @@ func (m *Manager) reconcile(ctx context.Context) error {
 }
 
 func (m *Manager) recoverExecutions(ctx context.Context) error {
+	// Enforce owner lease: only the lease owner may recover executions.
+	if err := m.enforceOwner(); err != nil {
+		return fmt.Errorf("recover executions: %w", err)
+	}
 	// Recovery is meaningful only in durable mode. In "none" and "history"
 	// modes restoreInstance has already failed every unfinished execution, so
 	// there is nothing to resume and recovery is deliberately a no-op.
@@ -244,6 +288,26 @@ func failUnrecoverable(ctx context.Context, store *execution.ExecutionStore, exe
 	return errors.Join(failures...)
 }
 
+// enforceOwner checks that the current process is the lease owner. If not, it
+// returns ErrOwnerConflict and the caller must not proceed with the mutation.
+func (m *Manager) enforceOwner() error {
+	if m.ownerLease == nil {
+		return storage.ErrOwnerConflict
+	}
+	if storage.LeaseExpired(m.ownerLease) {
+		// Lease has expired; try to acquire a new one.
+		// For now, reject with conflict so the caller can re-acquire.
+		return storage.ErrOwnerConflict
+	}
+	if m.ownerID != m.ownerLease.OwnerID {
+		return storage.ErrOwnerConflict
+	}
+	if m.ownerLease.Revision == 0 {
+		return storage.ErrOwnerConflict
+	}
+	return nil
+}
+
 // recoverInstance rebuilds the runtime for an instance that has unfinished
 // durable work, attaches every execution to it, and starts it. The metadata-only
 // instance restored earlier remains in the maps if any step fails, so a failed
@@ -256,6 +320,10 @@ func (m *Manager) recoverInstance(
 	byID map[core.ID]*execution.Execution,
 	execStore *execution.ExecutionStore,
 ) error {
+	// Enforce owner lease: only the lease owner may recover this instance.
+	if err := m.enforceOwner(); err != nil {
+		return fmt.Errorf("recover instance: %w", err)
+	}
 	execOpt, err := withCapabilityRuntimes(reg)
 	if err != nil {
 		return fmt.Errorf("recover instance %s: %w", rec.ID, err)
@@ -272,6 +340,8 @@ func (m *Manager) recoverInstance(
 		WithBuiltinPolicy(m.builtinPolicy),
 		WithDurability(m.durability),
 		WithExecutionPolicy(m.executionPolicy),
+		WithOwner(m.ownerID),
+		WithLeaseRevision(m.ownerLease.Revision),
 	)
 	if err != nil {
 		return fmt.Errorf("create recovery instance %s: %w", rec.ID, err)
@@ -417,7 +487,9 @@ func (m *Manager) GetOrCreate(ctx context.Context, key protocol.InstanceKey) (*I
 	}
 	i, err := New(m.parent, string(id), canonical, &reg.Assembly, m.workers, m.store,
 		execOpt, WithDetachedDrainTimeout(m.detachedDrainTimeout), WithBuiltinPolicy(m.builtinPolicy), WithDurability(m.durability),
-		WithExecutionPolicy(m.executionPolicy))
+		WithExecutionPolicy(m.executionPolicy),
+		WithOwner(m.ownerID),
+		WithLeaseRevision(m.ownerLease.Revision))
 	if err != nil {
 		return nil, false, err
 	}

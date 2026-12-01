@@ -25,6 +25,17 @@ type Scheduler struct {
 	capabilityCompleted event.Subscription
 	capabilityFailed    event.Subscription
 	capabilityDetached  event.Subscription
+
+	// owner identifies this scheduler when it commits transitions. It is
+	// stable for the scheduler's lifetime so fencing can reject commits from
+	// any other process holding the store's lease.
+	owner string
+
+	// leaseRevision is the execution-owner lease revision the scheduler claims
+	// when committing transitions. SaveTransition fences against the store's
+	// lease using this revision, so it must match the store's current owner
+	// lease revision for the commit to pass fencing.
+	leaseRevision uint64
 }
 
 // Option configures a Scheduler at construction time.
@@ -50,6 +61,25 @@ func WithWaitStore(store WaitStore, cfg TimerPollConfig) Option {
 	return func(s *Scheduler) {
 		s.waitStore = store
 		s.pollConfig = cfg
+	}
+}
+
+// WithOwner sets the scheduler's execution-owner identity. Transition commits
+// are fenced against the store's owner lease using this identity, so it must
+// match the lease holder. When unset (non-durable or test use), the scheduler
+// generates a private identity.
+func WithOwner(id string) Option {
+	return func(s *Scheduler) {
+		s.owner = id
+	}
+}
+
+// WithLeaseRevision sets the execution-owner lease revision the scheduler
+// claims when committing transitions. It must match the store's current owner
+// lease revision for fencing to pass.
+func WithLeaseRevision(revision uint64) Option {
+	return func(s *Scheduler) {
+		s.leaseRevision = revision
 	}
 }
 
@@ -103,6 +133,11 @@ func New(bus contracts.EventBus, executions contracts.ExecutionRepository, scope
 	s.bus = bus
 	s.executions = executions
 	s.scopes = scopes
+	if s.owner == "" {
+		// Non-durable or test use: a private identity is sufficient because no
+		// transition committer fences against the store lease.
+		s.owner = string(core.NewID("sched_"))
+	}
 	s.executionStarted = started
 	s.capabilityCompleted = completed
 	s.capabilityFailed = failed
@@ -117,7 +152,7 @@ func (s *Scheduler) commit(ctx context.Context, execution *executionmodel.Execut
 	if s.committer == nil {
 		return nil
 	}
-	return s.committer.SaveTransition(ctx, execution, intents)
+	return s.committer.SaveTransition(ctx, execution, intents, s.owner, s.leaseRevision)
 }
 
 // pendingEvents collects the events a guarded transition must publish after its

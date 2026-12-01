@@ -10,13 +10,8 @@ import (
 
 // Canonicalize rewrites an authored manifest in place so identifier keys
 // follow the canonical snake_case convention and binding mappings carry
-// structured sources instead of legacy mapping-expression strings.
-//
-// Only the casing of identifier tokens changes; operators, numbers, quoted
-// string literals and $-prefixed tokens in validation expressions are
-// preserved. TS-authored manifests carry camelCase keys inherited from
-// JavaScript sources; unifying them on disk means every downstream stage
-// treats keys identically regardless of source language.
+// structured sources instead of legacy mapping-expression strings. It also
+// canonicalizes assembly result field sources into structured ValueRef forms.
 func Canonicalize(m *Assembly) (*Assembly, error) {
 	if m == nil {
 		return nil, nil
@@ -45,6 +40,19 @@ func Canonicalize(m *Assembly) (*Assembly, error) {
 			}
 			for k, segment := range source.Path {
 				source.Path[k] = core.CamelToSnake(segment)
+			}
+			// If the source already has a Kind, validate it structurally.
+			if source.Kind != "" {
+				if err := core.ValidateValueRef(*source, nil, 0, 0); err != nil {
+					return nil, fmt.Errorf("result field %q source: %w", m.Result.Fields[i].Name, err)
+				}
+			} else if source.Capability != "" && len(source.Path) > 0 {
+				// Legacy: no Kind set but capability + path present; canonicalize
+				// the expression into a structured ValueRef.
+				ref, err := core.ParseMappingSource(source.Capability, "source.result."+strings.Join(source.Path, "."))
+				if err == nil {
+					m.Result.Fields[i].Source = &ref
+				}
 			}
 		}
 	}

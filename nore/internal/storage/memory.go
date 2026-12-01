@@ -411,6 +411,28 @@ func (s *MemoryStore) Close() error {
 	return nil
 }
 
+// Execution owner lease and fencing. These delegate to the package-level
+// functions in the storage package so every backend shares one implementation.
+func (s *MemoryStore) AcquireOwnerLease(ctx context.Context, ownerID string, role OwnerRole) (*OwnerLeaseModel, error) {
+	return AcquireOwnerLease(s, ctx, ownerID, role)
+}
+
+func (s *MemoryStore) RenewOwnerLease(ctx context.Context, ownerID string, role OwnerRole) (*OwnerLeaseModel, error) {
+	return RenewOwnerLease(s, ctx, ownerID, role)
+}
+
+func (s *MemoryStore) ReleaseOwnerLease(ctx context.Context, ownerID string, expectedRevision uint64) error {
+	return ReleaseOwnerLease(s, ctx, ownerID, expectedRevision)
+}
+
+func (s *MemoryStore) ClaimFencing(ctx context.Context, ownerID string, expectedRevision uint64) error {
+	return ClaimFencing(s, ctx, ownerID, expectedRevision)
+}
+
+func (s *MemoryStore) ClaimFencingByOwner(ctx context.Context, ownerID string) error {
+	return ClaimFencingByOwner(s, ctx, ownerID)
+}
+
 func (s *MemoryStore) guard() error {
 	if s.closed.Load() {
 		return ErrClosed

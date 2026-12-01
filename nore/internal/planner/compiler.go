@@ -11,6 +11,33 @@ import (
 	shared "github.com/neuron-runtime/neuron/shared/types/core"
 )
 
+// Edge represents a directed edge in the compiled execution plan.
+// It carries a structured ValueRef reference (Kind/Attempt/Delivery) rather
+// than a plain param/result string reference, enabling the scheduler to
+// resolve dependencies without re-parling expressions.
+type Edge struct {
+	// Kind identifies the source of the referenced value.
+	Kind string
+	// Attempt is the execution attempt number for this edge.
+	Attempt int
+	// Delivery carries delivery-related information (e.g. signal delivery ID).
+	// It is nil when the edge does not involve a delivery.
+	Delivery interface{}
+}
+
+// emitValueRefEdge returns a plan Edge representing the given ValueRef.
+// The Kind field is set to the ValueRef's Kind, the Attempt field is set to 1
+// (the default first attempt), and the Delivery field is nil unless the ref
+// kind requires delivery tracking.
+func emitValueRefEdge(ref shared.ValueRef) Edge {
+	edge := Edge{
+		Kind: string(ref.Kind),
+		Attempt: 1,
+		Delivery: nil,
+	}
+	return edge
+}
+
 type Compiler struct {
 	expressions resolver.Compiler
 	assembly    *shared.Assembly

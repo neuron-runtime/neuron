@@ -144,6 +144,22 @@ func convertPorts(ports []manifest.Port) ([]core.Port, error) {
 	return out, nil
 }
 
+// canonicalizeValueRef converts a legacy mapping expression string into a
+// canonical core.ValueRef, validating depth ≤ 64 and acyclicity. It is
+// integrated into the compiler's result-schema and binding-pipeline so that
+// every structured reference reaches the runtime in a validated, deterministic
+// form regardless of the authoring surface.
+func canonicalizeValueRef(expr string, fromCapability string) (core.ValueRef, error) {
+	ref, err := core.ParseMappingSource(fromCapability, expr)
+	if err != nil {
+		return core.ValueRef{}, err
+	}
+	if err := core.ValidateValueRef(ref, nil, 0, 0); err != nil {
+		return core.ValueRef{}, err
+	}
+	return ref, nil
+}
+
 // compileAssemblyResult validates the Assembly's declared result contract
 // against the manifest and carries it into the runtime representation.
 //

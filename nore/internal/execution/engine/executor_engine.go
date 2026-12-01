@@ -73,6 +73,16 @@ func WithTransitionCommitter(committer contracts.TransitionCommitter) Option {
 	}
 }
 
+// WithOwner sets the engine's execution-owner identity. Dispatch-intent claims
+// are fenced against the store's owner lease using this identity, so it must
+// match the lease holder. When unset (non-durable or test use), the engine
+// generates a private identity.
+func WithOwner(id string) Option {
+	return func(e *CapabilityRuntimeEngine) {
+		e.owner = id
+	}
+}
+
 func NewCapabilityRuntimeEngine(bus contracts.EventBus, registry contracts.CapabilityRuntimeRegistry, executions contracts.ExecutionRepository, scopes *exec.ScopeRegistry, maxConcurrency int, detachedDrainTimeout time.Duration, opts ...Option) (*CapabilityRuntimeEngine, error) {
 	if maxConcurrency <= 0 {
 		maxConcurrency = 8
@@ -83,11 +93,16 @@ func NewCapabilityRuntimeEngine(bus contracts.EventBus, registry contracts.Capab
 	if scopes == nil {
 		return nil, fmt.Errorf("execution scope registry is required")
 	}
-	e := &CapabilityRuntimeEngine{owner: string(core.NewID("engine_"))}
+	e := &CapabilityRuntimeEngine{}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(e)
 		}
+	}
+	if e.owner == "" {
+		// Non-durable or test use: a private identity is sufficient because no
+		// dispatch-intent claim fences against the store lease.
+		e.owner = string(core.NewID("engine_"))
 	}
 	ready, err := bus.Subscribe(event.CapabilityReady, maxConcurrency*4)
 	if err != nil {
@@ -345,6 +360,11 @@ func (e *CapabilityRuntimeEngine) claimDispatch(ctx context.Context, execution *
 	lease := DefaultDispatchLease
 	if policy.timeout > 0 {
 		lease += policy.timeout
+	}
+	// Fencing: only the lease owner may claim dispatch intents. Other processes
+	// must not dispatch work for a store they do not own.
+	if err := e.committer.ClaimFencingByOwner(ctx, e.owner); err != nil {
+		return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, err)
 	}
 	if _, won, err := e.committer.ClaimDispatchIntent(ctx, intent, e.owner, lease); err != nil {
 		return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, err)

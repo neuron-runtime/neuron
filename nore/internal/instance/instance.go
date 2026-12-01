@@ -63,6 +63,22 @@ type options struct {
 	// timers, and execution lifetime. When unset the canonical defaults are used.
 	executionPolicy    runtimeconfig.ExecutionPolicy
 	executionPolicySet bool
+
+	// ownerRole is the execution owner role for the manager. The role
+	// determines lease preference: project runtime wins over daemon. If not set,
+	// the default role is OwnerRoleProject.
+	ownerRole storage.OwnerRole
+
+	// ownerID is the execution-owner lease holder this instance uses when
+	// fencing transition commits and dispatch-intent claims. When empty in
+	// durable mode the instance acquires the store lease itself; when supplied
+	// (by the manager that owns the store lease) it is used directly.
+	ownerID string
+
+	// leaseRevision is the execution-owner lease revision this instance claims
+	// when fencing transitions. It is supplied by the manager that owns the
+	// store lease, or by the instance when it acquires the lease itself.
+	leaseRevision uint64
 }
 
 // WithResolvedCapabilityRuntimes supplies the frozen capability runtime set persisted with the
@@ -113,6 +129,35 @@ func WithExecutionPolicy(policy runtimeconfig.ExecutionPolicy) Option {
 	return func(o *options) {
 		o.executionPolicy = policy
 		o.executionPolicySet = true
+	}
+}
+
+// WithOwnerRole sets the execution owner role for the manager. The role
+// determines lease preference: project runtime wins over daemon. If not set,
+// the default role is OwnerRoleProject.
+func WithOwnerRole(role storage.OwnerRole) Option {
+	return func(o *options) {
+		o.ownerRole = role
+	}
+}
+
+// WithOwner sets the execution-owner lease holder this instance uses when
+// fencing transition commits and dispatch-intent claims. When empty in
+// durable mode the instance acquires the store lease itself; when supplied
+// (by the manager that owns the store lease) it is used directly.
+func WithOwner(id string) Option {
+	return func(o *options) {
+		o.ownerID = id
+	}
+}
+
+// WithLeaseRevision sets the execution-owner lease revision this instance
+// claims when fencing transitions. It must match the store's current owner
+// lease revision. It is supplied by the manager that owns the store lease,
+// or by the instance when it acquires the lease itself.
+func WithLeaseRevision(revision uint64) Option {
+	return func(o *options) {
+		o.leaseRevision = revision
 	}
 }
 
@@ -249,6 +294,25 @@ func New(
 	// those intents, so the event-driven persister must not also write snapshots.
 	// One writer per mode keeps the two from racing on the revision guard.
 	durable := durability == DurabilityDurable
+
+	// In durable mode the instance needs an execution-owner identity for
+	// fencing transition commits. When the manager supplies one (via
+	// WithOwner/WithLeaseRevision) it is used directly; otherwise the instance
+	// acquires the store lease itself so standalone instances can commit
+	// recovered transitions. Only OwnerRoleProject is used here: the daemon is
+	// a frontend and never the execution owner for durable recovery.
+	if durable && optsApplied.ownerID == "" {
+		acquiredID := string(shared.NewID("inst_"))
+		acquired, err := storage.AcquireOwnerLease(persistentStore, ctx, acquiredID, storage.OwnerRoleProject)
+		if err != nil {
+			cancel()
+			bus.Close()
+			return nil, fmt.Errorf("acquire execution owner lease: %w", err)
+		}
+		optsApplied.ownerID = acquiredID
+		optsApplied.leaseRevision = acquired.Revision
+	}
+
 	var schedOpts []scheduler.Option
 	var engineOpts []engine.Option
 	if durable {
@@ -266,8 +330,10 @@ func New(
 		schedOpts = append(schedOpts,
 			scheduler.WithTransitionCommitter(store),
 			scheduler.WithWaitStore(store, pollConfig),
+			scheduler.WithOwner(optsApplied.ownerID),
+			scheduler.WithLeaseRevision(optsApplied.leaseRevision),
 		)
-		engineOpts = append(engineOpts, engine.WithTransitionCommitter(store))
+		engineOpts = append(engineOpts, engine.WithTransitionCommitter(store), engine.WithOwner(optsApplied.ownerID))
 	}
 
 	// The reconciler shares the durable poll cadence and batch from the resolved

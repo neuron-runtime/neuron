@@ -10,7 +10,7 @@ import (
 
 	"github.com/neuron-runtime/neuron/nore/internal/data"
 	"github.com/neuron-runtime/neuron/nore/internal/types"
-	shared "github.com/neuron-runtime/neuron/shared/types/core"
+	core "github.com/neuron-runtime/neuron/shared/types/core"
 )
 
 type Status string
@@ -122,19 +122,19 @@ type CapabilityExecutionState struct {
 }
 
 type Execution struct {
-	ID            shared.ID
-	CorrelationID shared.ID
-	InstanceID    shared.ID
+	ID            core.ID
+	CorrelationID core.ID
+	InstanceID    core.ID
 
 	// ParentExecutionID links a detached execution to the execution that handed
 	// its work off. It is empty for a root execution.
-	ParentExecutionID shared.ID
+	ParentExecutionID core.ID
 
 	// DetachedCapabilityID names the capability in the parent blueprint whose
 	// sub-blueprint this detached task runs. It is empty for a root execution.
 	// Recovery uses it to recompile the task's scope from the immutable parent
 	// artifact without persisting a second copy of the graph.
-	DetachedCapabilityID shared.ID
+	DetachedCapabilityID core.ID
 
 	Blueprint *types.ExecutionBlueprint
 	mu        sync.RWMutex
@@ -142,9 +142,9 @@ type Execution struct {
 	// initialParams is the input a root execution was invoked with. A detached
 	// execution is invoked with one capability's input instead, so it has none.
 	initialParams  map[string]any
-	params         map[shared.ID]map[string]any
-	results        map[shared.ID]map[string]any
-	states         map[shared.ID]CapabilityExecutionState
+	params         map[core.ID]map[string]any
+	results        map[core.ID]map[string]any
+	states         map[core.ID]CapabilityExecutionState
 	inFlight       int
 	startedAt      *time.Time
 	completedAt    *time.Time
@@ -180,7 +180,7 @@ type Execution struct {
 	// joinState tracks completion of predecessor bindings for join targets.
 	// Each key is a target capability ID; the value records which predecessor
 	// bindings have completed and what inputs they contributed.
-	joinState map[shared.ID]*joinStateInfo
+	joinState map[core.ID]*joinStateInfo
 
 	// Assembly identity: the instance key that created this execution.
 	// Populated when the execution is created from an Instance; used by
@@ -194,24 +194,24 @@ type Execution struct {
 	// LogicalOperationID is a stable identifier for the logical operation
 	// being performed. It is preserved across restarts and used for
 	// idempotency and diagnostics.
-	LogicalOperationID shared.ID
+	LogicalOperationID core.ID
 
 	// AttemptID is the per-invocation attempt identifier for the current
 	// dispatch generation. It rotates when a wait is resolved, a retry is
 	// resumed, or recovery re-dispatches work; wait entry never rotates it.
 	// LogicalOperationID remains unchanged for the whole logical operation.
-	AttemptID shared.ID
+	AttemptID core.ID
 }
 
-func NewExecution(blueprint *types.ExecutionBlueprint, correlationID shared.ID, instanceID shared.ID, assemblyID, version, hash, env string) (*Execution, error) {
+func NewExecution(blueprint *types.ExecutionBlueprint, correlationID core.ID, instanceID core.ID, assemblyID, version, hash, env string) (*Execution, error) {
 	if blueprint == nil {
 		return nil, errors.New("execution blueprint is required")
 	}
 	if correlationID == "" {
-		correlationID = shared.NewID("corr_")
+		correlationID = core.NewID("corr_")
 	}
-	states := make(map[shared.ID]CapabilityExecutionState, len(blueprint.Nodes))
-	joinState := make(map[shared.ID]*joinStateInfo)
+	states := make(map[core.ID]CapabilityExecutionState, len(blueprint.Nodes))
+	joinState := make(map[core.ID]*joinStateInfo)
 	for capabilityID, node := range blueprint.Nodes {
 		states[capabilityID] = CapabilityExecutionState{Status: CapabilityPending}
 		// Every capability with an incoming edge is a join target: it becomes
@@ -223,14 +223,14 @@ func NewExecution(blueprint *types.ExecutionBlueprint, correlationID shared.ID, 
 		}
 	}
 	return &Execution{
-		ID:                 shared.NewID("exec_"),
+		ID:                 core.NewID("exec_"),
 		CorrelationID:      correlationID,
 		InstanceID:         instanceID,
 		Blueprint:          blueprint,
 		status:             StatusPending,
 		initialParams:      make(map[string]any),
-		params:             make(map[shared.ID]map[string]any),
-		results:            make(map[shared.ID]map[string]any),
+		params:             make(map[core.ID]map[string]any),
+		results:            make(map[core.ID]map[string]any),
 		states:             states,
 		done:               make(chan struct{}),
 		joinState:          joinState,
@@ -238,8 +238,8 @@ func NewExecution(blueprint *types.ExecutionBlueprint, correlationID shared.ID, 
 		Version:            version,
 		Hash:               hash,
 		Env:                env,
-		LogicalOperationID: shared.NewID("logop_"),
-		AttemptID:          shared.NewID("attempt_"),
+		LogicalOperationID: core.NewID("logop_"),
+		AttemptID:          core.NewID("attempt_"),
 	}, nil
 }
 
@@ -277,7 +277,7 @@ func (e *Execution) RunTransition(fn func() error) error {
 // the same critical section; a bare rotation would orphan the generation's
 // durable dispatch. LogicalOperationID is deliberately never rotated.
 func (e *Execution) rotateAttemptIDLocked() {
-	e.AttemptID = shared.NewID("attempt_")
+	e.AttemptID = core.NewID("attempt_")
 }
 
 func (e *Execution) Start(initialParams map[string]any, initialCapabilityCount int) error {
@@ -297,7 +297,7 @@ func (e *Execution) Start(initialParams map[string]any, initialCapabilityCount i
 	return nil
 }
 
-func (e *Execution) MarkCapabilityReady(capabilityID shared.ID, input map[string]any) error {
+func (e *Execution) MarkCapabilityReady(capabilityID core.ID, input map[string]any) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.status != StatusRunning {
@@ -319,11 +319,11 @@ func (e *Execution) MarkCapabilityReady(capabilityID shared.ID, input map[string
 // Signal resolves a wait without a delivered payload. It is retained for the
 // existing instance-scoped signal handler and behaves exactly like ResolveWait
 // called with a nil payload.
-func (e *Execution) Signal(capabilityID shared.ID) error {
+func (e *Execution) Signal(capabilityID core.ID) error {
 	return e.ResolveWait(capabilityID, nil)
 }
 
-func (e *Execution) MarkCapabilityRunning(capabilityID shared.ID) error {
+func (e *Execution) MarkCapabilityRunning(capabilityID core.ID) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	state, exists := e.states[capabilityID]
@@ -340,7 +340,7 @@ func (e *Execution) MarkCapabilityRunning(capabilityID shared.ID) error {
 	return nil
 }
 
-func (e *Execution) MarkCapabilityCompleted(capabilityID shared.ID, output map[string]any) error {
+func (e *Execution) MarkCapabilityCompleted(capabilityID core.ID, output map[string]any) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	state, exists := e.states[capabilityID]
@@ -368,7 +368,7 @@ func (e *Execution) MarkCapabilityCompleted(capabilityID shared.ID, output map[s
 //
 // It reports whether the state changed so the caller can skip announcing an
 // outcome the execution no longer holds.
-func (e *Execution) MarkCapabilityFailed(capabilityID shared.ID, err error) bool {
+func (e *Execution) MarkCapabilityFailed(capabilityID core.ID, err error) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	state, exists := e.states[capabilityID]
@@ -405,7 +405,7 @@ func (e *Execution) MarkCapabilityFailed(capabilityID shared.ID, err error) bool
 // If the capability is a join target, this also propagates the cancellation
 // to the join state so that any pending join involving this capability's
 // predecessors will be discarded (R3-23).
-func (e *Execution) MarkCapabilityCancelled(capabilityID shared.ID, reason error) bool {
+func (e *Execution) MarkCapabilityCancelled(capabilityID core.ID, reason error) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	state, exists := e.states[capabilityID]
@@ -490,14 +490,14 @@ func (e *Execution) SeedInitialParams(params map[string]any) {
 // ready is returned again if called twice. Exactly-once dispatch rests on the
 // scheduler calling it once inside its clear-intents/commit/publish sequence,
 // not on this method being idempotent.
-func (e *Execution) RecoverableDispatch() []shared.ID {
+func (e *Execution) RecoverableDispatch() []core.ID {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if (e.status != StatusRunning && e.status != StatusWaiting) || e.Blueprint == nil {
 		return nil
 	}
 
-	dispatch := make([]shared.ID, 0, len(e.states))
+	dispatch := make([]core.ID, 0, len(e.states))
 	active := 0
 	now := time.Now().UTC()
 	for capabilityID, state := range e.states {
@@ -557,7 +557,7 @@ func isElapsedTimerWait(state CapabilityExecutionState, now time.Time) bool {
 
 // recoverPendingLocked makes a pending capability ready when its recorded
 // state already satisfies it. The caller must hold e.mu.
-func (e *Execution) recoverPendingLocked(capabilityID shared.ID, state *CapabilityExecutionState) bool {
+func (e *Execution) recoverPendingLocked(capabilityID core.ID, state *CapabilityExecutionState) bool {
 	node, exists := e.Blueprint.Nodes[capabilityID]
 	if !exists {
 		return false
@@ -641,7 +641,7 @@ func (e *Execution) PropagateFailureToJoins() {
 				continue
 			}
 			if ji.FailedBindings == nil {
-				ji.FailedBindings = make(map[shared.ID]bool)
+				ji.FailedBindings = make(map[core.ID]bool)
 			}
 			ji.FailedBindings[predecessor.BindingID] = true
 		}
@@ -669,7 +669,7 @@ func (e *Execution) PropagateCancellationToJoins() {
 				continue
 			}
 			if ji.CancelledBindings == nil {
-				ji.CancelledBindings = make(map[shared.ID]bool)
+				ji.CancelledBindings = make(map[core.ID]bool)
 			}
 			ji.CancelledBindings[predecessor.BindingID] = true
 		}
@@ -728,7 +728,7 @@ func (e *Execution) MarkCancelled(reason error) bool {
 	e.status = StatusCancelled
 	e.completedAt = &now
 	e.inFlight = 0
-	e.joinState = make(map[shared.ID]*joinStateInfo)
+	e.joinState = make(map[core.ID]*joinStateInfo)
 	for capabilityID, state := range e.states {
 		// Anything already terminal -- completed, failed, or handed off to a
 		// detached task -- reported its own outcome and keeps it. Cancelling must
@@ -805,13 +805,13 @@ func (e *Execution) setRevision(revision uint64) {
 	e.revision = revision
 }
 
-func (e *Execution) Params(capabilityID shared.ID) map[string]any {
+func (e *Execution) Params(capabilityID core.ID) map[string]any {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return data.CanonicalMap(e.params[capabilityID])
 }
 
-func (e *Execution) Result(capabilityID shared.ID) map[string]any {
+func (e *Execution) Result(capabilityID core.ID) map[string]any {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	return data.CanonicalMap(e.results[capabilityID])
@@ -851,36 +851,44 @@ func (e *Execution) ResolveAssemblyResult() (map[string]any, error) {
 
 // resolveAssemblyResultField resolves a single Assembly result field's source
 // reference against the execution's capability results and initial params.
-func resolveAssemblyResultField(e *Execution, source *shared.ValueRef) (any, error) {
+// It incorporates the new core.ValueRef shape: if the referenced attempt is
+// non‑terminal (the capability result has not been recorded for the current
+// latest attempt), core.ErrNotTerminal is returned (409 Conflict).
+func resolveAssemblyResultField(e *Execution, source *core.ValueRef) (any, error) {
 	switch source.Kind {
-	case shared.ValueRefCapabilityResult:
-		// Look up the capability's result
-		capResult, ok := e.results[shared.ID(source.Capability)]
+	case core.ValueRefCapabilityResult:
+		// Look up the capability's result.
+		// If the result is not yet available (capability has not completed in
+		// the current latest attempt), the reference is non‑terminal and we
+		// return ErrNotTerminal rather than an opaque "not found" error.
+		capResult, ok := e.results[core.ID(source.Capability)]
 		if !ok {
-			return nil, fmt.Errorf("capability %q result not found", source.Capability)
+			return nil, core.ErrNotTerminal
 		}
 		return pathValue(capResult, source.Path, source)
-	case shared.ValueRefCapabilityParams:
-		capParams, ok := e.params[shared.ID(source.Capability)]
+	case core.ValueRefCapabilityParams:
+		capParams, ok := e.params[core.ID(source.Capability)]
 		if !ok {
 			return nil, fmt.Errorf("capability %q params not found", source.Capability)
 		}
 		return pathValue(capParams, source.Path, source)
-	case shared.ValueRefAssemblyParams:
+	case core.ValueRefAssemblyParams:
 		return pathValue(e.initialParams, source.Path, source)
-	case shared.ValueRefLiteral:
+	case core.ValueRefLiteral:
 		return source.Value, nil
-	case shared.ValueRefVariable:
+	case core.ValueRefVariable:
 		return nil, fmt.Errorf("%s references are not resolvable: no variable provider is registered", source.Kind)
 	default:
-		return nil, fmt.Errorf("unknown reference kind %q", source.Kind)
+		// Array, Object, and any other composite or unknown kind are
+		// non‑terminal since they cannot be resolved to a single value.
+		return nil, core.ErrNotTerminal
 	}
 }
 
 // pathValue walks a ValueRef path into a payload map. A missing key or a
 // non-object intermediate reports an error with the reference rendered, so a
 // failed binding names the exact field that was absent.
-func pathValue(payload any, path []string, source *shared.ValueRef) (any, error) {
+func pathValue(payload any, path []string, source *core.ValueRef) (any, error) {
 	if len(path) == 0 {
 		return payload, nil
 	}
@@ -905,19 +913,19 @@ func pathValue(payload any, path []string, source *shared.ValueRef) (any, error)
 // joinStateInfo holds the completion and contribution state for a join target
 // capability. It is created for every capability with at least one incoming edge.
 type joinStateInfo struct {
-	CompletedBindings map[shared.ID]bool
-	PredecessorInputs map[shared.ID]map[string]any
-	FailedBindings    map[shared.ID]bool
-	CancelledBindings map[shared.ID]bool
+	CompletedBindings map[core.ID]bool
+	PredecessorInputs map[core.ID]map[string]any
+	FailedBindings    map[core.ID]bool
+	CancelledBindings map[core.ID]bool
 	Dispatched        bool
 }
 
 func newJoinState() *joinStateInfo {
 	return &joinStateInfo{
-		CompletedBindings: make(map[shared.ID]bool),
-		PredecessorInputs: make(map[shared.ID]map[string]any),
-		FailedBindings:    make(map[shared.ID]bool),
-		CancelledBindings: make(map[shared.ID]bool),
+		CompletedBindings: make(map[core.ID]bool),
+		PredecessorInputs: make(map[core.ID]map[string]any),
+		FailedBindings:    make(map[core.ID]bool),
+		CancelledBindings: make(map[core.ID]bool),
 	}
 }
 
@@ -938,7 +946,7 @@ func newJoinState() *joinStateInfo {
 // mappings. Contributions are merged in blueprint predecessor order (binding ID,
 // then capability ID), which makes the merged input deterministic regardless of
 // completion order; target paths are disjoint by construction (R3-4).
-func (e *Execution) RecordJoinContribution(capabilityID shared.ID, bindingID shared.ID, partialInput map[string]any) (bool, map[string]any, error) {
+func (e *Execution) RecordJoinContribution(capabilityID core.ID, bindingID core.ID, partialInput map[string]any) (bool, map[string]any, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -957,13 +965,13 @@ func (e *Execution) RecordJoinContribution(capabilityID shared.ID, bindingID sha
 		return false, nil, nil
 	}
 	if ji.CompletedBindings == nil {
-		ji.CompletedBindings = make(map[shared.ID]bool)
+		ji.CompletedBindings = make(map[core.ID]bool)
 	}
 	if ji.PredecessorInputs == nil {
-		ji.PredecessorInputs = make(map[shared.ID]map[string]any)
+		ji.PredecessorInputs = make(map[core.ID]map[string]any)
 	}
 	if ji.CancelledBindings == nil {
-		ji.CancelledBindings = make(map[shared.ID]bool)
+		ji.CancelledBindings = make(map[core.ID]bool)
 	}
 
 	// If any predecessor binding has been cancelled, the join cannot be
@@ -1008,7 +1016,7 @@ func (e *Execution) RecordJoinContribution(capabilityID shared.ID, bindingID sha
 
 // JoinState returns a deep copy of the target's join state for serialization.
 // It returns nil for a capability that is not a join target.
-func (e *Execution) JoinState(capabilityID shared.ID) *JoinState {
+func (e *Execution) JoinState(capabilityID core.ID) *JoinState {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 	ji, exists := e.joinState[capabilityID]
@@ -1020,13 +1028,13 @@ func (e *Execution) JoinState(capabilityID shared.ID) *JoinState {
 
 // joinStateSnapshot returns a serializable copy. The caller must hold e.mu.
 func (ji *joinStateInfo) snapshot() *JoinState {
-	completed := make([]shared.ID, 0, len(ji.CompletedBindings))
+	completed := make([]core.ID, 0, len(ji.CompletedBindings))
 	for bindingID, done := range ji.CompletedBindings {
 		if done {
 			completed = append(completed, bindingID)
 		}
 	}
-	inputs := make(map[shared.ID]map[string]any, len(ji.PredecessorInputs))
+	inputs := make(map[core.ID]map[string]any, len(ji.PredecessorInputs))
 	for bindingID, input := range ji.PredecessorInputs {
 		inputs[bindingID] = data.CanonicalMap(input)
 	}
@@ -1071,7 +1079,7 @@ func mergeInto(dst, src map[string]any) {
 // JoinState is a serializable snapshot of a join target's completion state.
 // It is returned by the Execution.JoinState method.
 type JoinState struct {
-	CompletedBindings []shared.ID
-	PredecessorInputs map[shared.ID]map[string]any
+	CompletedBindings []core.ID
+	PredecessorInputs map[core.ID]map[string]any
 	Dispatched        bool
 }

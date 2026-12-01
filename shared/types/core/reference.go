@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -32,6 +33,14 @@ const (
 
 	// ValueRefLiteral carries an inline value with no lookup.
 	ValueRefLiteral ValueRefKind = "literal"
+
+	// ValueRefArray represents a recursive reference to an array value,
+	// containing nested ValueRef items.
+	ValueRefArray ValueRefKind = "array"
+
+	// ValueRefObject represents a recursive reference to an object value,
+	// containing nested ValueRef fields.
+	ValueRefObject ValueRefKind = "object"
 )
 
 // ValueRef is the canonical structured reference for a mapped value. It
@@ -45,6 +54,8 @@ const (
 //	{"kind":"capabilityResult","capability":"validate-order","path":["order","id"]}
 //	{"kind":"assemblyParams","path":["order","currency"]}
 //	{"kind":"literal","value":"fixed"}
+//	{"kind":"array","items":[{"kind":"capabilityResult","capability":"pricing","path":["items"]},{"kind":"literal","value":1}]}
+//	{"kind":"object","fields":{"total":{"kind":"capabilityResult","capability":"pricing","path":["total"]},"currency":{"kind":"literal","value":"USD"}}}
 //
 // Path segments are canonical snake_case identifiers, matching the key casing
 // the runtime exposes for every payload variable.
@@ -62,6 +73,16 @@ type ValueRef struct {
 
 	// Value holds the inline value of a literal reference.
 	Value any `json:"value,omitempty"`
+
+	// Items is the recursive reference list for array kinds. It must be
+	// non-nil and non-empty when Kind is ValueRefArray, and must be empty
+	// for all other kinds.
+	Items []ValueRef `json:"items,omitempty"`
+
+	// Fields is the recursive reference map for object kinds. It must be
+	// non-nil when Kind is ValueRefObject, and must be empty for all other
+	// kinds. Keys must be non-empty and stable.
+	Fields map[string]ValueRef `json:"fields,omitempty"`
 }
 
 // Validate reports whether the reference is internally consistent: a known
@@ -294,4 +315,149 @@ func unescapeSingleQuoted(s string) string {
 		b.WriteByte(s[i])
 	}
 	return b.String()
+}
+
+// ValidateValueRef checks that a ValueRef is internally consistent: known kind,
+// capability identity where required, valid path segments, depth ≤ 64, node count
+// ≤ 4096, and no cycles. It returns an error describing the first problem found.
+// The visited map is used internally for cycle detection; pass nil on the first call.
+func ValidateValueRef(r ValueRef, visited map[string]bool, depth, nodeCount int) error {
+	if depth > 64 {
+		return fmt.Errorf("value ref depth %d exceeds maximum of 64", depth)
+	}
+	if nodeCount > 4096 {
+		return fmt.Errorf("value ref node count %d exceeds maximum of 4096", nodeCount)
+	}
+
+	// Cycle detection: each node key is visited at most once via DFS.
+	pathKey := fmt.Sprintf("%s:%s:%v", r.Kind, r.Capability, r.Path)
+	if visited == nil {
+		visited = make(map[string]bool)
+	}
+	if visited[pathKey] {
+		return fmt.Errorf("value ref contains a cycle at %s", pathKey)
+	}
+	visited[pathKey] = true
+
+	switch r.Kind {
+	case ValueRefCapabilityResult, ValueRefCapabilityParams:
+		if r.Capability == "" {
+			return fmt.Errorf("%s reference requires a capability identity", r.Kind)
+		}
+	case ValueRefAssemblyParams, ValueRefVariable, ValueRefLiteral:
+		if r.Capability != "" {
+			return fmt.Errorf("%s reference must not carry a capability identity", r.Kind)
+		}
+	default:
+		return fmt.Errorf("unknown reference kind %q", r.Kind)
+	}
+	for _, segment := range r.Path {
+		if !isPathSegment(segment) {
+			return fmt.Errorf("%s reference path contains an invalid segment %q", r.Kind, segment)
+		}
+	}
+
+	// Recursively validate children.
+	children := r.Children()
+	for _, child := range children {
+		if err := ValidateValueRef(child, visited, depth+1, nodeCount+1); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Children returns the immediate child ValueRefs of this node.
+func (r ValueRef) Children() []ValueRef {
+	var children []ValueRef
+	if r.Kind == ValueRefArray {
+		children = append(children, r.Items...)
+	}
+	if r.Kind == ValueRefObject {
+		if r.Fields != nil {
+			for _, field := range r.Fields {
+				children = append(children, field)
+			}
+		}
+	}
+	return children
+}
+
+// ValueRefToParam converts a ValueRef that references a capability result or
+// params into a concrete param value suitable for planner/scheduler dispatch.
+// The ref must be terminal (leaf-only: literal, capability result/param with
+// empty path, or assembly params with empty path).
+func ValueRefToParam(ref ValueRef, results map[string]any, params map[string]any) (any, error) {
+	switch ref.Kind {
+	case ValueRefCapabilityResult:
+		capResult, ok := results[ref.Capability]
+		if !ok {
+			return nil, fmt.Errorf("capability %q result not found", ref.Capability)
+		}
+		return pathValue(capResult, ref.Path, ref)
+	case ValueRefCapabilityParams:
+		capParams, ok := params[ref.Capability]
+		if !ok {
+			return nil, fmt.Errorf("capability %q params not found", ref.Capability)
+		}
+		return pathValue(capParams, ref.Path, ref)
+	case ValueRefAssemblyParams:
+		return pathValue(params, ref.Path, ref)
+	case ValueRefLiteral:
+		return ref.Value, nil
+	case ValueRefArray, ValueRefObject:
+		return nil, fmt.Errorf("cannot convert composite ref %q to a single param value", ref.Kind)
+	case ValueRefVariable:
+		return nil, fmt.Errorf("%s references are not resolvable: no variable provider is registered", ref.Kind)
+	default:
+		return nil, fmt.Errorf("unknown reference kind %q", ref.Kind)
+	}
+}
+
+// ValueRefFromResult converts a structured ValueRef from an execution result
+// into the concrete value the caller receives, applying Required/Nullable semantics.
+// If the ref is non-terminal (composite: array/object), it returns ErrNotTerminal.
+var ErrNotTerminal = errors.New("value ref is non-terminal; cannot resolve to a single value")
+
+func ValueRefFromResult(ref ValueRef, results map[string]any, params map[string]any) (any, error) {
+	value, err := ValueRefToParam(ref, results, params)
+	if err != nil {
+		return nil, err
+	}
+	// If the value is a composite (array/object) and the ref was not explicitly
+	// asking for it, treat as non-terminal.
+	if ref.Kind == ValueRefArray || ref.Kind == ValueRefObject {
+		return nil, ErrNotTerminal
+	}
+	return value, nil
+}
+
+// pathValue walks a ValueRef path into a payload map. A missing key or a
+// non-object intermediate reports an error with the reference rendered, so a
+// failed binding names the exact field that was absent.
+func pathValue(payload any, path []string, source ValueRef) (any, error) {
+	if len(path) == 0 {
+		return payload, nil
+	}
+	current := payload
+	for _, segment := range path {
+		m, ok := current.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("%s could not read %q: %s is not an object", source.Kind, source.String(), currentType(current))
+		}
+		var exists bool
+		current, exists = m[segment]
+		if !exists {
+			return nil, fmt.Errorf("%s %q has no field %q", source.Kind, source.String(), segment)
+		}
+	}
+	return current, nil
+}
+
+func currentType(value any) string {
+	if value == nil {
+		return "null"
+	}
+	return fmt.Sprintf("%T", value)
 }

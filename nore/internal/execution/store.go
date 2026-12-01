@@ -176,7 +176,9 @@ func (s *ExecutionStore) Save(ctx context.Context, execution *Execution) error {
 //
 // The revision contract matches Save: a stale execution reports
 // storage.ErrConflict and leaves both durable and in-memory state untouched.
-func (s *ExecutionStore) SaveTransition(ctx context.Context, execution *Execution, intents []*DispatchIntent) error {
+// The fencing contract: the execution's owner revision must match the current
+// lease owner; otherwise ErrOwnerConflict is returned.
+func (s *ExecutionStore) SaveTransition(ctx context.Context, execution *Execution, intents []*DispatchIntent, ownerID string, expectedRevision uint64) error {
 	if execution == nil {
 		return fmt.Errorf("execution is required")
 	}
@@ -199,6 +201,14 @@ func (s *ExecutionStore) SaveTransition(ctx context.Context, execution *Executio
 
 	var nextRevision uint64
 	createdAt := time.Now().UTC()
+
+	// Fencing: check that the caller is the current lease owner before opening
+	// the transaction. ClaimFencing opens its own transaction, so it must run
+	// outside WithTx to avoid a nested-transaction failure.
+	if err := s.store.ClaimFencing(ctx, ownerID, expectedRevision); err != nil {
+		return fmt.Errorf("persist execution %s transition: %w", execution.ID, err)
+	}
+
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
 		next, err := writeExecutionRevision(ctx, tx, key, execution)
 		if err != nil {
@@ -1203,6 +1213,13 @@ func (s *ExecutionStore) CompleteDispatchIntent(ctx context.Context, executionID
 		return fmt.Errorf("complete dispatch intent %s: %w", key, err)
 	}
 	return nil
+}
+
+// ClaimFencingByOwner checks that the caller is the current lease owner,
+// without checking the revision. It delegates to the storage layer so the
+// same fence guards transitions and dispatch claims.
+func (s *ExecutionStore) ClaimFencingByOwner(ctx context.Context, ownerID string) error {
+	return storage.ClaimFencingByOwner(s.store, ctx, ownerID)
 }
 
 // dispatchClaimReleaseTimeout bounds the detached cleanup that releases a

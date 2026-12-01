@@ -74,6 +74,20 @@ func (f *metadataFaultStore) DueTimers(context.Context, time.Time, int) ([]stora
 func (f *metadataFaultStore) Ping(context.Context) error { return nil }
 func (f *metadataFaultStore) Close() error               { return nil }
 
+func (f *metadataFaultStore) AcquireOwnerLease(context.Context, string, storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return nil, nil
+}
+
+func (f *metadataFaultStore) RenewOwnerLease(context.Context, string, storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return nil, nil
+}
+
+func (f *metadataFaultStore) ReleaseOwnerLease(context.Context, string, uint64) error { return nil }
+
+func (f *metadataFaultStore) ClaimFencing(context.Context, string, uint64) error { return nil }
+
+func (f *metadataFaultStore) ClaimFencingByOwner(context.Context, string) error { return nil }
+
 func TestMetadataGetSurfacesBackendFailure(t *testing.T) {
 	ms := newMetadataStore(&metadataFaultStore{get: func(string) ([]byte, error) { return nil, errMetadata }})
 	if _, err := ms.Get(context.Background(), "inst_a"); !errors.Is(err, errMetadata) {
