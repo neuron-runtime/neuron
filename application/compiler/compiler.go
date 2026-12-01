@@ -119,19 +119,26 @@ func (c *Compiler) InstanceKey(m *manifest.Assembly, env string) (protocol.Insta
 // resolution are ever snake_cased, and a declared contract is not one.
 //
 // Rules are validated before conversion because they do not yet exist on
-// core.Port: an unsupported rule would otherwise be dropped silently. The
-// validation is source-language independent — it runs on the canonical
-// manifest for YAML, TypeScript, or any other authoring surface.
+// core.Port: an unsupported rule would otherwise be dropped silently. Port
+// types go through core.ParseValueType rather than a cast, so an unknown or
+// misspelled type fails the build for every authoring surface. The validation
+// is source-language independent — it runs on the canonical manifest for YAML,
+// TypeScript, or any other authoring surface.
 func convertPorts(ports []manifest.Port) ([]core.Port, error) {
 	out := make([]core.Port, 0, len(ports))
 	for _, p := range ports {
 		if err := manifest.ValidatePortRules(p); err != nil {
 			return nil, fmt.Errorf("port %q: %w", p.Name, err)
 		}
+		valueType, err := core.ParseValueType(p.Type)
+		if err != nil {
+			return nil, fmt.Errorf("port %q: %w", p.Name, err)
+		}
 		out = append(out, core.Port{
 			Name:     p.Name,
-			Type:     core.ValueType(p.Type),
+			Type:     valueType,
 			Required: p.Required,
+			Nullable: p.Nullable,
 		})
 	}
 	return out, nil

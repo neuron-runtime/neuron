@@ -58,6 +58,7 @@ func assemblyResultFrom(r *core.AssemblyResult) *AssemblyResult {
 			Name:     p.Name,
 			Type:     string(p.Type),
 			Required: p.Required,
+			Nullable: p.Nullable,
 		})
 	}
 	for _, f := range r.Fields {
