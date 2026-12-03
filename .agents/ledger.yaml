@@ -551,3 +551,11 @@ progress_log:
       ownership conflict the manager invalidates its cached lease and becomes read-only immediately,
       rather than waiting for the next heartbeat. The store transaction still needs to fence each
       underlying write atomically to close check-then-write races; that remains an explicit audit item.
+
+
+  - date: "2026-12-03"
+    branch_head: "80a8a6b7afa2ec92982481759001460aaa2e3fbb"
+    note: >-
+      CI TypeScript SDK tests passed, while Go workspace stopped at formatting in provider.go and
+      manager.go. Fixed the remaining compact if statements reported by gofmt. No Go tests had run
+      in that job yet; the next workflow must validate the lease and manager changes.

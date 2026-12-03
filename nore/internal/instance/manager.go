@@ -168,7 +168,9 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 	}
 
 	if err := m.reconcile(parent); err != nil {
-		if m.leaseCancel != nil { m.leaseCancel() }
+		if m.leaseCancel != nil {
+			m.leaseCancel()
+		}
 		return nil, err
 	}
 

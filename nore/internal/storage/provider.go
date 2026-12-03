@@ -198,8 +198,12 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 // expired). It returns (false, nil) when the lease is missing, expired, or held
 // by a different owner.
 func RenewOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerRole) (*OwnerLeaseModel, error) {
-	if ownerID == "" { return nil, fmt.Errorf("owner ID is required") }
-	if role != OwnerRoleProject && role != OwnerRoleDaemon { return nil, fmt.Errorf("unsupported execution owner role %q", role) }
+	if ownerID == "" {
+		return nil, fmt.Errorf("owner ID is required")
+	}
+	if role != OwnerRoleProject && role != OwnerRoleDaemon {
+		return nil, fmt.Errorf("unsupported execution owner role %q", role)
+	}
 	key := OwnerLeaseKey
 
 	var updated *OwnerLeaseModel
@@ -337,7 +341,9 @@ func ClaimFencingByOwner(s Store, ctx context.Context, ownerID string) error {
 		if current.OwnerID != ownerID || current.OwnerID == "" {
 			return ErrOwnerConflict
 		}
-		if time.Now().UTC().After(current.LeaseExpiresAt) { return ErrOwnerConflict }
+		if time.Now().UTC().After(current.LeaseExpiresAt) {
+			return ErrOwnerConflict
+		}
 		return nil
 	})
 	if err != nil {
