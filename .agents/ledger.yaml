@@ -175,7 +175,7 @@ tasks:
     signoff: [architect, security]
     dependencies: [T-106, T-107, T-113]
     status: in_progress
-    evidence: ["Owner lease APIs and recovery/transition wiring exist", "Audit found same-role live takeover, renewal changing the fencing epoch, expired lease fencing acceptance, and missing manager heartbeat; storage fixes and tests are being added", "Manager heartbeat and comprehensive process-level recovery verification remain outstanding"]
+    evidence: ["Owner lease APIs and recovery/transition wiring exist", "Audit found same-role live takeover, renewal changing the fencing epoch, expired lease fencing acceptance, and missing manager heartbeat; storage fixes and tests are being added", "Manager metadata Save and removal writes now use transaction-scoped ClaimFencingTx; event-key discovery/deletion is atomic with the fence; stale-owner SaveFenced/DeleteFenced regression tests added", "Manager heartbeat and comprehensive process-level recovery verification remain outstanding"]
     lease: null
     acceptance:
       - "Store-scoped runtime lease with role preference; project runtime wins, daemon acts as frontend."
@@ -282,7 +282,7 @@ tasks:
     dependencies: [T-114]
     status: in_progress
     lease: null
-    evidence: ["T-107 audit found same-role owner takeover, fencing that ignored lease expiry, and missing manager heartbeat. Storage boundary fixes and tests are being added; manager renewal and process-level verification remain."]
+    evidence: ["T-107 audit found same-role owner takeover, fencing that ignored lease expiry, and missing manager heartbeat. Storage boundary fixes and tests are being added; manager renewal and process-level verification remain.", "Additional source audit found manager metadata writes and post-transaction event cleanup were not atomically fenced; T-114 now routes metadata writes and removal through transaction-scoped owner fencing. Full mutation-path audit remains open."]
     acceptance:
       - "Evidence-based pass/fail for each T-107 signoff control that applies to T-114, with file:line references and a bounded remediation list."
     verification: [".agents/reports/T-121.md"]
@@ -677,3 +677,14 @@ progress_log:
       inverse type mismatches. Corrected the signature to preserve the execution ID type. The
       release-matrix and standalone-module failures were the same compile error, not unrelated
       pre-existing failures.
+
+  - date: "2026-12-03"
+    branch_head: "4d728039c4267cdef2d134eee879e9075bd3b29c"
+    note: >-
+      Continued T-114 after the owner-fencing audit found manager-level metadata writes were still
+      protected only by a preflight check. Added SaveFenced/DeleteFenced to metadataStore, moved
+      manager Save operations to fenced transactions, and made instance removal fence metadata,
+      execution snapshots, and event-key discovery/deletion in one transaction. Removed redundant
+      post-commit unfenced execution/event deletes. Added stale-owner metadata save/delete tests.
+      Changes are committed; current CI must validate them. T-114 remains in_progress pending full
+      mutation-path review and cross-process recovery tests.
