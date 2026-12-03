@@ -596,3 +596,54 @@ describe("Assembly schema hardening", () => {
     ).toThrow(/expression operator result/);
   });
 });
+
+describe("recursive binding values", () => {
+  it("emits nested array/object references and keeps the source dependency", () => {
+    const source = Capability("source").resultSchema<{ id: string; valid: boolean }>();
+    type TargetParams = {
+      payload: {
+        ids: string[];
+        metadata: { valid: boolean };
+      };
+    };
+    const target = Capability("target").paramsSchema<TargetParams>();
+
+    const manifest = Assembly()
+      .run(source.bind(target.withParams({
+        payload: {
+          ids: [source.result.id, "fallback"],
+          metadata: { valid: source.result.valid },
+        },
+      })))
+      .toManifest();
+
+    expect(manifest.bindings).toEqual([
+      {
+        from: "source",
+        to: "target",
+        mappings: [{
+          target: "payload",
+          source: {
+            kind: "object",
+            fields: {
+              ids: {
+                kind: "array",
+                items: [
+                  { kind: "capabilityResult", capability: "source", path: ["id"] },
+                  { kind: "literal", value: "fallback" },
+                ],
+              },
+              metadata: {
+                kind: "object",
+                fields: {
+                  valid: { kind: "capabilityResult", capability: "source", path: ["valid"] },
+                },
+              },
+            },
+          },
+        }],
+        validations: [],
+      },
+    ]);
+  });
+});

@@ -148,7 +148,7 @@ tasks:
     signoff: [architect, security]
     dependencies: [T-111, T-113]
     status: in_progress
-    evidence: ["Reopened after audit: no T-112 commit exists; type-only expression.ts edit is partial; manifest.ts lacks array/object refs; recursive conversion and dependency-edge collection are missing; no composite type/unit tests."]
+    evidence: ["Recursive Expressionify/BindValue types, array/object ValueRef conversion, bounded cycle/depth/node checks, recursive capability dependency collection, and recursive source qualification are implemented. Added focused expression conversion, nested manifest, dependency collection, and Go scheduler resolution regression tests; CI verification pending."]
     lease: { owner: coder, paths: ["packages/assembly-sdks/typescript/**"], task: T-112 }
     acceptance:
       - "args: [data.x] and nested/multi-element arrays type-check and produce recursive ValueRefs."
@@ -165,7 +165,7 @@ tasks:
     signoff: [architect, security]
     dependencies: [T-106, T-107, T-110]
     status: in_progress
-    evidence: ["Reopened after audit: current scheduler resolveValueRef returns ErrNotTerminal for ValueRefArray/ValueRefObject; shared ValueRefToParam rejects composites; T-113 does not satisfy ADR-002 composite resolution."]
+    evidence: ["Core ValueRef validation/clone/dependency traversal, planner source identity freezing, scheduler recursive array/object resolution, and assembly-result recursive resolution are present in source. Added a nested scheduler resolution regression test; canonical validation and planner boundary test coverage still needs audit."]
     lease: { owner: bugfixer, paths: ["shared/types/core/**", "application/compiler/**", "nore/internal/planner/**", "nore/internal/execution/**"], task: T-113 }
   - id: T-114
     objective: "Enforce a single durable execution owner per store so only one N.O.R.E. process recovers/dispatches an interrupted execution."
@@ -467,3 +467,13 @@ progress_log:
       because their implementation exists but required tests/review are outstanding. T-125 CLI now
       has positional execution IDs and text-default/--json output. Latest CI for the next commit is
       pending; do not mark any result-retrieval task done until the API and CLI tests pass.
+
+
+  - date: "2026-12-03"
+    branch_head: "555cf650928972e1fc5b59d0e2247e20781ea998"
+    note: >-
+      Latest CI and .NET Executor workflows both passed on 555cf650. Continued T-112/T-113 by adding
+      recursive SDK ValueRef conversion tests (nested arrays/objects, mixed literals, dependency
+      collection, cycle/sparse/computed rejection), a typed Assembly manifest test, and Go scheduler
+      nested composite resolution coverage. Updated stale T-112/T-113 evidence to match inspected
+      implementation. These tests are committed but require the next CI run before acceptance.

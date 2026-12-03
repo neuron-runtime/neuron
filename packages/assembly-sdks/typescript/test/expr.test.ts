@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Capability } from "../src/capability.js";
-import { createExecutionContext, createExpressionProxy, createSourceContext, expressionRef } from "../src/expression.js";
+import { createExecutionContext, createExpressionProxy, createSourceContext, expressionRef, referencedCapabilities, toValueRef } from "../src/expression.js";
 import { string, boolean, number, list, record } from "../src/schema.js";
 
 describe("typed expression proxies", () => {
@@ -105,5 +105,56 @@ describe("execution context", () => {
     const exec = createExecutionContext<{ order: { items: string[] } }>();
     expect(String(exec.params.order)).toBe("execution.params.order");
     expect(String(exec.params.order.items)).toBe("execution.params.order.items");
+  });
+});
+
+describe("recursive structured mapping values", () => {
+  it("converts nested arrays and objects into recursive ValueRefs", () => {
+    const source = createSourceContext<{ id: string; valid: boolean }>();
+    const reference = toValueRef([
+      source.result.id,
+      "literal",
+      { validation: { valid: source.result.valid } },
+    ]);
+
+    expect(reference).toEqual({
+      kind: "array",
+      items: [
+        { kind: "capabilityResult", path: ["id"] },
+        { kind: "literal", value: "literal" },
+        {
+          kind: "object",
+          fields: {
+            validation: {
+              kind: "object",
+              fields: {
+                valid: { kind: "capabilityResult", path: ["valid"] },
+              },
+            },
+          },
+        },
+      ],
+    });
+  });
+
+  it("collects every distinct capability dependency from nested values", () => {
+    const first = createExpressionProxy<{ id: string }>("source.result", "first");
+    const second = createExpressionProxy<{ id: string }>("source.result", "second");
+    const reference = toValueRef({
+      ids: [first.id, second.id, first.id],
+      metadata: { owner: second.id },
+    });
+
+    expect(referencedCapabilities(reference)).toEqual(["first", "second"]);
+  });
+
+  it("rejects cycles, sparse arrays, and computed expressions in nested values", () => {
+    const source = createSourceContext<{ valid: boolean }>();
+    const cyclic: unknown[] = [];
+    cyclic.push(cyclic);
+
+    expect(() => toValueRef(cyclic)).toThrow(/contains a cycle/);
+    expect(() => toValueRef(new Array(2))).toThrow(/is sparse/);
+    expect(() => toValueRef([source.result.valid.equals(true)])).toThrow(/operator result/);
   });
 });
