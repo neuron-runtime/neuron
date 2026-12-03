@@ -194,6 +194,11 @@ type Instance struct {
 	// owns transition persistence.
 	durability string
 
+	// ownerID and leaseRevision bind durable execution mutations to the
+	// manager's store-scoped execution-owner lease.
+	ownerID       string
+	leaseRevision uint64
+
 	// executionPolicy is the resolved deployment policy this instance applies.
 	// It is stored so the host owns wait deadlines and maximum lifetimes without
 	// leaking configuration into the engine or the scheduler.
@@ -451,6 +456,8 @@ func New(
 		analytics:          anly,
 		execPersister:      persister,
 		durability:         optsApplied.Durability,
+		ownerID:             optsApplied.ownerID,
+		leaseRevision:       optsApplied.leaseRevision,
 		executionPolicy:    executionPolicy,
 		timerPollInterval:  executionPolicy.TimerPollInterval,
 		waitLifecycle:      lifecycle,
