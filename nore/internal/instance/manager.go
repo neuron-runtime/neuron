@@ -456,21 +456,33 @@ func (m *Manager) renewOwnerLeaseLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			lease, err := m.store.RenewOwnerLease(ctx, m.ownerID, m.ownerRole)
-			if errors.Is(err, storage.ErrOwnerConflict) || (err == nil && lease == nil) {
-				m.setOwnerLease(nil)
-				slog.Error("execution owner lease lost; manager is now read-only", slog.String("owner_id", m.ownerID))
+			if !m.renewOwnerLease(ctx) {
 				return
 			}
-			if err != nil {
-				// A transient store error is logged and retried on the next tick.
-				// Durable writes remain protected by store-side fencing.
-				slog.Warn("could not renew execution owner lease", slog.String("owner_id", m.ownerID), slog.String("error", err.Error()))
-				continue
-			}
-			m.setOwnerLease(lease)
 		}
 	}
+}
+
+// renewOwnerLease performs one heartbeat attempt. It returns false when this
+// manager has definitively lost ownership, making that transition terminal for
+// the heartbeat loop. Transient store errors are retried on the next tick.
+// Keeping one renewal step separate makes lease renewal and fencing-loss
+// behavior directly testable without sleeping for a full heartbeat interval.
+func (m *Manager) renewOwnerLease(ctx context.Context) bool {
+	lease, err := m.store.RenewOwnerLease(ctx, m.ownerID, m.ownerRole)
+	if errors.Is(err, storage.ErrOwnerConflict) || (err == nil && lease == nil) {
+		m.setOwnerLease(nil)
+		slog.Error("execution owner lease lost; manager is now read-only", slog.String("owner_id", m.ownerID))
+		return false
+	}
+	if err != nil {
+		// A transient store error is logged and retried on the next tick.
+		// Durable writes remain protected by store-side fencing.
+		slog.Warn("could not renew execution owner lease", slog.String("owner_id", m.ownerID), slog.String("error", err.Error()))
+		return true
+	}
+	m.setOwnerLease(lease)
+	return true
 }
 
 // enforceOwner checks that the current process is the lease owner. If not, it

@@ -250,3 +250,97 @@ func TestManagerOwnerStateChangeHandlerTracksRelease(t *testing.T) {
 		t.Fatal("lease release did not publish ownership loss")
 	}
 }
+
+func TestManagerHeartbeatRenewsLeaseWithoutChangingFencingRevision(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	manager, err := NewManager(ctx, 1, 0, store, assembly.NewRepository(store),
+		WithDurability(DurabilityDurable))
+	if err != nil {
+		t.Fatalf("create durable manager: %v", err)
+	}
+	t.Cleanup(func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := manager.Close(closeCtx); err != nil {
+			t.Errorf("close manager: %v", err)
+		}
+	})
+
+	before := manager.ownerLeaseSnapshot()
+	if before == nil || before.Revision == 0 {
+		t.Fatal("manager did not acquire an owner lease")
+	}
+	if !manager.renewOwnerLease(ctx) {
+		t.Fatal("heartbeat reported ownership loss for the current owner")
+	}
+	after := manager.ownerLeaseSnapshot()
+	if after == nil {
+		t.Fatal("manager discarded the lease after a successful heartbeat")
+	}
+	if after.Revision != before.Revision {
+		t.Fatalf("heartbeat changed fencing revision from %d to %d", before.Revision, after.Revision)
+	}
+	if !after.LeaseExpiresAt.After(before.LeaseExpiresAt) {
+		t.Fatalf("heartbeat expiry = %s, want later than %s", after.LeaseExpiresAt, before.LeaseExpiresAt)
+	}
+}
+
+func TestManagerHeartbeatMakesPreemptedDaemonReadOnly(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	changes := make(chan bool, 2)
+	manager, err := NewManager(ctx, 1, 0, store, assembly.NewRepository(store),
+		WithDurability(DurabilityDurable),
+		WithOwnerRole(storage.OwnerRoleDaemon),
+		WithOwnerStateChangeHandler(func(owner bool) { changes <- owner }))
+	if err != nil {
+		t.Fatalf("create daemon manager: %v", err)
+	}
+	t.Cleanup(func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := manager.Close(closeCtx); err != nil {
+			t.Errorf("close manager: %v", err)
+		}
+	})
+
+	daemonLease := manager.ownerLeaseSnapshot()
+	if daemonLease == nil || daemonLease.Revision == 0 {
+		t.Fatal("daemon manager did not acquire its frontend lease")
+	}
+	select {
+	case owner := <-changes:
+		if !owner {
+			t.Fatal("initial daemon ownership callback reported false")
+		}
+	default:
+		t.Fatal("initial daemon ownership transition was not reported")
+	}
+
+	projectLease, err := store.AcquireOwnerLease(ctx, "higher-preference-project", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("project preemption: %v", err)
+	}
+	if projectLease.Revision <= daemonLease.Revision {
+		t.Fatalf("project fencing revision = %d, want greater than daemon revision %d", projectLease.Revision, daemonLease.Revision)
+	}
+
+	if manager.renewOwnerLease(ctx) {
+		t.Fatal("preempted daemon heartbeat reported continued ownership")
+	}
+	if got := manager.ownerLeaseSnapshot(); got != nil {
+		t.Fatalf("preempted manager retained owner lease: %+v", got)
+	}
+	if err := manager.enforceOwner(); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("preempted manager enforceOwner() = %v, want owner conflict", err)
+	}
+	select {
+	case owner := <-changes:
+		if owner {
+			t.Fatal("ownership-loss callback reported that the daemon remained owner")
+		}
+	default:
+		t.Fatal("ownership loss was not published to the manager callback")
+	}
+}
