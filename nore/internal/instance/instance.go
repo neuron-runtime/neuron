@@ -271,6 +271,11 @@ func New(
 	// metadata continues to use the caller's store through the manager.
 	if durability == DurabilityNone {
 		persistentStore = storage.NewMemoryStore()
+		// None-mode execution state is process-local and has no shared durable
+		// owner lease to claim. Keep the manager's lease on its own metadata
+		// boundary, but do not pass it into this ephemeral execution store.
+		optsApplied.ownerID = ""
+		optsApplied.leaseRevision = 0
 	}
 
 	store := execution.NewExecutionStore(persistentStore)
