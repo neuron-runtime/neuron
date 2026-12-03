@@ -190,7 +190,6 @@ func TestManagerPassesExecutionPolicyToCreatedInstance(t *testing.T) {
 	}
 }
 
-
 func TestManagerCloseReleasesOwnerLease(t *testing.T) {
 	store := newTestStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
