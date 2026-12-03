@@ -319,7 +319,7 @@ func (s *ExecutionStore) ClearDispatchIntents(ctx context.Context, executionID s
 
 // ClearDispatchIntentsFenced removes an execution's intents only while the
 // runtime owner still holds its current fencing revision.
-func (s *ExecutionStore) ClearDispatchIntentsFenced(ctx context.Context, executionID, ownerID string, revision uint64) error {
+func (s *ExecutionStore) ClearDispatchIntentsFenced(ctx context.Context, executionID shared.ID, ownerID string, revision uint64) error {
 	if (ownerID == "") != (revision == 0) {
 		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
 	}

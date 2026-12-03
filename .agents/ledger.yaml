@@ -667,3 +667,13 @@ progress_log:
       now use fenced Add/Adopt only when a non-zero store lease revision is present, otherwise they
       use the original non-fenced operations. This avoids rejecting test/embedded instances that
       supply an owner label without a durable lease.
+
+
+  - date: "2026-12-03"
+    branch_head: "a043ca3cdb7f7f68b4039d5ffbd9f17d48ffefbe"
+    note: >-
+      CI exposed a compile error in ClearDispatchIntentsFenced: executionID was mistakenly declared
+      as string instead of shared.ID. The resulting wrapper and clearDispatchIntentsInTx calls had
+      inverse type mismatches. Corrected the signature to preserve the execution ID type. The
+      release-matrix and standalone-module failures were the same compile error, not unrelated
+      pre-existing failures.
