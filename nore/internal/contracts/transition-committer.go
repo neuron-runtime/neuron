@@ -51,7 +51,6 @@ type TransitionCommitter interface {
 	ClaimFencingByOwner(ctx context.Context, ownerID string) error
 }
 
-
 // FencedDispatchCommitter binds dispatch claim and completion writes to the
 // current runtime-owner lease in the same transaction as each intent mutation.
 type FencedDispatchCommitter interface {

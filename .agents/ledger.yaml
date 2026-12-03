@@ -631,3 +631,12 @@ progress_log:
       Corrected the engine's fenced-claim error variable and added execution-store regression tests:
       expired runtime owners cannot claim dispatch intents or complete/delete a previously claimed
       intent. Both tests assert that the durable intent remains unchanged. CI validation pending.
+
+
+  - date: "2026-12-03"
+    branch_head: "65350267c1e206de01de5c76945994e7fb28ee6a"
+    note: >-
+      CI on 6129e419 passed SDK tests and all non-Go checks, but the Go workspace stopped at a
+      formatting-only issue in transition-committer.go (one extra blank line before the new
+      optional interface). Normalized it. The current commit also includes the dispatch fencing
+      regression tests; CI will verify compile and behavior.
