@@ -868,15 +868,6 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 			return err
 		}
 		keys = append(keys, k)
-		prefix, err := storage.Prefix("events", string(exec.ID))
-		if err != nil {
-			return err
-		}
-		ekeys, err := m.store.List(ctx, prefix)
-		if err != nil {
-			return fmt.Errorf("list events for execution %s on %s: %w", exec.ID, inst.ID, err)
-		}
-		keys = append(keys, ekeys...)
 	}
 	mkey, err := storage.Key("instances", inst.ID)
 	if err != nil {
@@ -892,6 +883,20 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 		if err := storage.ClaimFencingTx(ctx, tx, ownerID, ownerRevision); err != nil {
 			return err
 		}
+		// Discover and delete event records in the same transaction as the
+		// owner fence and execution/instance snapshots. This avoids a stale
+		// list followed by an unfenced best-effort delete after commit.
+		for _, exec := range executions {
+			prefix, err := storage.Prefix("events", string(exec.ID))
+			if err != nil {
+				return err
+			}
+			eventKeys, err := tx.List(ctx, prefix)
+			if err != nil {
+				return fmt.Errorf("list events for execution %s on %s: %w", exec.ID, inst.ID, err)
+			}
+			keys = append(keys, eventKeys...)
+		}
 		for _, k := range keys {
 			if err := tx.Delete(ctx, k); err != nil {
 				return err
@@ -900,14 +905,6 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 		return nil
 	}); err != nil {
 		return err
-	}
-
-	// Clear memory caches if present (best effort)
-	for _, exec := range executions {
-		if es := inst.Store(); es != nil {
-			_ = es.Delete(ctx, exec.ID)
-		}
-		_ = inst.EventStore().DeleteExecution(ctx, exec.ID)
 	}
 	m.mu.Lock()
 	delete(m.instancesByID, inst.ID)
