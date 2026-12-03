@@ -671,7 +671,7 @@ func (i *Instance) Execute(ctx context.Context, input map[string]any) (*executio
 		deadline := time.Now().UTC().Add(i.executionPolicy.MaxLifetime)
 		exec.SetExecutionDeadline(&deadline)
 	}
-	if err := i.store.Add(ctx, exec); err != nil {
+	if err := i.store.AddFenced(ctx, exec, i.ownerID, i.leaseRevision); err != nil {
 		return nil, err
 	}
 
@@ -736,7 +736,7 @@ func (i *Instance) RecoverExecution(ctx context.Context, exec *execution.Executi
 	if !ok {
 		return fmt.Errorf("instance %s does not use a durable execution store", i.ID)
 	}
-	if err := store.Adopt(ctx, exec); err != nil {
+	if err := store.AdoptFenced(ctx, exec, i.ownerID, i.leaseRevision); err != nil {
 		return err
 	}
 
@@ -781,8 +781,14 @@ func (i *Instance) CancelExecution(ctx context.Context, executionID shared.ID, r
 		if !exec.MarkCancelled(reason) {
 			return fmt.Errorf("%w: %s is %s", ErrExecutionNotCancellable, executionID, exec.Status())
 		}
-		if err := i.store.Save(ctx, exec); err != nil {
-			return fmt.Errorf("persist cancelled execution %s: %w", executionID, err)
+		var persistErr error
+		if i.leaseRevision != 0 {
+			persistErr = i.store.SaveTransition(ctx, exec, nil, i.ownerID, i.leaseRevision)
+		} else {
+			persistErr = i.store.Save(ctx, exec)
+		}
+		if persistErr != nil {
+			return fmt.Errorf("persist cancelled execution %s: %w", executionID, persistErr)
 		}
 		return nil
 	}

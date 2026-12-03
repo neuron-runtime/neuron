@@ -54,6 +54,16 @@ func NewExecutionStore(store storage.Store) *ExecutionStore {
 // insert-only: an existing durable record makes Add fail with
 // storage.ErrAlreadyExists rather than overwriting a previous execution.
 func (s *ExecutionStore) Add(ctx context.Context, execution *Execution) error {
+	return s.AddFenced(ctx, execution, "", 0)
+}
+
+// AddFenced persists a new execution only while the runtime owner still holds
+// the supplied fencing revision. The lease check and snapshot/index writes
+// share one transaction.
+func (s *ExecutionStore) AddFenced(ctx context.Context, execution *Execution, ownerID string, revision uint64) error {
+	if (ownerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	if execution == nil {
 		return fmt.Errorf("execution is required")
 	}
@@ -74,6 +84,11 @@ func (s *ExecutionStore) Add(ctx context.Context, execution *Execution) error {
 	}
 
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, ownerID, revision); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Get(ctx, key); err == nil {
 			return fmt.Errorf("%w: execution %s", storage.ErrAlreadyExists, execution.ID)
 		} else if !errors.Is(err, storage.ErrNotFound) {
@@ -245,6 +260,15 @@ func (s *ExecutionStore) SaveTransition(ctx context.Context, execution *Executio
 // the durable state the caller just read, so the next transition compares
 // against that revision exactly as it would after a normal load.
 func (s *ExecutionStore) Adopt(ctx context.Context, execution *Execution) error {
+	return s.AdoptFenced(ctx, execution, "", 0)
+}
+
+// AdoptFenced attaches a recovered execution and reconciles its deadline index
+// only while the runtime owner still holds the supplied fencing revision.
+func (s *ExecutionStore) AdoptFenced(ctx context.Context, execution *Execution, ownerID string, revision uint64) error {
+	if (ownerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	if execution == nil {
 		return fmt.Errorf("execution is required")
 	}
@@ -260,6 +284,11 @@ func (s *ExecutionStore) Adopt(ctx context.Context, execution *Execution) error 
 	// to reconcile all of this execution's entries in one transaction.
 	var oldData []byte
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, ownerID, revision); err != nil {
+				return err
+			}
+		}
 		data, err := tx.Get(ctx, key)
 		if err == nil {
 			oldData = data
@@ -285,7 +314,21 @@ func (s *ExecutionStore) Adopt(ctx context.Context, execution *Execution) error 
 // expired, or an intent for a capability that has since completed; neither is
 // valid work, and the lease would otherwise delay or duplicate dispatch.
 func (s *ExecutionStore) ClearDispatchIntents(ctx context.Context, executionID shared.ID) error {
+	return s.ClearDispatchIntentsFenced(ctx, executionID, "", 0)
+}
+
+// ClearDispatchIntentsFenced removes an execution's intents only while the
+// runtime owner still holds its current fencing revision.
+func (s *ExecutionStore) ClearDispatchIntentsFenced(ctx context.Context, executionID, ownerID string, revision uint64) error {
+	if (ownerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	return s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, ownerID, revision); err != nil {
+				return err
+			}
+		}
 		return clearDispatchIntentsInTx(ctx, tx, executionID)
 	})
 }

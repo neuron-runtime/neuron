@@ -648,3 +648,13 @@ progress_log:
       Go CI passed SDK tests and reached formatting; only the newly appended dispatch-fencing tests
       had an extra blank line between functions. Normalized the test file. The next run must validate
       the dispatch engine changes and the new stale-owner claim/completion tests.
+
+
+  - date: "2026-12-03"
+    branch_head: "3acb041bf17a06ba3708a96a1b69245fca7534d7"
+    note: >-
+      Extended atomic owner fencing to execution admission and recovery attachment: AddFenced,
+      AdoptFenced, and ClearDispatchIntentsFenced now guard snapshot/index/intent writes in their
+      transactions. Instance.Execute, Instance.RecoverExecution, restored-instance cancellation,
+      and scheduler recovery intent reset use the fenced variants whenever a durable lease revision
+      is present. This closes several manager-preflight-to-store-write races. CI validation pending.

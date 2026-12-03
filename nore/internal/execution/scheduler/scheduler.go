@@ -236,8 +236,20 @@ func (s *Scheduler) RecoverExecution(ctx context.Context, execution *executionmo
 		intents := make([]*executionmodel.DispatchIntent, 0, len(dispatch))
 		if s.committer != nil {
 			if resetter, ok := s.committer.(dispatchIntentResetter); ok {
-				if err := resetter.ClearDispatchIntents(ctx, execution.ID); err != nil {
-					return fmt.Errorf("clear dispatch intents for execution %s: %w", execution.ID, err)
+				var resetErr error
+				if s.leaseRevision != 0 {
+					if fenced, ok := s.committer.(interface {
+						ClearDispatchIntentsFenced(context.Context, core.ID, string, uint64) error
+					}); ok {
+						resetErr = fenced.ClearDispatchIntentsFenced(ctx, execution.ID, s.owner, s.leaseRevision)
+					} else {
+						return fmt.Errorf("durable committer does not support fenced dispatch reset")
+					}
+				} else {
+					resetErr = resetter.ClearDispatchIntents(ctx, execution.ID)
+				}
+				if resetErr != nil {
+					return fmt.Errorf("clear dispatch intents for execution %s: %w", execution.ID, resetErr)
 				}
 			}
 			for _, capabilityID := range dispatch {
