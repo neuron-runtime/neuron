@@ -104,7 +104,10 @@ func (c *Compiler) Compile(assembly shared.Assembly) (*types.ExecutionBlueprint,
 	}
 
 	for _, original := range assembly.Specification.Bindings {
-		binding := cloneBinding(original)
+		binding, err := cloneBinding(original)
+		if err != nil {
+			return nil, fmt.Errorf("binding %s: %w", original.Metadata.ID, err)
+		}
 		fromCapability, fromExists := capabilities[binding.From.CapabilityID]
 		if !fromExists {
 			return nil, fmt.Errorf("binding %s references missing source capability %s", binding.Metadata.ID, binding.From.CapabilityID)
@@ -438,19 +441,27 @@ func cloneCapability(capability shared.Capability) shared.Capability {
 	return capability
 }
 
-func cloneBinding(binding shared.Binding) shared.Binding {
+func cloneBinding(binding shared.Binding) (shared.Binding, error) {
 	binding.Metadata = cloneMetadata(binding.Metadata)
 	if binding.Metadata.ID == "" {
 		binding.Metadata.ID = shared.NewID("binding_")
 	}
 	mappings := make([]shared.MappingRule, len(binding.Mappings))
 	for index, mapping := range binding.Mappings {
-		mapping.Source = mapping.Source.Clone()
+		if mapping.Source != nil {
+			if err := mapping.Source.Validate(); err != nil {
+				return shared.Binding{}, fmt.Errorf("mapping %q source: %w", mapping.TargetPath, err)
+			}
+			mapping.Source = mapping.Source.Clone()
+			if err := mapping.Source.Validate(); err != nil {
+				return shared.Binding{}, fmt.Errorf("mapping %q cloned source: %w", mapping.TargetPath, err)
+			}
+		}
 		mappings[index] = mapping
 	}
 	binding.Mappings = mappings
 	binding.Validations = append([]shared.ValidationRule(nil), binding.Validations...)
-	return binding
+	return binding, nil
 }
 
 func cloneConfiguration(source shared.CapabilityConfigurations) shared.CapabilityConfigurations {

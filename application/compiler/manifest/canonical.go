@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -113,23 +114,37 @@ func canonicalizeValueRefNode(ref *core.ValueRef, depth int, nodes *int) error {
 		return fmt.Errorf("value ref node count %d exceeds maximum of %d", *nodes, canonicalValueRefMaxNodes)
 	}
 
+	if len(ref.Path) > canonicalValueRefMaxDepth {
+		return fmt.Errorf("value ref path has %d segments; maximum is %d", len(ref.Path), canonicalValueRefMaxDepth)
+	}
 	for i, segment := range ref.Path {
 		ref.Path[i] = core.CamelToSnake(segment)
 	}
 
 	switch ref.Kind {
 	case core.ValueRefArray:
+		if len(ref.Items) > canonicalValueRefMaxNodes-*nodes {
+			return fmt.Errorf("value ref node count exceeds maximum of %d", canonicalValueRefMaxNodes)
+		}
 		for i := range ref.Items {
 			if err := canonicalizeValueRefNode(&ref.Items[i], depth+1, nodes); err != nil {
 				return err
 			}
 		}
 	case core.ValueRefObject:
-		for name, field := range ref.Fields {
+		if len(ref.Fields) > canonicalValueRefMaxNodes-*nodes {
+			return fmt.Errorf("value ref node count exceeds maximum of %d", canonicalValueRefMaxNodes)
+		}
+		keys := make([]string, 0, len(ref.Fields))
+		for name := range ref.Fields {
+			keys = append(keys, name)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
 			if strings.TrimSpace(name) == "" {
 				return fmt.Errorf("object reference field names must be non-empty")
 			}
-			fieldRef := field
+			fieldRef := ref.Fields[name]
 			if err := canonicalizeValueRefNode(&fieldRef, depth+1, nodes); err != nil {
 				return err
 			}
@@ -153,6 +168,9 @@ func canonicalizeValueRefNode(ref *core.ValueRef, depth int, nodes *int) error {
 func valueRefFromLegacyContainer(value any, depth int, nodes *int) (core.ValueRef, error) {
 	switch typed := value.(type) {
 	case []any:
+		if len(typed) > canonicalValueRefMaxNodes-*nodes {
+			return core.ValueRef{}, fmt.Errorf("value ref node count exceeds maximum of %d", canonicalValueRefMaxNodes)
+		}
 		items := make([]core.ValueRef, len(typed))
 		for i := range typed {
 			ref, err := legacyLiteralNode(typed[i], depth+1, nodes)
@@ -163,12 +181,20 @@ func valueRefFromLegacyContainer(value any, depth int, nodes *int) (core.ValueRe
 		}
 		return core.ValueRef{Kind: core.ValueRefArray, Items: items}, nil
 	case map[string]any:
+		if len(typed) > canonicalValueRefMaxNodes-*nodes {
+			return core.ValueRef{}, fmt.Errorf("value ref node count exceeds maximum of %d", canonicalValueRefMaxNodes)
+		}
 		fields := make(map[string]core.ValueRef, len(typed))
-		for name, item := range typed {
+		keys := make([]string, 0, len(typed))
+		for name := range typed {
+			keys = append(keys, name)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
 			if strings.TrimSpace(name) == "" {
 				return core.ValueRef{}, fmt.Errorf("object reference field names must be non-empty")
 			}
-			ref, err := legacyLiteralNode(item, depth+1, nodes)
+			ref, err := legacyLiteralNode(typed[name], depth+1, nodes)
 			if err != nil {
 				return core.ValueRef{}, err
 			}
@@ -176,6 +202,9 @@ func valueRefFromLegacyContainer(value any, depth int, nodes *int) (core.ValueRe
 		}
 		return core.ValueRef{Kind: core.ValueRefObject, Fields: fields}, nil
 	case []core.ValueRef:
+		if len(typed) > canonicalValueRefMaxNodes-*nodes {
+			return core.ValueRef{}, fmt.Errorf("value ref node count exceeds maximum of %d", canonicalValueRefMaxNodes)
+		}
 		items := make([]core.ValueRef, len(typed))
 		for i := range typed {
 			items[i] = typed[i]
@@ -185,9 +214,20 @@ func valueRefFromLegacyContainer(value any, depth int, nodes *int) (core.ValueRe
 		}
 		return core.ValueRef{Kind: core.ValueRefArray, Items: items}, nil
 	case map[string]core.ValueRef:
+		if len(typed) > canonicalValueRefMaxNodes-*nodes {
+			return core.ValueRef{}, fmt.Errorf("value ref node count exceeds maximum of %d", canonicalValueRefMaxNodes)
+		}
 		fields := make(map[string]core.ValueRef, len(typed))
-		for name, field := range typed {
-			fieldRef := field
+		keys := make([]string, 0, len(typed))
+		for name := range typed {
+			keys = append(keys, name)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
+			if strings.TrimSpace(name) == "" {
+				return core.ValueRef{}, fmt.Errorf("object reference field names must be non-empty")
+			}
+			fieldRef := typed[name]
 			if err := canonicalizeValueRefNode(&fieldRef, depth+1, nodes); err != nil {
 				return core.ValueRef{}, err
 			}

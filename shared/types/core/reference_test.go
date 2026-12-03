@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"math"
 	"reflect"
 	"testing"
 )
@@ -352,5 +353,104 @@ func TestValueRefToParamCompositeResolutionMatrix(t *testing.T) {
 	_, err = ValueRefToParam(ValueRef{Kind: ValueRefCapabilityResult, Capability: "cap", Path: []string{"nope"}}, results, params)
 	if err == nil || err == ErrNotTerminal {
 		t.Fatalf("missing field should be concrete error, got %v", err)
+	}
+}
+
+func TestValueRefValidateRejectsMalformedPayloadCombinations(t *testing.T) {
+	cases := []struct {
+		name string
+		ref  ValueRef
+	}{
+		{
+			name: "capability result with literal value",
+			ref:  ValueRef{Kind: ValueRefCapabilityResult, Capability: "cap", Value: "unexpected"},
+		},
+		{
+			name: "assembly params with literal value",
+			ref:  ValueRef{Kind: ValueRefAssemblyParams, Value: "unexpected"},
+		},
+		{
+			name: "literal with path",
+			ref:  ValueRef{Kind: ValueRefLiteral, Value: "value", Path: []string{"field"}},
+		},
+		{
+			name: "literal object",
+			ref:  ValueRef{Kind: ValueRefLiteral, Value: map[string]any{"key": "value"}},
+		},
+		{
+			name: "literal non-finite float",
+			ref:  ValueRef{Kind: ValueRefLiteral, Value: math.Inf(1)},
+		},
+		{
+			name: "literal arbitrary struct",
+			ref:  ValueRef{Kind: ValueRefLiteral, Value: struct{ Secret string }{Secret: "value"}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.ref.Validate(); err == nil {
+				t.Fatal("malformed reference was accepted")
+			}
+		})
+	}
+}
+
+func TestValueRefCloneBoundsMalformedTrees(t *testing.T) {
+	deep := ValueRef{Kind: ValueRefLiteral, Value: "leaf"}
+	for i := 0; i < maxValueRefDepth*4; i++ {
+		deep = ValueRef{Kind: ValueRefArray, Items: []ValueRef{deep}}
+	}
+	clone := deep.Clone()
+	if clone == nil {
+		t.Fatal("Clone returned nil")
+	}
+	if err := clone.Validate(); err == nil {
+		t.Fatal("over-depth clone unexpectedly validated")
+	}
+
+	wide := ValueRef{
+		Kind:  ValueRefArray,
+		Items: make([]ValueRef, maxValueRefNodes*4),
+	}
+	for i := range wide.Items {
+		wide.Items[i] = ValueRef{Kind: ValueRefLiteral, Value: i}
+	}
+	wideClone := wide.Clone()
+	if err := wideClone.Validate(); err == nil {
+		t.Fatal("over-wide clone unexpectedly validated")
+	}
+}
+
+func TestValueRefToParamRejectsCyclesBeforeResolution(t *testing.T) {
+	cyclic := ValueRef{Kind: ValueRefArray}
+	cyclic.Items = []ValueRef{cyclic}
+	if _, err := ValueRefToParam(cyclic, nil, nil); err == nil {
+		t.Fatal("cyclic reference was resolved")
+	}
+}
+
+func TestValueRefCloneBoundsOversizedPath(t *testing.T) {
+	ref := ValueRef{
+		Kind:       ValueRefCapabilityResult,
+		Capability: "cap",
+		Path:       make([]string, maxValueRefDepth*1024),
+	}
+	clone := ref.Clone()
+	if clone == nil {
+		t.Fatal("Clone returned nil")
+	}
+	if len(clone.Path) != len(ref.Path) {
+		t.Fatalf("clone path length = %d, want %d", len(clone.Path), len(ref.Path))
+	}
+	if err := clone.Validate(); err == nil {
+		t.Fatal("oversized path clone unexpectedly validated")
+	}
+}
+
+func TestValueRefStringHandlesCycles(t *testing.T) {
+	cyclic := ValueRef{Kind: ValueRefArray}
+	cyclic.Items = []ValueRef{cyclic}
+	if got := cyclic.String(); got != "[<cycle>]" {
+		t.Fatalf("cyclic reference string = %q, want [<cycle>]", got)
 	}
 }

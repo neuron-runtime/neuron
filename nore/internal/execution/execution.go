@@ -843,6 +843,9 @@ func (e *Execution) ResolveAssemblyResult() (map[string]any, error) {
 		if field.Source == nil {
 			return nil, fmt.Errorf("assembly result field %q has no source", field.Name)
 		}
+		if err := field.Source.Validate(); err != nil {
+			return nil, fmt.Errorf("assembly result field %q has invalid source: %w", field.Name, err)
+		}
 		value, err := resolveAssemblyResultFieldLocked(e, *field.Source)
 		if err != nil {
 			return nil, fmt.Errorf("assembly result field %q: %w", field.Name, err)
@@ -895,8 +898,13 @@ func resolveValueRefFromExecution(e *Execution, source core.ValueRef, depth int)
 		return items, nil
 	case core.ValueRefObject:
 		fields := make(map[string]any, len(source.Fields))
-		for name, field := range source.Fields {
-			value, err := resolveValueRefFromExecution(e, field, depth+1)
+		keys := make([]string, 0, len(source.Fields))
+		for name := range source.Fields {
+			keys = append(keys, name)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
+			value, err := resolveValueRefFromExecution(e, source.Fields[name], depth+1)
 			if err != nil {
 				return nil, err
 			}

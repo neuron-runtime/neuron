@@ -165,7 +165,12 @@ tasks:
     signoff: [architect, security]
     dependencies: [T-106, T-107, T-110]
     status: in_progress
-    evidence: ["Core ValueRef validation/clone/dependency traversal, planner source identity freezing, scheduler recursive array/object resolution, and assembly-result recursive resolution are present in source. Added a nested scheduler resolution regression test; canonical validation and planner boundary test coverage still needs audit."]
+    evidence:
+      - "Core ValueRef validation, clone, and dependency traversal are present; the planner freezes validated source identities before resolution."
+      - "Added bounded clone and dependency traversal, exact union-payload validation, finite JSON-scalar literal validation, and pre-allocation depth/node/path checks."
+      - "Scheduler mapping resolution and assembly-result resolution now validate at their public boundaries before recursive traversal."
+      - "Planner validates structured sources before cloning; manifest canonicalization now rejects oversized recursive collections and paths before conversion."
+      - "Added core, canonicalization, planner, scheduler, and execution-result regressions for malformed, cyclic, deep, and oversized references. Full CI is pending on this slice."
     lease: { owner: bugfixer, paths: ["shared/types/core/**", "application/compiler/**", "nore/internal/planner/**", "nore/internal/execution/**"], task: T-113 }
   - id: T-114
     objective: "Enforce a single durable execution owner per store so only one N.O.R.E. process recovers/dispatches an interrupted execution."
@@ -817,3 +822,16 @@ progress_log:
       CLI signal handling to interrupt and reap the foreground N.O.R.E. child before returning,
       allowing graceful lease release. Added focused lease, callback, discovery-selection, and
       serialization regressions. Re-run Go and release CI on the committed head before closing.
+
+  - date: "2026-12-03"
+    branch_head: "pending"
+    note: >-
+      CI run 47186776740 passed all Go workspace checks, including race-enabled tests, plus
+      release packaging, module integrity, TypeScript, and .NET executor validation. The only
+      failing check was the new CLI shutdown regression test: its test stopped draining child
+      stdout after readiness, blocking exec.Wait on the child's final PASS output. Continued
+      draining stdout until process exit and the corrected test passed. T-113 is now being
+      hardened at the canonical ValueRef boundary: bounded clone/dependency traversal, exact
+      union validation, JSON scalar validation, resolver validation before recursive traversal,
+      planner pre-validation before clone, and canonicalizer early collection/path budget checks.
+      Targeted regressions added; full CI is pending.

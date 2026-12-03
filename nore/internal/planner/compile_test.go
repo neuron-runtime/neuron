@@ -216,3 +216,44 @@ func TestCompileAcceptsMultiSourceAssemblyResultRef(t *testing.T) {
 		t.Fatalf("multi-source assembly result should compile: %v", err)
 	}
 }
+
+func TestCompileRejectsCyclicStructuredSourceBeforeCloning(t *testing.T) {
+	compiler, err := NewCompiler(stubExpressionCompiler{})
+	if err != nil {
+		t.Fatalf("new compiler: %v", err)
+	}
+	cyclic := shared.ValueRef{Kind: shared.ValueRefArray}
+	cyclic.Items = []shared.ValueRef{cyclic}
+	assembly := planningAssembly([]shared.MappingRule{{
+		TargetPath: "payload",
+		Source:     &cyclic,
+	}})
+	if _, err := compiler.Compile(assembly); err == nil {
+		t.Fatal("planner accepted a cyclic structured source")
+	}
+}
+
+func TestCompileRejectsUnknownNestedAssemblyResultSource(t *testing.T) {
+	compiler, err := NewCompiler(stubExpressionCompiler{})
+	if err != nil {
+		t.Fatalf("new compiler: %v", err)
+	}
+	assembly := shared.Assembly{
+		Metadata: shared.Metadata{Name: "unknown-nested-result", Version: "1.0.0"},
+		Specification: shared.AssemblySpec{
+			Capabilities: []shared.Capability{
+				{Metadata: shared.Metadata{ID: "a", Name: "a", Version: "1"}, Type: "neuron:core:set"},
+			},
+		},
+		Result: &shared.AssemblyResult{Fields: []shared.AssemblyResultField{{
+			Name: "result",
+			Source: &shared.ValueRef{Kind: shared.ValueRefObject, Fields: map[string]shared.ValueRef{
+				"known":   {Kind: shared.ValueRefCapabilityResult, Capability: "a", Path: []string{"value"}},
+				"unknown": {Kind: shared.ValueRefArray, Items: []shared.ValueRef{{Kind: shared.ValueRefCapabilityResult, Capability: "missing", Path: []string{"value"}}}},
+			}},
+		}}},
+	}
+	if _, err := compiler.Compile(assembly); err == nil || !strings.Contains(err.Error(), "unknown capability") {
+		t.Fatalf("nested unknown source error = %v, want unknown capability", err)
+	}
+}

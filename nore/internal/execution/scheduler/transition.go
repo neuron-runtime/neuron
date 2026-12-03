@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	exec "github.com/neuron-runtime/neuron/nore/internal/execution"
 	"github.com/neuron-runtime/neuron/nore/internal/types"
@@ -76,6 +77,13 @@ func applyTransition(ctx context.Context, environment resolver.Environment, tran
 // The reference is already frozen into the plan by the planner; here only the
 // payload the environment exposes for that source is walked.
 func resolveReference(environment resolver.Environment, source core.ValueRef) (any, error) {
+	if err := source.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid mapping reference: %w", err)
+	}
+	return resolveReferenceNode(environment, source)
+}
+
+func resolveReferenceNode(environment resolver.Environment, source core.ValueRef) (any, error) {
 	switch source.Kind {
 	case core.ValueRefCapabilityResult:
 		if err := matchSourceIdentity(environment, source); err != nil {
@@ -94,7 +102,7 @@ func resolveReference(environment resolver.Environment, source core.ValueRef) (a
 	case core.ValueRefArray:
 		items := make([]any, 0, len(source.Items))
 		for _, item := range source.Items {
-			value, err := resolveReference(environment, item)
+			value, err := resolveReferenceNode(environment, item)
 			if err != nil {
 				return nil, err
 			}
@@ -103,8 +111,13 @@ func resolveReference(environment resolver.Environment, source core.ValueRef) (a
 		return items, nil
 	case core.ValueRefObject:
 		fields := make(map[string]any, len(source.Fields))
-		for name, field := range source.Fields {
-			value, err := resolveReference(environment, field)
+		keys := make([]string, 0, len(source.Fields))
+		for name := range source.Fields {
+			keys = append(keys, name)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
+			value, err := resolveReferenceNode(environment, source.Fields[name])
 			if err != nil {
 				return nil, err
 			}

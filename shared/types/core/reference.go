@@ -1,8 +1,10 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"strconv"
@@ -85,8 +87,8 @@ type ValueRef struct {
 	Value any `json:"value,omitempty"`
 
 	// Items is the recursive reference list for array kinds. It must be
-	// non-nil and non-empty when Kind is ValueRefArray, and must be empty
-	// for all other kinds.
+	// non-nil when Kind is ValueRefArray (an empty array is valid), and must
+	// be nil for all other kinds.
 	Items []ValueRef `json:"items,omitempty"`
 
 	// Fields is the recursive reference map for object kinds. It must be
@@ -96,57 +98,73 @@ type ValueRef struct {
 }
 
 // Validate reports whether the reference is internally consistent: a known
-// kind, a Capability identity exactly where the kind requires one, no path
-// segment that cannot name a field, and recursively valid composite children
-// within the depth/node budgets with no cycles.
+// kind, only the payload fields permitted for that kind, JSON-scalar literal
+// values, valid path segments, and recursively valid composite children within
+// the depth/node budgets with no cycles.
 func (r ValueRef) Validate() error {
 	return ValidateValueRef(r, nil, 0, 0)
 }
 
-// Clone returns an independent copy of the reference. A plan must never share
-// its path slice, array backing array, or object map with a registered
-// assembly. Composite containers are copied recursively; a cycle is preserved
-// rather than followed forever so that Validate can reject it.
+// Clone returns an independent copy of a valid reference. Cycles are preserved
+// so Validate can reject them. To avoid unbounded recursion or allocation on
+// malformed input, a subtree or oversized path that exceeds the canonical
+// depth/node budget is retained by reference; callers accepting untrusted refs
+// must Validate the result before storing or resolving it.
 func (r *ValueRef) Clone() *ValueRef {
 	if r == nil {
 		return nil
 	}
-	return r.clone(make(map[string]bool))
+	state := valueRefCloneState{visiting: make(map[string]bool)}
+	return r.clone(&state, 1)
 }
 
-func (r *ValueRef) clone(visiting map[string]bool) *ValueRef {
+type valueRefCloneState struct {
+	visiting map[string]bool
+	nodes    int
+}
+
+func (r *ValueRef) clone(state *valueRefCloneState, depth int) *ValueRef {
 	clone := *r
-	clone.Path = append([]string(nil), r.Path...)
+	if len(r.Path) <= maxValueRefDepth {
+		clone.Path = append([]string(nil), r.Path...)
+	}
+	state.nodes++
+
+	// This is an invalid over-depth node. Copy its scalar fields, but preserve
+	// its child container so the subsequent Validate call sees the full invalid
+	// shape without this clone walking the untrusted subtree.
+	if depth > maxValueRefDepth || state.nodes >= maxValueRefNodes {
+		return &clone
+	}
 
 	if r.Items != nil {
 		key := containerIdentity(ValueRefArray, r.Items)
-		if visiting[key] {
-			// Preserve the shared backing slice so a cycle survives cloning
-			// and is reported by Validate instead of recursing without bound.
+		if state.visiting[key] || len(r.Items) > maxValueRefNodes-state.nodes {
+			// Preserve cycles and oversized subtrees for Validate to reject.
 			clone.Items = r.Items
 		} else {
-			visiting[key] = true
+			state.visiting[key] = true
 			clone.Items = make([]ValueRef, len(r.Items))
 			for i := range r.Items {
-				child := r.Items[i].clone(visiting)
+				child := r.Items[i].clone(state, depth+1)
 				clone.Items[i] = *child
 			}
-			delete(visiting, key)
+			delete(state.visiting, key)
 		}
 	}
 
 	if r.Fields != nil {
 		key := containerIdentity(ValueRefObject, r.Fields)
-		if visiting[key] {
+		if state.visiting[key] || len(r.Fields) > maxValueRefNodes-state.nodes {
 			clone.Fields = r.Fields
 		} else {
-			visiting[key] = true
+			state.visiting[key] = true
 			clone.Fields = make(map[string]ValueRef, len(r.Fields))
 			for name, field := range r.Fields {
-				child := field.clone(visiting)
+				child := field.clone(state, depth+1)
 				clone.Fields[name] = *child
 			}
-			delete(visiting, key)
+			delete(state.visiting, key)
 		}
 	}
 
@@ -157,6 +175,27 @@ func (r *ValueRef) clone(visiting map[string]bool) *ValueRef {
 // diagnostics and error messages. Composite values render recursively, and
 // object keys are sorted so output never depends on map iteration order.
 func (r ValueRef) String() string {
+	budget := valueRefTraversalBudget{}
+	return r.stringBounded(1, &budget, make(map[string]bool))
+}
+
+func (r ValueRef) stringBounded(depth int, budget *valueRefTraversalBudget, visiting map[string]bool) string {
+	if depth > maxValueRefDepth || budget.nodes >= maxValueRefNodes {
+		return "..."
+	}
+	budget.nodes++
+	if len(r.Path) > maxValueRefDepth || len(r.Capability) > 4096 {
+		return "<reference-too-large>"
+	}
+	key := r.containerIdentity()
+	if key != "" {
+		if visiting[key] {
+			return "<cycle>"
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+	}
+
 	switch r.Kind {
 	case ValueRefCapabilityResult:
 		return joinReference("source.result", r.Path)
@@ -167,14 +206,23 @@ func (r ValueRef) String() string {
 	case ValueRefVariable:
 		return joinReference("variables."+r.Capability, r.Path)
 	case ValueRefLiteral:
+		if text, ok := r.Value.(string); ok && len(text) > 4096 {
+			return "'<literal-too-large>'"
+		}
 		return renderLiteral(r.Value)
 	case ValueRefArray:
+		if len(r.Items) > maxValueRefNodes-budget.nodes {
+			return "[...]"
+		}
 		items := make([]string, 0, len(r.Items))
 		for _, item := range r.Items {
-			items = append(items, item.String())
+			items = append(items, item.stringBounded(depth+1, budget, visiting))
 		}
 		return "[" + strings.Join(items, ", ") + "]"
 	case ValueRefObject:
+		if len(r.Fields) > maxValueRefNodes-budget.nodes {
+			return "{...}"
+		}
 		keys := make([]string, 0, len(r.Fields))
 		for key := range r.Fields {
 			keys = append(keys, key)
@@ -182,7 +230,7 @@ func (r ValueRef) String() string {
 		sort.Strings(keys)
 		fields := make([]string, 0, len(keys))
 		for _, key := range keys {
-			fields = append(fields, key+": "+r.Fields[key].String())
+			fields = append(fields, key+": "+r.Fields[key].stringBounded(depth+1, budget, visiting))
 		}
 		return "{" + strings.Join(fields, ", ") + "}"
 	default:
@@ -196,7 +244,8 @@ func (r ValueRef) String() string {
 // are discovered from one expression.
 func (r ValueRef) ReferencedCapabilities() []string {
 	seenCapabilities := make(map[string]struct{})
-	r.collectCapabilities(seenCapabilities, make(map[string]bool))
+	budget := valueRefTraversalBudget{}
+	r.collectCapabilities(seenCapabilities, make(map[string]bool), 1, &budget)
 
 	capabilities := make([]string, 0, len(seenCapabilities))
 	for capability := range seenCapabilities {
@@ -206,7 +255,15 @@ func (r ValueRef) ReferencedCapabilities() []string {
 	return capabilities
 }
 
-func (r ValueRef) collectCapabilities(seen map[string]struct{}, visiting map[string]bool) {
+type valueRefTraversalBudget struct {
+	nodes int
+}
+
+func (r ValueRef) collectCapabilities(seen map[string]struct{}, visiting map[string]bool, depth int, budget *valueRefTraversalBudget) {
+	if depth > maxValueRefDepth || budget.nodes >= maxValueRefNodes {
+		return
+	}
+	budget.nodes++
 	key := r.containerIdentity()
 	if key != "" {
 		if visiting[key] {
@@ -220,8 +277,21 @@ func (r ValueRef) collectCapabilities(seen map[string]struct{}, visiting map[str
 			seen[r.Capability] = struct{}{}
 		}
 	}
-	for _, child := range r.Children() {
-		child.collectCapabilities(seen, visiting)
+	if r.Kind == ValueRefArray {
+		for i := range r.Items {
+			if budget.nodes >= maxValueRefNodes { return }
+			r.Items[i].collectCapabilities(seen, visiting, depth+1, budget)
+		}
+	}
+	if r.Kind == ValueRefObject && len(r.Fields) <= maxValueRefNodes-budget.nodes {
+		keys := make([]string, 0, len(r.Fields))
+		for name := range r.Fields { keys = append(keys, name) }
+		sort.Strings(keys)
+		for _, name := range keys {
+			if budget.nodes >= maxValueRefNodes { return }
+			field := r.Fields[name]
+			field.collectCapabilities(seen, visiting, depth+1, budget)
+		}
 	}
 }
 
@@ -430,6 +500,12 @@ func unescapeSingleQuoted(s string) string {
 // caller's starting offsets (normally zero); the root itself counts as depth 1
 // and node 1.
 func ValidateValueRef(r ValueRef, visited map[string]bool, depth, nodeCount int) error {
+	if depth < 0 || nodeCount < 0 {
+		return fmt.Errorf("value ref validation offsets must be non-negative")
+	}
+	if depth >= maxValueRefDepth || nodeCount >= maxValueRefNodes {
+		return fmt.Errorf("value ref validation offsets exceed the maximum depth or node count")
+	}
 	if visited == nil {
 		visited = make(map[string]bool)
 	}
@@ -466,18 +542,22 @@ func validateValueRef(r ValueRef, state *valueRefValidation, depth int) error {
 		if r.Capability == "" {
 			return fmt.Errorf("%s reference requires a capability identity", r.Kind)
 		}
-		if r.Items != nil || r.Fields != nil {
-			return fmt.Errorf("%s reference must not carry composite items or fields", r.Kind)
+		if r.Value != nil || r.Items != nil || r.Fields != nil {
+			return fmt.Errorf("%s reference carries fields that are not valid for this kind", r.Kind)
 		}
-	case ValueRefAssemblyParams, ValueRefVariable, ValueRefLiteral:
+	case ValueRefAssemblyParams, ValueRefVariable:
 		if r.Capability != "" {
 			return fmt.Errorf("%s reference must not carry a capability identity", r.Kind)
 		}
-		if r.Items != nil || r.Fields != nil {
-			return fmt.Errorf("%s reference must not carry composite items or fields", r.Kind)
+		if r.Value != nil || r.Items != nil || r.Fields != nil {
+			return fmt.Errorf("%s reference carries fields that are not valid for this kind", r.Kind)
 		}
-		if r.Kind == ValueRefLiteral && IsCompositeLiteralValue(r.Value) {
-			return fmt.Errorf("literal reference must not contain array or object values; use the array or object kind")
+	case ValueRefLiteral:
+		if r.Capability != "" || len(r.Path) != 0 || r.Items != nil || r.Fields != nil {
+			return fmt.Errorf("literal reference must not carry a capability, path, or composite payload")
+		}
+		if !isJSONScalarLiteral(r.Value) {
+			return fmt.Errorf("literal reference value %T is not a JSON scalar", r.Value)
 		}
 	case ValueRefArray:
 		if r.Capability != "" || len(r.Path) > 0 || r.Value != nil {
@@ -489,6 +569,9 @@ func validateValueRef(r ValueRef, state *valueRefValidation, depth int) error {
 		if r.Fields != nil {
 			return fmt.Errorf("array reference must not carry object fields")
 		}
+		if len(r.Items) > maxValueRefNodes-state.nodes {
+			return fmt.Errorf("value ref node count exceeds maximum of %d", maxValueRefNodes)
+		}
 	case ValueRefObject:
 		if r.Capability != "" || len(r.Path) > 0 || r.Value != nil {
 			return fmt.Errorf("%s reference must not carry scalar leaf payloads", r.Kind)
@@ -499,6 +582,9 @@ func validateValueRef(r ValueRef, state *valueRefValidation, depth int) error {
 		if r.Items != nil {
 			return fmt.Errorf("object reference must not carry array items")
 		}
+		if len(r.Fields) > maxValueRefNodes-state.nodes {
+			return fmt.Errorf("value ref node count exceeds maximum of %d", maxValueRefNodes)
+		}
 		for name := range r.Fields {
 			if strings.TrimSpace(name) == "" {
 				return fmt.Errorf("object reference field names must be non-empty")
@@ -507,19 +593,64 @@ func validateValueRef(r ValueRef, state *valueRefValidation, depth int) error {
 	default:
 		return fmt.Errorf("unknown reference kind %q", r.Kind)
 	}
+
+	if len(r.Path) > maxValueRefDepth {
+		return fmt.Errorf("%s reference path has %d segments; maximum is %d", r.Kind, len(r.Path), maxValueRefDepth)
+	}
 	for _, segment := range r.Path {
 		if !isPathSegment(segment) {
 			return fmt.Errorf("%s reference path contains an invalid segment %q", r.Kind, segment)
 		}
 	}
 
-	for _, child := range r.Children() {
-		if err := validateValueRef(child, state, depth); err != nil {
-			return err
+	// Traverse containers directly. Children() intentionally allocates a copy
+	// for callers that need a slice, but validation handles untrusted shapes
+	// and must reject oversized collections before allocating another one.
+	if r.Kind == ValueRefArray {
+		for i := range r.Items {
+			if err := validateValueRef(r.Items[i], state, depth); err != nil {
+				return fmt.Errorf("array item %d: %w", i, err)
+			}
 		}
 	}
-
+	if r.Kind == ValueRefObject {
+		keys := make([]string, 0, len(r.Fields))
+		for name := range r.Fields {
+			keys = append(keys, name)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
+			if err := validateValueRef(r.Fields[name], state, depth); err != nil {
+				return fmt.Errorf("object field %q: %w", name, err)
+			}
+		}
+	}
 	return nil
+}
+
+// isJSONScalarLiteral restricts literal leaves to values with unambiguous JSON
+// scalar encodings. In particular, non-finite floats and arbitrary Go objects
+// are rejected before a plan can persist them.
+func isJSONScalarLiteral(value any) bool {
+	if value == nil {
+		return true
+	}
+	if number, ok := value.(json.Number); ok {
+		f, err := number.Float64()
+		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
+	}
+	rv := reflect.ValueOf(value)
+	switch rv.Kind() {
+	case reflect.Bool, reflect.String,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return true
+	case reflect.Float32, reflect.Float64:
+		f := rv.Float()
+		return !math.IsNaN(f) && !math.IsInf(f, 0)
+	default:
+		return false
+	}
 }
 
 // Children returns the immediate child ValueRefs of this node. Object fields
@@ -548,6 +679,9 @@ func (r ValueRef) Children() []ValueRef {
 // []any/map[string]any; missing sources and fields are reported rather than
 // collapsed into null.
 func ValueRefToParam(ref ValueRef, results map[string]any, params map[string]any) (any, error) {
+	if err := ref.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid value reference: %w", err)
+	}
 	return valueRefToParam(ref, results, params, 0)
 }
 
@@ -584,8 +718,13 @@ func valueRefToParam(ref ValueRef, results map[string]any, params map[string]any
 		return items, nil
 	case ValueRefObject:
 		fields := make(map[string]any, len(ref.Fields))
-		for name, field := range ref.Fields {
-			value, err := valueRefToParam(field, results, params, depth+1)
+		keys := make([]string, 0, len(ref.Fields))
+		for name := range ref.Fields {
+			keys = append(keys, name)
+		}
+		sort.Strings(keys)
+		for _, name := range keys {
+			value, err := valueRefToParam(ref.Fields[name], results, params, depth+1)
 			if err != nil {
 				return nil, err
 			}

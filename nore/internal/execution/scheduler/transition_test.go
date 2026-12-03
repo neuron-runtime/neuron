@@ -193,3 +193,16 @@ func TestResolveReferenceNestedComposite(t *testing.T) {
 		t.Fatalf("resolveReference = %#v, want %#v", got, want)
 	}
 }
+
+func TestResolveReferenceRejectsMalformedCompositeBeforeTraversal(t *testing.T) {
+	cyclic := core.ValueRef{Kind: core.ValueRefArray}
+	cyclic.Items = []core.ValueRef{cyclic}
+	if _, err := resolveReference(resolver.Environment{}, cyclic); err == nil {
+		t.Fatal("cyclic mapping reference was traversed")
+	}
+
+	badLiteral := core.ValueRef{Kind: core.ValueRefLiteral, Value: "x", Path: []string{"unexpected"}}
+	if _, err := resolveReference(resolver.Environment{}, badLiteral); err == nil {
+		t.Fatal("malformed literal reference was resolved")
+	}
+}

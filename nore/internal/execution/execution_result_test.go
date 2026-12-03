@@ -218,3 +218,27 @@ func TestResolveAssemblyResultErrNotTerminalOnlyForMissingCapabilityResult(t *te
 		t.Fatalf("expected ErrNotTerminal, got %v", err)
 	}
 }
+
+func TestResolveAssemblyResultRejectsMalformedCompositeReference(t *testing.T) {
+	cyclic := shared.ValueRef{Kind: shared.ValueRefArray}
+	cyclic.Items = []shared.ValueRef{cyclic}
+	e, err := NewExecution(&types.ExecutionBlueprint{
+		Metadata: shared.Metadata{ID: "bp", Name: "cyclic-result", Version: "1"},
+		Nodes: map[shared.ID]types.ExecutionNode{
+			"a": {Capability: shared.Capability{Metadata: shared.Metadata{ID: "a"}}},
+		},
+		EntryCapabilityIDs: []shared.ID{"a"},
+		Result: &types.ExecutionResult{Fields: []types.ExecutionResultField{{
+			Name: "value", Source: &cyclic,
+		}}},
+	}, "corr", "inst", "", "", "", "")
+	if err != nil {
+		t.Fatalf("NewExecution: %v", err)
+	}
+	if err := e.Start(nil, 1); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := e.ResolveAssemblyResult(); err == nil {
+		t.Fatal("cyclic assembly result source was resolved")
+	}
+}
