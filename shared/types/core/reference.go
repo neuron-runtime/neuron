@@ -279,16 +279,22 @@ func (r ValueRef) collectCapabilities(seen map[string]struct{}, visiting map[str
 	}
 	if r.Kind == ValueRefArray {
 		for i := range r.Items {
-			if budget.nodes >= maxValueRefNodes { return }
+			if budget.nodes >= maxValueRefNodes {
+				return
+			}
 			r.Items[i].collectCapabilities(seen, visiting, depth+1, budget)
 		}
 	}
 	if r.Kind == ValueRefObject && len(r.Fields) <= maxValueRefNodes-budget.nodes {
 		keys := make([]string, 0, len(r.Fields))
-		for name := range r.Fields { keys = append(keys, name) }
+		for name := range r.Fields {
+			keys = append(keys, name)
+		}
 		sort.Strings(keys)
 		for _, name := range keys {
-			if budget.nodes >= maxValueRefNodes { return }
+			if budget.nodes >= maxValueRefNodes {
+				return
+			}
 			field := r.Fields[name]
 			field.collectCapabilities(seen, visiting, depth+1, budget)
 		}
