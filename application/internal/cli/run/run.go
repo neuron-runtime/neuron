@@ -153,7 +153,7 @@ func runCmdHandler(cmd *cobra.Command, args []string) error {
 
 	if detach {
 		// Detach mode: return immediately with execution/instance IDs
-		result, outputErr = c.Execute(ctx, selector, execParams, "detach")
+		result, outputErr = c.ExecuteByKeyOrTarget(ctx, protocol.InstanceKey{}, selector, execParams, "detach")
 		if outputErr != nil {
 			return outputErr
 		}
