@@ -203,7 +203,18 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		m.instancesByID[rec.ID] = i
 		m.instancesByKey[i.Key] = i
 	}
-	// Phase 4: recover unfinished durable executions.
+	// A manager that lost the store lease is still useful as a read-only
+	// API/transport frontend. Restore metadata above so callers can inspect
+	// instances, but never attempt recovery without the current owner fence.
+	if err := m.enforceOwner(); err != nil {
+		if errors.Is(err, storage.ErrOwnerConflict) {
+			slog.Info("manager is not the execution owner; durable recovery is deferred")
+			return nil
+		}
+		return fmt.Errorf("verify execution owner before recovery: %w", err)
+	}
+
+	// Phase 4: only the current store owner may recover unfinished executions.
 	if err := m.recoverExecutions(ctx); err != nil {
 		return fmt.Errorf("recover executions: %w", err)
 	}
