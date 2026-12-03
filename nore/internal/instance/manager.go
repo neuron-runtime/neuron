@@ -330,7 +330,12 @@ func failUnrecoverable(ctx context.Context, store *execution.ExecutionStore, exe
 		if !exec.MarkFailed(reason) {
 			continue
 		}
-		if err := store.Save(ctx, exec); err != nil {
+		ownerID, revision, ownerErr := m.ownerFence()
+		if ownerErr != nil {
+			failures = append(failures, fmt.Errorf("fence unrecoverable execution %s: %w", exec.ID, ownerErr))
+			continue
+		}
+		if err := store.SaveTransition(ctx, exec, nil, ownerID, revision); err != nil {
 			failures = append(failures, fmt.Errorf("persist unrecoverable execution %s: %w", exec.ID, err))
 		}
 	}

@@ -48,7 +48,7 @@ const sweepPersistenceTimeout = 10 * time.Second
 // Detached executions are included here for exactly that reason: without the
 // runtime that owned them they cannot resume at all.
 func sweepUnresumableExecutions(ctx context.Context, store contracts.ExecutionRepository, instanceID shared.ID, reason error) error {
-	return sweepExecutions(ctx, store, instanceID, reason, nil)
+	return sweepExecutions(ctx, store, instanceID, reason, "", 0, nil)
 }
 
 // sweepAbandonedExecutions drives the executions an instance owned to failed
@@ -62,7 +62,19 @@ func sweepUnresumableExecutions(ctx context.Context, store contracts.ExecutionRe
 // instead for the restore path, which records the accurate reason -- that the
 // process ended with no runtime to resume it -- rather than a misleading one.
 func sweepAbandonedExecutions(ctx context.Context, store contracts.ExecutionRepository, instanceID shared.ID, reason error) error {
-	return sweepExecutions(ctx, store, instanceID, reason, func(e *executionmodel.Execution) bool {
+	return sweepExecutions(ctx, store, instanceID, reason, "", 0, func(e *executionmodel.Execution) bool {
+		return e.ParentExecutionID != ""
+	})
+}
+
+// sweepAbandonedExecutionsFenced is the durable-mode shutdown path. Every
+// terminal snapshot is committed under the store owner lease in the same
+// transaction as its execution revision.
+func sweepAbandonedExecutionsFenced(ctx context.Context, store contracts.ExecutionRepository, instanceID shared.ID, reason error, ownerID string, revision uint64) error {
+	if ownerID == "" || revision == 0 {
+		return fmt.Errorf("durable shutdown sweep requires an owner fencing identity")
+	}
+	return sweepExecutions(ctx, store, instanceID, reason, ownerID, revision, func(e *executionmodel.Execution) bool {
 		return e.ParentExecutionID != ""
 	})
 }
@@ -77,7 +89,7 @@ func sweepAbandonedExecutions(ctx context.Context, store contracts.ExecutionRepo
 // the event persister has already returned, and it would save through the
 // cancelled instance context in any case. There is also nothing left streaming to
 // inform, so a publish would be discarded rather than observed.
-func sweepExecutions(ctx context.Context, store contracts.ExecutionRepository, instanceID shared.ID, reason error, skip func(*executionmodel.Execution) bool) error {
+func sweepExecutions(ctx context.Context, store contracts.ExecutionRepository, instanceID shared.ID, reason error, ownerID string, revision uint64, skip func(*executionmodel.Execution) bool) error {
 	if store == nil {
 		return nil
 	}
@@ -107,8 +119,21 @@ func sweepExecutions(ctx context.Context, store contracts.ExecutionRepository, i
 		// The instance context is already cancelled, so persistence cannot be
 		// bounded by it. Callers pass a bounded background context for shutdown
 		// sweeps; restore passes the live startup context.
-		if err := store.Save(ctx, exec); err != nil {
-			failures = append(failures, fmt.Errorf("persist failed execution %s: %w", exec.ID, err))
+		var saveErr error
+		if revision != 0 {
+			fenced, ok := store.(interface {
+				SaveTransition(context.Context, *executionmodel.Execution, []*executionmodel.DispatchIntent, string, uint64) error
+			})
+			if !ok {
+				saveErr = fmt.Errorf("execution repository does not support fenced transitions")
+			} else {
+				saveErr = fenced.SaveTransition(ctx, exec, nil, ownerID, revision)
+			}
+		} else {
+			saveErr = store.Save(ctx, exec)
+		}
+		if saveErr != nil {
+			failures = append(failures, fmt.Errorf("persist failed execution %s: %w", exec.ID, saveErr))
 		}
 	}
 	return errors.Join(failures...)

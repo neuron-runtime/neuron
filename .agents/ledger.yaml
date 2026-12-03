@@ -699,3 +699,13 @@ progress_log:
       proves the second manager starts, reads restored metadata, and cannot create an instance.
       CI validation pending. T-114 remains in_progress pending full mutation-path review and
       process-level recovery verification.
+
+
+  - date: "2026-12-03"
+    branch_head: "a734eb94"
+    note: >-
+      Final source audit found two remaining durable execution snapshot writes outside the scheduler:
+      the manager's unrecoverable-execution failure path and Instance.Stop's abandoned-execution
+      sweep. Replaced them with SaveTransition using the current owner revision. The non-durable
+      event persister and non-durable restore sweep retain ordinary Save. This closes the remaining
+      known direct Save callsites in the durable manager lifecycle; CI validation pending.

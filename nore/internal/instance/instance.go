@@ -610,7 +610,12 @@ func (i *Instance) Stop() error {
 
 	sweepCtx, cancelSweep := context.WithTimeout(context.Background(), sweepPersistenceTimeout)
 	defer cancelSweep()
-	sweepErr := sweepAbandonedExecutions(sweepCtx, i.store, shared.ID(i.ID), stoppedBeforeFinished(i.ID))
+	var sweepErr error
+	if i.leaseRevision != 0 {
+		sweepErr = sweepAbandonedExecutionsFenced(sweepCtx, i.store, shared.ID(i.ID), stoppedBeforeFinished(i.ID), i.ownerID, i.leaseRevision)
+	} else {
+		sweepErr = sweepAbandonedExecutions(sweepCtx, i.store, shared.ID(i.ID), stoppedBeforeFinished(i.ID))
+	}
 
 	// Release capability runtime-backed resources (wasm runtimes) now that no execution
 	// can be in flight.
