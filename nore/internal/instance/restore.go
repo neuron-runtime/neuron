@@ -65,22 +65,22 @@ func restoreInstance(
 
 	ctx, cancel := context.WithCancel(parent)
 	return &Instance{
-		ID:           rec.ID,
-		Key:          protocol.InstanceKey{
+		ID: rec.ID,
+		Key: protocol.InstanceKey{
 			AssemblyID: rec.AssemblyID,
 			Version:    rec.Version,
 			Hash:       rec.Hash,
 			Env:        rec.Env,
 		},
-		Blueprint:    &types.ExecutionBlueprint{Metadata: rec.BlueprintMetadata},
-		status:       status,
-		ctx:          ctx,
-		cancel:       cancel,
-		createdAt:    rec.CreatedAt,
-		store:        store,
-		eventStore:   eventStore,
-		ownerID:      ownerID,
+		Blueprint:     &types.ExecutionBlueprint{Metadata: rec.BlueprintMetadata},
+		status:        status,
+		ctx:           ctx,
+		cancel:        cancel,
+		createdAt:     rec.CreatedAt,
+		store:         store,
+		eventStore:    eventStore,
+		ownerID:       ownerID,
 		leaseRevision: ownerRevision,
-		readOnly:     preserveStatus,
+		readOnly:      preserveStatus,
 	}, nil
 }
