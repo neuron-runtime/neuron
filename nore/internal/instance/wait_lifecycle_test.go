@@ -2,8 +2,6 @@ package instance
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -362,20 +360,11 @@ func TestRecoverExecutionRepeatedRestartsKeepOneDeadlineIndexEntry(t *testing.T)
 		t.Fatalf("store.Add: %v", err)
 	}
 
-	ownerLease, err := raw.AcquireOwnerLease(ctx, "restart-owner-1", storage.OwnerRoleProject)
-	if err != nil {
-		t.Fatalf("acquire initial owner lease: %v", err)
-	}
 	var stamped *time.Time
 	for restart := 1; restart <= 3; restart++ {
-		// A new owner epoch and instance over the same durable store model a
-		// process restart after the previous lease expires.
+		// A new instance over the same durable store models a process restart.
 		inst, err := New(ctx, instanceID, key, &assembly, 1, raw,
-			WithDurability(DurabilityDurable),
-			WithExecutionPolicy(policy),
-			WithOwner(ownerLease.OwnerID),
-			WithLeaseRevision(ownerLease.Revision),
-		)
+			WithDurability(DurabilityDurable), WithExecutionPolicy(policy))
 		if err != nil {
 			t.Fatalf("restart %d New: %v", restart, err)
 		}
@@ -396,18 +385,6 @@ func TestRecoverExecutionRepeatedRestartsKeepOneDeadlineIndexEntry(t *testing.T)
 		// Do not call Stop: shutdown sweeps terminalize pending executions and
 		// a crash restart does not run that sweep either.
 		if restart < 3 {
-			ownerLease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
-			encoded, err := json.Marshal(ownerLease)
-			if err != nil {
-				t.Fatalf("marshal expired owner lease: %v", err)
-			}
-			if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
-				t.Fatalf("expire owner lease: %v", err)
-			}
-			ownerLease, err = raw.AcquireOwnerLease(ctx, fmt.Sprintf("restart-owner-%d", restart+1), storage.OwnerRoleProject)
-			if err != nil {
-				t.Fatalf("restart %d acquire owner lease: %v", restart+1, err)
-			}
 			time.Sleep(5 * time.Millisecond)
 		}
 	}

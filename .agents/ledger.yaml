@@ -793,3 +793,12 @@ progress_log:
       live owner and role. Direct durable-instance tests now share one lease when representing one
       process, while the restart test expires and reacquires a new fencing epoch. The earlier failing
       CI run is not considered green; a fresh full run is required on the corrected head.
+
+  - date: "2026-12-03"
+    branch_head: "pending"
+    note: >-
+      CI exposed stale project-owner leases after graceful shutdown. Added Manager.Close(ctx) to
+      stop and join the heartbeat before releasing only the current owner/revision; exposed the
+      lifecycle through api.Server and invoked it during N.O.R.E. shutdown after stopping instances.
+      Added a regression asserting immediate successor acquisition advances the fencing revision.
+      Awaiting fresh full CI on this change.

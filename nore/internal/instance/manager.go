@@ -71,6 +71,9 @@ type Manager struct {
 	ownerLease   *storage.OwnerLeaseModel
 	ownerID      string
 	leaseCancel  context.CancelFunc
+	leaseDone    chan struct{}
+	closeOnce    sync.Once
+	closeErr     error
 }
 
 // ErrActiveExecutions reports a destructive operation refused because an
@@ -164,7 +167,11 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 	if lease != nil && lease.OwnerID == ownerID && lease.Revision != 0 {
 		leaseCtx, cancel := context.WithCancel(parent)
 		m.leaseCancel = cancel
-		go m.renewOwnerLeaseLoop(leaseCtx)
+		m.leaseDone = make(chan struct{})
+		go func() {
+			defer close(m.leaseDone)
+			m.renewOwnerLeaseLoop(leaseCtx)
+		}()
 	}
 
 	if err := m.reconcile(parent); err != nil {
@@ -381,6 +388,41 @@ func (m *Manager) ownerLeaseSnapshot() *storage.OwnerLeaseModel {
 // renewOwnerLeaseLoop renews the store-scoped lease without changing its
 // fencing epoch. Ownership conflicts are terminal for this manager: it becomes
 // read-only and must not try to steal ownership back from another process.
+// Close stops the lease heartbeat and releases this manager's current
+// store-scoped owner lease. The fencing revision is checked by storage, so a
+// stale manager can never release a lease that has already been transferred.
+// Callers should stop live instances before closing the manager.
+func (m *Manager) Close(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	m.closeOnce.Do(func() {
+		if m.leaseCancel != nil {
+			m.leaseCancel()
+		}
+		if m.leaseDone != nil {
+			select {
+			case <-m.leaseDone:
+			case <-ctx.Done():
+				m.closeErr = ctx.Err()
+				return
+			}
+		}
+
+		lease := m.ownerLeaseSnapshot()
+		if lease == nil || lease.OwnerID != m.ownerID || lease.Revision == 0 {
+			return
+		}
+		m.closeErr = storage.ReleaseOwnerLease(m.store, ctx, m.ownerID, lease.Revision)
+		if errors.Is(m.closeErr, storage.ErrOwnerConflict) {
+			// Ownership was already transferred or expired. This manager has
+			// no authority to release the newer lease.
+			m.closeErr = nil
+		}
+	})
+	return m.closeErr
+}
+
 func (m *Manager) renewOwnerLeaseLoop(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()

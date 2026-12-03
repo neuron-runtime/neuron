@@ -189,3 +189,34 @@ func TestManagerPassesExecutionPolicyToCreatedInstance(t *testing.T) {
 		t.Fatalf("none-mode manager persisted execution snapshot: %v", err)
 	}
 }
+
+
+func TestManagerCloseReleasesOwnerLease(t *testing.T) {
+	store := newTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	manager, err := NewManager(ctx, 1, 0, store, assembly.NewRepository(store), WithDurability(DurabilityDurable))
+	if err != nil {
+		t.Fatalf("create owner manager: %v", err)
+	}
+	lease := manager.ownerLeaseSnapshot()
+	if lease == nil || lease.Revision == 0 {
+		t.Fatal("manager did not acquire owner lease")
+	}
+
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), time.Second)
+	defer closeCancel()
+	if err := manager.Close(closeCtx); err != nil {
+		t.Fatalf("close manager: %v", err)
+	}
+
+	next, err := store.AcquireOwnerLease(context.Background(), "next-project-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("acquire lease after graceful close: %v", err)
+	}
+	if next.Revision <= lease.Revision {
+		t.Fatalf("successor lease revision = %d, want > %d", next.Revision, lease.Revision)
+	}
+}
+

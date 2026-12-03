@@ -340,6 +340,9 @@ func shutdownRuntimes(srv *api.Server) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), capabilityRuntimeShutdownTimeout)
 	defer cancel()
+	if err := srv.Close(ctx); err != nil {
+		slog.Warn("release execution owner lease", slog.String("error", err.Error()))
+	}
 	if err := plugin.CloseSharedRuntimes(ctx); err != nil {
 		slog.Warn("close capability runtime backends", slog.String("error", err.Error()))
 	}

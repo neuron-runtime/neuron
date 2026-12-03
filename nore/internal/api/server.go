@@ -59,6 +59,12 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 	return httpServer.Serve(listener)
 }
 
+// Close releases the manager's store-scoped execution-owner lease after
+// the caller has stopped live instances.
+func (s *Server) Close(ctx context.Context) error {
+	return s.instances.Close(ctx)
+}
+
 func (s *Server) StopInstances() {
 	for _, i := range s.instances.List(protocol.ListOptions{}) {
 		_ = i.Stop()
