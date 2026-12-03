@@ -383,6 +383,15 @@ func (m *Manager) enforceOwner() error {
 	if lease == nil || storage.LeaseExpired(lease) || m.ownerID != lease.OwnerID || lease.Revision == 0 {
 		return storage.ErrOwnerConflict
 	}
+	// The cached expiry is only a fast local guard. The store is authoritative:
+	// a higher-preference process may have preempted this manager since its last
+	// heartbeat, so every manager mutation rechecks the current fencing epoch.
+	if err := m.store.ClaimFencing(m.parent, m.ownerID, lease.Revision); err != nil {
+		if errors.Is(err, storage.ErrOwnerConflict) {
+			m.setOwnerLease(nil)
+		}
+		return err
+	}
 	return nil
 }
 
