@@ -138,11 +138,11 @@ describe("recursive structured mapping values", () => {
   });
 
   it("collects every distinct capability dependency from nested values", () => {
-    const first = createExpressionProxy<{ id: string }>("source.result", "first");
-    const second = createExpressionProxy<{ id: string }>("source.result", "second");
+    const first = Capability("first").resultSchema<{ id: string }>();
+    const second = Capability("second").resultSchema<{ id: string }>();
     const reference = toValueRef({
-      ids: [first.id, second.id, first.id],
-      metadata: { owner: second.id },
+      ids: [first.result.id, second.result.id, first.result.id],
+      metadata: { owner: second.result.id },
     });
 
     expect(referencedCapabilities(reference)).toEqual(["first", "second"]);

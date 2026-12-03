@@ -491,3 +491,13 @@ progress_log:
       preserves monotonic revision, and project-over-daemon preemption remains. Added regression
       tests for these behaviors. T-114 has been reopened because manager heartbeat/renewal and
       broader mutation fencing are not yet proven. CI verification pending.
+
+
+  - date: "2026-12-03"
+    branch_head: "49388b8f62b2726ae025157149f3a91ab14931c4"
+    note: >-
+      CI exposed two defects in the new regression tests: dependency collection used expression
+      proxies without capability-root segments, so the test did not model real Capability.result
+      expressions; corrected it to use actual Capability definitions. Go formatting check also
+      identified the nested scheduler test formatting, now normalized. The storage regression tests
+      were not reached by this run because the Go workflow stopped at formatting.
