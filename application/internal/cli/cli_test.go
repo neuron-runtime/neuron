@@ -447,9 +447,29 @@ func TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown(t *testing.T) {
 		_ = writer.Close()
 	}()
 
-	scanner := bufio.NewScanner(reader)
-	if !scanner.Scan() || scanner.Text() != "ready" {
-		t.Fatalf("child did not report readiness: line=%q err=%v", scanner.Text(), scanner.Err())
+	// Keep draining stdout after the readiness line. os/exec.Wait waits for its
+	// stdout-copy goroutine, so stopping the reader after "ready" deadlocks the
+	// child as soon as the Go test harness writes its final PASS line.
+	ready := make(chan bool, 1)
+	go func() {
+		scanner := bufio.NewScanner(reader)
+		if !scanner.Scan() {
+			ready <- false
+			return
+		}
+		ready <- scanner.Text() == "ready"
+		for scanner.Scan() {
+			// Drain the remaining child output until the process exits.
+		}
+	}()
+
+	select {
+	case ok := <-ready:
+		if !ok {
+			t.Fatal("child did not report readiness")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("child did not become ready")
 	}
 	cancel()
 
@@ -458,7 +478,7 @@ func TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown(t *testing.T) {
 		if err != nil {
 			t.Fatalf("child shutdown: %v", err)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("foreground runtime helper returned before child shutdown completed")
 	}
 	_ = reader.Close()
