@@ -767,3 +767,11 @@ progress_log:
       read-only instance; the history-mode non-owner regression exercises these entrypoints and
       confirms the durable execution remains running. Also corrected the executionPersister import
       order flagged by Go formatting CI. CI validation pending on the latest commit.
+
+  - date: "2026-12-03"
+    branch_head: "8f8d37ea1b8d5d1b61977447245e4707d6ad99cf"
+    note: >-
+      CI formatting check isolated one remaining gofmt mismatch in restore.go's expanded Instance
+      literal; aligned all fields to the longest key. The preceding source commit also propagates
+      read-only state to restored non-owner Instance methods and fences owner-restored metadata-only
+      instances. Revalidation is running on the current branch head.
