@@ -155,10 +155,10 @@ func TestCanonicalizeRecursesIntoCompositeReferences(t *testing.T) {
 			Mappings: []BindingMapping{{
 				Target: "payload",
 				Source: &core.ValueRef{
-					Kind:   core.ValueRefObject,
+					Kind: core.ValueRefObject,
 					Fields: map[string]core.ValueRef{
 						"items": {
-							Kind:  core.ValueRefArray,
+							Kind: core.ValueRefArray,
 							Items: []core.ValueRef{
 								{Kind: core.ValueRefCapabilityResult, Capability: "upstream", Path: []string{"customerId"}},
 								{Kind: core.ValueRefObject, Fields: map[string]core.ValueRef{
