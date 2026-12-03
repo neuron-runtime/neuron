@@ -175,7 +175,7 @@ tasks:
     signoff: [architect, security]
     dependencies: [T-106, T-107, T-113]
     status: in_progress
-    evidence: ["Owner lease APIs and recovery/transition wiring exist", "Audit found same-role live takeover, renewal changing the fencing epoch, expired lease fencing acceptance, and missing manager heartbeat; storage fixes and tests are being added", "Manager metadata Save and removal writes now use transaction-scoped ClaimFencingTx; event-key discovery/deletion is atomic with the fence; stale-owner SaveFenced/DeleteFenced regression tests added", "Non-owner managers now restore metadata and start as read-only frontends without attempting recovery; added a two-manager shared-store regression test", "CI vet caught that the newly added Instance.Execute/RecoverExecution fencing paths referenced ownerID/leaseRevision fields that were not retained on Instance; added both fields and copied them from constructor options", "Manager heartbeat and comprehensive process-level recovery verification remain outstanding"]
+    evidence: ["Owner lease APIs and recovery/transition wiring exist", "Audit found same-role live takeover, renewal changing the fencing epoch, expired lease fencing acceptance, and missing manager heartbeat; storage fixes and tests are being added", "Manager metadata Save and removal writes now use transaction-scoped ClaimFencingTx; event-key discovery/deletion is atomic with the fence; stale-owner SaveFenced/DeleteFenced regression tests added", "Non-owner managers now restore metadata and start as read-only frontends without attempting recovery; added a two-manager shared-store regression test", "CI vet caught that the newly added Instance.Execute/RecoverExecution fencing paths referenced ownerID/leaseRevision fields that were not retained on Instance; added both fields and copied them from constructor options", "Standalone module build then exposed direct calls to fenced methods on contracts.ExecutionRepository; Instance.Execute now checks the narrow AddFenced capability just as cancellation checks SaveTransition", "Manager heartbeat and comprehensive process-level recovery verification remain outstanding"]
     lease: null
     acceptance:
       - "Store-scoped runtime lease with role preference; project runtime wins, daemon acts as frontend."
@@ -736,3 +736,13 @@ progress_log:
       through narrow capability interfaces rather than concrete methods. The manager's
       failUnrecoverable helper was also a package function but referenced receiver m; converted it
       to a Manager method and updated its caller. CI validation pending.
+
+  - date: "2026-12-03"
+    branch_head: "084bba12405437c03a19b03f7fd9015b9ffb70d4"
+    note: >-
+      Corrected the standalone module interface error in Instance.Execute: the instance stores its
+      repository behind contracts.ExecutionRepository, so fenced admission is now invoked through
+      a narrow AddFenced capability assertion and fails closed if unavailable. The prior CI run also
+      identified the analogous SaveTransition interface mismatch and a receiver mismatch in
+      failUnrecoverable; those were corrected in the immediately preceding commit. Awaiting CI on
+      the current branch head.
