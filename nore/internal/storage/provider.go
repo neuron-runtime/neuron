@@ -67,8 +67,12 @@ func marshalOwnerLease(ol *OwnerLeaseModel) []byte {
 // lease already exists, the project runtime can preempt the daemon; the daemon
 // cannot preempt the project. The lease TTL is 15 seconds.
 func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerRole) (*OwnerLeaseModel, error) {
-	if ownerID == "" { return nil, fmt.Errorf("owner ID is required") }
-	if role != OwnerRoleProject && role != OwnerRoleDaemon { return nil, fmt.Errorf("unsupported execution owner role %q", role) }
+	if ownerID == "" {
+		return nil, fmt.Errorf("owner ID is required")
+	}
+	if role != OwnerRoleProject && role != OwnerRoleDaemon {
+		return nil, fmt.Errorf("unsupported execution owner role %q", role)
+	}
 	key := OwnerLeaseKey
 	var newLease *OwnerLeaseModel
 	var wrote bool
@@ -108,13 +112,24 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 		}
 		now := time.Now().UTC()
 		if current.OwnerID == "" {
-			newLease = &OwnerLeaseModel{SchemaVersion: 1, OwnerID: ownerID, Role: role, Revision: current.Revision + 1, AcquiredAt: now, LeaseExpiresAt: now.Add(15 * time.Second)}
-			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil { return fmt.Errorf("write owner lease: %w", err) }
+			newLease = &OwnerLeaseModel{
+				SchemaVersion:  1,
+				OwnerID:        ownerID,
+				Role:           role,
+				Revision:       current.Revision + 1,
+				AcquiredAt:     now,
+				LeaseExpiresAt: now.Add(15 * time.Second),
+			}
+			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
+				return fmt.Errorf("write owner lease: %w", err)
+			}
 			wrote = true
 			return nil
 		}
 		if current.OwnerID == ownerID {
-			if current.Role != role { return ErrOwnerConflict }
+			if current.Role != role {
+				return ErrOwnerConflict
+			}
 			newLease = &current
 			return nil
 		}
@@ -244,12 +259,17 @@ func ReleaseOwnerLease(s Store, ctx context.Context, ownerID string, expectedRev
 		if current.OwnerID != ownerID || current.OwnerID == "" {
 			return ErrOwnerConflict
 		}
-		if time.Now().UTC().After(current.LeaseExpiresAt) { return ErrOwnerConflict }
+		if time.Now().UTC().After(current.LeaseExpiresAt) {
+			return ErrOwnerConflict
+		}
 		if current.Revision != expectedRevision {
 			return ErrOwnerConflict
 		}
 		// Clear the lease by writing an empty/zero record.
-		empty := &OwnerLeaseModel{SchemaVersion: 1, Revision: current.Revision}
+		empty := &OwnerLeaseModel{
+			SchemaVersion: 1,
+			Revision:      current.Revision,
+		}
 		return tx.Put(ctx, key, marshalOwnerLease(empty))
 	})
 	if err != nil {

@@ -511,3 +511,12 @@ progress_log:
       storage errors, and drops ownership on an explicit conflict or expired lease. Durable mutation
       enforcement still requires a complete audit of all write paths; this is not yet a security
       signoff. CI verification pending.
+
+
+  - date: "2026-12-03"
+    branch_head: "58a77e09a7ebc307ce3f23630fc51eac9755da37"
+    note: >-
+      Follow-up CI identified Go formatting failures in the storage lease patch and a duplicate
+      scheduler test function caused by a repeated append. The SDK test failure from the earlier
+      run was fixed by using actual Capability.result expressions for dependency collection. Removed
+      the duplicate test and normalized all three Go files before rerunning CI.
