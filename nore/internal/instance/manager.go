@@ -140,9 +140,10 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 		builtinPolicy:        optsApplied.builtinPolicy,
 		durability:           durability,
 		executionPolicy:      executionPolicy,
-		ownerRole:                role,
-		onOwnerChanged: optsApplied.onOwnerChanged,
+		ownerRole:            role,
 	}
+
+	m.onOwnerChanged = optsApplied.onOwnerChanged
 
 	// Acquire the execution owner lease BEFORE recovering executions so that
 	// recovery and dispatch are fenced to the lease holder. The project
