@@ -218,3 +218,36 @@ func TestManagerCloseReleasesOwnerLease(t *testing.T) {
 		t.Fatalf("successor lease revision = %d, want > %d", next.Revision, lease.Revision)
 	}
 }
+
+
+func TestManagerOwnerStateChangeHandlerTracksRelease(t *testing.T) {
+	store := newTestStore(t)
+	changes := make(chan bool, 2)
+	manager, err := NewManager(context.Background(), 1, 0, store, assembly.NewRepository(store),
+		WithOwnerStateChangeHandler(func(owner bool) { changes <- owner }))
+	if err != nil {
+		t.Fatalf("create manager: %v", err)
+	}
+	if !manager.IsExecutionOwner() {
+		t.Fatal("new manager did not acquire ownership")
+	}
+	select {
+	case owner := <-changes:
+		if !owner {
+			t.Fatal("initial ownership callback reported false")
+		}
+	default:
+		t.Fatal("initial ownership transition was not reported")
+	}
+	if err := manager.Close(context.Background()); err != nil {
+		t.Fatalf("close manager: %v", err)
+	}
+	select {
+	case owner := <-changes:
+		if owner {
+			t.Fatal("release callback reported continued ownership")
+		}
+	default:
+		t.Fatal("lease release did not publish ownership loss")
+	}
+}

@@ -1,13 +1,18 @@
 package cli
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neuron-runtime/neuron/application/internal/cli/build"
 	"github.com/spf13/cobra"
@@ -413,4 +418,49 @@ func TestProjectRuntimeReceivesOperationalPolicy(t *testing.T) {
 			t.Errorf("the runtime was not started with %s %s: %v", want[0], want[1], args)
 		}
 	}
+}
+
+
+// TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown exercises the
+// signal path in a subprocess so the test process itself never receives the
+// interrupt. The child handles SIGINT and exits normally; the parent helper
+// must wait for that exit instead of returning as soon as its context is done.
+func TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown(t *testing.T) {
+	const helperEnv = "NEURON_CLI_SIGNAL_HELPER"
+	if os.Getenv(helperEnv) == "1" {
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt)
+		defer signal.Stop(interrupts)
+		_, _ = io.WriteString(os.Stdout, "ready\n")
+		<-interrupts
+		return
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	child := exec.Command(os.Args[0], "-test.run=^TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown$")
+	child.Env = append(os.Environ(), helperEnv+"=1")
+	reader, writer := io.Pipe()
+	child.Stdout = writer
+	result := make(chan error, 1)
+	go func() {
+		result <- runProjectRuntimeProcess(ctx, child)
+		_ = writer.Close()
+	}()
+
+	scanner := bufio.NewScanner(reader)
+	if !scanner.Scan() || scanner.Text() != "ready" {
+		t.Fatalf("child did not report readiness: line=%q err=%v", scanner.Text(), scanner.Err())
+	}
+	cancel()
+
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("child shutdown: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("foreground runtime helper returned before child shutdown completed")
+	}
+	_ = reader.Close()
 }

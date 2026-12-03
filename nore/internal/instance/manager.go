@@ -65,6 +65,9 @@ type Manager struct {
 	// lease preference when acquiring the execution owner lease.
 	ownerRole storage.OwnerRole
 
+	// ownerStateChangeHandler publishes lease ownership transitions.
+	ownerStateChangeHandler func(bool)
+
 	// ownerLease is the current execution owner lease for this store. It is
 	// acquired at manager startup and checked before every durable mutation.
 	ownerLeaseMu sync.RWMutex
@@ -137,7 +140,8 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 		builtinPolicy:        optsApplied.builtinPolicy,
 		durability:           durability,
 		executionPolicy:      executionPolicy,
-		ownerRole:            role,
+		ownerRole:                role,
+		ownerStateChangeHandler: optsApplied.ownerStateChangeHandler,
 	}
 
 	// Acquire the execution owner lease BEFORE recovering executions so that
@@ -158,8 +162,8 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 			Role:    role,
 		}
 	}
-	m.setOwnerLease(lease)
 	m.ownerID = ownerID
+	m.setOwnerLease(lease)
 
 	// Keep the store-scoped lease alive for the lifetime of the manager. The
 	// heartbeat starts before recovery because rebuilding a large durable
@@ -364,13 +368,30 @@ func (m *Manager) failUnrecoverable(ctx context.Context, store *execution.Execut
 // setOwnerLease replaces the cached lease under the lease mutex.
 func (m *Manager) setOwnerLease(lease *storage.OwnerLeaseModel) {
 	m.ownerLeaseMu.Lock()
-	defer m.ownerLeaseMu.Unlock()
+	wasOwner := m.ownerLease != nil &&
+		m.ownerLease.OwnerID == m.ownerID &&
+		m.ownerLease.Revision != 0
 	if lease == nil {
 		m.ownerLease = nil
-		return
+	} else {
+		copy := *lease
+		m.ownerLease = &copy
 	}
-	copy := *lease
-	m.ownerLease = &copy
+	isOwner := m.ownerLease != nil &&
+		m.ownerLease.OwnerID == m.ownerID &&
+		m.ownerLease.Revision != 0 &&
+		!storage.LeaseExpired(m.ownerLease)
+	m.ownerLeaseMu.Unlock()
+
+	if wasOwner != isOwner && m.ownerStateChangeHandler != nil {
+		m.ownerStateChangeHandler(isOwner)
+	}
+}
+
+// IsExecutionOwner reports whether this manager currently holds the execution
+// owner lease, checking the authoritative store rather than only cached state.
+func (m *Manager) IsExecutionOwner() bool {
+	return m.enforceOwner() == nil
 }
 
 // ownerLeaseSnapshot returns a detached copy so callers never race a heartbeat
@@ -419,6 +440,9 @@ func (m *Manager) Close(ctx context.Context) error {
 			// no authority to release the newer lease.
 			m.closeErr = nil
 		}
+		if m.closeErr == nil {
+			m.setOwnerLease(nil)
+		}
 	})
 	return m.closeErr
 }
@@ -452,7 +476,11 @@ func (m *Manager) renewOwnerLeaseLoop(ctx context.Context) {
 // returns ErrOwnerConflict and the caller must not proceed with the mutation.
 func (m *Manager) enforceOwner() error {
 	lease := m.ownerLeaseSnapshot()
-	if lease == nil || storage.LeaseExpired(lease) || m.ownerID != lease.OwnerID || lease.Revision == 0 {
+	if lease == nil || m.ownerID != lease.OwnerID || lease.Revision == 0 {
+		return storage.ErrOwnerConflict
+	}
+	if storage.LeaseExpired(lease) {
+		m.setOwnerLease(nil)
 		return storage.ErrOwnerConflict
 	}
 	// The cached expiry is only a fast local guard. The store is authoritative:

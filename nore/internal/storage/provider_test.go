@@ -27,6 +27,60 @@ func TestAcquireOwnerLeaseRejectsConcurrentSameRoleOwner(t *testing.T) {
 	}
 }
 
+func TestAcquireOwnerLeaseReclaimsLeaseFromReusedPID(t *testing.T) {
+	if currentOwnerProcessIdentity().StartTicks == 0 {
+		t.Skip("Linux process identity is unavailable")
+	}
+	ctx := context.Background()
+	store := NewMemoryStore()
+	first, err := store.AcquireOwnerLease(ctx, "project-a", OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("first acquire: %v", err)
+	}
+
+	// Simulate PID reuse: the numeric PID still exists, but its kernel start
+	// time no longer matches the process that originally acquired the lease.
+	first.ProcessStartTicks++
+	data, err := json.Marshal(first)
+	if err != nil {
+		t.Fatalf("marshal lease: %v", err)
+	}
+	if err := store.Put(ctx, OwnerLeaseKey, data); err != nil {
+		t.Fatalf("replace lease: %v", err)
+	}
+	next, err := store.AcquireOwnerLease(ctx, "project-b", OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("take over dead process lease before TTL: %v", err)
+	}
+	if next.Revision != first.Revision+1 {
+		t.Fatalf("takeover revision = %d, want %d", next.Revision, first.Revision+1)
+	}
+}
+
+func TestAcquireOwnerLeaseKeepsUnknownProcessIdentityUntilTTL(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	first, err := store.AcquireOwnerLease(ctx, "project-a", OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("first acquire: %v", err)
+	}
+	first.ProcessPID = 0
+	first.ProcessMachineID = ""
+	first.ProcessBootID = ""
+	first.ProcessPIDNamespace = ""
+	first.ProcessStartTicks = 0
+	data, err := json.Marshal(first)
+	if err != nil {
+		t.Fatalf("marshal lease: %v", err)
+	}
+	if err := store.Put(ctx, OwnerLeaseKey, data); err != nil {
+		t.Fatalf("replace lease: %v", err)
+	}
+	if _, err := store.AcquireOwnerLease(ctx, "project-b", OwnerRoleProject); !errors.Is(err, ErrOwnerConflict) {
+		t.Fatalf("unknown process identity takeover = %v, want owner conflict", err)
+	}
+}
+
 func TestOwnerLeaseRenewalPreservesFencingEpoch(t *testing.T) {
 	ctx := context.Background()
 	store := NewMemoryStore()

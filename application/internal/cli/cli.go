@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"github.com/neuron-runtime/neuron/application/config"
 	"github.com/neuron-runtime/neuron/application/internal/cli/bootstrap"
@@ -43,12 +45,19 @@ var RootCmd = &cobra.Command{
 
 // Execute is called by main.go to start the CLI.
 func Execute() error {
+	return ExecuteContext(context.Background())
+}
+
+// ExecuteContext runs the CLI with a process-lifecycle context. The foreground
+// project runtime receives an interrupt and is reaped before this method
+// returns, so graceful shutdown can release its store lease.
+func ExecuteContext(ctx context.Context) error {
 	// Errors bubble up to main.go so there is exactly one, uniformly styled
 	// error surface. SilenceUsage keeps spurious usage dumps out of error
 	// output (each command owns its usage via cmd.Help()).
 	RootCmd.SilenceErrors = true
 	RootCmd.SilenceUsage = true
-	return RootCmd.Execute()
+	return RootCmd.ExecuteContext(ctx)
 }
 
 func init() {
@@ -154,6 +163,45 @@ func loadConfig(cmd *cobra.Command) (config.Config, error) {
 	}
 
 	return config.Load(opts)
+}
+
+
+// runProjectRuntimeProcess starts the foreground N.O.R.E. child and gives it a
+// bounded graceful-shutdown window when the CLI context is cancelled. The child
+// is always waited/reaped before returning.
+func runProjectRuntimeProcess(ctx context.Context, command *exec.Cmd) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := command.Start(); err != nil {
+		return fmt.Errorf("start project runtime: %w", err)
+	}
+
+	waited := make(chan error, 1)
+	go func() { waited <- command.Wait() }()
+
+	select {
+	case err := <-waited:
+		return err
+	case <-ctx.Done():
+		if command.Process != nil {
+			_ = command.Process.Signal(os.Interrupt)
+		}
+		timer := time.NewTimer(12 * time.Second)
+		defer timer.Stop()
+		select {
+		case err := <-waited:
+			return err
+		case <-timer.C:
+			if command.Process != nil {
+				_ = command.Process.Kill()
+			}
+			return fmt.Errorf("project runtime did not stop after interrupt: %w", <-waited)
+		}
+	}
 }
 
 // runProjectRuntime is the entry point for bare `neuron` command.
@@ -283,7 +331,7 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 	noreArgs = append(noreArgs, "--builtin-policy", policyJSON)
 
 	// Execute nore with the project's stdout/stderr so the user sees the logs
-	noreCmd := exec.CommandContext(cmd.Context(), noreBin, noreArgs...)
+	noreCmd := exec.Command(noreBin, noreArgs...)
 	noreCmd.Stdout = cmd.OutOrStdout()
 	noreCmd.Stderr = cmd.ErrOrStderr()
 
@@ -295,8 +343,9 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 		noreCmd.Env = append(noreCmd.Env, "NEURON_API_TOKEN="+token)
 	}
 
-	// Run and wait
-	if err := noreCmd.Run(); err != nil {
+	// Run and wait. CommandContext is intentionally not used: its cancellation
+	// kills the child before N.O.R.E. can drain instances and release its lease.
+	if err := runProjectRuntimeProcess(cmd.Context(), noreCmd); err != nil {
 		// Check if it was a signal interrupt
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			if ws := exitErr.Sys(); ws != nil {

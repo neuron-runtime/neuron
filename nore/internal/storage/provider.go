@@ -21,7 +21,12 @@ const (
 )
 
 // OwnerLeaseKey is the KV key for the execution owner lease record.
-const OwnerLeaseKey = "nore/execution_owner_lease/v1"
+const (
+	OwnerLeaseKey = "nore/execution_owner_lease/v1"
+	// OwnerLeaseTTL bounds failover when the previous owner's process cannot be
+	// verified locally (for example, a remote PostgreSQL owner).
+	OwnerLeaseTTL = 15 * time.Second
+)
 
 // OwnerLease is the authoritative execution ownership record stored in the
 // store KV. Only one live owner may mutate execution state for a store. The
@@ -34,6 +39,11 @@ type OwnerLease struct {
 	Revision       uint64    `json:"revision"`
 	AcquiredAt     time.Time `json:"acquired_at"`
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	ProcessPID          int    `json:"process_pid,omitempty"`
+	ProcessMachineID    string `json:"process_machine_id,omitempty"`
+	ProcessBootID       string `json:"process_boot_id,omitempty"`
+	ProcessPIDNamespace string `json:"process_pid_namespace,omitempty"`
+	ProcessStartTicks   uint64 `json:"process_start_ticks,omitempty"`
 }
 
 // ErrOwnerConflict reports that a write was rejected because the caller is not
@@ -50,6 +60,11 @@ type OwnerLeaseModel struct {
 	Revision       uint64    `json:"revision"`
 	AcquiredAt     time.Time `json:"acquired_at"`
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	ProcessPID          int    `json:"process_pid,omitempty"`
+	ProcessMachineID    string `json:"process_machine_id,omitempty"`
+	ProcessBootID       string `json:"process_boot_id,omitempty"`
+	ProcessPIDNamespace string `json:"process_pid_namespace,omitempty"`
+	ProcessStartTicks   uint64 `json:"process_start_ticks,omitempty"`
 }
 
 // marshalOwnerLease serializes an OwnerLeaseModel to JSON bytes for KV storage.
@@ -62,10 +77,32 @@ func marshalOwnerLease(ol *OwnerLeaseModel) []byte {
 	return data
 }
 
+// newOwnerLease creates a fresh fencing epoch and records enough local process
+// identity to detect a crashed owner without waiting for the TTL. Process
+// identity is advisory: ownerProcessExited only returns true when the current
+// runtime can prove it is inspecting the same Linux machine boot and PID
+// namespace. All other cases retain TTL-based failover.
+func newOwnerLease(ownerID string, role OwnerRole, revision uint64, now time.Time) *OwnerLeaseModel {
+	process := currentOwnerProcessIdentity()
+	return &OwnerLeaseModel{
+		SchemaVersion:       1,
+		OwnerID:             ownerID,
+		Role:                role,
+		Revision:            revision,
+		AcquiredAt:          now,
+		LeaseExpiresAt:      now.Add(OwnerLeaseTTL),
+		ProcessPID:          process.PID,
+		ProcessMachineID:    process.MachineID,
+		ProcessBootID:       process.BootID,
+		ProcessPIDNamespace: process.PIDNamespace,
+		ProcessStartTicks:   process.StartTicks,
+	}
+}
+
 // OwnerLease acquires the execution owner lease. It uses CAS so that only one
-// process wins. On an empty store, the caller acquires with Revision = 1. If a
-// lease already exists, the project runtime can preempt the daemon; the daemon
-// cannot preempt the project. The lease TTL is 15 seconds.
+// process wins. A project runtime can preempt a daemon, but a daemon cannot
+// preempt a project runtime. A dead local process may be replaced immediately;
+// otherwise the lease TTL governs failover.
 func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerRole) (*OwnerLeaseModel, error) {
 	if ownerID == "" {
 		return nil, fmt.Errorf("owner ID is required")
@@ -83,15 +120,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 		if errors.Is(err, ErrNotFound) {
 			// Empty lease: acquire with Revision = 1.
 			now := time.Now().UTC()
-			newLease = &OwnerLeaseModel{
-				SchemaVersion:  1,
-				OwnerID:        ownerID,
-				Role:           role,
-				StoreID:        "",
-				Revision:       1,
-				AcquiredAt:     now,
-				LeaseExpiresAt: now.Add(15 * time.Second),
-			}
+			newLease = newOwnerLease(ownerID, role, 1, now)
 			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
 				return fmt.Errorf("write owner lease: %w", err)
 			}
@@ -112,21 +141,16 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 		}
 		now := time.Now().UTC()
 		if current.OwnerID == "" {
-			newLease = &OwnerLeaseModel{
-				SchemaVersion:  1,
-				OwnerID:        ownerID,
-				Role:           role,
-				Revision:       current.Revision + 1,
-				AcquiredAt:     now,
-				LeaseExpiresAt: now.Add(15 * time.Second),
-			}
+			newLease = newOwnerLease(ownerID, role, current.Revision+1, now)
 			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
 				return fmt.Errorf("write owner lease: %w", err)
 			}
 			accepted = true
 			return nil
 		}
-		if current.OwnerID == ownerID && !now.After(current.LeaseExpiresAt) {
+		ownerExited := ownerProcessExited(current)
+		leaseExpired := now.After(current.LeaseExpiresAt) || ownerExited
+		if current.OwnerID == ownerID && !leaseExpired {
 			if current.Role != role {
 				return ErrOwnerConflict
 			}
@@ -135,18 +159,11 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 			return nil
 		}
 		// Check if lease is expired.
-		if now.After(current.LeaseExpiresAt) {
-			// Expired lease: any allowed role may acquire with Revision = old.Revision + 1.
+		if leaseExpired {
+			// Expired lease or proven-dead local process: any allowed role may
+			// acquire with the next fencing revision.
 			newRevision := current.Revision + 1
-			newLease = &OwnerLeaseModel{
-				SchemaVersion:  1,
-				OwnerID:        ownerID,
-				Role:           role,
-				StoreID:        "",
-				Revision:       newRevision,
-				AcquiredAt:     now,
-				LeaseExpiresAt: now.Add(15 * time.Second),
-			}
+			newLease = newOwnerLease(ownerID, role, newRevision, now)
 			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
 				return fmt.Errorf("write owner lease: %w", err)
 			}
@@ -158,15 +175,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 		// Project can preempt daemon.
 		if current.Role == OwnerRoleDaemon && role == OwnerRoleProject {
 			newRevision := current.Revision + 1
-			newLease = &OwnerLeaseModel{
-				SchemaVersion:  1,
-				OwnerID:        ownerID,
-				Role:           OwnerRoleProject,
-				StoreID:        "",
-				Revision:       newRevision,
-				AcquiredAt:     now,
-				LeaseExpiresAt: now.Add(15 * time.Second),
-			}
+			newLease = newOwnerLease(ownerID, OwnerRoleProject, newRevision, now)
 			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
 				return fmt.Errorf("write owner lease: %w", err)
 			}
@@ -229,7 +238,7 @@ func RenewOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerRol
 			return nil
 		}
 		// Renewal extends expiry without changing the fencing epoch.
-		current.LeaseExpiresAt = now.Add(15 * time.Second)
+		current.LeaseExpiresAt = now.Add(OwnerLeaseTTL)
 		updated = &current
 		return tx.Put(ctx, key, marshalOwnerLease(updated))
 	})

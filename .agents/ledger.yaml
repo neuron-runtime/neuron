@@ -802,3 +802,18 @@ progress_log:
       lifecycle through api.Server and invoked it during N.O.R.E. shutdown after stopping instances.
       Added a regression asserting immediate successor acquisition advances the fencing revision.
       Awaiting fresh full CI on this change.
+
+  - date: "2026-12-03"
+    branch_head: "pending"
+    note: >-
+      Full Go CI run 47146001446 exposed acceptance failures after immediate SIGKILL restart:
+      the store lease persisted until TTL, leaving the restarted project runtime read-only. Also,
+      concurrent project sessions were discovered newest-first even when the newest session was
+      read-only, so CLI execution could target the wrong manager. Added conservative Linux
+      machine/boot/PID-namespace/process-start identity to owner leases so takeover advances the
+      fencing revision immediately only when local process death is proven; unknown and remote
+      identities remain TTL-bound. Added owner-state callbacks and owner metadata to project
+      discovery, selecting the current owner instead of the newest read-only session. Updated
+      CLI signal handling to interrupt and reap the foreground N.O.R.E. child before returning,
+      allowing graceful lease release. Added focused lease, callback, discovery-selection, and
+      serialization regressions. Re-run Go and release CI on the committed head before closing.

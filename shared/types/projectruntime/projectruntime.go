@@ -14,8 +14,9 @@
 // same project therefore cannot corrupt each other's metadata.
 //
 // The record carries the API token for the loopback endpoint, so the files are
-// written owner-only. Loopback is not a security boundary on a machine with
-// other users: any local process can connect to the port.
+// written owner-only. Owner metadata lets clients choose the session authorized
+// to mutate the shared execution store instead of assuming newest means owner.
+// Loopback is not a security boundary on a machine with other users.
 package projectruntime
 
 import (
