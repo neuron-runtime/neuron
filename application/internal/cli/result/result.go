@@ -5,6 +5,7 @@ package result
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/neuron-runtime/neuron/application/config"
 	"github.com/neuron-runtime/neuron/application/internal/cli/bootstrap"
@@ -16,34 +17,31 @@ import (
 // result for a completed execution by execution ID.
 func New() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   command.Result,
+		Use:   command.Result + " <execution-id>",
 		Short: "Retrieve the Assembly result for a completed execution",
 		Long: "Retrieve the resolved Assembly result for a completed execution by " +
 			"execution ID. The execution must be in a terminal state (completed or " +
 			"failed). A non-terminal execution returns an error (HTTP 409 Conflict). " +
 			"An unknown execution ID returns 404 Not Found.",
+		Args: cobra.ExactArgs(1),
 		RunE: resultCmdHandler,
 	}
 
-	f := cmd.Flags()
-	f.StringP("execution", "e", "", "Execution ID to retrieve result for")
-	f.StringVarP(&format, "format", "o", "json", "Output format (json, text)")
+	cmd.Flags().Bool("json", false, "Render the result as JSON")
 
 	return cmd
 }
 
-var format string
-
 func resultCmdHandler(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
-
-	// Get the execution ID flag
-	executionID, err := cmd.Flags().GetString("execution")
-	if err != nil {
-		return fmt.Errorf("get execution flag: %w", err)
-	}
+	executionID := strings.TrimSpace(args[0])
 	if executionID == "" {
 		return fmt.Errorf("execution ID is required")
+	}
+
+	jsonOutput, err := cmd.Flags().GetBool("json")
+	if err != nil {
+		return fmt.Errorf("get json flag: %w", err)
 	}
 
 	// Load config. The CLI config is injected as a value plus a presence bit.
@@ -68,11 +66,7 @@ func resultCmdHandler(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if format != "json" && format != "text" {
-		return fmt.Errorf("unknown format %q (expected json or text)", format)
-	}
-
-	if format == "json" {
+	if jsonOutput {
 		data, err := json.MarshalIndent(result, "", "  ")
 		if err != nil {
 			return fmt.Errorf("marshal result: %w", err)
@@ -89,7 +83,6 @@ func resultCmdHandler(cmd *cobra.Command, args []string) error {
 		}
 		if result.Error != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(), "error: %s\n", result.Error.Message)
-			return fmt.Errorf("execution failed: %s", result.Error.Message)
 		}
 	}
 

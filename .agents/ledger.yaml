@@ -438,3 +438,11 @@ progress_log:
       import block; CI caught the malformed source. Replaced the handler with a clean implementation
       that calls Manager.ResolveExecutionResult and enforces instance ownership. This correction is
       in progress and must pass gofmt/build/API tests before T-125 can advance.
+
+  - date: "2026-12-03"
+    branch_head: "c27bcfaa91a255793ef63122920841164895deba"
+    note: >-
+      Completed the CLI surface for T-125 result retrieval: execution ID is positional, exactly one
+      ID is required, text is the default output, and --json opts into JSON. Added a focused command
+      contract test; CI will verify it. Durable result API remains under validation, and T-125 stays
+      in_progress until API/CLI tests and end-to-end restart coverage pass.
