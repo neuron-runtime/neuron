@@ -222,8 +222,8 @@ func TestCompileRejectsCyclicStructuredSourceBeforeCloning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new compiler: %v", err)
 	}
-	cyclic := shared.ValueRef{Kind: shared.ValueRefArray}
-	cyclic.Items = []shared.ValueRef{cyclic}
+	cyclic := shared.ValueRef{Kind: shared.ValueRefArray, Items: make([]shared.ValueRef, 1)}
+	cyclic.Items[0] = cyclic
 	assembly := planningAssembly([]shared.MappingRule{{
 		TargetPath: "payload",
 		Source:     &cyclic,

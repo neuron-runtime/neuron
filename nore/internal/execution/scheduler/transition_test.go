@@ -195,8 +195,8 @@ func TestResolveReferenceNestedComposite(t *testing.T) {
 }
 
 func TestResolveReferenceRejectsMalformedCompositeBeforeTraversal(t *testing.T) {
-	cyclic := core.ValueRef{Kind: core.ValueRefArray}
-	cyclic.Items = []core.ValueRef{cyclic}
+	cyclic := core.ValueRef{Kind: core.ValueRefArray, Items: make([]core.ValueRef, 1)}
+	cyclic.Items[0] = cyclic
 	if _, err := resolveReference(resolver.Environment{}, cyclic); err == nil {
 		t.Fatal("cyclic mapping reference was traversed")
 	}

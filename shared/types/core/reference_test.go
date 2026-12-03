@@ -279,8 +279,9 @@ func TestValueRefCompositeValidationAndBounds(t *testing.T) {
 	}
 
 	// cycle
-	cyclic := ValueRef{Kind: ValueRefArray}
-	cyclic.Items = []ValueRef{{Kind: ValueRefLiteral, Value: "ok"}, cyclic}
+	cyclic := ValueRef{Kind: ValueRefArray, Items: make([]ValueRef, 2)}
+	cyclic.Items[0] = ValueRef{Kind: ValueRefLiteral, Value: "ok"}
+	cyclic.Items[1] = cyclic
 	if err := cyclic.Validate(); err == nil {
 		t.Fatal("cycle should be rejected")
 	}
@@ -422,8 +423,8 @@ func TestValueRefCloneBoundsMalformedTrees(t *testing.T) {
 }
 
 func TestValueRefToParamRejectsCyclesBeforeResolution(t *testing.T) {
-	cyclic := ValueRef{Kind: ValueRefArray}
-	cyclic.Items = []ValueRef{cyclic}
+	cyclic := ValueRef{Kind: ValueRefArray, Items: make([]ValueRef, 1)}
+	cyclic.Items[0] = cyclic
 	if _, err := ValueRefToParam(cyclic, nil, nil); err == nil {
 		t.Fatal("cyclic reference was resolved")
 	}
@@ -448,8 +449,8 @@ func TestValueRefCloneBoundsOversizedPath(t *testing.T) {
 }
 
 func TestValueRefStringHandlesCycles(t *testing.T) {
-	cyclic := ValueRef{Kind: ValueRefArray}
-	cyclic.Items = []ValueRef{cyclic}
+	cyclic := ValueRef{Kind: ValueRefArray, Items: make([]ValueRef, 1)}
+	cyclic.Items[0] = cyclic
 	if got := cyclic.String(); got != "[<cycle>]" {
 		t.Fatalf("cyclic reference string = %q, want [<cycle>]", got)
 	}

@@ -220,8 +220,8 @@ func TestResolveAssemblyResultErrNotTerminalOnlyForMissingCapabilityResult(t *te
 }
 
 func TestResolveAssemblyResultRejectsMalformedCompositeReference(t *testing.T) {
-	cyclic := shared.ValueRef{Kind: shared.ValueRefArray}
-	cyclic.Items = []shared.ValueRef{cyclic}
+	cyclic := shared.ValueRef{Kind: shared.ValueRefArray, Items: make([]shared.ValueRef, 1)}
+	cyclic.Items[0] = cyclic
 	e, err := NewExecution(&types.ExecutionBlueprint{
 		Metadata: shared.Metadata{ID: "bp", Name: "cyclic-result", Version: "1"},
 		Nodes: map[shared.ID]types.ExecutionNode{
