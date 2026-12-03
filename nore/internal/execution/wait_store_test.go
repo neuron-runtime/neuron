@@ -530,3 +530,83 @@ func TestSaveWaitTransitionRejectsExpiredOwnerInsideCommitTransaction(t *testing
 		t.Fatalf("durable revision after stale wait transition = %d, want 1", got)
 	}
 }
+
+
+func TestFencedDispatchClaimRejectsExpiredRuntimeOwner(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	lease, err := raw.AcquireOwnerLease(ctx, "runtime-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewExecutionStore(raw)
+	intent := NewDispatchIntent("exec_fenced", "cap_fenced", "attempt_fenced")
+	if err := store.EnqueueDispatchIntent(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+	_, won, err := store.ClaimDispatchIntentFenced(ctx, intent, "dispatch-owner", time.Minute, "runtime-owner", lease.Revision)
+	if !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("fenced claim error = %v, want owner conflict", err)
+	}
+	if won {
+		t.Fatal("expired runtime owner claimed dispatch intent")
+	}
+	key, err := dispatchIntentKey(intent.ExecutionID, intent.CapabilityID, intent.AttemptID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := raw.Get(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored DispatchIntent
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Owner != "" {
+		t.Fatalf("failed claim mutated intent owner to %q", stored.Owner)
+	}
+}
+
+func TestFencedDispatchCompletionRejectsExpiredRuntimeOwner(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	lease, err := raw.AcquireOwnerLease(ctx, "runtime-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewExecutionStore(raw)
+	intent := NewDispatchIntent("exec_complete_fenced", "cap_fenced", "attempt_fenced")
+	if err := store.EnqueueDispatchIntent(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	if _, won, err := store.ClaimDispatchIntent(ctx, intent, "dispatch-owner", time.Minute); err != nil || !won {
+		t.Fatalf("initial dispatch claim won=%v err=%v", won, err)
+	}
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CompleteDispatchIntentFenced(ctx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, "dispatch-owner", "runtime-owner", lease.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("fenced completion error = %v, want owner conflict", err)
+	}
+	key, err := dispatchIntentKey(intent.ExecutionID, intent.CapabilityID, intent.AttemptID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Get(ctx, key); err != nil {
+		t.Fatalf("stale owner deleted dispatch intent: %v", err)
+	}
+}

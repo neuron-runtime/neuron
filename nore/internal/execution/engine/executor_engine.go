@@ -373,20 +373,21 @@ func (e *CapabilityRuntimeEngine) claimDispatch(ctx context.Context, execution *
 		lease += policy.timeout
 	}
 	var won bool
+	var claimErr error
 	if e.ownerRevision != 0 {
 		fenced, ok := e.committer.(contracts.FencedDispatchCommitter)
 		if !ok {
 			return nil, false, fmt.Errorf("durable dispatch committer does not support atomic owner fencing")
 		}
-		_, won, err = fenced.ClaimDispatchIntentFenced(ctx, intent, e.owner, lease, e.owner, e.ownerRevision)
+		_, won, claimErr = fenced.ClaimDispatchIntentFenced(ctx, intent, e.owner, lease, e.owner, e.ownerRevision)
 	} else {
 		if err := e.committer.ClaimFencingByOwner(ctx, e.owner); err != nil {
 			return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, err)
 		}
-		_, won, err = e.committer.ClaimDispatchIntent(ctx, intent, e.owner, lease)
+		_, won, claimErr = e.committer.ClaimDispatchIntent(ctx, intent, e.owner, lease)
 	}
-	if err != nil {
-		return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, err)
+	if claimErr != nil {
+		return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, claimErr)
 	}
 	if !won {
 		return nil, false, nil

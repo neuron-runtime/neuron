@@ -623,3 +623,11 @@ progress_log:
       preflight. Added a FencedDispatchCommitter contract, atomic fenced claim/completion methods,
       engine lease-revision propagation, and fail-closed behavior when a durable committer cannot
       provide atomic fencing. Tests and CI validation pending.
+
+
+  - date: "2026-12-03"
+    branch_head: "6129e4193208eaf5d6be2ccf19179fedf2a12cf9"
+    note: >-
+      Corrected the engine's fenced-claim error variable and added execution-store regression tests:
+      expired runtime owners cannot claim dispatch intents or complete/delete a previously claimed
+      intent. Both tests assert that the durable intent remains unchanged. CI validation pending.
