@@ -446,3 +446,12 @@ progress_log:
       ID is required, text is the default output, and --json opts into JSON. Added a focused command
       contract test; CI will verify it. Durable result API remains under validation, and T-125 stays
       in_progress until API/CLI tests and end-to-end restart coverage pass.
+
+  - date: "2026-12-03"
+    branch_head: "d213ad7255dc7fa27cf0f5b3a96425566cbaf678"
+    note: >-
+      Go vet reached an existing test double in nore/cmd/nore/main_test.go that no longer satisfied
+      storage.Store after the owner-lease API was added. This is directly coupled to T-114's new
+      storage contract, so the non-transactional test fake now explicitly rejects lease/fencing
+      operations. This does not change production behavior; the next CI run will determine whether
+      the Go workspace can proceed to tests.
