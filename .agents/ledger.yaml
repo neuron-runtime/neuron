@@ -658,3 +658,12 @@ progress_log:
       transactions. Instance.Execute, Instance.RecoverExecution, restored-instance cancellation,
       and scheduler recovery intent reset use the fenced variants whenever a durable lease revision
       is present. This closes several manager-preflight-to-store-write races. CI validation pending.
+
+
+  - date: "2026-12-03"
+    branch_head: "ea2a1a156b6026b951f57b414f4986dcc0b7f49a"
+    note: >-
+      Preserved the existing non-durable/direct-instance path: Instance.Execute and RecoverExecution
+      now use fenced Add/Adopt only when a non-zero store lease revision is present, otherwise they
+      use the original non-fenced operations. This avoids rejecting test/embedded instances that
+      supply an owner label without a durable lease.

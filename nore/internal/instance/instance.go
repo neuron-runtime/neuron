@@ -671,8 +671,14 @@ func (i *Instance) Execute(ctx context.Context, input map[string]any) (*executio
 		deadline := time.Now().UTC().Add(i.executionPolicy.MaxLifetime)
 		exec.SetExecutionDeadline(&deadline)
 	}
-	if err := i.store.AddFenced(ctx, exec, i.ownerID, i.leaseRevision); err != nil {
-		return nil, err
+	var addErr error
+	if i.leaseRevision != 0 {
+		addErr = i.store.AddFenced(ctx, exec, i.ownerID, i.leaseRevision)
+	} else {
+		addErr = i.store.Add(ctx, exec)
+	}
+	if addErr != nil {
+		return nil, addErr
 	}
 
 	if err := i.bus.Publish(
@@ -736,8 +742,14 @@ func (i *Instance) RecoverExecution(ctx context.Context, exec *execution.Executi
 	if !ok {
 		return fmt.Errorf("instance %s does not use a durable execution store", i.ID)
 	}
-	if err := store.AdoptFenced(ctx, exec, i.ownerID, i.leaseRevision); err != nil {
-		return err
+	var adoptErr error
+	if i.leaseRevision != 0 {
+		adoptErr = store.AdoptFenced(ctx, exec, i.ownerID, i.leaseRevision)
+	} else {
+		adoptErr = store.Adopt(ctx, exec)
+	}
+	if adoptErr != nil {
+		return adoptErr
 	}
 
 	if exec.ParentExecutionID != "" {
