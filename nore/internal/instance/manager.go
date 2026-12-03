@@ -402,6 +402,10 @@ func (m *Manager) recoverInstance(
 	if err := m.enforceOwner(); err != nil {
 		return fmt.Errorf("recover instance: %w", err)
 	}
+	lease := m.ownerLeaseSnapshot()
+	if lease == nil {
+		return storage.ErrOwnerConflict
+	}
 	execOpt, err := withCapabilityRuntimes(reg)
 	if err != nil {
 		return fmt.Errorf("recover instance %s: %w", rec.ID, err)
@@ -419,7 +423,7 @@ func (m *Manager) recoverInstance(
 		WithDurability(m.durability),
 		WithExecutionPolicy(m.executionPolicy),
 		WithOwner(m.ownerID),
-		WithLeaseRevision(m.ownerLeaseSnapshot().Revision),
+		WithLeaseRevision(lease.Revision),
 	)
 	if err != nil {
 		return fmt.Errorf("create recovery instance %s: %w", rec.ID, err)
@@ -661,6 +665,13 @@ func (m *Manager) attachFrozenBlueprint(ctx context.Context, exec *execution.Exe
 // resolved to its canonical form first so every addressing style shares the
 // same runtime.
 func (m *Manager) GetOrCreate(ctx context.Context, key protocol.InstanceKey) (*Instance, bool, error) {
+	if err := m.enforceOwner(); err != nil {
+		return nil, false, err
+	}
+	lease := m.ownerLeaseSnapshot()
+	if lease == nil {
+		return nil, false, storage.ErrOwnerConflict
+	}
 	reg, err := m.assemblies.Get(ctx, key)
 	if err != nil {
 		return nil, false, err
@@ -692,7 +703,7 @@ func (m *Manager) GetOrCreate(ctx context.Context, key protocol.InstanceKey) (*I
 		execOpt, WithDetachedDrainTimeout(m.detachedDrainTimeout), WithBuiltinPolicy(m.builtinPolicy), WithDurability(m.durability),
 		WithExecutionPolicy(m.executionPolicy),
 		WithOwner(m.ownerID),
-		WithLeaseRevision(m.ownerLease.Revision))
+		WithLeaseRevision(lease.Revision))
 	if err != nil {
 		return nil, false, err
 	}
@@ -748,6 +759,9 @@ func withCapabilityRuntimes(reg assembly.RegisteredAssembly) (Option, error) {
 }
 
 func (m *Manager) Stop(ctx context.Context, id string) error {
+	if err := m.enforceOwner(); err != nil {
+		return err
+	}
 	m.mu.RLock()
 	i, ok := m.instancesByID[id]
 	m.mu.RUnlock()
@@ -772,6 +786,9 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 // deleted along with its durable metadata. Unless force is set, removal is
 // refused while the instance owns unfinished executions.
 func (m *Manager) Remove(ctx context.Context, target string, force bool) (removed bool, err error) {
+	if err := m.enforceOwner(); err != nil {
+		return false, err
+	}
 	if strings.HasPrefix(strings.TrimSpace(target), "inst_") {
 		var inst *Instance
 		inst, ok := m.GetByID(target)
@@ -870,6 +887,9 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 // instances removed. Unless force is set, removal is refused when any matching
 // instance still owns unfinished executions.
 func (m *Manager) RemoveByAssembly(ctx context.Context, key protocol.InstanceKey, force bool) (int, error) {
+	if err := m.enforceOwner(); err != nil {
+		return 0, err
+	}
 	m.mu.RLock()
 	var matches []*Instance
 	for _, inst := range m.instancesByID {
@@ -921,6 +941,9 @@ func refuseActiveExecutions(ctx context.Context, inst *Instance) error {
 // Clear stops and removes every tracked instance. Unless force is set, clearing
 // is refused when any instance still owns unfinished executions.
 func (m *Manager) Clear(ctx context.Context, force bool) error {
+	if err := m.enforceOwner(); err != nil {
+		return err
+	}
 	m.mu.RLock()
 	instances := make([]*Instance, 0, len(m.instancesByID))
 	for _, inst := range m.instancesByID {

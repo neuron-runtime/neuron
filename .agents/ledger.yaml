@@ -530,3 +530,14 @@ progress_log:
       explicitly rejects expired and released leases (in addition to ClaimFencingByOwner). The
       previous CI run had only formatting failures; the next run includes normalized Go files and
       this additional expiry guard.
+
+
+  - date: "2026-12-03"
+    branch_head: "ff5772cbdadd263a45323df00db2de2d58a43c2c"
+    note: >-
+      Extended owner enforcement to instance creation, stop, remove, remove-by-assembly, and clear
+      operations. These manager mutations previously had no owner check, allowing a non-owner API
+      frontend to change live instance state despite the durable owner lease. Recovery now snapshots
+      the lease under its mutex before passing the stable fencing revision into the instance. This
+      narrows T-107's stale-owner bypass; engine-side write-path coverage and cross-process tests
+      still remain.
