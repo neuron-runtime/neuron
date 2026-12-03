@@ -55,34 +55,34 @@ type Record struct {
 	// SessionID identifies one runtime session and names its record file. It is
 	// unique per session so concurrent sessions for the same project do not
 	// share a file.
-	SessionID      string `json:"sessionId"`
+	SessionID string `json:"sessionId"`
 
 	// Port is the bound TCP port, as a string because it is always used to
 	// build a URL.
-	Port           string `json:"port"`
+	Port string `json:"port"`
 
 	// Host is the interface the runtime bound to.
-	Host           string `json:"host"`
+	Host string `json:"host"`
 
 	// PID identifies the process owning the runtime, so a reader can reject a
 	// record left behind by a crashed runtime.
-	PID            int    `json:"pid"`
+	PID int `json:"pid"`
 
 	// ProjectRoot is the absolute project directory this runtime serves. A
 	// reader rejects a record whose root does not match its own project.
-	ProjectRoot    string `json:"projectRoot"`
+	ProjectRoot string `json:"projectRoot"`
 
 	// StartedAt is an RFC 3339 UTC timestamp, for diagnostics and to order
 	// concurrent sessions.
-	StartedAt      string `json:"startedAt"`
+	StartedAt string `json:"startedAt"`
 
 	// Token is the bearer credential for the runtime's API.
-	Token          string `json:"token"`
+	Token string `json:"token"`
 
 	// ExecutionOwner reports whether this session currently holds the shared
 	// execution lease. A nil value denotes a legacy record without ownership
 	// metadata; a non-nil false value identifies a read-only frontend.
-	ExecutionOwner *bool  `json:"executionOwner,omitempty"`
+	ExecutionOwner *bool `json:"executionOwner,omitempty"`
 }
 
 // Dir returns the .neuron directory for a project root.
