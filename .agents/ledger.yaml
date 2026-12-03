@@ -175,7 +175,7 @@ tasks:
     signoff: [architect, security]
     dependencies: [T-106, T-107, T-113]
     status: in_progress
-    evidence: ["Owner lease APIs and recovery/transition wiring exist", "Audit found same-role live takeover, renewal changing the fencing epoch, expired lease fencing acceptance, and missing manager heartbeat; storage fixes and tests are being added", "Manager metadata Save and removal writes now use transaction-scoped ClaimFencingTx; event-key discovery/deletion is atomic with the fence; stale-owner SaveFenced/DeleteFenced regression tests added", "Non-owner managers now restore metadata and start as read-only frontends without attempting recovery; added a two-manager shared-store regression test", "Manager heartbeat and comprehensive process-level recovery verification remain outstanding"]
+    evidence: ["Owner lease APIs and recovery/transition wiring exist", "Audit found same-role live takeover, renewal changing the fencing epoch, expired lease fencing acceptance, and missing manager heartbeat; storage fixes and tests are being added", "Manager metadata Save and removal writes now use transaction-scoped ClaimFencingTx; event-key discovery/deletion is atomic with the fence; stale-owner SaveFenced/DeleteFenced regression tests added", "Non-owner managers now restore metadata and start as read-only frontends without attempting recovery; added a two-manager shared-store regression test", "CI vet caught that the newly added Instance.Execute/RecoverExecution fencing paths referenced ownerID/leaseRevision fields that were not retained on Instance; added both fields and copied them from constructor options", "Manager heartbeat and comprehensive process-level recovery verification remain outstanding"]
     lease: null
     acceptance:
       - "Store-scoped runtime lease with role preference; project runtime wins, daemon acts as frontend."
@@ -709,3 +709,12 @@ progress_log:
       sweep. Replaced them with SaveTransition using the current owner revision. The non-durable
       event persister and non-durable restore sweep retain ordinary Save. This closes the remaining
       known direct Save callsites in the durable manager lifecycle; CI validation pending.
+
+  - date: "2026-12-03"
+    branch_head: "4c28ac44bb0c4718ff1e6d5dcb557f6a2da92424"
+    note: >-
+      CI on a043ca3 found the new fenced admission/recovery callsites referenced ownerID and
+      leaseRevision fields that existed in Instance options but were not retained on the Instance
+      value. Added the fields to Instance and copied them from constructor options. The previous
+      CI run failed Go vet, standalone module build, and release build because of this compile-time
+      defect; validation on the corrected commit is pending.
