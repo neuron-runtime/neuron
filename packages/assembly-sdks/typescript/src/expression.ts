@@ -411,10 +411,11 @@ export function cloneValueRef(source: ValueRefManifest, path = "mapping"): Value
         );
       } else if (kind === "object") {
         if (!isPlainObject(value.fields)) throw invalidValueRef(`${valuePath}.fields`, "expected an object");
-        const keys = boundedValueRefKeys(value.fields, MAX_VALUE_REF_NODES - nodes, `${valuePath}.fields`);
+        const fields = value.fields as Record<string, unknown>;
+        const keys = boundedValueRefKeys(fields, MAX_VALUE_REF_NODES - nodes, `${valuePath}.fields`);
         const entries = keys.map((key) => {
           if (key.trim().length === 0) throw invalidValueRef(`${valuePath}.fields`, "object field names must be non-empty");
-          return [key, clone(value.fields[key], `${valuePath}.fields.${key}`, depth + 1)] as const;
+          return [key, clone(fields[key], `${valuePath}.fields.${key}`, depth + 1)] as const;
         });
         cloned.fields = Object.fromEntries(entries);
       }
