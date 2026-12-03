@@ -197,6 +197,8 @@ func (s *Scheduler) EnterWait(ctx context.Context, req WaitEntryRequest) error {
 		if _, err := s.waitStore.SaveWaitTransition(ctx, executionmodel.WaitTransitionRequest{
 			Execution: req.Execution,
 			Effects:   effects,
+			OwnerID:   s.owner,
+			OwnerRevision: s.leaseRevision,
 		}); err != nil {
 			if isDurableRace(err) {
 				if reloadErr := s.reloadInto(ctx, req.Execution); reloadErr != nil {

@@ -451,6 +451,8 @@ func (s *Scheduler) CancelExecution(ctx context.Context, executionID core.ID, re
 			_, commitErr = s.waitStore.SaveWaitTransition(ctx, executionmodel.WaitTransitionRequest{
 				Execution: execution,
 				Effects:   effects,
+				OwnerID:   s.owner,
+				OwnerRevision: s.leaseRevision,
 			})
 		} else {
 			commitErr = s.commit(ctx, execution, nil)

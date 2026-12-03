@@ -288,36 +288,39 @@ func ReleaseOwnerLease(s Store, ctx context.Context, ownerID string, expectedRev
 // reconciler) before any durable mutation. The revision check ensures that
 // a stale owner cannot proceed even if its owner ID still matches (e.g. after
 // a preemption).
-func ClaimFencing(s Store, ctx context.Context, ownerID string, expectedRevision uint64) error {
-	key := OwnerLeaseKey
-
-	err := s.WithTx(ctx, func(tx Tx) error {
-		data, err := tx.Get(ctx, key)
-		if errors.Is(err, ErrNotFound) {
-			return ErrOwnerConflict // no owner, nothing to claim
-		}
-		if err != nil {
-			return fmt.Errorf("read owner lease: %w", err)
-		}
-		var current OwnerLeaseModel
-		if err := json.Unmarshal(data, &current); err != nil {
-			return fmt.Errorf("decode owner lease: %w", err)
-		}
-		if current.OwnerID != ownerID || current.OwnerID == "" {
-			return ErrOwnerConflict
-		}
-		if time.Now().UTC().After(current.LeaseExpiresAt) {
-			return ErrOwnerConflict
-		}
-		if current.Revision != expectedRevision {
-			return ErrOwnerConflict
-		}
-		return nil
-	})
+// ClaimFencingTx verifies the current owner inside an existing transaction.
+// Callers that commit state must use this form so lease takeover cannot race
+// between an ownership check and the state write.
+func ClaimFencingTx(ctx context.Context, tx Tx, ownerID string, expectedRevision uint64) error {
+	if tx == nil || ownerID == "" || expectedRevision == 0 {
+		return ErrOwnerConflict
+	}
+	data, err := tx.Get(ctx, OwnerLeaseKey)
+	if errors.Is(err, ErrNotFound) {
+		return ErrOwnerConflict
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("read owner lease: %w", err)
+	}
+	var current OwnerLeaseModel
+	if err := json.Unmarshal(data, &current); err != nil {
+		return fmt.Errorf("decode owner lease: %w", err)
+	}
+	if current.OwnerID != ownerID || current.OwnerID == "" || current.Revision != expectedRevision {
+		return ErrOwnerConflict
+	}
+	if time.Now().UTC().After(current.LeaseExpiresAt) {
+		return ErrOwnerConflict
 	}
 	return nil
+}
+
+// ClaimFencing checks ownership in its own transaction. State-changing callers
+// should prefer ClaimFencingTx so the check and write share one transaction.
+func ClaimFencing(s Store, ctx context.Context, ownerID string, expectedRevision uint64) error {
+	return s.WithTx(ctx, func(tx Tx) error {
+		return ClaimFencingTx(ctx, tx, ownerID, expectedRevision)
+	})
 }
 
 // ClaimFencingByOwner checks that the caller is the current lease owner,

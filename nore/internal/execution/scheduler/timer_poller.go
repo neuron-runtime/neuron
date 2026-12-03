@@ -241,6 +241,8 @@ func (s *Scheduler) processDueTimer(ctx context.Context, instanceID core.ID, tim
 		result, commitErr := s.waitStore.SaveWaitTransition(ctx, executionmodel.WaitTransitionRequest{
 			Execution: execution,
 			Effects:   effects,
+			OwnerID:   s.owner,
+			OwnerRevision: s.leaseRevision,
 		})
 		if commitErr != nil {
 			if isDurableRace(commitErr) {

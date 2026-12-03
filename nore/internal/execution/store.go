@@ -202,14 +202,13 @@ func (s *ExecutionStore) SaveTransition(ctx context.Context, execution *Executio
 	var nextRevision uint64
 	createdAt := time.Now().UTC()
 
-	// Fencing: check that the caller is the current lease owner before opening
-	// the transaction. ClaimFencing opens its own transaction, so it must run
-	// outside WithTx to avoid a nested-transaction failure.
-	if err := s.store.ClaimFencing(ctx, ownerID, expectedRevision); err != nil {
-		return fmt.Errorf("persist execution %s transition: %w", execution.ID, err)
-	}
-
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		// Fence inside the same transaction as the execution snapshot and
+		// dispatch intents. A separate preflight check would leave a takeover
+		// race between ClaimFencing and this transaction.
+		if err := storage.ClaimFencingTx(ctx, tx, ownerID, expectedRevision); err != nil {
+			return fmt.Errorf("persist execution %s transition: %w", execution.ID, err)
+		}
 		next, err := writeExecutionRevision(ctx, tx, key, execution)
 		if err != nil {
 			return err
@@ -1511,8 +1510,10 @@ type WaitEffects struct {
 // carry the new state; the store persists its next revision together with
 // Effects in a single WithTimer transaction.
 type WaitTransitionRequest struct {
-	Execution *Execution
-	Effects   WaitEffects
+	Execution     *Execution
+	Effects       WaitEffects
+	OwnerID       string
+	OwnerRevision uint64
 }
 
 // WaitTransitionResult reports what a wait transition committed.
@@ -1587,6 +1588,14 @@ func (s *ExecutionStore) SaveWaitTransition(ctx context.Context, req WaitTransit
 	result := &WaitTransitionResult{}
 	createdAt := time.Now().UTC()
 	err = s.store.WithTimer(ctx, func(tx storage.TimerTx) error {
+		// Durable scheduler calls supply an owner and fencing epoch. Keep
+		// ownerless requests only for isolated storage-level tests and legacy
+		// non-runtime fixtures; every production Scheduler call is fenced.
+		if req.OwnerID != "" || req.OwnerRevision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, req.OwnerID, req.OwnerRevision); err != nil {
+				return fmt.Errorf("persist wait transition %s: %w", execution.ID, err)
+			}
+		}
 		if delivery != nil {
 			data, err := tx.Get(ctx, deliveryKey)
 			switch {

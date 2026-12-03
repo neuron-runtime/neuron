@@ -559,3 +559,14 @@ progress_log:
       CI TypeScript SDK tests passed, while Go workspace stopped at formatting in provider.go and
       manager.go. Fixed the remaining compact if statements reported by gofmt. No Go tests had run
       in that job yet; the next workflow must validate the lease and manager changes.
+
+
+  - date: "2026-12-03"
+    branch_head: "2026fa03d8c6d1410ac201f27a0918efee952bee"
+    note: >-
+      T-107 audit found a check-then-write race: SaveTransition checked the owner lease in a
+      separate transaction, and durable wait transitions had no execution-owner fencing at all.
+      Added ClaimFencingTx and moved transition fencing into the same transaction as execution,
+      timer, delivery, and dispatch-intent writes. Added owner identity/revision to scheduler wait,
+      retry, deadline, timer-poller, and cancellation commits. Ownerless requests remain only for
+      isolated storage-level tests; production Scheduler callsites now supply the fence. CI pending.
