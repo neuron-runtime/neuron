@@ -588,3 +588,11 @@ progress_log:
       Confirmed BeginWait and BeginRetryWait now carry the store owner fence. Added the missing
       owner/revision fields to ResolveSignal as well, completing owner propagation for the
       scheduler's wait, retry, signal, deadline, timer-poller, and cancellation commit paths.
+
+
+  - date: "2026-12-03"
+    branch_head: "04a560dabbba5bd31c35f686e98d01717f58e31b"
+    note: >-
+      CI on the previous commit passed TypeScript SDK tests but stopped at gofmt in the three
+      scheduler files where owner fields were added to wait transition literals. Normalized the
+      literal alignment before the next validation run.

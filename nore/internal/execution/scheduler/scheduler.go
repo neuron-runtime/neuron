@@ -449,9 +449,9 @@ func (s *Scheduler) CancelExecution(ctx context.Context, executionID core.ID, re
 		var commitErr error
 		if durable {
 			_, commitErr = s.waitStore.SaveWaitTransition(ctx, executionmodel.WaitTransitionRequest{
-				Execution: execution,
-				Effects:   effects,
-				OwnerID:   s.owner,
+				Execution:     execution,
+				Effects:       effects,
+				OwnerID:       s.owner,
 				OwnerRevision: s.leaseRevision,
 			})
 		} else {
