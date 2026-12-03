@@ -1591,7 +1591,10 @@ func (s *ExecutionStore) SaveWaitTransition(ctx context.Context, req WaitTransit
 		// Durable scheduler calls supply an owner and fencing epoch. Keep
 		// ownerless requests only for isolated storage-level tests and legacy
 		// non-runtime fixtures; every production Scheduler call is fenced.
-		if req.OwnerID != "" || req.OwnerRevision != 0 {
+		if req.OwnerRevision != 0 {
+			if req.OwnerID == "" {
+				return fmt.Errorf("wait transition owner ID is required when a fencing revision is set")
+			}
 			if err := storage.ClaimFencingTx(ctx, tx, req.OwnerID, req.OwnerRevision); err != nil {
 				return fmt.Errorf("persist wait transition %s: %w", execution.ID, err)
 			}

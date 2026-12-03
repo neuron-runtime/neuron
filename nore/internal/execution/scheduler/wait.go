@@ -280,8 +280,10 @@ func (s *Scheduler) BeginRetryWait(ctx context.Context, req RetryWaitRequest) er
 			return err
 		}
 		if _, err := s.waitStore.SaveWaitTransition(ctx, executionmodel.WaitTransitionRequest{
-			Execution: req.Execution,
-			Effects:   effects,
+			Execution:     req.Execution,
+			Effects:       effects,
+			OwnerID:       s.owner,
+			OwnerRevision: s.leaseRevision,
 		}); err != nil {
 			if isDurableRace(err) {
 				if reloadErr := s.reloadInto(ctx, req.Execution); reloadErr != nil {

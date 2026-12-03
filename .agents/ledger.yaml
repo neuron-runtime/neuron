@@ -570,3 +570,13 @@ progress_log:
       timer, delivery, and dispatch-intent writes. Added owner identity/revision to scheduler wait,
       retry, deadline, timer-poller, and cancellation commits. Ownerless requests remain only for
       isolated storage-level tests; production Scheduler callsites now supply the fence. CI pending.
+
+
+  - date: "2026-12-03"
+    branch_head: "0ae6fa60801b512f79f55e361ba3e6d2d5928522"
+    note: >-
+      Follow-up review found two additional durable wait callsites (retry-wait and signal-resolution)
+      that were not included in the initial owner propagation. Added owner ID and fencing revision
+      to those commits and made the storage API fence only when a non-zero durable revision is
+      supplied, preserving ownerless non-durable/storage-only test fixtures. All durable manager
+      schedulers carry a non-zero revision from their store lease.
