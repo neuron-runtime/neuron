@@ -189,14 +189,28 @@ func TestDurableTimerLoopPollsAndStops(t *testing.T) {
 	if err := inst.Start(); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	select {
-	case evt := <-ready.Events():
-		if evt.Type != event.CapabilityReady {
-			t.Fatalf("published event = %s, want %s", evt.Type, event.CapabilityReady)
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for {
+		select {
+		case evt, open := <-ready.Events():
+			if !open {
+				t.Fatal("execution event subscription closed before the due timer was consumed")
+			}
+			// The ready event is broadcast to both this observer and the engine.
+			// The engine may handle its copy and publish CapabilityStarted before
+			// the original broadcast reaches this subscriber. Event-bus delivery
+			// is concurrent across subscribers, so do not assert that Ready must
+			// be the first event observed for this execution.
+			if evt.Type == event.CapabilityReady {
+				goto timerConsumed
+			}
+		case <-deadline.C:
+			t.Fatal("durable timer loop did not publish the due capability as ready")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("durable timer loop did not consume the due timer")
 	}
+
+timerConsumed:
 	execStore, ok := inst.Store().(*execution.ExecutionStore)
 	if !ok {
 		t.Fatalf("store type = %T, want *execution.ExecutionStore", inst.Store())

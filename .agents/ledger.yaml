@@ -878,3 +878,13 @@ progress_log:
       The heartbeat operation was extracted from the ticker loop to make those transitions
       testable without timer sleeps. Full CI for this addition is pending; end-to-end process
       recovery and multi-process concurrency remain T-117.
+
+  - date: "2026-12-03"
+    branch_head: "pending"
+    note: >-
+      T-114 heartbeat CI (run 47195074135) passed formatting/vet and SDK/module/release checks,
+      but Go tests found an event-ordering assertion in TestDurableTimerLoopPollsAndStops:
+      the engine's CapabilityStarted notification can reach an execution subscriber before the
+      concurrently broadcast CapabilityReady notification. The test now waits specifically for
+      CapabilityReady while tolerating subsequent/concurrent engine notifications. This is a
+      test observation fix, not a runtime behavior change. Re-run full CI on the corrected head.
