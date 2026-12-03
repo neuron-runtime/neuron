@@ -630,11 +630,11 @@ function qualifySource(
     };
   }
   if (source.kind === "object") {
-    const fields: Record<string, ValueRefManifest> = {};
-    for (const [key, field] of Object.entries(source.fields ?? {})) {
-      fields[key] = qualifySource(field, fromRef, `${target}.${key}`, toRef);
-    }
-    return { ...source, fields };
+    const entries = Object.keys(source.fields ?? {}).sort().map((key) => [
+      key,
+      qualifySource(source.fields![key]!, fromRef, `${target}.${key}`, toRef),
+    ] as const);
+    return { ...source, fields: Object.fromEntries(entries) };
   }
   return source;
 }

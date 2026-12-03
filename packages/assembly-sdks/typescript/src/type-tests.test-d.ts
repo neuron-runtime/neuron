@@ -418,3 +418,59 @@ declare const rules: FieldRules;
 rules.required;
 // @ts-expect-error nullability is port-level, not a schema rule.
 rules.nullable;
+
+
+// ---------------------------------------------------------------------------
+// T-112: recursive Expressionify and BindValue authoring surfaces.
+// ---------------------------------------------------------------------------
+
+interface RecursivePayload {
+  ids: string[];
+  metadata: { valid: boolean; count: number };
+  batches: Array<{ id: string; accepted: boolean }>;
+}
+
+const recursiveSource = Capability("recursive-source").resultSchema<RecursivePayload>();
+const recursiveTarget = Capability("recursive-target").paramsSchema<{ payload: RecursivePayload }>();
+
+recursiveTarget.withParams({
+  payload: {
+    ids: [recursiveSource.result.ids[0]!, "fallback"],
+    metadata: {
+      valid: recursiveSource.result.metadata.valid,
+      count: recursiveSource.result.metadata.count,
+    },
+    batches: [{
+      id: recursiveSource.result.batches[0]!.id,
+      accepted: recursiveSource.result.batches[0]!.accepted,
+    }],
+  },
+});
+
+// @ts-expect-error nested array items must match the declared item type.
+recursiveTarget.withParams({ payload: { ids: [42], metadata: { valid: true, count: 1 }, batches: [] } });
+
+// @ts-expect-error computed predicates are not accepted even inside nested objects.
+recursiveTarget.withParams({
+  payload: {
+    ids: ["ok"],
+    metadata: { valid: recursiveSource.result.metadata.valid.equals(true), count: 1 },
+    batches: [],
+  },
+});
+
+// @ts-expect-error required nested object fields remain required.
+recursiveTarget.withParams({ payload: { ids: ["ok"], metadata: { valid: true }, batches: [] } });
+
+const recursiveRead: Expressionify<RecursivePayload> = {
+  ids: [recursiveSource.result.ids[0]!],
+  metadata: {
+    valid: recursiveSource.result.metadata.valid,
+    count: recursiveSource.result.metadata.count,
+  },
+  batches: [{
+    id: recursiveSource.result.batches[0]!.id,
+    accepted: recursiveSource.result.batches[0]!.accepted,
+  }],
+};
+void recursiveRead;

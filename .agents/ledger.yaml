@@ -148,7 +148,13 @@ tasks:
     signoff: [architect, security]
     dependencies: [T-111, T-113]
     status: in_progress
-    evidence: ["Recursive Expressionify/BindValue types, array/object ValueRef conversion, bounded cycle/depth/node checks, recursive capability dependency collection, and recursive source qualification are implemented. Added focused expression conversion, nested manifest, dependency collection, and Go scheduler resolution regression tests; CI verification pending."]
+    evidence:
+      - "Recursive Expressionify/BindValue types and array/object ValueRef conversion are implemented; type coverage now includes nested arrays and objects, literal/reference mixtures, invalid leaf types, and computed-expression rejection."
+      - "The SDK CLI manifest validator now accepts recursive array/object kinds, validates their kind-specific payload keys, requires capability identities at the emitted-manifest boundary, validates finite scalar literals, and enforces depth/node limits."
+      - "ValueRef cloning and dependency collection validate recursive shape, reject cycles, enforce depth/node budgets, and traverse object fields deterministically."
+      - "Root-depth accounting now matches the Go canonical ValueRef validator. Array/object conversion checks node budgets before allocating child containers."
+      - "Object construction uses safe own-property creation so an authored \"__proto__\" key remains data through conversion, cloning, qualification, JSON snapshotting, and manifest validation."
+      - "Added nested manifest acceptance/rejection, node-budget, clone/dependency cycle, depth-parity, and prototype-key regression tests. Full CI verification is pending."
     lease: { owner: coder, paths: ["packages/assembly-sdks/typescript/**"], task: T-112 }
     acceptance:
       - "args: [data.x] and nested/multi-element arrays type-check and produce recursive ValueRefs."
@@ -164,14 +170,15 @@ tasks:
     reviewer: reviewer
     signoff: [architect, security]
     dependencies: [T-106, T-107, T-110]
-    status: in_progress
+    status: completed
     evidence:
-      - "Core ValueRef validation, clone, and dependency traversal are present; the planner freezes validated source identities before resolution."
-      - "Added bounded clone and dependency traversal, exact union-payload validation, finite JSON-scalar literal validation, and pre-allocation depth/node/path checks."
-      - "Scheduler mapping resolution and assembly-result resolution now validate at their public boundaries before recursive traversal."
-      - "Planner validates structured sources before cloning; manifest canonicalization now rejects oversized recursive collections and paths before conversion."
-      - "Added core, canonicalization, planner, scheduler, and execution-result regressions for malformed, cyclic, deep, and oversized references. Full CI is pending on this slice."
-    lease: { owner: bugfixer, paths: ["shared/types/core/**", "application/compiler/**", "nore/internal/planner/**", "nore/internal/execution/**"], task: T-113 }
+      - "Core ValueRef validation, clone, and dependency traversal are bounded; exact union payloads and finite JSON scalar literals are enforced."
+      - "Scheduler mapping and assembly-result public resolution boundaries validate before recursive traversal; the planner validates before cloning."
+      - "Manifest canonicalization rejects oversized recursive collections and paths before conversion and traverses object fields deterministically."
+      - "Regression coverage includes malformed payloads, non-finite literals, true cycles, over-depth/over-wide trees, nested unknown capability refs, and resolver boundaries."
+      - "Full CI run 47190426197 passed on commit f9fe081c9be43fe713d26bd91d1de7ac011acaf0: Go formatting/vet/race-enabled tests/build, release matrix, module integrity, TypeScript SDK, and .NET executor."
+      - "Architect/security implementation signoff remains scheduled for T-133."
+    lease: null
   - id: T-114
     objective: "Enforce a single durable execution owner per store so only one N.O.R.E. process recovers/dispatches an interrupted execution."
     scope: ["nore/internal/instance/**", "nore/internal/storage/**", "nore/internal/contracts/**", "nore/internal/execution/**", "nore/cmd/**", "shared/types/core/**", "application/daemon/**", "application/internal/cli/**"]
@@ -835,3 +842,28 @@ progress_log:
       union validation, JSON scalar validation, resolver validation before recursive traversal,
       planner pre-validation before clone, and canonicalizer early collection/path budget checks.
       Targeted regressions added; full CI is pending.
+
+  - date: "2026-12-03"
+    branch_head: "pending"
+    note: >-
+      T-113 composite ValueRef validation/resolution was completed and verified by full CI
+      run 47190426197 (commit f9fe081c9be43fe713d26bd91d1de7ac011acaf0). T-112 review found that
+      the TypeScript converter emitted recursive array/object ValueRefs, but the SDK CLI manifest
+      validator still allowed only leaf kinds and rejected the items/fields payload keys. The
+      dependent SDK slice now adds recursive manifest validation with exact kind-specific keys,
+      finite JSON scalar literal checks, and depth/node budgets; hardens ValueRef cloning and
+      dependency traversal against cycles and over-budget trees; and adds nested manifest, clone,
+      dependency, and recursive type tests. Full CI validation for T-112 is pending.
+
+  - date: "2026-12-03"
+    branch_head: "pending"
+    note: >-
+      T-112 dependent SDK work is underway after T-113 passed full CI. Review found the CLI
+      validate-manifest boundary accepted only leaf ValueRef kinds even though recursive
+      conversion emitted array/object items/fields. Added recursive union validation, exact
+      payload-key checks, finite scalar literals, and depth/node budgets. Hardened clone and
+      dependency helpers against malformed/cyclic/oversized trees, aligned root-depth accounting
+      with Go, and made object field construction prototype-safe and deterministic. Expanded SDK
+      runtime and compile-time tests for nested arrays/objects, computed-expression rejection,
+      malformed variants, budgets, cycles, and __proto__ field preservation. Full SDK/full CI
+      verification remains pending.

@@ -159,6 +159,9 @@ export function expressionRef(value: unknown): string | undefined {
  * carry an identity (the binding qualifies those against its own source).
  */
 export function referencedCapabilities(reference: ValueRefManifest): string[] {
+  // Clone performs the recursive kind, cycle, depth, and node-budget checks.
+  // Walking only that bounded tree keeps dependency derivation deterministic.
+  const safeReference = cloneValueRef(reference, "reference");
   const refs = new Set<string>();
   const visit = (node: ValueRefManifest): void => {
     if (
@@ -170,10 +173,10 @@ export function referencedCapabilities(reference: ValueRefManifest): string[] {
     if (node.kind === "array") {
       for (const item of node.items ?? []) visit(item);
     } else if (node.kind === "object") {
-      for (const field of Object.values(node.fields ?? {})) visit(field);
+      for (const key of Object.keys(node.fields ?? {}).sort()) visit(node.fields![key]!);
     }
   };
-  visit(reference);
+  visit(safeReference);
   return [...refs];
 }
 
@@ -198,7 +201,8 @@ const MAX_VALUE_REF_NODES = 4096;
  * with the binding's source capability before emitting the mapping.
  */
 export function toValueRef(value: unknown, path = "mapping"): ValueRefManifest {
-  return toValueRefAt(value, path, [], [], 0, { nodes: 0 });
+  // Root references count as depth one in both the SDK and Go validators.
+  return toValueRefAt(value, path, [], [], 1, { nodes: 0 });
 }
 
 interface ConversionState {
@@ -290,18 +294,20 @@ function toValueRefAt(
       return { kind: "array", items };
     }
 
-    const fields: Record<string, ValueRefManifest> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      if (key.length === 0) {
+    const entries = Object.keys(value).sort().map((key) => {
+      if (key.trim().length === 0) {
         throw new SdkError({
           code: "INVALID_MAPPING",
           message: `object at "${path}" has an empty field name; mapping object keys must be non-empty`,
           path,
         });
       }
-      fields[key] = toValueRefAt(entry, `${path}.${key}`, nextAncestors, nextPaths, depth + 1, state);
-    }
-    return { kind: "object", fields };
+      return [
+        key,
+        toValueRefAt(value[key], `${path}.${key}`, nextAncestors, nextPaths, depth + 1, state),
+      ] as const;
+    });
+    return { kind: "object", fields: Object.fromEntries(entries) };
   }
 
   return { kind: "literal", value: cloneJsonValue(value, `${path}.value`) };
@@ -313,25 +319,110 @@ function toValueRefAt(
  * can never mutate an emitted reference.
  */
 export function cloneValueRef(source: ValueRefManifest, path = "mapping"): ValueRefManifest {
-  const cloned: ValueRefManifest = { kind: source.kind };
-  if (source.capability !== undefined) cloned.capability = source.capability;
-  if (source.path !== undefined) cloned.path = [...source.path];
-  if (source.value !== undefined) {
-    cloned.value = cloneJsonValue(source.value, `${path}.value`) as JsonValue;
-  }
-  if (source.items !== undefined) {
-    cloned.items = source.items.map((item, index) =>
-      cloneValueRef(item, `${path}.items[${index}]`)
-    );
-  }
-  if (source.fields !== undefined) {
-    const fields: Record<string, ValueRefManifest> = {};
-    for (const [key, field] of Object.entries(source.fields)) {
-      fields[key] = cloneValueRef(field, `${path}.fields.${key}`);
+  let nodes = 0;
+  const ancestors = new Set<object>();
+
+  const clone = (value: unknown, valuePath: string, depth: number): ValueRefManifest => {
+    if (depth > MAX_VALUE_REF_DEPTH) {
+      throw invalidValueRef(valuePath, `value reference exceeds maximum depth of ${MAX_VALUE_REF_DEPTH}`);
     }
-    cloned.fields = fields;
-  }
-  return cloned;
+    nodes += 1;
+    if (nodes > MAX_VALUE_REF_NODES) {
+      throw invalidValueRef(valuePath, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
+    }
+    if (!isPlainObject(value)) throw invalidValueRef(valuePath, "expected an object");
+    if (ancestors.has(value)) throw invalidValueRef(valuePath, "value reference contains a cycle");
+    ancestors.add(value);
+
+    try {
+      if (typeof value.kind !== "string") throw invalidValueRef(`${valuePath}.kind`, "expected a reference kind");
+      const kind = value.kind as ValueRefManifest["kind"];
+      if (
+        kind !== "capabilityResult" && kind !== "capabilityParams" &&
+        kind !== "assemblyParams" && kind !== "variable" &&
+        kind !== "literal" && kind !== "array" && kind !== "object"
+      ) {
+        throw invalidValueRef(`${valuePath}.kind`, "unknown value reference kind");
+      }
+
+      const allowed = kind === "capabilityResult" || kind === "capabilityParams"
+        ? ["kind", "capability", "path"]
+        : kind === "assemblyParams" || kind === "variable"
+          ? ["kind", "path"]
+          : kind === "literal"
+            ? ["kind", "value"]
+            : kind === "array"
+              ? ["kind", "items"]
+              : ["kind", "fields"];
+      for (const key of Object.keys(value)) {
+        if (!allowed.includes(key)) throw invalidValueRef(`${valuePath}.${key}`, "unexpected field");
+      }
+
+      const cloned: ValueRefManifest = { kind };
+      if (kind === "capabilityResult" || kind === "capabilityParams") {
+        if (value.capability !== undefined) {
+          if (typeof value.capability !== "string" || value.capability.length === 0) {
+            throw invalidValueRef(`${valuePath}.capability`, "expected a non-empty capability identity");
+          }
+          cloned.capability = value.capability;
+        }
+      }
+      if (value.path !== undefined) {
+        if (!Array.isArray(value.path) || value.path.length > MAX_VALUE_REF_DEPTH ||
+            !value.path.every((segment) => typeof segment === "string" && segment.length > 0)) {
+          throw invalidValueRef(`${valuePath}.path`, "expected at most 64 non-empty string segments");
+        }
+        cloned.path = [...value.path] as string[];
+      }
+
+      if (kind === "literal") {
+        if (!Object.prototype.hasOwnProperty.call(value, "value")) {
+          throw invalidValueRef(`${valuePath}.value`, "literal references require a value");
+        }
+        const literal = value.value;
+        if (
+          literal !== null && typeof literal !== "string" && typeof literal !== "boolean" &&
+          !(typeof literal === "number" && Number.isFinite(literal))
+        ) {
+          throw invalidValueRef(`${valuePath}.value`, "literal values must be finite JSON scalars");
+        }
+        cloned.value = cloneJsonValue(literal, `${valuePath}.value`) as JsonValue;
+      } else if (kind === "array") {
+        if (!Array.isArray(value.items)) throw invalidValueRef(`${valuePath}.items`, "expected an array");
+        if (value.items.length > MAX_VALUE_REF_NODES - nodes) {
+          throw invalidValueRef(`${valuePath}.items`, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
+        }
+        cloned.items = value.items.map((item, index) =>
+          clone(item, `${valuePath}.items[${index}]`, depth + 1)
+        );
+      } else if (kind === "object") {
+        if (!isPlainObject(value.fields)) throw invalidValueRef(`${valuePath}.fields`, "expected an object");
+        const keys = Object.keys(value.fields).sort();
+        if (keys.length > MAX_VALUE_REF_NODES - nodes) {
+          throw invalidValueRef(`${valuePath}.fields`, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
+        }
+        const entries = keys.map((key) => {
+          if (key.trim().length === 0) throw invalidValueRef(`${valuePath}.fields`, "object field names must be non-empty");
+          return [key, clone(value.fields[key], `${valuePath}.fields.${key}`, depth + 1)] as const;
+        });
+        cloned.fields = Object.fromEntries(entries);
+      }
+      return cloned;
+    } finally {
+      ancestors.delete(value);
+    }
+  };
+
+  return clone(source, path, 1);
+}
+
+function invalidValueRef(path: string, detail: string): SdkError {
+  return new SdkError({
+    code: "INVALID_MAPPING",
+    message: `value reference at "${path}" is invalid: ${detail}`,
+    path,
+    hint: "Use a finite JSON scalar or a bounded array/object of valid references.",
+  });
 }
 
 export function createSourceContext<TResult extends object>(): SourceContext<TResult> {
