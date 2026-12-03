@@ -333,7 +333,7 @@ func New(
 			scheduler.WithOwner(optsApplied.ownerID),
 			scheduler.WithLeaseRevision(optsApplied.leaseRevision),
 		)
-		engineOpts = append(engineOpts, engine.WithTransitionCommitter(store), engine.WithOwner(optsApplied.ownerID))
+		engineOpts = append(engineOpts, engine.WithTransitionCommitter(store), engine.WithOwner(optsApplied.ownerID), engine.WithLeaseRevision(optsApplied.leaseRevision))
 	}
 
 	// The reconciler shares the durable poll cadence and batch from the resolved

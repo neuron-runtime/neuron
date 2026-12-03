@@ -50,3 +50,11 @@ type TransitionCommitter interface {
 	// so only the store's owner may dispatch work.
 	ClaimFencingByOwner(ctx context.Context, ownerID string) error
 }
+
+
+// FencedDispatchCommitter binds dispatch claim and completion writes to the
+// current runtime-owner lease in the same transaction as each intent mutation.
+type FencedDispatchCommitter interface {
+	ClaimDispatchIntentFenced(ctx context.Context, intent *executionmodel.DispatchIntent, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) (*executionmodel.DispatchIntent, bool, error)
+	CompleteDispatchIntentFenced(ctx context.Context, executionID, capabilityID, attemptID core.ID, owner, runtimeOwnerID string, revision uint64) error
+}

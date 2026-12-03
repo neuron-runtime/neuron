@@ -613,3 +613,13 @@ progress_log:
       The Go workflow passed formatting for all prior lease and scheduler changes; only the new
       wait_store_test.go had an extra blank line. Normalized it. TypeScript SDK tests passed on the
       preceding run; Go tests have not yet completed on this commit.
+
+
+  - date: "2026-12-03"
+    branch_head: "61ea9f38383ef33c72a043e2d244e9c69d31edab"
+    note: >-
+      Continued the owner-fencing audit into engine dispatch. Ordinary transition and wait commits
+      are fenced atomically, but dispatch intent claim/completion still relied on a separate owner
+      preflight. Added a FencedDispatchCommitter contract, atomic fenced claim/completion methods,
+      engine lease-revision propagation, and fail-closed behavior when a durable committer cannot
+      provide atomic fencing. Tests and CI validation pending.

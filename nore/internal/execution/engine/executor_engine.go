@@ -55,6 +55,9 @@ type CapabilityRuntimeEngine struct {
 	// another engine owns.
 	owner string
 
+	// ownerRevision is the stable store fencing epoch for durable dispatch.
+	ownerRevision uint64
+
 	// detachedDrainTimeout is how much of it a detached task may spend running
 	// after the instance stops accepting new work.
 	detachedDrainTimeout time.Duration
@@ -80,6 +83,14 @@ func WithTransitionCommitter(committer contracts.TransitionCommitter) Option {
 func WithOwner(id string) Option {
 	return func(e *CapabilityRuntimeEngine) {
 		e.owner = id
+	}
+}
+
+// WithLeaseRevision binds durable dispatch mutations to the manager's fencing
+// epoch, which remains stable across lease renewals.
+func WithLeaseRevision(revision uint64) Option {
+	return func(e *CapabilityRuntimeEngine) {
+		e.ownerRevision = revision
 	}
 }
 
@@ -361,20 +372,36 @@ func (e *CapabilityRuntimeEngine) claimDispatch(ctx context.Context, execution *
 	if policy.timeout > 0 {
 		lease += policy.timeout
 	}
-	// Fencing: only the lease owner may claim dispatch intents. Other processes
-	// must not dispatch work for a store they do not own.
-	if err := e.committer.ClaimFencingByOwner(ctx, e.owner); err != nil {
+	var won bool
+	if e.ownerRevision != 0 {
+		fenced, ok := e.committer.(contracts.FencedDispatchCommitter)
+		if !ok {
+			return nil, false, fmt.Errorf("durable dispatch committer does not support atomic owner fencing")
+		}
+		_, won, err = fenced.ClaimDispatchIntentFenced(ctx, intent, e.owner, lease, e.owner, e.ownerRevision)
+	} else {
+		if err := e.committer.ClaimFencingByOwner(ctx, e.owner); err != nil {
+			return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, err)
+		}
+		_, won, err = e.committer.ClaimDispatchIntent(ctx, intent, e.owner, lease)
+	}
+	if err != nil {
 		return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, err)
 	}
-	if _, won, err := e.committer.ClaimDispatchIntent(ctx, intent, e.owner, lease); err != nil {
-		return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, err)
-	} else if !won {
+	if !won {
 		return nil, false, nil
 	}
 	return func() {
 		completeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchCompleteTimeout)
 		defer cancel()
-		if err := e.committer.CompleteDispatchIntent(completeCtx, execution.ID, capabilityID, attemptID, e.owner); err != nil {
+		var completeErr error
+		if e.ownerRevision != 0 {
+			fenced := e.committer.(contracts.FencedDispatchCommitter)
+			completeErr = fenced.CompleteDispatchIntentFenced(completeCtx, execution.ID, capabilityID, attemptID, e.owner, e.owner, e.ownerRevision)
+		} else {
+			completeErr = e.committer.CompleteDispatchIntent(completeCtx, execution.ID, capabilityID, attemptID, e.owner)
+		}
+		if err := completeErr; err != nil {
 			slog.Error("complete dispatch intent",
 				slog.String("execution_id", string(execution.ID)),
 				slog.String("capability_id", string(capabilityID)),
