@@ -24,6 +24,10 @@ const RETRY_POLICIES = new Set(["none", "fixed", "exponential"]);
  * compiling and validating a manifest from every source language.
  */
 export function validateManifestShape(value: unknown): AssemblyManifest {
+  // Inspect recursive references before cloning the complete input manifest.
+  // The ValueRef node/depth budget must bound this authoring boundary itself,
+  // not only work performed after a potentially large snapshot allocation.
+  validateManifestValueRefsBeforeClone(value);
   const snapshot = cloneJsonValue(value, "manifest") as unknown;
   if (!isPlainObject(snapshot)) throw invalidManifest("manifest", "expected an object");
   assertKeys(snapshot, [
@@ -211,6 +215,28 @@ function validateResult(value: unknown, path: string): void {
   });
 }
 
+
+function validateManifestValueRefsBeforeClone(value: unknown): void {
+  if (!isPlainObject(value)) return;
+
+  if (Array.isArray(value.bindings)) {
+    value.bindings.forEach((binding, bindingIndex) => {
+      if (!isPlainObject(binding) || !Array.isArray(binding.mappings)) return;
+      binding.mappings.forEach((mapping, mappingIndex) => {
+        if (!isPlainObject(mapping) || mapping.source === undefined) return;
+        validateValueRef(mapping.source, `manifest.bindings[${bindingIndex}].mappings[${mappingIndex}].source`);
+      });
+    });
+  }
+
+  if (isPlainObject(value.result) && Array.isArray(value.result.fields)) {
+    value.result.fields.forEach((field, fieldIndex) => {
+      if (!isPlainObject(field) || field.source === undefined) return;
+      validateValueRef(field.source, `manifest.result.fields[${fieldIndex}].source`);
+    });
+  }
+}
+
 function validateValueRef(value: unknown, path: string): void {
   let nodes = 0;
   const ancestors = new Set<object>();
@@ -283,10 +309,7 @@ function validateValueRef(value: unknown, path: string): void {
           if (!isPlainObject(node.fields)) {
             throw invalidManifest(`${nodePath}.fields`, "expected an object");
           }
-          const keys = Object.keys(node.fields).sort();
-          if (keys.length > MAX_VALUE_REF_NODES - nodes) {
-            throw invalidManifest(`${nodePath}.fields`, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
-          }
+          const keys = sortedValueRefKeys(node.fields, MAX_VALUE_REF_NODES - nodes, `${nodePath}.fields`);
           for (const key of keys) {
             if (key.trim().length === 0) throw invalidManifest(`${nodePath}.fields`, "object field names must be non-empty");
             visit(node.fields[key], `${nodePath}.fields.${key}`, depth + 1);
@@ -302,6 +325,18 @@ function validateValueRef(value: unknown, path: string): void {
   visit(value, path, 1);
 }
 
+function sortedValueRefKeys(value: Record<string, unknown>, remainingNodes: number, path: string): string[] {
+  let count = 0;
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    count += 1;
+    if (count > remainingNodes) {
+      throw invalidManifest(path, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
+    }
+  }
+  return Object.keys(value).sort();
+}
+
 function requireArray(value: unknown, path: string): unknown[] {
   if (!Array.isArray(value)) throw invalidManifest(path, "expected an array");
   return value;
@@ -315,8 +350,10 @@ function requireNonEmptyString(value: unknown, path: string): string {
 }
 
 function assertKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) throw invalidManifest(`${path}.${key}`, "unexpected field");
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key) && !allowed.includes(key)) {
+      throw invalidManifest(`${path}.${key}`, "unexpected field");
+    }
   }
 }
 

@@ -277,6 +277,14 @@ function toValueRefAt(
     const nextPaths = [...ancestorPaths, path];
 
     if (Array.isArray(value)) {
+      if (value.length > MAX_VALUE_REF_NODES - state.nodes) {
+        throw new SdkError({
+          code: "INVALID_MAPPING",
+          message: `mapping array at "${path}" exceeds the maximum reference node count of ${MAX_VALUE_REF_NODES}`,
+          path,
+          hint: "Split the value across mappings or reference the array from a capability.",
+        });
+      }
       const items: ValueRefManifest[] = [];
       for (let index = 0; index < value.length; index++) {
         if (!(index in value)) {
@@ -294,7 +302,8 @@ function toValueRefAt(
       return { kind: "array", items };
     }
 
-    const entries = Object.keys(value).sort().map((key) => {
+    const keys = boundedValueRefKeys(value as Record<string, unknown>, MAX_VALUE_REF_NODES - state.nodes, path);
+    const entries = keys.map((key) => {
       if (key.trim().length === 0) {
         throw new SdkError({
           code: "INVALID_MAPPING",
@@ -354,8 +363,13 @@ export function cloneValueRef(source: ValueRefManifest, path = "mapping"): Value
             : kind === "array"
               ? ["kind", "items"]
               : ["kind", "fields"];
-      for (const key of Object.keys(value)) {
-        if (!allowed.includes(key)) throw invalidValueRef(`${valuePath}.${key}`, "unexpected field");
+      for (const key in value) {
+        if (
+          Object.prototype.hasOwnProperty.call(value, key) &&
+          !allowed.includes(key)
+        ) {
+          throw invalidValueRef(`${valuePath}.${key}`, "unexpected field");
+        }
       }
 
       const cloned: ValueRefManifest = { kind };
@@ -397,10 +411,7 @@ export function cloneValueRef(source: ValueRefManifest, path = "mapping"): Value
         );
       } else if (kind === "object") {
         if (!isPlainObject(value.fields)) throw invalidValueRef(`${valuePath}.fields`, "expected an object");
-        const keys = Object.keys(value.fields).sort();
-        if (keys.length > MAX_VALUE_REF_NODES - nodes) {
-          throw invalidValueRef(`${valuePath}.fields`, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
-        }
+        const keys = boundedValueRefKeys(value.fields, MAX_VALUE_REF_NODES - nodes, `${valuePath}.fields`);
         const entries = keys.map((key) => {
           if (key.trim().length === 0) throw invalidValueRef(`${valuePath}.fields`, "object field names must be non-empty");
           return [key, clone(value.fields[key], `${valuePath}.fields.${key}`, depth + 1)] as const;
@@ -414,6 +425,22 @@ export function cloneValueRef(source: ValueRefManifest, path = "mapping"): Value
   };
 
   return clone(source, path, 1);
+}
+
+function boundedValueRefKeys(
+  value: Record<string, unknown>,
+  remainingNodes: number,
+  path: string
+): string[] {
+  let count = 0;
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    count += 1;
+    if (count > remainingNodes) {
+      throw invalidValueRef(path, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
+    }
+  }
+  return Object.keys(value).sort();
 }
 
 function invalidValueRef(path: string, detail: string): SdkError {

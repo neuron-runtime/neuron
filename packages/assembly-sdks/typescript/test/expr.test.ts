@@ -161,6 +161,11 @@ describe("recursive structured mapping values", () => {
 
 
 describe("bounded ValueRef helpers", () => {
+  it("rejects oversized input arrays before expanding their child nodes", () => {
+    const tooWide = Array.from({ length: 4096 }, () => "value");
+    expect(() => toValueRef(tooWide)).toThrow(/maximum reference node count/);
+  });
+
   it("uses the same root depth budget as the Go ValueRef validator", () => {
     let value: unknown = "leaf";
     for (let i = 0; i < 63; i++) value = [value];

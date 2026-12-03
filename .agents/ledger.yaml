@@ -150,7 +150,8 @@ tasks:
     status: in_progress
     evidence:
       - "Recursive Expressionify/BindValue types and array/object ValueRef conversion are implemented; type coverage now includes nested arrays and objects, literal/reference mixtures, invalid leaf types, and computed-expression rejection."
-      - "The SDK CLI manifest validator now accepts recursive array/object kinds, validates their kind-specific payload keys, requires capability identities at the emitted-manifest boundary, validates finite scalar literals, and enforces depth/node limits."
+      - "The SDK CLI manifest validator now accepts recursive array/object kinds, validates exact kind-specific payload keys, requires capability identities at the emitted-manifest boundary, validates finite scalar literals, and enforces depth/node limits before cloning the complete manifest."
+      - "Recursive preflight and bounded own-key counting reject oversized object/array references before expanding child lists; object keys are sorted for deterministic traversal."
       - "ValueRef cloning and dependency collection validate recursive shape, reject cycles, enforce depth/node budgets, and traverse object fields deterministically."
       - "Root-depth accounting now matches the Go canonical ValueRef validator. Array/object conversion checks node budgets before allocating child containers."
       - "Object construction uses safe own-property creation so an authored \"__proto__\" key remains data through conversion, cloning, qualification, JSON snapshotting, and manifest validation."
@@ -861,9 +862,9 @@ progress_log:
       T-112 dependent SDK work is underway after T-113 passed full CI. Review found the CLI
       validate-manifest boundary accepted only leaf ValueRef kinds even though recursive
       conversion emitted array/object items/fields. Added recursive union validation, exact
-      payload-key checks, finite scalar literals, and depth/node budgets. Hardened clone and
-      dependency helpers against malformed/cyclic/oversized trees, aligned root-depth accounting
-      with Go, and made object field construction prototype-safe and deterministic. Expanded SDK
-      runtime and compile-time tests for nested arrays/objects, computed-expression rejection,
-      malformed variants, budgets, cycles, and __proto__ field preservation. Full SDK/full CI
-      verification remains pending.
+      payload-key checks, finite scalar literals, and depth/node budgets before full-manifest
+      cloning. Hardened clone and dependency helpers against malformed/cyclic/oversized trees;
+      added bounded own-key counting, root-depth parity with Go, deterministic object traversal,
+      and prototype-safe "__proto__" field handling. Expanded SDK runtime and compile-time tests
+      for nested arrays/objects, computed-expression rejection, malformed variants, budgets,
+      cycles, and prototype keys. Full SDK/full CI verification remains pending.
