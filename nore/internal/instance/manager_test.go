@@ -8,8 +8,42 @@ import (
 
 	"github.com/neuron-runtime/neuron/nore/internal/assembly"
 	"github.com/neuron-runtime/neuron/nore/internal/runtimeconfig"
+	"github.com/neuron-runtime/neuron/nore/internal/storage"
 	"github.com/neuron-runtime/neuron/shared/types/protocol"
 )
+
+func TestNonOwnerManagerStartsReadOnly(t *testing.T) {
+	store := newTestStore(t)
+	key := protocol.InstanceKey{AssemblyID: "sys_read_only", Version: "1.0.0", Hash: "read_only_hash"}
+	registerRecoveryAssembly(t, store, key, "cap_read_only")
+	persistRecoveryMetadata(t, store, "inst_read_only", key)
+
+	ownerCtx, cancelOwner := context.WithCancel(context.Background())
+	defer cancelOwner()
+	owner, err := NewManager(ownerCtx, 1, 0, store, assembly.NewRepository(store), WithDurability(DurabilityDurable))
+	if err != nil {
+		t.Fatalf("create owner manager: %v", err)
+	}
+	if owner.ownerLeaseSnapshot() == nil || owner.ownerLeaseSnapshot().Revision == 0 {
+		t.Fatal("first manager did not acquire the store owner lease")
+	}
+
+	frontendCtx, cancelFrontend := context.WithCancel(context.Background())
+	defer cancelFrontend()
+	frontend, err := NewManager(frontendCtx, 1, 0, store, assembly.NewRepository(store), WithDurability(DurabilityDurable))
+	if err != nil {
+		t.Fatalf("create non-owner frontend: %v", err)
+	}
+	if frontend.ownerLeaseSnapshot() == nil || frontend.ownerLeaseSnapshot().Revision != 0 {
+		t.Fatal("second manager unexpectedly acquired the live owner lease")
+	}
+	if _, ok := frontend.GetByID("inst_read_only"); !ok {
+		t.Fatal("non-owner frontend did not restore instance metadata for reads")
+	}
+	if _, _, err := frontend.GetOrCreate(frontendCtx, key); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner GetOrCreate error = %v, want owner conflict", err)
+	}
+}
 
 func TestWithCapabilityRuntimesInvalidPayloadReturnsError(t *testing.T) {
 	_, err := withCapabilityRuntimes(assembly.RegisteredAssembly{
