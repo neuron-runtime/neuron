@@ -72,6 +72,22 @@ func TestNonOwnerHistoryManagerDoesNotSweepExecutions(t *testing.T) {
 	if reloaded.Status() != execution.StatusRunning {
 		t.Fatalf("non-owner history frontend changed execution status to %s; want %s", reloaded.Status(), execution.StatusRunning)
 	}
+	restored, ok := frontend.GetByID("inst_read_only_history")
+	if !ok {
+		t.Fatal("restored read-only instance disappeared")
+	}
+	if _, err := restored.Execute(ctx, map[string]any{"value": "must-not-run"}); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner Execute error = %v, want owner conflict", err)
+	}
+	if err := restored.CancelExecution(ctx, exec.ID, errors.New("must-not-cancel")); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner CancelExecution error = %v, want owner conflict", err)
+	}
+	if err := restored.Stop(); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner Stop error = %v, want owner conflict", err)
+	}
+	if _, err := restored.DeliverSignal(ctx, SignalDeliveryRequest{ExecutionID: exec.ID, DeliveryID: "d1", SignalName: "approve"}); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner DeliverSignal error = %v, want owner conflict", err)
+	}
 }
 
 func TestWithCapabilityRuntimesInvalidPayloadReturnsError(t *testing.T) {

@@ -76,8 +76,11 @@ func restoreInstance(
 		status:     status,
 		ctx:        ctx,
 		cancel:     cancel,
-		createdAt:  rec.CreatedAt,
-		store:      store,
-		eventStore: eventStore,
+		createdAt:     rec.CreatedAt,
+		store:         store,
+		eventStore:    eventStore,
+		ownerID:       ownerID,
+		leaseRevision: ownerRevision,
+		readOnly:      preserveStatus,
 	}, nil
 }

@@ -7,8 +7,8 @@ import (
 	"log/slog"
 
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
-	executionmodel "github.com/neuron-runtime/neuron/nore/internal/execution"
 	"github.com/neuron-runtime/neuron/nore/internal/event"
+	executionmodel "github.com/neuron-runtime/neuron/nore/internal/execution"
 	"github.com/neuron-runtime/neuron/nore/internal/storage"
 )
 
