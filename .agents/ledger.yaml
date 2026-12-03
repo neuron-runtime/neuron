@@ -580,3 +580,11 @@ progress_log:
       to those commits and made the storage API fence only when a non-zero durable revision is
       supplied, preserving ownerless non-durable/storage-only test fixtures. All durable manager
       schedulers carry a non-zero revision from their store lease.
+
+
+  - date: "2026-12-03"
+    branch_head: "776f9d2089f9692af989e4c5f3aeac288cd00aa8"
+    note: >-
+      Confirmed BeginWait and BeginRetryWait now carry the store owner fence. Added the missing
+      owner/revision fields to ResolveSignal as well, completing owner propagation for the
+      scheduler's wait, retry, signal, deadline, timer-poller, and cancellation commit paths.
