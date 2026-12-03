@@ -240,7 +240,8 @@ func main() {
 	inst, err := instance.NewManager(ctx, workers, detachedDrainTimeout, store, assemblies,
 		instance.WithBuiltinPolicy(builtinPolicy),
 		instance.WithDurability(durability),
-		instance.WithExecutionPolicy(executionPolicy))
+		instance.WithExecutionPolicy(executionPolicy),
+		instance.WithOwnerRole(storage.OwnerRoleDaemon))
 	if err != nil {
 		log.Fatalf("init instance manager: %v", err)
 	}
@@ -633,7 +634,8 @@ func runProjectMode(ctx context.Context, host, port, projectRoot string, workers
 	inst, err := instance.NewManager(ctx, workers, detachedDrainTimeout, store, assemblies,
 		instance.WithBuiltinPolicy(builtinPolicy),
 		instance.WithDurability(durability),
-		instance.WithExecutionPolicy(executionPolicy))
+		instance.WithExecutionPolicy(executionPolicy),
+		instance.WithOwnerRole(storage.OwnerRoleProject))
 	if err != nil {
 		log.Fatalf("init instance manager: %v", err)
 	}
