@@ -218,4 +218,3 @@ func TestManagerCloseReleasesOwnerLease(t *testing.T) {
 		t.Fatalf("successor lease revision = %d, want > %d", next.Revision, lease.Revision)
 	}
 }
-
