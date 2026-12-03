@@ -430,3 +430,11 @@ progress_log:
       Handler now calls Manager.ResolveExecutionResult and verifies the execution's instance ID
       before returning data, preserving the instance-scoped authorization boundary. This is a
       required in-scope integration fix; endpoint tests and full CI remain to be confirmed.
+
+  - date: "2026-12-03"
+    branch_head: "8cdf950157a39fc3b165600affa6f13a0ecceb52"
+    note: >-
+      The first handler integration patch accidentally inserted escaped newline characters in the
+      import block; CI caught the malformed source. Replaced the handler with a clean implementation
+      that calls Manager.ResolveExecutionResult and enforces instance ownership. This correction is
+      in progress and must pass gofmt/build/API tests before T-125 can advance.

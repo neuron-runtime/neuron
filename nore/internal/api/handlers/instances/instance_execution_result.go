@@ -6,9 +6,9 @@ import (
 	"net/http"
 
 	"github.com/neuron-runtime/neuron/nore/internal/api/utils"
-	"github.com/neuron-runtime/neuron/nore/internal/instance"
 	"github.com/neuron-runtime/neuron/nore/internal/storage"
-	"github.com/neuron-runtime/neuron/shared/types/core"\n\t"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/neuron-runtime/neuron/shared/types/protocol"
 )
 
 // GetExecutionResult handles GET /v1/instances/{id}/executions/{execID}/result.
@@ -29,8 +29,6 @@ func (h *Handler) GetExecutionResult(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusInternalServerError
 		switch {
 		case errors.Is(err, storage.ErrNotFound):
-			status = http.StatusNotFound
-		case errors.Is(err, instance.ErrExecutionNotFound):
 			status = http.StatusNotFound
 		case errors.Is(err, core.ErrNotTerminal):
 			status = http.StatusConflict
