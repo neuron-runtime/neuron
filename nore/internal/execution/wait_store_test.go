@@ -531,7 +531,6 @@ func TestSaveWaitTransitionRejectsExpiredOwnerInsideCommitTransaction(t *testing
 	}
 }
 
-
 func TestFencedDispatchClaimRejectsExpiredRuntimeOwner(t *testing.T) {
 	ctx := context.Background()
 	raw := storage.NewMemoryStore()

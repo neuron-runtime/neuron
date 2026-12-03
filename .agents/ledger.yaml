@@ -640,3 +640,11 @@ progress_log:
       formatting-only issue in transition-committer.go (one extra blank line before the new
       optional interface). Normalized it. The current commit also includes the dispatch fencing
       regression tests; CI will verify compile and behavior.
+
+
+  - date: "2026-12-03"
+    branch_head: "55a432b434420ecc1c2d7975ea366073e02145cf"
+    note: >-
+      Go CI passed SDK tests and reached formatting; only the newly appended dispatch-fencing tests
+      had an extra blank line between functions. Normalized the test file. The next run must validate
+      the dispatch engine changes and the new stale-owner claim/completion tests.
