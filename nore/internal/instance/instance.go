@@ -199,6 +199,11 @@ type Instance struct {
 	ownerID       string
 	leaseRevision uint64
 
+	// readOnly marks metadata-only instances restored by a manager that does
+	// not own the shared store. Such instances may be inspected but cannot
+	// stop, execute, cancel, recover, or deliver signals.
+	readOnly bool
+
 	// executionPolicy is the resolved deployment policy this instance applies.
 	// It is stored so the host owns wait deadlines and maximum lifetimes without
 	// leaking configuration into the engine or the scheduler.
@@ -598,6 +603,9 @@ func (i *Instance) fail(err error) {
 }
 
 func (i *Instance) Stop() error {
+	if i.readOnly {
+		return storage.ErrOwnerConflict
+	}
 	i.mu.Lock()
 	if i.status == StatusStopped {
 		i.mu.Unlock()
@@ -666,6 +674,9 @@ func (i *Instance) EventStore() *event.Store {
 }
 
 func (i *Instance) Execute(ctx context.Context, input map[string]any) (*execution.Execution, error) {
+	if i.readOnly {
+		return nil, storage.ErrOwnerConflict
+	}
 	if i.Status() != StatusRunning {
 		return nil, fmt.Errorf("instance %s is not running", i.ID)
 	}
@@ -733,6 +744,9 @@ func (i *Instance) Execute(ctx context.Context, input map[string]any) (*executio
 // start event that never reached the scheduler. A pending root execution already
 // carries its input on the snapshot.
 func (i *Instance) RecoverExecution(ctx context.Context, exec *execution.Execution, blueprint *types.ExecutionBlueprint, pendingInput map[string]any) error {
+	if i.readOnly {
+		return storage.ErrOwnerConflict
+	}
 	if exec == nil {
 		return fmt.Errorf("execution is required")
 	}
@@ -802,6 +816,9 @@ var ErrExecutionNotCancellable = errors.New("execution already reached a termina
 // decision. A restored instance has no scheduler -- and therefore no work to
 // stop -- so there the execution's record is simply corrected and persisted.
 func (i *Instance) CancelExecution(ctx context.Context, executionID shared.ID, reason error) error {
+	if i.readOnly {
+		return storage.ErrOwnerConflict
+	}
 	exec, err := i.store.Get(ctx, executionID)
 	if errors.Is(err, storage.ErrNotFound) {
 		return fmt.Errorf("%w: %s", ErrExecutionNotFound, executionID)

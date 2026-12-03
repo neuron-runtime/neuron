@@ -75,7 +75,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 	}
 	key := OwnerLeaseKey
 	var newLease *OwnerLeaseModel
-	var wrote bool
+	var accepted bool
 
 	err := s.WithTx(ctx, func(tx Tx) error {
 		// Read current lease.
@@ -95,7 +95,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
 				return fmt.Errorf("write owner lease: %w", err)
 			}
-			wrote = true
+			accepted = true
 			return nil
 		}
 		if err != nil {
@@ -123,7 +123,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
 				return fmt.Errorf("write owner lease: %w", err)
 			}
-			wrote = true
+			accepted = true
 			return nil
 		}
 		if current.OwnerID == ownerID && !now.After(current.LeaseExpiresAt) {
@@ -131,6 +131,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 				return ErrOwnerConflict
 			}
 			newLease = &current
+			accepted = true
 			return nil
 		}
 		// Check if lease is expired.
@@ -149,7 +150,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
 				return fmt.Errorf("write owner lease: %w", err)
 			}
-			wrote = true
+			accepted = true
 			return nil
 		}
 
@@ -169,7 +170,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
 				return fmt.Errorf("write owner lease: %w", err)
 			}
-			wrote = true
+			accepted = true
 			return nil
 		}
 
@@ -184,7 +185,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 	if err != nil {
 		return nil, err
 	}
-	if !wrote {
+	if !accepted {
 		return nil, ErrOwnerConflict
 	}
 	if newLease == nil {
