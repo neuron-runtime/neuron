@@ -685,7 +685,14 @@ func (i *Instance) Execute(ctx context.Context, input map[string]any) (*executio
 	}
 	var addErr error
 	if i.leaseRevision != 0 {
-		addErr = i.store.AddFenced(ctx, exec, i.ownerID, i.leaseRevision)
+		fenced, ok := i.store.(interface {
+			AddFenced(context.Context, *execution.Execution, string, uint64) error
+		})
+		if !ok {
+			addErr = fmt.Errorf("execution repository does not support fenced admission")
+		} else {
+			addErr = fenced.AddFenced(ctx, exec, i.ownerID, i.leaseRevision)
+		}
 	} else {
 		addErr = i.store.Add(ctx, exec)
 	}
