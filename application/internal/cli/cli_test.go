@@ -420,7 +420,6 @@ func TestProjectRuntimeReceivesOperationalPolicy(t *testing.T) {
 	}
 }
 
-
 // TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown exercises the
 // signal path in a subprocess so the test process itself never receives the
 // interrupt. The child handles SIGINT and exits normally; the parent helper

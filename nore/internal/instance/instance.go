@@ -69,9 +69,9 @@ type options struct {
 	// the default role is OwnerRoleProject.
 	ownerRole storage.OwnerRole
 
-	// ownerStateChangeHandler reports transitions into or out of execution
+	// onOwnerChanged reports transitions into or out of execution
 	// ownership. Hosts can use it to keep discovery metadata accurate.
-	ownerStateChangeHandler func(bool)
+	onOwnerChanged func(bool)
 
 	// ownerID is the execution-owner lease holder this instance uses when
 	// fencing transition commits and dispatch-intent claims. When empty in
@@ -149,7 +149,7 @@ func WithOwnerRole(role storage.OwnerRole) Option {
 // transitions. The callback runs after the manager releases its lease lock.
 func WithOwnerStateChangeHandler(handler func(bool)) Option {
 	return func(o *options) {
-		o.ownerStateChangeHandler = handler
+		o.onOwnerChanged = handler
 	}
 }
 

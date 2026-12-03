@@ -32,18 +32,18 @@ const (
 // store KV. Only one live owner may mutate execution state for a store. The
 // project runtime has execution-role preference over the daemon.
 type OwnerLease struct {
-	SchemaVersion  int       `json:"schema_version"`
-	OwnerID        string    `json:"owner_id"`
-	Role           OwnerRole `json:"role"`
-	StoreID        string    `json:"store_id"`
-	Revision       uint64    `json:"revision"`
-	AcquiredAt     time.Time `json:"acquired_at"`
-	LeaseExpiresAt time.Time `json:"lease_expires_at"`
-	ProcessPID          int    `json:"process_pid,omitempty"`
-	ProcessMachineID    string `json:"process_machine_id,omitempty"`
-	ProcessBootID       string `json:"process_boot_id,omitempty"`
-	ProcessPIDNamespace string `json:"process_pid_namespace,omitempty"`
-	ProcessStartTicks   uint64 `json:"process_start_ticks,omitempty"`
+	SchemaVersion       int       `json:"schema_version"`
+	OwnerID             string    `json:"owner_id"`
+	Role                OwnerRole `json:"role"`
+	StoreID             string    `json:"store_id"`
+	Revision            uint64    `json:"revision"`
+	AcquiredAt          time.Time `json:"acquired_at"`
+	LeaseExpiresAt      time.Time `json:"lease_expires_at"`
+	ProcessPID          int       `json:"process_pid,omitempty"`
+	ProcessMachineID    string    `json:"process_machine_id,omitempty"`
+	ProcessBootID       string    `json:"process_boot_id,omitempty"`
+	ProcessPIDNamespace string    `json:"process_pid_namespace,omitempty"`
+	ProcessStartTicks   uint64    `json:"process_start_ticks,omitempty"`
 }
 
 // ErrOwnerConflict reports that a write was rejected because the caller is not
@@ -53,18 +53,18 @@ var ErrOwnerConflict = errors.New("storage: owner conflict - not the current lea
 
 // OwnerLeaseModel is the model used for lease operations.
 type OwnerLeaseModel struct {
-	SchemaVersion  int       `json:"schema_version"`
-	OwnerID        string    `json:"owner_id"`
-	Role           OwnerRole `json:"role"`
-	StoreID        string    `json:"store_id"`
-	Revision       uint64    `json:"revision"`
-	AcquiredAt     time.Time `json:"acquired_at"`
-	LeaseExpiresAt time.Time `json:"lease_expires_at"`
-	ProcessPID          int    `json:"process_pid,omitempty"`
-	ProcessMachineID    string `json:"process_machine_id,omitempty"`
-	ProcessBootID       string `json:"process_boot_id,omitempty"`
-	ProcessPIDNamespace string `json:"process_pid_namespace,omitempty"`
-	ProcessStartTicks   uint64 `json:"process_start_ticks,omitempty"`
+	SchemaVersion       int       `json:"schema_version"`
+	OwnerID             string    `json:"owner_id"`
+	Role                OwnerRole `json:"role"`
+	StoreID             string    `json:"store_id"`
+	Revision            uint64    `json:"revision"`
+	AcquiredAt          time.Time `json:"acquired_at"`
+	LeaseExpiresAt      time.Time `json:"lease_expires_at"`
+	ProcessPID          int       `json:"process_pid,omitempty"`
+	ProcessMachineID    string    `json:"process_machine_id,omitempty"`
+	ProcessBootID       string    `json:"process_boot_id,omitempty"`
+	ProcessPIDNamespace string    `json:"process_pid_namespace,omitempty"`
+	ProcessStartTicks   uint64    `json:"process_start_ticks,omitempty"`
 }
 
 // marshalOwnerLease serializes an OwnerLeaseModel to JSON bytes for KV storage.

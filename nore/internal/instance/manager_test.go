@@ -219,7 +219,6 @@ func TestManagerCloseReleasesOwnerLease(t *testing.T) {
 	}
 }
 
-
 func TestManagerOwnerStateChangeHandlerTracksRelease(t *testing.T) {
 	store := newTestStore(t)
 	changes := make(chan bool, 2)

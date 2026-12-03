@@ -50,7 +50,10 @@ func ownerProcessExited(lease OwnerLeaseModel) bool {
 		return false
 	}
 	if bootID != lease.ProcessBootID {
-		return true
+		// A different boot ID could be a different machine sharing the same
+		// storage, not necessarily a reboot of this host. Keep the lease
+		// protected until its TTL expires.
+		return false
 	}
 	pidNamespace, err := os.Readlink("/proc/self/ns/pid")
 	if err != nil || pidNamespace != lease.ProcessPIDNamespace {

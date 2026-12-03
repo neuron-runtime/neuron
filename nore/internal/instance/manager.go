@@ -65,8 +65,8 @@ type Manager struct {
 	// lease preference when acquiring the execution owner lease.
 	ownerRole storage.OwnerRole
 
-	// ownerStateChangeHandler publishes lease ownership transitions.
-	ownerStateChangeHandler func(bool)
+	// onOwnerChanged publishes lease ownership transitions.
+	onOwnerChanged func(bool)
 
 	// ownerLease is the current execution owner lease for this store. It is
 	// acquired at manager startup and checked before every durable mutation.
@@ -141,7 +141,7 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 		durability:           durability,
 		executionPolicy:      executionPolicy,
 		ownerRole:                role,
-		ownerStateChangeHandler: optsApplied.ownerStateChangeHandler,
+		onOwnerChanged: optsApplied.onOwnerChanged,
 	}
 
 	// Acquire the execution owner lease BEFORE recovering executions so that
@@ -383,8 +383,8 @@ func (m *Manager) setOwnerLease(lease *storage.OwnerLeaseModel) {
 		!storage.LeaseExpired(m.ownerLease)
 	m.ownerLeaseMu.Unlock()
 
-	if wasOwner != isOwner && m.ownerStateChangeHandler != nil {
-		m.ownerStateChangeHandler(isOwner)
+	if wasOwner != isOwner && m.onOwnerChanged != nil {
+		m.onOwnerChanged(isOwner)
 	}
 }
 

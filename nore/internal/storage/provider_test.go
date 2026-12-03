@@ -28,7 +28,9 @@ func TestAcquireOwnerLeaseRejectsConcurrentSameRoleOwner(t *testing.T) {
 }
 
 func TestAcquireOwnerLeaseReclaimsLeaseFromReusedPID(t *testing.T) {
-	if currentOwnerProcessIdentity().StartTicks == 0 {
+	identity := currentOwnerProcessIdentity()
+	if identity.MachineID == "" || identity.BootID == "" ||
+		identity.PIDNamespace == "" || identity.StartTicks == 0 {
 		t.Skip("Linux process identity is unavailable")
 	}
 	ctx := context.Background()

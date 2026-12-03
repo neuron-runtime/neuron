@@ -312,7 +312,6 @@ func TestSetupInstanceClientStaleRecordDoesNotLeakToken(t *testing.T) {
 	}
 }
 
-
 func TestSelectRuntimeRecordPrefersExecutionOwner(t *testing.T) {
 	root := t.TempDir()
 	owner := true

@@ -165,7 +165,6 @@ func loadConfig(cmd *cobra.Command) (config.Config, error) {
 	return config.Load(opts)
 }
 
-
 // runProjectRuntimeProcess starts the foreground N.O.R.E. child and gives it a
 // bounded graceful-shutdown window when the CLI context is cancelled. The child
 // is always waited/reaped before returning.

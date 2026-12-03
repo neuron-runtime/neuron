@@ -173,12 +173,12 @@ func TestEndpointDefaultsToLoopback(t *testing.T) {
 // them means a renamed struct tag cannot silently break discovery.
 func TestJSONFieldNames(t *testing.T) {
 	data, err := json.Marshal(Record{
-		Port:        "1",
-		Host:        "127.0.0.1",
-		PID:         7,
-		ProjectRoot: "/p",
-		StartedAt:   "t",
-		Token:       "x",
+		Port:           "1",
+		Host:           "127.0.0.1",
+		PID:            7,
+		ProjectRoot:    "/p",
+		StartedAt:      "t",
+		Token:          "x",
 		ExecutionOwner: boolPointer(true),
 	})
 	if err != nil {
