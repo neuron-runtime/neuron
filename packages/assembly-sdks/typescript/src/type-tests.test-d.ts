@@ -450,11 +450,11 @@ recursiveTarget.withParams({
 // @ts-expect-error nested array items must match the declared item type.
 recursiveTarget.withParams({ payload: { ids: [42], metadata: { valid: true, count: 1 }, batches: [] } });
 
+// @ts-expect-error computed predicates are not valid mapping data.
 recursiveTarget.withParams({
   payload: {
     ids: ["ok"],
     metadata: {
-      // @ts-expect-error computed predicates are not valid mapping data.
       valid: recursiveSource.result.metadata.valid.equals(true),
       count: 1,
     },
