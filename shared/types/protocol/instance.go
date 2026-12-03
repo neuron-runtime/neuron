@@ -199,6 +199,34 @@ type ExecuteResponse struct {
 	Time        time.Time `json:"time"`
 }
 
+// ExecutionResultByID is the request DTO for result retrieval by execution ID.
+type ExecutionResultByID struct {
+	ExecutionID string `json:"execution_id"`
+}
+
+// ExecutionError describes why a terminal execution ended without a successful
+// result. It is carried inside ExecutionResultResponse rather than returned as a
+// transport error: an execution that ran and failed is still a retrievable
+// result. Code is a stable, machine-readable identifier; Message is the
+// human-readable terminal error.
+type ExecutionError struct {
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message"`
+}
+
+// ExecutionResultResponse is the response DTO for result retrieval.
+// It contains the execution status and the resolved Assembly result (or error)
+// for terminal executions. Non-terminal executions return 409; unknown IDs return 404.
+type ExecutionResultResponse struct {
+	ExecutionID string          `json:"execution_id"`
+	InstanceID  string          `json:"instance_id,omitempty"`
+	Status      string          `json:"status"`
+	Result      any             `json:"result,omitempty"`
+	Error       *ExecutionError `json:"error,omitempty"`
+	CompletedAt *time.Time      `json:"completed_at,omitempty"`
+	AttemptID   string          `json:"attempt_id,omitempty"`
+}
+
 // ExecutionResult is returned by a wait-mode Execute request once the
 // execution has reached a terminal state. Result carries the Assembly result
 // object produced from the blueprint's result contract.

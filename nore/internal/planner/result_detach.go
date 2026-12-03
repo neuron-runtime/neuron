@@ -35,18 +35,9 @@ func validateResultDetachment(result *types.ExecutionResult, nodes map[shared.ID
 		if source == nil {
 			continue
 		}
-		if source.Kind != shared.ValueRefCapabilityResult && source.Kind != shared.ValueRefCapabilityParams {
-			continue
+		if err := validateResultDetachmentRef(field.Name, *source, owners); err != nil {
+			return err
 		}
-		owner, detached := owners[shared.ID(source.Capability)]
-		if !detached {
-			continue
-		}
-		return fmt.Errorf(
-			"assembly result field %q references capability %q, which is inside the detached branch owned by %q; "+
-				"a detached branch runs outside the root execution and its values cannot contribute to the assembly result",
-			field.Name, source.Capability, owner,
-		)
 	}
 	return nil
 }
@@ -98,4 +89,23 @@ func isEnclosedRoot(candidate shared.ID, roots []shared.ID, reachable map[shared
 		}
 	}
 	return false
+}
+
+func validateResultDetachmentRef(fieldName string, ref shared.ValueRef, owners map[shared.ID]shared.ID) error {
+	if ref.Kind == shared.ValueRefCapabilityResult || ref.Kind == shared.ValueRefCapabilityParams {
+		owner, detached := owners[shared.ID(ref.Capability)]
+		if detached {
+			return fmt.Errorf(
+				"assembly result field %q references capability %q, which is inside the detached branch owned by %q; "+
+					"a detached branch runs outside the root execution and its values cannot contribute to the assembly result",
+				fieldName, ref.Capability, owner,
+			)
+		}
+	}
+	for _, child := range ref.Children() {
+		if err := validateResultDetachmentRef(fieldName, child, owners); err != nil {
+			return err
+		}
+	}
+	return nil
 }

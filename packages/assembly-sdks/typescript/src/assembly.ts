@@ -6,7 +6,13 @@ import type {
   PortManifest,
 } from "./manifest.js";
 import { SdkError } from "./diagnostics.js";
-import { cloneValueRef, createExecutionContext, toValueRef, type Expressionify } from "./expression.js";
+import {
+  cloneValueRef,
+  createExecutionContext,
+  referencedCapabilities,
+  toValueRef,
+  type Expressionify,
+} from "./expression.js";
 import {
   Composition,
   CompositionNode,
@@ -311,14 +317,29 @@ export class AssemblyDefinition<
   private validateResultFields(capabilityDefs: Map<string, CapabilityDefinition<object, object>>): void {
     const invalidField = (path: string, message: string) =>
       new SdkError({ code: "INVALID_ASSEMBLY", message, path });
-    const schemaNames = new Set(this._resultPorts.map((p) => p.name));
-    for (const field of this._resultFields) {
-      const prefix = `assembly result field "${field.name}"`;
-      const path = `assembly.result.fields.${field.name}`;
-      if (!schemaNames.has(field.name)) {
-        throw invalidField(path, `${prefix}: the assembly result schema declares no field named "${field.name}"`);
+
+    // Recursively validates every leaf of a result source. An assembly result
+    // may compose several capabilities at different depths; each leaf is
+    // checked against its own capability's declared port.
+    const validateSource = (source: ValueRefManifest, path: string, prefix: string): void => {
+      if (source.kind === "array") {
+        if (!source.items) {
+          throw invalidField(path, `${prefix}: array source has no items`);
+        }
+        source.items.forEach((item, index) =>
+          validateSource(item, `${path}.items[${index}]`, `${prefix} item ${index}`)
+        );
+        return;
       }
-      const source = field.source;
+      if (source.kind === "object") {
+        if (!source.fields) {
+          throw invalidField(path, `${prefix}: object source has no fields`);
+        }
+        for (const [key, field] of Object.entries(source.fields)) {
+          validateSource(field, `${path}.fields.${key}`, `${prefix} field "${key}"`);
+        }
+        return;
+      }
       if (source.kind === "capabilityResult" || source.kind === "capabilityParams") {
         const capability = source.capability;
         if (!capability) {
@@ -348,9 +369,20 @@ export class AssemblyDefinition<
             } port matching "${source.path[0]}" (snake_case: "${root}")`
           );
         }
-      } else if (source.kind !== "assemblyParams" && source.kind !== "literal") {
-        throw invalidField(path, `${prefix}: source kind "${source.kind}" is not supported for assembly result fields`);
+        return;
       }
+      if (source.kind === "assemblyParams" || source.kind === "literal") return;
+      throw invalidField(path, `${prefix}: source kind "${source.kind}" is not supported for assembly result fields`);
+    };
+
+    const schemaNames = new Set(this._resultPorts.map((p) => p.name));
+    for (const field of this._resultFields) {
+      const prefix = `assembly result field "${field.name}"`;
+      const path = `assembly.result.fields.${field.name}`;
+      if (!schemaNames.has(field.name)) {
+        throw invalidField(path, `${prefix}: the assembly result schema declares no field named "${field.name}"`);
+      }
+      validateSource(field.source, path, prefix);
     }
   }
 }
@@ -464,7 +496,7 @@ function collectMissingRefs(
     referenced.add(node.capabilityRef);
   }
   for (const field of resultFields) {
-    if (field.source.capability) referenced.add(field.source.capability);
+    for (const ref of referencedCapabilities(field.source)) referenced.add(ref);
   }
   for (const ref of referenced) {
     if (!capabilityDefs.has(ref)) {
@@ -527,16 +559,25 @@ function bindingMappings(
   target: CapabilityTarget,
   capabilities: Map<string, CapabilityDefinition<object, object>>
 ): BindingManifest["mappings"] {
-  const explicit = Object.entries(target.bindings).map(([name, source]) => {
-    const mapped = qualifySource(source, fromRef, name, target.capabilityRef);
-    // For capabilityResult/capabilityParams, only include mappings that reference
-    // this binding's from capability. This enables fan-in: each source emits a
-    // binding with only its own mappings. Other kinds (e.g. assemblyParams) are
-    // always included.
-    const isCapRef = mapped.kind === "capabilityResult" || mapped.kind === "capabilityParams";
-    if (isCapRef && mapped.capability !== fromRef) return null;
-    return { target: name, source: cloneValueRef(mapped, `binding "${name}"`) };
-  }).filter((m): m is NonNullable<typeof m> => m !== null);
+  const explicit = Object.entries(target.bindings).flatMap(([name, source]) => {
+    const refs = referencedCapabilities(source);
+    if (refs.length > 1) {
+      throw new SdkError({
+        code: "INVALID_MAPPING",
+        message: `binding "${name}" combines references from capabilities ${refs
+          .map((ref) => `"${ref}"`)
+          .join(", ")}; a binding mapping may reference at most one capability`,
+        path: `binding "${name}"`,
+        hint: "Split the value into separate mappings or compose the values in an assembly result.",
+      });
+    }
+    // A nested capability reference decides which source binding owns the
+    // mapping. Mappings that only use assembly params or literals are relative
+    // and belong to every source of a fan-in.
+    if (refs.length === 1 && refs[0] !== fromRef) return [];
+    const mapped = qualifySource(source, refs.length === 1 ? refs[0]! : fromRef, name, target.capabilityRef);
+    return [{ target: name, source: cloneValueRef(mapped, `binding "${name}"`) }];
+  });
   if (explicit.length > 0) return explicit;
 
   const from = capabilities.get(fromRef)?.toManifest();
@@ -569,16 +610,33 @@ function qualifySource(
   target: string,
   toRef: string
 ): ValueRefManifest {
-  if (source.kind !== "capabilityResult" && source.kind !== "capabilityParams") return source;
-  if (source.capability) return source;
-  if (!fromRef) {
-    throw new SdkError({
-      code: "INVALID_MAPPING",
-      message: `Capability "${toRef}" maps target "${target}" from "source.*" but no source capability is known for the binding`,
-      path: `binding "${target}"`,
-    });
+  if (source.kind === "capabilityResult" || source.kind === "capabilityParams") {
+    if (source.capability) return source;
+    if (!fromRef) {
+      throw new SdkError({
+        code: "INVALID_MAPPING",
+        message: `Capability "${toRef}" maps target "${target}" from "source.*" but no source capability is known for the binding`,
+        path: `binding "${target}"`,
+      });
+    }
+    return { ...source, capability: fromRef };
   }
-  return { ...source, capability: fromRef };
+  if (source.kind === "array") {
+    return {
+      ...source,
+      items: (source.items ?? []).map((item, index) =>
+        qualifySource(item, fromRef, `${target}[${index}]`, toRef)
+      ),
+    };
+  }
+  if (source.kind === "object") {
+    const fields: Record<string, ValueRefManifest> = {};
+    for (const [key, field] of Object.entries(source.fields ?? {})) {
+      fields[key] = qualifySource(field, fromRef, `${target}.${key}`, toRef);
+    }
+    return { ...source, fields };
+  }
+  return source;
 }
 
 function compatiblePortTypes(from: string, to: string): boolean {
@@ -600,10 +658,7 @@ interface CapabilityTarget {
 function toResultSource(name: string, value: unknown): ValueRefManifest {
   const path = `assembly.result.fields.${name}`;
   const source = toValueRef(value, path);
-  if (
-    (source.kind === "capabilityResult" || source.kind === "capabilityParams") &&
-    !source.capability
-  ) {
+  if (hasUnqualifiedCapabilityRef(source)) {
     throw new SdkError({
       code: "INVALID_MAPPING",
       message: `assembly result field "${name}" references source.* but no capability is known; ` +
@@ -612,6 +667,19 @@ function toResultSource(name: string, value: unknown): ValueRefManifest {
     });
   }
   return cloneValueRef(source, path);
+}
+
+/** Reports whether any leaf of a result source lacks a capability identity. */
+function hasUnqualifiedCapabilityRef(source: ValueRefManifest): boolean {
+  if (
+    (source.kind === "capabilityResult" || source.kind === "capabilityParams") &&
+    !source.capability
+  ) {
+    return true;
+  }
+  if (source.kind === "array") return (source.items ?? []).some(hasUnqualifiedCapabilityRef);
+  if (source.kind === "object") return Object.values(source.fields ?? {}).some(hasUnqualifiedCapabilityRef);
+  return false;
 }
 
 /**

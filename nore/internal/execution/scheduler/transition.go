@@ -72,89 +72,6 @@ func applyTransition(ctx context.Context, environment resolver.Environment, tran
 	return input, nil
 }
 
-// resolveValueRef resolves a ValueRef against the provided input map and port
-// contract, applying Required/Nullable semantics. It looks up the execution
-// record referenced by ref (Kind = ValueRefCapabilityResult, Attempt, Delivery)
-// from the input map and returns the resolved value after type validation.
-//
-// The function uses the execution store concept via the input map, which should
-// contain capability results keyed by capability ID (e.g. execution.results).
-func resolveValueRef(ref core.ValueRef, input map[string]any, port core.Port) (any, error) {
-	var value any
-
-	// Non-terminal composite references (array/object) cannot be resolved to a
-	// single value. Return ErrNotTerminal for these kinds.
-	if ref.Kind == core.ValueRefArray || ref.Kind == core.ValueRefObject {
-		return nil, core.ErrNotTerminal
-	}
-
-	switch ref.Kind {
-	case core.ValueRefCapabilityResult:
-		// Look up the capability result from the execution's result store.
-		capResult, ok := input[ref.Capability]
-		if !ok {
-			// The key is absent from the execution results.
-			if port.Required {
-				return nil, fmt.Errorf("required param %q is missing for capability %s", ref.Capability, ref.Capability)
-			}
-			// Optional port with a missing result: accept (return nil).
-			return nil, nil
-		}
-		var err error
-		value, err = pathValue(capResult, ref.Path, ref)
-		if err != nil {
-			return nil, err
-		}
-		// value may be nil if the path resolved to nil/null.
-
-	case core.ValueRefCapabilityParams:
-		capParams, ok := input[ref.Capability]
-		if !ok {
-			if port.Required {
-				return nil, fmt.Errorf("required param %q is missing for capability %s", ref.Capability, ref.Capability)
-			}
-			return nil, nil
-		}
-		var err error
-		value, err = pathValue(capParams, ref.Path, ref)
-		if err != nil {
-			return nil, err
-		}
-
-	case core.ValueRefAssemblyParams:
-		var err error
-		value, err = pathValue(input, ref.Path, ref)
-		if err != nil {
-			return nil, err
-		}
-
-	case core.ValueRefLiteral:
-		value = ref.Value
-
-	default:
-		// Any other kind (including Attempt, Delivery, Variable, etc.) is
-		// treated as non-terminal since it cannot be resolved to a single
-		// concrete value through the value-ref contract.
-		return nil, core.ErrNotTerminal
-	}
-
-	// Apply Required/Nullable semantics from the port contract.
-	if value == nil {
-		if !port.Nullable {
-			return nil, fmt.Errorf("param %q is null for capability %s", ref.Capability, ref.Capability)
-		}
-		// Nullable is true: a present nil is explicitly allowed.
-		return nil, nil
-	}
-
-	// Validate the value type against the port's declared type.
-	if !matchesValueType(value, port.Type) {
-		return nil, fmt.Errorf("param %q for capability %s expected %s but received %T", ref.Capability, port.Name, port.Type, value)
-	}
-
-	return value, nil
-}
-
 // resolveReference reads the value a structural mapping reference points at.
 // The reference is already frozen into the plan by the planner; here only the
 // payload the environment exposes for that source is walked.
@@ -174,6 +91,26 @@ func resolveReference(environment resolver.Environment, source core.ValueRef) (a
 		return pathValue(environment.Execution["params"], source.Path, source)
 	case core.ValueRefLiteral:
 		return source.Value, nil
+	case core.ValueRefArray:
+		items := make([]any, 0, len(source.Items))
+		for _, item := range source.Items {
+			value, err := resolveReference(environment, item)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, value)
+		}
+		return items, nil
+	case core.ValueRefObject:
+		fields := make(map[string]any, len(source.Fields))
+		for name, field := range source.Fields {
+			value, err := resolveReference(environment, field)
+			if err != nil {
+				return nil, err
+			}
+			fields[name] = value
+		}
+		return fields, nil
 	case core.ValueRefVariable:
 		// The structured union reserves this kind for named project variables,
 		// but no variable provider is registered with the runtime yet. Fail with

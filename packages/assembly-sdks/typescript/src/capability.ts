@@ -10,7 +10,9 @@ import {
   createExpressionProxy,
   createSourceContext,
   expressionRef,
+  referencedCapabilities,
   toValueRef,
+  type BindValue,
   type Expression,
   type Expressionify,
   type SourceContext,
@@ -113,8 +115,14 @@ export type Condition = {
   message?: string;
 };
 
-/** A mapping value is a literal or a plain data reference, never a predicate. */
-export type ParamValue<T> = T | Expressionify<Exclude<T, undefined>>;
+/**
+ * A mapping value is a recursive literal-or-reference container, never a
+ * predicate. {@link BindValue} lets each leaf be a literal or a plain data
+ * reference; {@link Expressionify} additionally accepts a whole source value
+ * (for example an entire array or object field read from a capability result)
+ * as a single reference.
+ */
+export type ParamValue<T> = BindValue<T> | Expressionify<Exclude<T, undefined>>;
 
 type RequiredKeys<T extends object> = {
   [K in keyof T]-?: {} extends Pick<T, K> ? never : K;
@@ -378,13 +386,15 @@ export class CapabilityDefinition<
   withParams<TSource extends object>(connection: Connection<TSource, TParams>): CompositionNode<TParams, TResult>;
   withParams(bindingsOrConnection: ParamBindings<TParams> | Connection<object, TParams>): CompositionNode<TParams, TResult> {
     if (isConnection(bindingsOrConnection)) {
+      const bindings = bindingsFromConnection(bindingsOrConnection);
       return new CompositionNode<TParams, TResult>(this.ref, {
         capabilityDef: this as unknown as CapabilityDefinition<object, object>,
-        bindings: bindingsFromConnection(bindingsOrConnection),
+        bindings,
         incomingConditions: bindingsOrConnection.__conditions.map((c) => ({
           expression: c.expression,
           message: c.message,
         })),
+        sources: sourcesFromBindings(bindings),
       });
     }
     const { bindings, sources } = bindingsFromObject(bindingsOrConnection, this.ref);
@@ -573,15 +583,16 @@ function toNodes<TParams extends object, TResult extends object>(
     return nodes;
   }
   if (isConnection(value)) {
+    const bindings = bindingsFromConnection(value);
     const comp: CapabilityComposition = {
       kind: "capability",
       capabilityRef: value.__capabilityRef ?? "",
-      bindings: bindingsFromConnection(value),
+      bindings,
       incomingConditions: value.__conditions.map((c) => ({
         expression: c.expression,
         message: c.message,
       })),
-      sources: [],
+      sources: sourcesFromBindings(bindings),
     };
     return [applyCondition(comp, condition)];
   }
@@ -625,17 +636,54 @@ function bindingsFromObject<T extends object>(bindings: ParamBindings<T>, capabi
   const sources = new Set<string>();
   for (const [name, value] of Object.entries(bindings)) {
     if (value === undefined) continue;
-    const ref = expressionRef(value);
-    if (ref) sources.add(ref);
-    map[name] = toValueRef(value, `capability "${capabilityRef}" binding "${name}"`);
+    const path = `capability "${capabilityRef}" binding "${name}"`;
+    const source = toValueRef(value, path);
+    const refs = referencedCapabilities(source);
+    if (refs.length > 1) throw crossSourceError(path, refs);
+    if (refs.length === 1) sources.add(refs[0]!);
+    map[name] = source;
   }
   return { bindings: map, sources: [...sources] };
 }
 
 function bindingsFromConnection(connection: Connection<object, object>): Record<string, ValueRefManifest> {
-  return Object.fromEntries(
-    connection.__bindings.map((b) => [b.target, cloneValueRef(b.source, `connection binding "${b.target}"`)])
-  );
+  const map: Record<string, ValueRefManifest> = {};
+  for (const binding of connection.__bindings) {
+    const path = `connection binding "${binding.target}"`;
+    const refs = referencedCapabilities(binding.source);
+    if (refs.length > 1) throw crossSourceError(path, refs);
+    map[binding.target] = cloneValueRef(binding.source, path);
+  }
+  return map;
+}
+
+/**
+ * sourcesFromBindings collects the distinct capability identities a node's
+ * bindings reference, so dependency edges come from the actual nested
+ * references rather than only top-level ones.
+ */
+function sourcesFromBindings(bindings: Record<string, ValueRefManifest>): string[] {
+  const sources = new Set<string>();
+  for (const source of Object.values(bindings)) {
+    for (const ref of referencedCapabilities(source)) sources.add(ref);
+  }
+  return [...sources];
+}
+
+/**
+ * crossSourceError reports a mapping that reads from more than one capability.
+ * A binding mapping is evaluated against exactly one source capability; a
+ * hidden join would be ambiguous, so it is rejected instead.
+ */
+function crossSourceError(path: string, refs: string[]): SdkError {
+  return new SdkError({
+    code: "INVALID_MAPPING",
+    message: `mapping value at "${path}" combines references from capabilities ${refs
+      .map((ref) => `"${ref}"`)
+      .join(", ")}; a binding mapping may reference at most one capability`,
+    path,
+    hint: "Split the value into separate mappings or compose the values in an assembly result.",
+  });
 }
 
 function cloneComposition(node: CapabilityComposition): CapabilityComposition {

@@ -153,3 +153,66 @@ func TestCompileRejectsConflictingTargetPathsAcrossBindings(t *testing.T) {
 		t.Fatalf("error = %q, want it to describe the conflicting target path", err)
 	}
 }
+
+func TestCompileRejectsCrossSourceBindingMapping(t *testing.T) {
+	compiler, err := NewCompiler(stubExpressionCompiler{})
+	if err != nil {
+		t.Fatalf("new compiler: %v", err)
+	}
+	assembly := shared.Assembly{
+		Metadata: shared.Metadata{Name: "cross", Version: "1.0.0"},
+		Specification: shared.AssemblySpec{
+			Capabilities: []shared.Capability{
+				{Metadata: shared.Metadata{ID: "a", Name: "a", Version: "1"}, Type: "neuron:core:set"},
+				{Metadata: shared.Metadata{ID: "b", Name: "b", Version: "1"}, Type: "neuron:core:set"},
+				{Metadata: shared.Metadata{ID: "c", Name: "c", Version: "1"}, Type: "neuron:core:set"},
+			},
+			Bindings: []shared.Binding{
+				{Metadata: shared.Metadata{ID: "a-b"}, From: shared.Endpoint{CapabilityID: "a"}, To: shared.Endpoint{CapabilityID: "b"}},
+				{Metadata: shared.Metadata{ID: "a-c"}, From: shared.Endpoint{CapabilityID: "a"}, To: shared.Endpoint{CapabilityID: "c"}, Mappings: []shared.MappingRule{{
+					TargetPath: "x",
+					Source: &shared.ValueRef{Kind: shared.ValueRefObject, Fields: map[string]shared.ValueRef{
+						"ok":   {Kind: shared.ValueRefCapabilityResult, Capability: "a", Path: []string{"v"}},
+						"bad":  {Kind: shared.ValueRefCapabilityResult, Capability: "b", Path: []string{"v"}},
+						"lit":  {Kind: shared.ValueRefLiteral, Value: 1},
+						"parm": {Kind: shared.ValueRefAssemblyParams, Path: []string{"p"}},
+					}},
+				}}},
+			},
+		},
+	}
+	_, err = compiler.Compile(assembly)
+	if err == nil {
+		t.Fatal("expected cross-source binding mapping rejection")
+	}
+	if !strings.Contains(err.Error(), "cross-source") || !strings.Contains(err.Error(), "\"b\"") {
+		t.Fatalf("error should name foreign capability, got: %v", err)
+	}
+}
+
+func TestCompileAcceptsMultiSourceAssemblyResultRef(t *testing.T) {
+	compiler, err := NewCompiler(stubExpressionCompiler{})
+	if err != nil {
+		t.Fatalf("new compiler: %v", err)
+	}
+	assembly := shared.Assembly{
+		Metadata: shared.Metadata{Name: "multi-result", Version: "1.0.0"},
+		Specification: shared.AssemblySpec{
+			Capabilities: []shared.Capability{
+				{Metadata: shared.Metadata{ID: "a", Name: "a", Version: "1"}, Type: "neuron:core:set"},
+				{Metadata: shared.Metadata{ID: "b", Name: "b", Version: "1"}, Type: "neuron:core:set"},
+			},
+			Bindings: []shared.Binding{{Metadata: shared.Metadata{ID: "a-b"}, From: shared.Endpoint{CapabilityID: "a"}, To: shared.Endpoint{CapabilityID: "b"}}},
+		},
+		Result: &shared.AssemblyResult{Fields: []shared.AssemblyResultField{{
+			Name: "combined",
+			Source: &shared.ValueRef{Kind: shared.ValueRefObject, Fields: map[string]shared.ValueRef{
+				"a": {Kind: shared.ValueRefCapabilityResult, Capability: "a", Path: []string{"x"}},
+				"b": {Kind: shared.ValueRefCapabilityResult, Capability: "b", Path: []string{"y"}},
+			}},
+		}}},
+	}
+	if _, err := compiler.Compile(assembly); err != nil {
+		t.Fatalf("multi-source assembly result should compile: %v", err)
+	}
+}

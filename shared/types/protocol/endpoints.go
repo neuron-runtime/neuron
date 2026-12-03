@@ -36,6 +36,11 @@ const (
 	// SignalExecutionPath above remains as a compatibility surface.
 	ExecutionSignalPath = "/v1/executions/{id}/signals/{name}"
 
+	// ExecutionResultPath is the top-level result route. It addresses the
+	// execution directly, so a result can be retrieved from durable state
+	// without naming the owning instance in the URL.
+	ExecutionResultPath = "/v1/executions/{execution_id}/result"
+
 	// RunPath is the simple synchronous execution facade: one request in, one
 	// Assembly result out. The advanced per-instance execution resources above
 	// remain the way to start, observe, stream, or cancel execution.
@@ -109,6 +114,13 @@ func SignalExecution(instanceID, executionID, signalName string) string {
 	return fillRoute(SignalExecutionPath, instanceID, executionID, signalName)
 }
 
+// ExecutionResultURL returns the path addressing the result of one execution.
+// The name is distinct from the ExecutionResult type to keep the path
+// constructor and the result DTO from colliding in the same package.
+func ExecutionResultURL(executionID string) string {
+	return fillRoute(ExecutionResultPath, executionID)
+}
+
 // ExecutionSignal returns the path addressing the signaling of an execution
 // directly. No instance is named: ownership is resolved from the execution.
 func ExecutionSignal(executionID, signalName string) string {
@@ -117,8 +129,10 @@ func ExecutionSignal(executionID, signalName string) string {
 
 // routePlaceholder matches a named wildcard in a route template. It is
 // restricted to identifier-shaped names so that a literal brace in a future
-// constant is not silently treated as a placeholder.
-var routePlaceholder = regexp.MustCompile(`\{[a-zA-Z][a-zA-Z0-9]*\}`)
+// constant is not silently treated as a placeholder. Underscores are included
+// because Go wildcard names are identifiers and the result route names its
+// parameter {execution_id}.
+var routePlaceholder = regexp.MustCompile(`\{[a-zA-Z][a-zA-Z0-9_]*\}`)
 
 // fillRoute renders a route template by substituting its named placeholders, in
 // order, with the given values escaped as single URL path segments.

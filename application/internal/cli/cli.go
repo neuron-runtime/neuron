@@ -88,6 +88,7 @@ func init() {
 		build.New(),
 		register.New(),
 		instance.New(),
+		resultcmd.New(),
 		capabilityruntime.New(),
 		capabilityruntime.NewDeprecatedAlias(),
 		capabilityruntime.NewAddCmd(),

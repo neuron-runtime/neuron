@@ -41,6 +41,11 @@ func TestConstructorsRenderEveryParameterizedRoute(t *testing.T) {
 			ExecutionSignal("exec_1", "approved"),
 			"/v1/executions/exec_1/signals/approved",
 		},
+		{
+			"execution result",
+			ExecutionResultURL("exec_1"),
+			"/v1/executions/exec_1/result",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -66,6 +71,7 @@ func TestConstructorsMatchRegisteredPatterns(t *testing.T) {
 		CancelExecutionPath:       true,
 		SignalExecutionPath:       true,
 		ExecutionSignalPath:       true,
+		ExecutionResultPath:       true,
 		WebSocketPath:             true,
 		RegisterPath:              true,
 	}
@@ -79,6 +85,7 @@ func TestConstructorsMatchRegisteredPatterns(t *testing.T) {
 		CancelExecutionPath,
 		SignalExecutionPath,
 		ExecutionSignalPath,
+		ExecutionResultPath,
 	} {
 		if !registered[template] {
 			t.Errorf("template %q has no registered route", template)
@@ -109,6 +116,11 @@ func TestFillRouteEscapesEachValueAsOneSegment(t *testing.T) {
 			"both segments",
 			ExecutionByID("inst/1", "exec?2"),
 			"/v1/instances/inst%2F1/executions/exec%3F2",
+		},
+		{
+			"execution result segment",
+			ExecutionResultURL("exec/1"),
+			"/v1/executions/exec%2F1/result",
 		},
 	}
 	for _, tc := range tests {

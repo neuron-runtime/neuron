@@ -12,7 +12,9 @@ import (
 	"github.com/neuron-runtime/neuron/nore/internal/assembly"
 	"github.com/neuron-runtime/neuron/nore/internal/event"
 	"github.com/neuron-runtime/neuron/nore/internal/execution"
+	"github.com/neuron-runtime/neuron/nore/internal/planner"
 	"github.com/neuron-runtime/neuron/nore/internal/plugin"
+	"github.com/neuron-runtime/neuron/nore/internal/resolver"
 	"github.com/neuron-runtime/neuron/nore/internal/runtimeconfig"
 	"github.com/neuron-runtime/neuron/nore/internal/storage"
 	"github.com/neuron-runtime/neuron/shared/types/builtins"
@@ -31,6 +33,15 @@ type Manager struct {
 	store      storage.Store
 	metadata   *metadataStore
 	assemblies *assembly.Repository
+
+	// blueprintCompiler recompiles the frozen assembly artifact for result
+	// reads. Execution snapshots deliberately omit the blueprint, so the
+	// result contract has to be rebuilt from the immutable artifact the
+	// execution recorded when it started.
+	blueprintCompiler *planner.Compiler
+	// blueprintMu serializes compilation: planner.Compiler holds transient
+	// state for the duration of Compile and is not safe for concurrent use.
+	blueprintMu sync.Mutex
 
 	// detachedDrainTimeout is the budget each instance gives detached work to
 	// finish after the instance stops. A non-positive value selects the engine
@@ -90,6 +101,18 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 			return nil, fmt.Errorf("resolve default execution policy: %w", err)
 		}
 	}
+	// Result reads rebuild the frozen blueprint from the registered artifact;
+	// compile once per manager rather than once per read. The compiler is
+	// owned here so instance reads never depend on a live instance runtime.
+	celCompiler, err := resolver.NewCELCompiler(resolver.DefaultCELConfig())
+	if err != nil {
+		return nil, fmt.Errorf("create cel compiler: %w", err)
+	}
+	blueprintCompiler, err := planner.NewCompiler(celCompiler)
+	if err != nil {
+		return nil, fmt.Errorf("create blueprint compiler: %w", err)
+	}
+
 	// Determine the owner role from options, defaulting to Project.
 	role := storage.OwnerRoleProject
 	if optsApplied.ownerRole != "" {
@@ -104,6 +127,7 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 		store:                store,
 		metadata:             newMetadataStore(store),
 		assemblies:           assemblies,
+		blueprintCompiler:    blueprintCompiler,
 		detachedDrainTimeout: detachedDrainTimeout,
 		builtinPolicy:        optsApplied.builtinPolicy,
 		durability:           durability,
@@ -449,6 +473,131 @@ func (m *Manager) Resolve(ctx context.Context, key protocol.InstanceKey) (*Insta
 		return i, true, nil
 	}
 	return nil, false, nil
+}
+
+// ErrMissingResultContract reports that a completed execution has no frozen
+// result contract to resolve. A zero result would present an unresolved
+// execution as a successful empty result, so readers must surface this instead.
+var ErrMissingResultContract = errors.New("execution has no result contract")
+
+// ResolveExecutionResult resolves the durable Assembly result for an execution
+// by its execution ID. It loads the durable execution snapshot, recompiles the
+// blueprint from the immutable assembly artifact the execution recorded, and
+// resolves the result through that frozen contract. It never re-executes work
+// and never inspects the live scheduler, event stream, or lease: a frontend may
+// answer from durable state after the owning process is gone. Instance
+// visibility and caller authorization remain the transport handler's
+// responsibility, as they are for the other execution read endpoints.
+//
+// Resolution rules:
+//
+//   - A completed successful execution returns status and result.
+//   - A failed or cancelled execution returns status and its terminal error,
+//     with no fabricated success result. An execution failure is a result.
+//   - A non-terminal execution returns core.ErrNotTerminal, which the caller
+//     translates to HTTP 409 Conflict so the same endpoint can be polled.
+//   - An unknown execution ID returns storage.ErrNotFound (HTTP 404).
+//   - A completed execution with no frozen result contract returns
+//     ErrMissingResultContract rather than an empty successful result.
+func (m *Manager) ResolveExecutionResult(ctx context.Context, executionID string) (protocol.ExecutionResultResponse, error) {
+	if executionID == "" {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: empty execution id", storage.ErrNotFound)
+	}
+	exec, err := execution.NewExecutionStore(m.store).Get(ctx, core.ID(executionID))
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: %s", storage.ErrNotFound, executionID)
+		}
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("load execution %s: %w", executionID, err)
+	}
+
+	status := exec.Status()
+	response := protocol.ExecutionResultResponse{
+		ExecutionID: string(exec.ID),
+		InstanceID:  string(exec.InstanceID),
+		Status:      string(status),
+	}
+	if attemptID, _ := exec.AttemptIdentity(); attemptID != "" {
+		response.AttemptID = string(attemptID)
+	}
+	if completedAt := exec.CompletedAt(); !completedAt.IsZero() {
+		completedAt = completedAt.UTC()
+		response.CompletedAt = &completedAt
+	}
+
+	// Terminal status decides the shape of the response before any result
+	// work: a failed execution does not need a resolvable result contract, and
+	// a running one must not be reported as a partial result.
+	switch status {
+	case execution.StatusFailed, execution.StatusCancelled:
+		response.Error = &protocol.ExecutionError{
+			Code:    string(status),
+			Message: exec.Error(),
+		}
+		return response, nil
+	case execution.StatusCompleted:
+		// Fall through to result resolution below.
+	default:
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: execution %s is %s", core.ErrNotTerminal, executionID, status)
+	}
+
+	if err := m.attachFrozenBlueprint(ctx, exec); err != nil {
+		return protocol.ExecutionResultResponse{}, err
+	}
+	result, err := exec.ResolveAssemblyResult()
+	if err != nil {
+		if errors.Is(err, core.ErrNotTerminal) {
+			return protocol.ExecutionResultResponse{}, fmt.Errorf(
+				"%w: execution %s result contract references values absent from its durable snapshot: %w",
+				ErrMissingResultContract, executionID, err,
+			)
+		}
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("resolve assembly result for execution %s: %w", executionID, err)
+	}
+	// ResolveAssemblyResult returns nil only when no result contract was
+	// compiled. A declared contract with zero fields produces an empty map.
+	if result == nil {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: execution %s", ErrMissingResultContract, executionID)
+	}
+	response.Result = result
+	return response, nil
+}
+
+// attachFrozenBlueprint restores the result contract a durable execution was
+// created with. The blueprint is intentionally not persisted with the snapshot,
+// so the exact artifact identity carried by the execution is resolved and
+// compiled here; a newer registration for the same version cannot change the
+// result the caller sees.
+func (m *Manager) attachFrozenBlueprint(ctx context.Context, exec *execution.Execution) error {
+	key := protocol.InstanceKey{
+		AssemblyID: exec.AssemblyID,
+		Version:    exec.Version,
+		Hash:       exec.Hash,
+		Env:        exec.Env,
+	}
+	if key.AssemblyID == "" || key.Version == "" {
+		return fmt.Errorf("%w: execution %s has no immutable assembly identity", ErrMissingResultContract, exec.ID)
+	}
+	reg, err := m.assemblies.Resolve(ctx, key)
+	if err != nil {
+		return fmt.Errorf("resolve frozen assembly %s for execution %s: %w", key.String(), exec.ID, err)
+	}
+
+	m.blueprintMu.Lock()
+	blueprint, err := m.blueprintCompiler.Compile(reg.Assembly)
+	m.blueprintMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("compile frozen assembly %s for execution %s: %w", key.String(), exec.ID, err)
+	}
+	if exec.DetachedCapabilityID != "" {
+		scope, ok := blueprint.Detached[exec.DetachedCapabilityID]
+		if !ok {
+			return fmt.Errorf("%w: execution %s has no detached scope for capability %s", ErrMissingResultContract, exec.ID, exec.DetachedCapabilityID)
+		}
+		blueprint = scope
+	}
+	exec.AttachBlueprint(blueprint)
+	return nil
 }
 
 // GetOrCreate returns the live runtime for key, lazily constructing it from

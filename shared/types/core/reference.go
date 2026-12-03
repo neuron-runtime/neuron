@@ -3,9 +3,19 @@ package core
 import (
 	"errors"
 	"fmt"
+	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
+)
+
+const (
+	// maxValueRefDepth bounds how many nodes can appear on one reference path.
+	// The root counts as depth 1, so 64 nodes are accepted and 65 rejected.
+	maxValueRefDepth = 64
+	// maxValueRefNodes bounds the total number of nodes in one reference tree.
+	maxValueRefNodes = 4096
 )
 
 // ValueRefKind names which source a ValueRef reads from. The kind is the
@@ -86,43 +96,66 @@ type ValueRef struct {
 }
 
 // Validate reports whether the reference is internally consistent: a known
-// kind, a Capability identity exactly where the kind requires one, and no
-// path segment that cannot name a field.
+// kind, a Capability identity exactly where the kind requires one, no path
+// segment that cannot name a field, and recursively valid composite children
+// within the depth/node budgets with no cycles.
 func (r ValueRef) Validate() error {
-	switch r.Kind {
-	case ValueRefCapabilityResult, ValueRefCapabilityParams:
-		if r.Capability == "" {
-			return fmt.Errorf("%s reference requires a capability identity", r.Kind)
-		}
-	case ValueRefAssemblyParams, ValueRefVariable, ValueRefLiteral:
-		if r.Capability != "" {
-			return fmt.Errorf("%s reference must not carry a capability identity", r.Kind)
-		}
-	default:
-		return fmt.Errorf("unknown reference kind %q", r.Kind)
-	}
-	for _, segment := range r.Path {
-		if !isPathSegment(segment) {
-			return fmt.Errorf("%s reference path contains an invalid segment %q", r.Kind, segment)
-		}
-	}
-	return nil
+	return ValidateValueRef(r, nil, 0, 0)
 }
 
 // Clone returns an independent copy of the reference. A plan must never share
-// its path slice by pointer with a registered assembly.
+// its path slice, array backing array, or object map with a registered
+// assembly. Composite containers are copied recursively; a cycle is preserved
+// rather than followed forever so that Validate can reject it.
 func (r *ValueRef) Clone() *ValueRef {
 	if r == nil {
 		return nil
 	}
+	return r.clone(make(map[string]bool))
+}
+
+func (r *ValueRef) clone(visiting map[string]bool) *ValueRef {
 	clone := *r
 	clone.Path = append([]string(nil), r.Path...)
+
+	if r.Items != nil {
+		key := containerIdentity(ValueRefArray, r.Items)
+		if visiting[key] {
+			// Preserve the shared backing slice so a cycle survives cloning
+			// and is reported by Validate instead of recursing without bound.
+			clone.Items = r.Items
+		} else {
+			visiting[key] = true
+			clone.Items = make([]ValueRef, len(r.Items))
+			for i := range r.Items {
+				child := r.Items[i].clone(visiting)
+				clone.Items[i] = *child
+			}
+			delete(visiting, key)
+		}
+	}
+
+	if r.Fields != nil {
+		key := containerIdentity(ValueRefObject, r.Fields)
+		if visiting[key] {
+			clone.Fields = r.Fields
+		} else {
+			visiting[key] = true
+			clone.Fields = make(map[string]ValueRef, len(r.Fields))
+			for name, field := range r.Fields {
+				child := field.clone(visiting)
+				clone.Fields[name] = *child
+			}
+			delete(visiting, key)
+		}
+	}
+
 	return &clone
 }
 
 // String renders the reference in the dialect its legacy form used, for
-// diagnostics and error messages. It is the reverse of ParseMappingSource for
-// every reference kind that expression dialect could express.
+// diagnostics and error messages. Composite values render recursively, and
+// object keys are sorted so output never depends on map iteration order.
 func (r ValueRef) String() string {
 	switch r.Kind {
 	case ValueRefCapabilityResult:
@@ -135,9 +168,82 @@ func (r ValueRef) String() string {
 		return joinReference("variables."+r.Capability, r.Path)
 	case ValueRefLiteral:
 		return renderLiteral(r.Value)
+	case ValueRefArray:
+		items := make([]string, 0, len(r.Items))
+		for _, item := range r.Items {
+			items = append(items, item.String())
+		}
+		return "[" + strings.Join(items, ", ") + "]"
+	case ValueRefObject:
+		keys := make([]string, 0, len(r.Fields))
+		for key := range r.Fields {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		fields := make([]string, 0, len(keys))
+		for _, key := range keys {
+			fields = append(fields, key+": "+r.Fields[key].String())
+		}
+		return "{" + strings.Join(fields, ", ") + "}"
 	default:
 		return ""
 	}
+}
+
+// ReferencedCapabilities returns every Capability identity the reference reads
+// from, deduplicated and sorted. Recursive composites contribute the
+// capabilities of their nested leaves, which is how nested dependency edges
+// are discovered from one expression.
+func (r ValueRef) ReferencedCapabilities() []string {
+	seenCapabilities := make(map[string]struct{})
+	r.collectCapabilities(seenCapabilities, make(map[string]bool))
+
+	capabilities := make([]string, 0, len(seenCapabilities))
+	for capability := range seenCapabilities {
+		capabilities = append(capabilities, capability)
+	}
+	sort.Strings(capabilities)
+	return capabilities
+}
+
+func (r ValueRef) collectCapabilities(seen map[string]struct{}, visiting map[string]bool) {
+	key := r.containerIdentity()
+	if key != "" {
+		if visiting[key] {
+			return
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+	}
+	if r.Kind == ValueRefCapabilityResult || r.Kind == ValueRefCapabilityParams {
+		if r.Capability != "" {
+			seen[r.Capability] = struct{}{}
+		}
+	}
+	for _, child := range r.Children() {
+		child.collectCapabilities(seen, visiting)
+	}
+}
+
+// containerIdentity returns a stable identity for a composite node's backing
+// container, or an empty string for a leaf. It is used only for cycle
+// detection, where container identity matters rather than value equality.
+func (r ValueRef) containerIdentity() string {
+	switch r.Kind {
+	case ValueRefArray:
+		if r.Items != nil {
+			return containerIdentity(ValueRefArray, r.Items)
+		}
+	case ValueRefObject:
+		if r.Fields != nil {
+			return containerIdentity(ValueRefObject, r.Fields)
+		}
+	}
+	return ""
+}
+
+func containerIdentity(kind ValueRefKind, container any) string {
+	return fmt.Sprintf("%s:%p", kind, container)
 }
 
 func joinReference(prefix string, path []string) string {
@@ -318,35 +424,85 @@ func unescapeSingleQuoted(s string) string {
 }
 
 // ValidateValueRef checks that a ValueRef is internally consistent: known kind,
-// capability identity where required, valid path segments, depth ≤ 64, node count
-// ≤ 4096, and no cycles. It returns an error describing the first problem found.
-// The visited map is used internally for cycle detection; pass nil on the first call.
+// the payload fields the kind requires, valid path segments, depth ≤ 64, total
+// node count ≤ 4096, and no cycles. The visited map is the DFS path set used for
+// cycle detection; pass nil on the first call. depth and nodeCount are the
+// caller's starting offsets (normally zero); the root itself counts as depth 1
+// and node 1.
 func ValidateValueRef(r ValueRef, visited map[string]bool, depth, nodeCount int) error {
-	if depth > 64 {
-		return fmt.Errorf("value ref depth %d exceeds maximum of 64", depth)
-	}
-	if nodeCount > 4096 {
-		return fmt.Errorf("value ref node count %d exceeds maximum of 4096", nodeCount)
-	}
-
-	// Cycle detection: each node key is visited at most once via DFS.
-	pathKey := fmt.Sprintf("%s:%s:%v", r.Kind, r.Capability, r.Path)
 	if visited == nil {
 		visited = make(map[string]bool)
 	}
-	if visited[pathKey] {
-		return fmt.Errorf("value ref contains a cycle at %s", pathKey)
+	state := &valueRefValidation{visited: visited, nodes: nodeCount}
+	return validateValueRef(r, state, depth)
+}
+
+type valueRefValidation struct {
+	visited map[string]bool
+	nodes   int
+}
+
+func validateValueRef(r ValueRef, state *valueRefValidation, depth int) error {
+	depth++
+	state.nodes++
+	if depth > maxValueRefDepth {
+		return fmt.Errorf("value ref depth %d exceeds maximum of %d", depth, maxValueRefDepth)
 	}
-	visited[pathKey] = true
+	if state.nodes > maxValueRefNodes {
+		return fmt.Errorf("value ref node count %d exceeds maximum of %d", state.nodes, maxValueRefNodes)
+	}
+
+	key := r.containerIdentity()
+	if key != "" {
+		if state.visited[key] {
+			return fmt.Errorf("value ref contains a cycle at %s", r.Kind)
+		}
+		state.visited[key] = true
+		defer delete(state.visited, key)
+	}
 
 	switch r.Kind {
 	case ValueRefCapabilityResult, ValueRefCapabilityParams:
 		if r.Capability == "" {
 			return fmt.Errorf("%s reference requires a capability identity", r.Kind)
 		}
+		if r.Items != nil || r.Fields != nil {
+			return fmt.Errorf("%s reference must not carry composite items or fields", r.Kind)
+		}
 	case ValueRefAssemblyParams, ValueRefVariable, ValueRefLiteral:
 		if r.Capability != "" {
 			return fmt.Errorf("%s reference must not carry a capability identity", r.Kind)
+		}
+		if r.Items != nil || r.Fields != nil {
+			return fmt.Errorf("%s reference must not carry composite items or fields", r.Kind)
+		}
+		if r.Kind == ValueRefLiteral && IsCompositeLiteralValue(r.Value) {
+			return fmt.Errorf("literal reference must not contain array or object values; use the array or object kind")
+		}
+	case ValueRefArray:
+		if r.Capability != "" || len(r.Path) > 0 || r.Value != nil {
+			return fmt.Errorf("%s reference must not carry scalar leaf payloads", r.Kind)
+		}
+		if r.Items == nil {
+			return fmt.Errorf("array reference requires items")
+		}
+		if r.Fields != nil {
+			return fmt.Errorf("array reference must not carry object fields")
+		}
+	case ValueRefObject:
+		if r.Capability != "" || len(r.Path) > 0 || r.Value != nil {
+			return fmt.Errorf("%s reference must not carry scalar leaf payloads", r.Kind)
+		}
+		if r.Fields == nil {
+			return fmt.Errorf("object reference requires fields")
+		}
+		if r.Items != nil {
+			return fmt.Errorf("object reference must not carry array items")
+		}
+		for name := range r.Fields {
+			if strings.TrimSpace(name) == "" {
+				return fmt.Errorf("object reference field names must be non-empty")
+			}
 		}
 	default:
 		return fmt.Errorf("unknown reference kind %q", r.Kind)
@@ -357,10 +513,8 @@ func ValidateValueRef(r ValueRef, visited map[string]bool, depth, nodeCount int)
 		}
 	}
 
-	// Recursively validate children.
-	children := r.Children()
-	for _, child := range children {
-		if err := ValidateValueRef(child, visited, depth+1, nodeCount+1); err != nil {
+	for _, child := range r.Children() {
+		if err := validateValueRef(child, state, depth); err != nil {
 			return err
 		}
 	}
@@ -368,32 +522,44 @@ func ValidateValueRef(r ValueRef, visited map[string]bool, depth, nodeCount int)
 	return nil
 }
 
-// Children returns the immediate child ValueRefs of this node.
+// Children returns the immediate child ValueRefs of this node. Object fields
+// are ordered deterministically so validation errors do not depend on map
+// iteration order.
 func (r ValueRef) Children() []ValueRef {
 	var children []ValueRef
 	if r.Kind == ValueRefArray {
 		children = append(children, r.Items...)
 	}
 	if r.Kind == ValueRefObject {
-		if r.Fields != nil {
-			for _, field := range r.Fields {
-				children = append(children, field)
-			}
+		keys := make([]string, 0, len(r.Fields))
+		for key := range r.Fields {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			children = append(children, r.Fields[key])
 		}
 	}
 	return children
 }
 
-// ValueRefToParam converts a ValueRef that references a capability result or
-// params into a concrete param value suitable for planner/scheduler dispatch.
-// The ref must be terminal (leaf-only: literal, capability result/param with
-// empty path, or assembly params with empty path).
+// ValueRefToParam converts a ValueRef into a concrete param value suitable for
+// planner/scheduler dispatch. Recursive array/object references resolve into
+// []any/map[string]any; missing sources and fields are reported rather than
+// collapsed into null.
 func ValueRefToParam(ref ValueRef, results map[string]any, params map[string]any) (any, error) {
+	return valueRefToParam(ref, results, params, 0)
+}
+
+func valueRefToParam(ref ValueRef, results map[string]any, params map[string]any, depth int) (any, error) {
+	if depth > maxValueRefDepth {
+		return nil, fmt.Errorf("value ref depth %d exceeds maximum of %d", depth, maxValueRefDepth)
+	}
 	switch ref.Kind {
 	case ValueRefCapabilityResult:
 		capResult, ok := results[ref.Capability]
 		if !ok {
-			return nil, fmt.Errorf("capability %q result not found", ref.Capability)
+			return nil, ErrNotTerminal
 		}
 		return pathValue(capResult, ref.Path, ref)
 	case ValueRefCapabilityParams:
@@ -406,8 +572,26 @@ func ValueRefToParam(ref ValueRef, results map[string]any, params map[string]any
 		return pathValue(params, ref.Path, ref)
 	case ValueRefLiteral:
 		return ref.Value, nil
-	case ValueRefArray, ValueRefObject:
-		return nil, fmt.Errorf("cannot convert composite ref %q to a single param value", ref.Kind)
+	case ValueRefArray:
+		items := make([]any, 0, len(ref.Items))
+		for _, item := range ref.Items {
+			value, err := valueRefToParam(item, results, params, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, value)
+		}
+		return items, nil
+	case ValueRefObject:
+		fields := make(map[string]any, len(ref.Fields))
+		for name, field := range ref.Fields {
+			value, err := valueRefToParam(field, results, params, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			fields[name] = value
+		}
+		return fields, nil
 	case ValueRefVariable:
 		return nil, fmt.Errorf("%s references are not resolvable: no variable provider is registered", ref.Kind)
 	default:
@@ -415,22 +599,42 @@ func ValueRefToParam(ref ValueRef, results map[string]any, params map[string]any
 	}
 }
 
-// ValueRefFromResult converts a structured ValueRef from an execution result
-// into the concrete value the caller receives, applying Required/Nullable semantics.
-// If the ref is non-terminal (composite: array/object), it returns ErrNotTerminal.
+// ErrNotTerminal reports that a reference cannot be resolved yet because the
+// execution it reads from has not reached a terminal state. It is not used for
+// composite reference kinds: arrays and objects are resolvable values.
 var ErrNotTerminal = errors.New("value ref is non-terminal; cannot resolve to a single value")
 
+// ValueRefFromResult converts a structured ValueRef from an execution result
+// into the concrete value the caller receives. Composite references resolve
+// recursively; ErrNotTerminal is reserved for callers that observe a genuinely
+// non-terminal execution.
 func ValueRefFromResult(ref ValueRef, results map[string]any, params map[string]any) (any, error) {
-	value, err := ValueRefToParam(ref, results, params)
-	if err != nil {
-		return nil, err
+	return ValueRefToParam(ref, results, params)
+}
+
+// IsCompositeLiteralValue reports whether a literal ValueRef payload is an
+// array/object container. Composite containers must be represented as
+// ValueRefArray/ValueRefObject nodes, not wrapped inside a literal leaf.
+func IsCompositeLiteralValue(value any) bool {
+	if value == nil {
+		return false
 	}
-	// If the value is a composite (array/object) and the ref was not explicitly
-	// asking for it, treat as non-terminal.
-	if ref.Kind == ValueRefArray || ref.Kind == ValueRefObject {
-		return nil, ErrNotTerminal
+	switch value.(type) {
+	case map[string]any, []any, []ValueRef, map[string]ValueRef:
+		return true
+	default:
+		return reflectValueIsComposite(value)
 	}
-	return value, nil
+}
+
+func reflectValueIsComposite(value any) bool {
+	rv := reflect.ValueOf(value)
+	switch rv.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Array:
+		return true
+	default:
+		return false
+	}
 }
 
 // pathValue walks a ValueRef path into a payload map. A missing key or a

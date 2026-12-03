@@ -1,6 +1,10 @@
 package protocol
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+	"time"
+)
 
 func TestParseUserKey(t *testing.T) {
 	tests := []struct {
@@ -79,6 +83,57 @@ func TestColonStringPreservesPartialKey(t *testing.T) {
 		if parsed.Hash != tt.key.Hash || parsed.Env != tt.key.Env {
 			t.Errorf("ParseKey(%q) = %+v, want hash %q env %q", got, parsed, tt.key.Hash, tt.key.Env)
 		}
+	}
+}
+
+// TestExecutionResultResponseJSON pins the wire shape of the result DTO: the
+// stable identifiers, the status, and either a result or a structured error,
+// with the optional fields omitted when absent. Struct field order is part of
+// the assertion because encoding/json emits struct fields in declaration order.
+func TestExecutionResultResponseJSON(t *testing.T) {
+	completedAt := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name string
+		resp ExecutionResultResponse
+		want string
+	}{
+		{
+			name: "completed with result",
+			resp: ExecutionResultResponse{
+				ExecutionID: "exec_1",
+				InstanceID:  "inst_1",
+				Status:      "completed",
+				Result:      map[string]any{"total": 42},
+				CompletedAt: &completedAt,
+				AttemptID:   "attempt_1",
+			},
+			want: `{"execution_id":"exec_1","instance_id":"inst_1","status":"completed","result":{"total":42},"completed_at":"2026-12-03T10:00:00Z","attempt_id":"attempt_1"}`,
+		},
+		{
+			name: "failed with error and no result",
+			resp: ExecutionResultResponse{
+				ExecutionID: "exec_2",
+				Status:      "failed",
+				Error: &ExecutionError{
+					Code:    "execution_failed",
+					Message: "capability failed",
+				},
+			},
+			want: `{"execution_id":"exec_2","status":"failed","error":{"code":"execution_failed","message":"capability failed"}}`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(tc.resp)
+			if err != nil {
+				t.Fatalf("marshal result response: %v", err)
+			}
+			if got := string(data); got != tc.want {
+				t.Fatalf("JSON = %s, want %s", got, tc.want)
+			}
+		})
 	}
 }
 

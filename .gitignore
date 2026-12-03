@@ -26,6 +26,14 @@ dist/
 .neuron/
 **/.neuron/
 
+# ------------------------------------------------------------------------------
+# Example capability runtime generated artifacts
+# ------------------------------------------------------------------------------
+# build.sh writes the capability catalog here; not source.
+examples/capability-runtimes/catalog/
+# Stray built ELF binary removed by T-119; source (go.mod, main.go) stays tracked.
+examples/capability-runtimes/echo/echo
+
 # Node.js
 node_modules/
 *.tsbuildinfo

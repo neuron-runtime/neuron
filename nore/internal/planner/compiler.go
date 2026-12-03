@@ -31,8 +31,8 @@ type Edge struct {
 // kind requires delivery tracking.
 func emitValueRefEdge(ref shared.ValueRef) Edge {
 	edge := Edge{
-		Kind: string(ref.Kind),
-		Attempt: 1,
+		Kind:     string(ref.Kind),
+		Attempt:  1,
 		Delivery: nil,
 	}
 	return edge
@@ -253,6 +253,19 @@ func (c *Compiler) Compile(assembly shared.Assembly) (*types.ExecutionBlueprint,
 	}, nil
 }
 
+func validateBindingMappingSource(binding shared.Binding, source shared.ValueRef, targetPath string) error {
+	from := string(binding.From.CapabilityID)
+	for _, capability := range source.ReferencedCapabilities() {
+		if capability != from {
+			return fmt.Errorf(
+				"binding %s mapping %q: cross-source reference to capability %q is not allowed; capability binding mappings may only reference source capability %q, assembly params, or literals",
+				binding.Metadata.ID, targetPath, capability, from,
+			)
+		}
+	}
+	return nil
+}
+
 func (c *Compiler) compileTransition(binding shared.Binding) (types.ExecutionTransition, error) {
 	compiledMappings := make([]types.CompiledMapping, 0, len(binding.Mappings))
 	targets := make(map[string]struct{}, len(binding.Mappings))
@@ -274,6 +287,9 @@ func (c *Compiler) compileTransition(binding shared.Binding) (types.ExecutionTra
 		}
 		if err := source.Validate(); err != nil {
 			return types.ExecutionTransition{}, fmt.Errorf("binding %s mapping %q: %w", binding.Metadata.ID, targetPath, err)
+		}
+		if err := validateBindingMappingSource(binding, source, targetPath); err != nil {
+			return types.ExecutionTransition{}, err
 		}
 		compiledMappings = append(compiledMappings, types.CompiledMapping{TargetPath: targetPath, Source: source})
 	}
@@ -496,17 +512,15 @@ func (c *Compiler) compileAssemblyResult(assemblyResult *shared.AssemblyResult) 
 			return nil, fmt.Errorf("assembly result field %q: %w", field.Name, err)
 		}
 		// Validate that capability-scoped references point to existing capabilities.
-		if field.Source.Kind == shared.ValueRefCapabilityResult {
-			if _, ok := capabilityIDs[shared.ID(field.Source.Capability)]; !ok {
-				return nil, fmt.Errorf("assembly result field %q references unknown capability %q", field.Name, field.Source.Capability)
+		// Assembly results may compose references from multiple capabilities.
+		for _, capability := range field.Source.ReferencedCapabilities() {
+			if _, ok := capabilityIDs[shared.ID(capability)]; !ok {
+				return nil, fmt.Errorf("assembly result field %q references unknown capability %q", field.Name, capability)
 			}
-			// Port existence is validated once, in the build compiler, against
-			// the manifest every authoring surface produces. Repeating it here
-			// would make two authorities for the same rule.
 		}
 		result.Fields[i] = types.ExecutionResultField{
 			Name:   field.Name,
-			Source: field.Source,
+			Source: field.Source.Clone(),
 		}
 	}
 

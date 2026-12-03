@@ -218,6 +218,29 @@ func (c *Client) StreamExecutionEvents(ctx context.Context, instanceID string, e
 	})
 }
 
+// Result retrieves the resolved Assembly result for a completed execution by
+// execution ID. It calls the result endpoint once. It does not poll events or
+// depend on a live execution stream. Higher-level retry/polling policy belongs
+// to the CLI or caller, not the transport method.
+//
+// The execution must be in a terminal state (completed or failed). A
+// non-terminal execution returns an error (the handler translates this to
+// HTTP 409 Conflict). An unknown execution ID returns 404 Not Found.
+func (c *Client) Result(ctx context.Context, executionID string) (protocol.ExecutionResultResponse, error) {
+	if executionID == "" {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("execution ID is required")
+	}
+
+	var response struct {
+		Data protocol.ExecutionResultResponse `json:"data"`
+	}
+	endPoint := protocol.ExecutionResultURL(executionID)
+	if err := c.conn.Do(ctx, http.MethodGet, endPoint, nil, &response); err != nil {
+		return protocol.ExecutionResultResponse{}, err
+	}
+	return response.Data, nil
+}
+
 // StreamExecutionEventsWS connects to the WebSocket stream for an execution and
 // calls the emit callback for each StreamEvent received. It subscribes to the
 // execution's room and blocks until the stream ends or the context is

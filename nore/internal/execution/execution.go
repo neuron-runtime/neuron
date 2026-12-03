@@ -824,9 +824,12 @@ func (e *Execution) InitialParams() map[string]any {
 }
 
 // ResolveAssemblyResult resolves the Assembly result fields from the blueprint's
-// result contract. It builds an environment from all capability results and the
-// initial params, then evaluates each result field's source reference.
-// Returns the assembled result object, or an error if any field cannot be resolved.
+// result contract. It recursively resolves composite ValueRef trees against the
+// execution's recorded capability results/params and initial params. Returns the
+// assembled result object, or an error if any field cannot be resolved.
+// core.ErrNotTerminal is returned only when a genuinely non-terminal execution
+// state prevents resolution (e.g. a referenced capability result is not yet
+// recorded).
 func (e *Execution) ResolveAssemblyResult() (map[string]any, error) {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
@@ -840,7 +843,7 @@ func (e *Execution) ResolveAssemblyResult() (map[string]any, error) {
 		if field.Source == nil {
 			return nil, fmt.Errorf("assembly result field %q has no source", field.Name)
 		}
-		value, err := resolveAssemblyResultField(e, field.Source)
+		value, err := resolveAssemblyResultFieldLocked(e, *field.Source)
 		if err != nil {
 			return nil, fmt.Errorf("assembly result field %q: %w", field.Name, err)
 		}
@@ -849,18 +852,20 @@ func (e *Execution) ResolveAssemblyResult() (map[string]any, error) {
 	return result, nil
 }
 
-// resolveAssemblyResultField resolves a single Assembly result field's source
-// reference against the execution's capability results and initial params.
-// It incorporates the new core.ValueRef shape: if the referenced attempt is
-// non‑terminal (the capability result has not been recorded for the current
-// latest attempt), core.ErrNotTerminal is returned (409 Conflict).
-func resolveAssemblyResultField(e *Execution, source *core.ValueRef) (any, error) {
+// resolveAssemblyResultFieldLocked resolves a single ValueRef against the
+// execution snapshot. The caller must hold e.mu. Composite array/object refs are
+// resolved recursively; core.ErrNotTerminal is returned only when a referenced
+// capability result has not been recorded yet.
+func resolveAssemblyResultFieldLocked(e *Execution, source core.ValueRef) (any, error) {
+	return resolveValueRefFromExecution(e, source, 0)
+}
+
+func resolveValueRefFromExecution(e *Execution, source core.ValueRef, depth int) (any, error) {
+	if depth > 64 {
+		return nil, fmt.Errorf("value ref depth %d exceeds maximum of 64", depth)
+	}
 	switch source.Kind {
 	case core.ValueRefCapabilityResult:
-		// Look up the capability's result.
-		// If the result is not yet available (capability has not completed in
-		// the current latest attempt), the reference is non‑terminal and we
-		// return ErrNotTerminal rather than an opaque "not found" error.
 		capResult, ok := e.results[core.ID(source.Capability)]
 		if !ok {
 			return nil, core.ErrNotTerminal
@@ -878,17 +883,35 @@ func resolveAssemblyResultField(e *Execution, source *core.ValueRef) (any, error
 		return source.Value, nil
 	case core.ValueRefVariable:
 		return nil, fmt.Errorf("%s references are not resolvable: no variable provider is registered", source.Kind)
+	case core.ValueRefArray:
+		items := make([]any, 0, len(source.Items))
+		for _, item := range source.Items {
+			value, err := resolveValueRefFromExecution(e, item, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, value)
+		}
+		return items, nil
+	case core.ValueRefObject:
+		fields := make(map[string]any, len(source.Fields))
+		for name, field := range source.Fields {
+			value, err := resolveValueRefFromExecution(e, field, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			fields[name] = value
+		}
+		return fields, nil
 	default:
-		// Array, Object, and any other composite or unknown kind are
-		// non‑terminal since they cannot be resolved to a single value.
-		return nil, core.ErrNotTerminal
+		return nil, fmt.Errorf("unknown reference kind %q", source.Kind)
 	}
 }
 
 // pathValue walks a ValueRef path into a payload map. A missing key or a
 // non-object intermediate reports an error with the reference rendered, so a
 // failed binding names the exact field that was absent.
-func pathValue(payload any, path []string, source *core.ValueRef) (any, error) {
+func pathValue(payload any, path []string, source core.ValueRef) (any, error) {
 	if len(path) == 0 {
 		return payload, nil
 	}
