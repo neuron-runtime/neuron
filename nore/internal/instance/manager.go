@@ -397,6 +397,25 @@ func (m *Manager) enforceOwner() error {
 	return nil
 }
 
+// ownerFence returns the manager's current fencing identity. Callers must
+// use it inside the same transaction as every durable state mutation.
+func (m *Manager) ownerFence() (string, uint64, error) {
+	lease := m.ownerLeaseSnapshot()
+	if lease == nil || storage.LeaseExpired(lease) || lease.OwnerID != m.ownerID || lease.Revision == 0 {
+		return "", 0, storage.ErrOwnerConflict
+	}
+	return m.ownerID, lease.Revision, nil
+}
+
+// saveMetadata writes instance metadata with an atomic store-owner check.
+func (m *Manager) saveMetadata(ctx context.Context, rec metadata) error {
+	ownerID, revision, err := m.ownerFence()
+	if err != nil {
+		return err
+	}
+	return m.metadata.SaveFenced(ctx, rec, ownerID, revision)
+}
+
 // recoverInstance rebuilds the runtime for an instance that has unfinished
 // durable work, attaches every execution to it, and starts it. The metadata-only
 // instance restored earlier remains in the maps if any step fails, so a failed
@@ -496,7 +515,7 @@ func (m *Manager) recoverInstance(
 	m.instancesByKey[inst.Key] = inst
 	m.mu.Unlock()
 
-	if err := m.metadata.Save(ctx, recordFor(inst, inst.Status())); err != nil {
+	if err := m.saveMetadata(ctx, recordFor(inst, inst.Status())); err != nil {
 		return fmt.Errorf("persist recovered instance metadata for %s: %w", inst.ID, err)
 	}
 	return nil
@@ -724,7 +743,7 @@ func (m *Manager) GetOrCreate(ctx context.Context, key protocol.InstanceKey) (*I
 
 	m.instancesByKey[canonical] = i
 	m.instancesByID[string(id)] = i
-	if err := m.metadata.Save(ctx, recordFor(i, i.Status())); err != nil {
+	if err := m.saveMetadata(ctx, recordFor(i, i.Status())); err != nil {
 		delete(m.instancesByKey, canonical)
 		delete(m.instancesByID, string(id))
 		stopErr := i.Stop()
@@ -786,7 +805,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.metadata.Save(ctx, recordFor(i, StatusStopped)); err != nil {
+	if err := m.saveMetadata(ctx, recordFor(i, StatusStopped)); err != nil {
 		return fmt.Errorf("persist instance metadata for %s: %w", i.ID, err)
 	}
 	return nil
@@ -865,7 +884,14 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 	}
 	keys = append(keys, mkey)
 
+	ownerID, ownerRevision, err := m.ownerFence()
+	if err != nil {
+		return err
+	}
 	if err := m.store.WithTx(ctx, func(tx storage.Tx) error {
+		if err := storage.ClaimFencingTx(ctx, tx, ownerID, ownerRevision); err != nil {
+			return err
+		}
 		for _, k := range keys {
 			if err := tx.Delete(ctx, k); err != nil {
 				return err
@@ -883,9 +909,6 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 		}
 		_ = inst.EventStore().DeleteExecution(ctx, exec.ID)
 	}
-	// metadata already deleted in tx; ensure mem cleared
-	_ = m.metadata.Delete(ctx, inst.ID)
-
 	m.mu.Lock()
 	delete(m.instancesByID, inst.ID)
 	delete(m.instancesByKey, inst.Key)
