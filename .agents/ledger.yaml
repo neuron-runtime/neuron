@@ -174,8 +174,8 @@ tasks:
     reviewer: reviewer
     signoff: [architect, security]
     dependencies: [T-106, T-107, T-113]
-    status: completed
-    evidence: ["Created nore/internal/storage/store.go with neutral Store/Tx/TimerTx/Timer/Config contract and error sentinels", "Modified provider.go to use package-level lease/fencing functions; sqlite/postgres/memory/fake_test wrappers; fixed AcquireOwnerLease ErrNotFound ordering", "Fixed invalid Go comment in nore/internal/execution/store.go", "Added ClaimFencingByOwner to contracts.TransitionCommitter and ExecutionStore", "Wired instance manager/instance/engine to acquire OwnerRoleProject lease before recovery/dispatch", "Verified go build ./nore/... passes; go test ./internal/instance/... ./internal/execution/... ./internal/contracts/... all pass; go vet passes"]
+    status: in_progress
+    evidence: ["Owner lease APIs and recovery/transition wiring exist", "Audit found same-role live takeover, renewal changing the fencing epoch, expired lease fencing acceptance, and missing manager heartbeat; storage fixes and tests are being added", "Manager heartbeat and comprehensive process-level recovery verification remain outstanding"]
     lease: null
     acceptance:
       - "Store-scoped runtime lease with role preference; project runtime wins, daemon acts as frontend."
@@ -282,6 +282,7 @@ tasks:
     dependencies: [T-114]
     status: in_progress
     lease: null
+    evidence: ["T-107 audit found same-role owner takeover, fencing that ignored lease expiry, and missing manager heartbeat. Storage boundary fixes and tests are being added; manager renewal and process-level verification remain."]
     acceptance:
       - "Evidence-based pass/fail for each T-107 signoff control that applies to T-114, with file:line references and a bounded remediation list."
     verification: [".agents/reports/T-121.md"]
@@ -477,3 +478,16 @@ progress_log:
       collection, cycle/sparse/computed rejection), a typed Assembly manifest test, and Go scheduler
       nested composite resolution coverage. Updated stale T-112/T-113 evidence to match inspected
       implementation. These tests are committed but require the next CI run before acceptance.
+
+
+  - date: "2026-12-03"
+    branch_head: "04ac617d6888acb610238df84f08fa5ac96d4606"
+    note: >-
+      Began T-121 security remediation. The lease API allowed a second live process with the same
+      role to replace the current owner, renewal incremented the fencing epoch (invalidating active
+      schedulers), and ClaimFencing accepted expired leases until takeover. Updated the storage
+      contract: same-owner acquire is idempotent, competing same-role acquire conflicts, renewal
+      preserves the fencing epoch and checks role, fencing rejects expired/empty owners, release
+      preserves monotonic revision, and project-over-daemon preemption remains. Added regression
+      tests for these behaviors. T-114 has been reopened because manager heartbeat/renewal and
+      broader mutation fencing are not yet proven. CI verification pending.

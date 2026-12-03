@@ -67,6 +67,8 @@ func marshalOwnerLease(ol *OwnerLeaseModel) []byte {
 // lease already exists, the project runtime can preempt the daemon; the daemon
 // cannot preempt the project. The lease TTL is 15 seconds.
 func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerRole) (*OwnerLeaseModel, error) {
+	if ownerID == "" { return nil, fmt.Errorf("owner ID is required") }
+	if role != OwnerRoleProject && role != OwnerRoleDaemon { return nil, fmt.Errorf("unsupported execution owner role %q", role) }
 	key := OwnerLeaseKey
 	var newLease *OwnerLeaseModel
 	var wrote bool
@@ -101,8 +103,21 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 			return fmt.Errorf("decode owner lease: %w", err)
 		}
 
+		if current.SchemaVersion != 1 || current.Revision == 0 {
+			return fmt.Errorf("invalid execution owner lease metadata")
+		}
 		now := time.Now().UTC()
-
+		if current.OwnerID == "" {
+			newLease = &OwnerLeaseModel{SchemaVersion: 1, OwnerID: ownerID, Role: role, Revision: current.Revision + 1, AcquiredAt: now, LeaseExpiresAt: now.Add(15 * time.Second)}
+			if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil { return fmt.Errorf("write owner lease: %w", err) }
+			wrote = true
+			return nil
+		}
+		if current.OwnerID == ownerID {
+			if current.Role != role { return ErrOwnerConflict }
+			newLease = &current
+			return nil
+		}
 		// Check if lease is expired.
 		if now.After(current.LeaseExpiresAt) {
 			// Expired lease: any allowed role may acquire with Revision = old.Revision + 1.
@@ -148,22 +163,8 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 			return ErrOwnerConflict
 		}
 
-		// Same role renewing (both project or both daemon).
-		newRevision := current.Revision + 1
-		newLease = &OwnerLeaseModel{
-			SchemaVersion:  1,
-			OwnerID:        ownerID,
-			Role:           role,
-			StoreID:        "",
-			Revision:       newRevision,
-			AcquiredAt:     now,
-			LeaseExpiresAt: now.Add(15 * time.Second),
-		}
-		if err := tx.Put(ctx, key, marshalOwnerLease(newLease)); err != nil {
-			return fmt.Errorf("write owner lease: %w", err)
-		}
-		wrote = true
-		return nil
+		// A second live manager with the same role cannot replace the owner.
+		return ErrOwnerConflict
 	})
 	if err != nil {
 		return nil, err
@@ -182,6 +183,8 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 // expired). It returns (false, nil) when the lease is missing, expired, or held
 // by a different owner.
 func RenewOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerRole) (*OwnerLeaseModel, error) {
+	if ownerID == "" { return nil, fmt.Errorf("owner ID is required") }
+	if role != OwnerRoleProject && role != OwnerRoleDaemon { return nil, fmt.Errorf("unsupported execution owner role %q", role) }
 	key := OwnerLeaseKey
 
 	var updated *OwnerLeaseModel
@@ -198,15 +201,14 @@ func RenewOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerRol
 			return fmt.Errorf("decode owner lease: %w", err)
 		}
 		now := time.Now().UTC()
-		if current.OwnerID != ownerID {
+		if current.OwnerID != ownerID || current.Role != role {
 			return ErrOwnerConflict
 		}
 		if now.After(current.LeaseExpiresAt) {
 			// Lease expired; cannot renew, must acquire anew.
 			return nil
 		}
-		// Extend lease: increment revision and extend expiry.
-		current.Revision++
+		// Renewal extends expiry without changing the fencing epoch.
 		current.LeaseExpiresAt = now.Add(15 * time.Second)
 		updated = &current
 		return tx.Put(ctx, key, marshalOwnerLease(updated))
@@ -239,22 +241,15 @@ func ReleaseOwnerLease(s Store, ctx context.Context, ownerID string, expectedRev
 		if err := json.Unmarshal(data, &current); err != nil {
 			return fmt.Errorf("decode owner lease: %w", err)
 		}
-		if current.OwnerID != ownerID {
+		if current.OwnerID != ownerID || current.OwnerID == "" {
 			return ErrOwnerConflict
 		}
+		if time.Now().UTC().After(current.LeaseExpiresAt) { return ErrOwnerConflict }
 		if current.Revision != expectedRevision {
 			return ErrOwnerConflict
 		}
 		// Clear the lease by writing an empty/zero record.
-		empty := &OwnerLeaseModel{
-			SchemaVersion:  1,
-			OwnerID:        "",
-			Role:           "",
-			StoreID:        "",
-			Revision:       0,
-			AcquiredAt:     time.Time{},
-			LeaseExpiresAt: time.Time{},
-		}
+		empty := &OwnerLeaseModel{SchemaVersion: 1, Revision: current.Revision}
 		return tx.Put(ctx, key, marshalOwnerLease(empty))
 	})
 	if err != nil {
@@ -316,9 +311,10 @@ func ClaimFencingByOwner(s Store, ctx context.Context, ownerID string) error {
 		if err := json.Unmarshal(data, &current); err != nil {
 			return fmt.Errorf("decode owner lease: %w", err)
 		}
-		if current.OwnerID != ownerID {
+		if current.OwnerID != ownerID || current.OwnerID == "" {
 			return ErrOwnerConflict
 		}
+		if time.Now().UTC().After(current.LeaseExpiresAt) { return ErrOwnerConflict }
 		return nil
 	})
 	if err != nil {
