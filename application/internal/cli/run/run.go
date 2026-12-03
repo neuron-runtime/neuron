@@ -30,6 +30,8 @@ var (
 	overridePort      string
 	format            string
 	capabilityRuntime string
+	detach            bool
+	renderJSON        bool
 )
 
 // New constructs and configures the Cobra command for executing Neuron assemblies.
@@ -135,14 +137,31 @@ func runCmdHandler(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Run synchronously through the facade to get the Assembly result.
-	result, err := c.Run(ctx, selector, execParams)
-	if err != nil {
-		return err
+	// Run the execution.
+	var result protocol.ExecutionResult
+	var outputErr error
+
+	if detach {
+		// Detach mode: return immediately with execution/instance IDs
+		result, outputErr = c.Execute(ctx, selector, execParams, "detach")
+		if outputErr != nil {
+			return outputErr
+		}
+		return outputResult(cmd, protocol.ExecutionResult{
+			ExecutionID: result.ExecutionID,
+			InstanceID:  result.InstanceID,
+			Status:      result.Status,
+		}, format)
+	}
+
+	// Synchronous mode: wait for completion
+	result, outputErr = c.Run(ctx, selector, execParams)
+	if outputErr != nil {
+		return outputErr
 	}
 
 	// Output the Assembly result
-	return outputResult(cmd, result, format)
+	return outputResult(cmd, result, renderJSON ? "json" : format)
 }
 
 // runDirect runs a single Capability Runtime without a project, a build, or a

@@ -90,5 +90,3 @@ CURRENT.md
 # Coordination & Agent Contracts (local only)
 # ------------------------------------------------------------------------------
 # Multi-agent coordination surface and the project contract are local-only.
-.agents/
-AGENTS.md

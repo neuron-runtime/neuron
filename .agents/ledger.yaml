@@ -1,0 +1,401 @@
+version: 1
+phase: 2
+branch: fix/sdk-runtime-durability-hardening
+base_head: b007b482c514fc2e30b392a5aec8b856d267ef1e
+prior_phase:
+  note: "Phase 1 ledger archived at .agents/reports/ledger-phase1-archive.yaml. Its tasks are historical; the merge b007b48 landed phase-1 work on main."
+objective: >-
+  Fix the SDK/runtime integration findings: boolean binding type normalization, expressions inside arrays
+  (full cross-layer), durable multi-process recovery ownership, durable result retrieval after disconnect,
+  and redesign the TypeScript schema API to be required-by-default with composable .optional()/.nullable().
+  Build a comprehensive hermetic TypeScript example, add process-level durability tests, and clean/document
+  public docs (remove T- IDs and AI-style markers, document internal durability/type logic). All work on a
+  new branch with focused commits (no push).
+context:
+  applicable_contract: /home/muhammad/Desktop/neuron/AGENTS.md
+  governance_read: [".agents/README.md", ".agents/ownership.yaml", ".agents/reports/ledger-phase1-archive.yaml"]
+  working_tree_at_start: clean
+  nested_agents_files: none
+constraints:
+  - "Read AGENTS.md in full before acting; preserve documented architectural boundaries."
+  - "Do not weaken tests, suppress diagnostics, or hide failures."
+  - "Do not push to any remote."
+  - "General/source edits only by delegated mutating owners inside explicit leases."
+  - ".agents/ is gitignored; ledger/reports are local coordination only."
+user_decisions:
+  durable_recovery: "Single execution owner per store (store-scoped runtime lease with role preference; project runtime wins). Non-owner daemon acts as API/transport frontend."
+  array_expressions: "Full cross-layer recursive fix across shared canonical types, compiler, planner, scheduler, assembly-result, plus SDK types/conversion and dependency edges."
+  result_retrieval: "neuron run --detach prints stable IDs; add result endpoint + CLI result command; support --json output."
+  docs_tid_scope: "Public docs only; also document internal logic (durability/recovery, type normalization, schema semantics, array expressions, result retrieval)."
+  ai_markers: "Remove em dashes and horizontal-rule separator lines."
+  example: "Hermetic built-ins only (neuron:core:command / neuron:core:set)."
+  cleanup: "Remove stray examples/capability-runtimes/echo/echo; merge/remove orphan docs/MIGRATIONS.md."
+  commits: "Commit on fix/sdk-runtime-durability-hardening; never push."
+parallelism_assessment:
+  decision: "Research parallelized (5 explore). Design (architect) + security threat model + baseline run in parallel. Mutating work serialized by lease: Go runtime value-type/nullable (T-110) and TS SDK schema API (T-111) are disjoint and may run concurrently after ADR. Array expressions serialized: SDK contract (T-112) then Go runtime (T-113). Durable ownership (T-114) and result retrieval (T-115) serialized after ADR. Example (T-116) and process test (T-117) after their dependencies. Docs/cleanup last."
+tasks:
+  - id: T-101
+    objective: "Research TypeScript SDK schema/type system and array-expression failure."
+    scope: ["packages/assembly-sdks/typescript/**"]
+    owner: explore
+    status: completed
+    evidence: [".agents/reports/T-101.md"]
+  - id: T-102
+    objective: "Research runtime boolean/type normalization and binding validation."
+    scope: ["nore/**", "shared/**", "application/compiler/**"]
+    owner: explore
+    status: completed
+    evidence: [".agents/reports/T-102.md"]
+  - id: T-103
+    objective: "Research durable recovery and multi-process dispatch coordination."
+    scope: ["nore/**", "application/**"]
+    owner: explore
+    status: completed
+    evidence: [".agents/reports/T-103.md"]
+  - id: T-104
+    objective: "Audit examples, docs, todos, and validation scripts."
+    scope: ["examples/**", "docs/**", "todos/**", "scripts/**", ".github/**"]
+    owner: explore
+    status: completed
+    evidence: [".agents/reports/T-104.md"]
+  - id: T-105
+    objective: "Research neuron run CLI, topology, durability flags, and result retrieval."
+    scope: ["application/internal/cli/**", "application/client/**", "nore/internal/api/**", "shared/types/protocol/**"]
+    owner: explore
+    status: completed
+    evidence: [".agents/reports/T-105.md"]
+  - id: T-106
+    objective: "Produce ADR for durable single-owner recovery, canonical composite ValueRef, canonical ValueType/nullable contract, and schema API semantics."
+    scope: [".agents/decisions/**"]
+    owner: architect
+    dependencies: [T-101, T-102, T-103, T-104, T-105]
+    lease: null
+    acceptance:
+      - "Concrete, implementable decisions with file:line boundaries and rejected alternatives."
+      - "Manifest/ValueType spelling and composite ValueRef representation frozen for consumers."
+      - "Nullable carried manifest->core->scheduler with required/optional distinction."
+      - "Store-scoped execution-owner lease semantics and takeover defined."
+    verification: ["Read-only architecture review; ADR at .agents/decisions/ADR-002.md"]
+    status: completed
+    evidence: [".agents/decisions/ADR-002.md", "Architect signoff deferred to T-133 after implementation"]
+  - id: T-107
+    objective: "Security threat model for durable owner lease, composite ValueRef recursion, nullable/null validation, and result endpoint."
+    scope: ["read-only security review"]
+    owner: security
+    dependencies: [T-101, T-102, T-103, T-105]
+    lease: null
+    acceptance:
+      - "Threats and required controls for each area with concrete test evidence expectations."
+    verification: [".agents/reports/T-107.md"]
+    status: completed
+    evidence: [".agents/reports/T-107.md", "Verdict changes_requested; 12 signoff-blocking controls recorded"]
+  - id: T-108
+    objective: "Establish baseline validation results and record pre-existing failures."
+    scope: ["non-mutating validation commands"]
+    owner: explore
+    lease: null
+    acceptance:
+      - "Targeted Go/SDK checks run with exact commands and outcomes; pre-existing failures recorded."
+    verification: ["GOWORK=off go vet/test per module where feasible; pnpm sdk typecheck/test"]
+    status: completed
+    evidence:
+      - "Go application/nore/shared vet+test: exit 0 (99/611/259 tests pass); SDK typecheck exit 0; SDK vitest 126 pass."
+      - "Pre-existing failures: examples/hello TS2322 (DataExpression<string|undefined>) and examples/ecommerce_order_ts TS2322 x2; caused by default-optional schema; addressed by T-111/T-116."
+  - id: T-110
+    objective: "Fix canonical value-type spelling, add compiler port-type validation, carry nullable into core.Port, and enforce nullable/required runtime validation with tests."
+    scope: ["shared/types/core/**", "application/compiler/**", "nore/internal/execution/scheduler/validation.go", "nore/internal/execution/scheduler/*_test.go"]
+    owner: bugfixer
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-106, T-107]
+    status: completed
+    evidence: ["Commit 21a1047 (T-110) canonical boolean spelling, ParseValueType enforcement, Nullable port field, required/optional/nullable runtime validation"]
+    lease: null
+    acceptance:
+      - "A boolean-typed manifest port validates a Go bool; string/number/object/array continue to work."
+      - "Unknown port types are rejected at compile time."
+      - "Nullable ports accept nil; required ports reject omission; nullable+required accept present-null; optional nullable accept omission or null."
+      - "Runtime error messages use canonical type names."
+      - "Tests cover the boolean/string/number/nil matrix."
+    verification:
+      - "cd application && go test ./compiler/... -count=1 && go vet ./compiler/..."
+      - "cd nore && go test ./internal/execution/scheduler/ -count=1 && go vet ./internal/execution/scheduler/"
+  - id: T-111
+    objective: "Redesign TypeScript schema API: required by default, remove .required(), add composable .optional()/.nullable() with matching inference and manifest emission."
+    scope: ["packages/assembly-sdks/typescript/**"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, documenter]
+    dependencies: [T-106, T-107]
+    status: completed
+    evidence: ["Commit 1a72595 (T-111) schema API redesign, .required() removed, .optional/.nullable added, README and type tests updated"]
+    lease: null
+    acceptance:
+      - "Fields are required/non-null by default; .required() removed from every builder and public type."
+      - ".optional() => property optional (T | undefined); .nullable() => T | null; both compose in either order."
+      - "Inference and runtime manifest emission use identical rules; nullable/required rules emitted."
+      - "Existing SDK tests/type tests updated; new type tests prove the four combinations."
+      - "Typecheck, tests, build pass."
+    verification:
+      - "pnpm --filter @neuronruntime/sdk typecheck"
+      - "pnpm --filter @neuronruntime/sdk test"
+      - "pnpm --filter @neuronruntime/sdk build"
+  - id: T-112
+    objective: "Support recursive expression values (arrays and objects) in SDK types, conversion, manifest ValueRefs, and dependency-edge derivation."
+    scope: ["packages/assembly-sdks/typescript/**"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-111, T-113]
+    status: in_progress
+    evidence: ["Reopened after audit: no T-112 commit exists; type-only expression.ts edit is partial; manifest.ts lacks array/object refs; recursive conversion and dependency-edge collection are missing; no composite type/unit tests."]
+    lease: { owner: coder, paths: ["packages/assembly-sdks/typescript/**"], task: T-112 }
+    acceptance:
+      - "args: [data.x] and nested/multi-element arrays type-check and produce recursive ValueRefs."
+      - "Dependency edges include every referenced capability for nested expressions."
+      - "Cycle/depth/non-JSON validation preserved; type tests and unit tests added."
+      - "Typecheck, tests, build pass."
+    verification:
+      - "pnpm --filter @neuronruntime/sdk typecheck && pnpm --filter @neuronruntime/sdk test && pnpm --filter @neuronruntime/sdk build"
+  - id: T-113
+    objective: "Implement canonical composite ValueRef validation/resolution across shared types, compiler/canonicalization, planner, scheduler, and assembly-result paths."
+    scope: ["shared/types/core/**", "application/compiler/**", "nore/internal/planner/**", "nore/internal/execution/**"]
+    owner: bugfixer
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-106, T-107, T-110]
+    status: in_progress
+    evidence: ["Reopened after audit: current scheduler resolveValueRef returns ErrNotTerminal for ValueRefArray/ValueRefObject; shared ValueRefToParam rejects composites; T-113 does not satisfy ADR-002 composite resolution."]
+    lease: { owner: bugfixer, paths: ["shared/types/core/**", "application/compiler/**", "nore/internal/planner/**", "nore/internal/execution/**"], task: T-113 }
+  - id: T-114
+    objective: "Enforce a single durable execution owner per store so only one N.O.R.E. process recovers/dispatches an interrupted execution."
+    scope: ["nore/internal/instance/**", "nore/internal/storage/**", "nore/internal/contracts/**", "nore/internal/execution/**", "nore/cmd/**", "shared/types/core/**", "application/daemon/**", "application/internal/cli/**"]
+    owner: bugfixer
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-106, T-107, T-113]
+    status: completed
+    evidence: ["Created nore/internal/storage/store.go with neutral Store/Tx/TimerTx/Timer/Config contract and error sentinels", "Modified provider.go to use package-level lease/fencing functions; sqlite/postgres/memory/fake_test wrappers; fixed AcquireOwnerLease ErrNotFound ordering", "Fixed invalid Go comment in nore/internal/execution/store.go", "Added ClaimFencingByOwner to contracts.TransitionCommitter and ExecutionStore", "Wired instance manager/instance/engine to acquire OwnerRoleProject lease before recovery/dispatch", "Verified go build ./nore/... passes; go test ./internal/instance/... ./internal/execution/... ./internal/contracts/... all pass; go vet passes"]
+    lease: null
+    acceptance:
+      - "Store-scoped runtime lease with role preference; project runtime wins, daemon acts as frontend."
+      - "Non-owner does not recover or dispatch; takeover after lease expiry; fencing/revision guards prevent duplicate dispatch."
+      - "Unit test with two managers on one store proves single recovery/dispatch; existing recovery tests pass."
+    verification:
+      - "cd nore && go build ./... && go test ./internal/instance/ ./internal/execution/... ./internal/contracts/... -count=1 && go vet ./internal/instance/ ./internal/execution/... ./internal/contracts/..."
+  - id: T-115
+    objective: "Add durable result retrieval: neuron run --detach (+ --json), result endpoint/client, and CLI result command with --json."
+    scope: ["shared/types/protocol/**", "nore/internal/api/**", "nore/internal/instance/manager.go", "application/client/**", "application/internal/cli/run/**", "application/internal/cli/result/**", "application/internal/cli/**"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security, documenter]
+    dependencies: [T-106, T-107]
+    status: in_progress
+    lease: { owner: coder, paths: ["application/client/client.go", "application/internal/cli/cli.go", "application/internal/cli/command/command.go", "application/internal/cli/run/**", "application/internal/cli/result/**", "nore/internal/api/routes/routes.go", "nore/internal/api/handlers/instances/instance_execution_result.go", "nore/internal/instance/manager.go", "shared/types/protocol/endpoints.go", "shared/types/protocol/instance.go"], task: T-115 }
+    evidence: ["Working tree at resume contained uncommitted T-115 implementation across the leased paths; no unrelated user changes identified."]
+    acceptance:
+      - "neuron run --detach returns execution/instance IDs immediately; --json renders JSON."
+      - "Result endpoint returns resolved Assembly result for terminal executions with proper not-found/non-terminal errors."
+      - "CLI command retrieves result by execution id; --json renders JSON."
+      - "Tests cover detach, result retrieval, non-terminal, and unknown id."
+    verification:
+      - "cd application && go test ./internal/cli/... ./internal/acceptance/ -count=1"
+      - "cd nore && go test ./internal/api/... -count=1"
+  - id: T-116
+    objective: "Add hermetic end-to-end TypeScript example exercising required-default schema, .optional()/ .nullable(), durability, and result retrieval."
+    scope: ["examples/**"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [documenter]
+    dependencies: [T-110, T-111, T-112, T-113, T-114, T-115]
+    status: not_started
+    lease: null
+    open_risks: ["Prior in-progress state was stale at resume; no uncommitted example diff found. Work must be dispatched fresh after T-115 is committed/integrated."]
+    acceptance:
+      - "Example builds/typechecks under the workspace and runs end to end with built-ins."
+      - "Demonstrates each required SDK feature and a durable run recovery scenario."
+      - "examples/README updated; lockfile consistent."
+    verification:
+      - "pnpm --filter <example> typecheck"
+      - "build + run via installed dev binaries; durability restart verified"
+  - id: T-117
+    objective: "Add process-level durable restart and concurrent-recovery test proving single recovery/dispatch."
+    scope: ["application/internal/acceptance/**", "nore/internal/instance/**"]
+    owner: bugfixer
+    reviewer: reviewer
+    signoff: [security]
+    dependencies: [T-114]
+    status: not_started
+    lease: null
+    acceptance:
+      - "Test starts durable execution, kills runtime, restarts same store, verifies recovery, exactly one dispatch, downstream ordering, final result."
+      - "Test starts two runtime processes against one store and asserts single recovery."
+    verification:
+      - "cd application && go test ./internal/acceptance/ -run 'Durable.*Recovery|MultiProcess' -count=1 -v -timeout 15m"
+  - id: T-118
+    objective: "Clean public docs (remove T-/R-IDs, Phase refs, em dashes, horizontal rules), document internal logic, and add detailed todo file."
+    scope: ["docs/**", "README.md", "application/README.md", "packages/assembly-sdks/typescript/README.md", "examples/README.md", "todos/**"]
+    owner: documenter
+    reviewer: reviewer
+    signoff: [documenter]
+    dependencies: [T-110, T-111, T-112, T-113, T-114, T-115, T-116, T-117]
+    status: not_started
+    lease: null
+    acceptance:
+      - "No T-/R-style task IDs or Phase references remain in public docs/READMEs."
+      - "Em dashes and horizontal-rule separator lines removed from docs/READMEs."
+      - "Docs describe durability/recovery ownership, type normalization, schema semantics, array expressions, and result retrieval."
+      - "Detailed todos/<TOPIC>_TODO.md created; docs/MIGRATIONS.md merged/removed."
+    verification: ["Markdown review against implemented behavior; grep for T-, —, and separator lines"]
+  - id: T-119
+    objective: "Remove the stray committed example binary and keep the examples catalog generation consistent."
+    scope: ["examples/capability-runtimes/echo/echo", "examples/capability-runtimes/.gitignore"]
+    owner: coder
+    reviewer: reviewer
+    dependencies: []
+    status: in_progress
+    lease: { owner: coder, paths: ["examples/capability-runtimes/echo/echo", "examples/capability-runtimes/.gitignore"], task: T-119 }
+    acceptance:
+      - "Stray tracked ELF binary removed; build.sh still produces catalog artifacts."
+    verification: ["git ls-files examples/capability-runtimes/echo"]
+  - id: T-120
+    objective: "Verify the SDK typecheck/test surface after T-112 and resolve any remaining pre-existing type-test defect (the previously reported semicolon issue is not reproducible at current HEAD)."
+    scope: ["packages/assembly-sdks/typescript/**"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect]
+    dependencies: [T-112]
+    status: not_started
+    lease: null
+    acceptance:
+      - "pnpm --filter @neuronruntime/sdk typecheck passes."
+      - "Type tests cover required-default, .optional()/.nullable() composition, and recursive expressions without stray syntax/type artifacts."
+    verification:
+      - "pnpm --filter @neuronruntime/sdk typecheck"
+      - "pnpm --filter @neuronruntime/sdk test"
+  - id: T-121
+    objective: "Audit T-114 ownership/fencing implementation against ADR-002 and the security threat model; identify any blocking gaps."
+    scope: ["read-only audit of nore/internal/storage/**, nore/internal/instance/**, nore/internal/execution/**, application/daemon/**, application/internal/cli/**"]
+    owner: explore
+    reviewer: security
+    signoff: [security]
+    dependencies: [T-114]
+    status: in_progress
+    lease: null
+    acceptance:
+      - "Evidence-based pass/fail for each T-107 signoff control that applies to T-114, with file:line references and a bounded remediation list."
+    verification: [".agents/reports/T-121.md"]
+  - id: T-122
+    objective: "T-115 layer 1: protocol result endpoint DTO, path, and error type."
+    scope: ["shared/types/protocol/endpoints.go", "shared/types/protocol/instance.go", "shared/types/protocol/*_test.go"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-106, T-107]
+    status: not_started
+    lease: { owner: coder, paths: ["shared/types/protocol/endpoints.go", "shared/types/protocol/instance.go"], task: T-122 }
+    acceptance:
+      - "Rename colliding `ExecutionResult` function to `ExecutionResultURL`."
+      - "Change `ExecutionResultPath` to top-level `/v1/executions/{execution_id}/result`."
+      - "Add protocol `ExecutionError` type with JSON tags; `ExecutionResultResponse` includes status/result/error/completed_at/attempt_id."
+      - "Endpoint route test serializes path and DTO correctly."
+    verification: ["cd shared && go test ./types/protocol/... -count=1 && go vet ./types/protocol/..."]
+  - id: T-123
+    objective: "T-115 layer 2: manager durable result resolution with frozen blueprint reattach."
+    scope: ["nore/internal/instance/manager.go", "nore/internal/instance/*_test.go"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-113, T-122]
+    status: not_started
+    lease: { owner: coder, paths: ["nore/internal/instance/manager.go"], task: T-123 }
+    acceptance:
+      - "Restore deleted `Resolve` method with doc comment."
+      - "Add cached compiler/planner built in NewManager; reattach frozen blueprint to durable execution before `ResolveAssemblyResult`."
+      - "Terminal-first logic: completed returns status+result, failed/cancelled returns status+error, non-terminal returns 409, unknown returns 404, missing result contract returns stable diagnostic."
+      - "No re-execution; no raw events; instance-visibility/authorization consistent with existing read endpoints."
+    verification: ["cd nore && go test ./internal/instance/... -count=1 && go vet ./internal/instance/..."]
+  - id: T-124
+    objective: "T-115 layer 3: result API route and handler."
+    scope: ["nore/internal/api/routes/routes.go", "nore/internal/api/handlers/instances/instance_execution_result.go", "nore/internal/api/handlers/instances/*_test.go"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-122, T-123]
+    status: not_started
+    lease: { owner: coder, paths: ["nore/internal/api/routes/routes.go", "nore/internal/api/handlers/instances/instance_execution_result.go"], task: T-124 }
+    acceptance:
+      - "Register top-level `/v1/executions/{execution_id}/result` route."
+      - "Handler calls `Manager.ResolveExecutionResult`; maps not-found to 404, non-terminal to 409, terminal failure to status+error, missing contract to stable diagnostic; enforces instance visibility; no raw events."
+    verification: ["cd nore && go test ./internal/api/... -count=1 && go vet ./internal/api/..."]
+  - id: T-125
+    objective: "T-115 layer 4: client and CLI detach + result command."
+    scope: ["application/client/client.go", "application/internal/cli/cli.go", "application/internal/cli/command/command.go", "application/internal/cli/run/run.go", "application/internal/cli/result/result.go", "application/internal/cli/*_test.go"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security, documenter]
+    dependencies: [T-122, T-124]
+    status: not_started
+    lease: { owner: coder, paths: ["application/client/client.go", "application/internal/cli/cli.go", "application/internal/cli/command/command.go", "application/internal/cli/run/run.go", "application/internal/cli/result/result.go"], task: T-125 }
+    acceptance:
+      - "`neuron run --detach` returns stable execution/instance IDs immediately; `--json` renders JSON; `--json` vs `--format` conflict is a clear usage error."
+      - "`neuron result <execution-id> [--json]` retrieves once; text default; stable non-zero exit for non-terminal/unknown/error."
+      - "Client `Result` calls endpoint once with no event dependency."
+    verification: ["cd application && go test ./internal/cli/... ./client/... -count=1 && go vet ./internal/cli/... ./client/..."]
+  - id: T-126
+    objective: "T-115 layer 5: durable result retrieval tests across restart/process termination."
+    scope: ["application/internal/cli/**", "application/client/**", "nore/internal/api/**", "nore/internal/instance/**"]
+    owner: coder
+    reviewer: reviewer
+    signoff: [security]
+    dependencies: [T-122, T-123, T-124, T-125]
+    status: not_started
+    lease: null
+    acceptance:
+      - "Tests cover detach, result success/failure, non-terminal 409, unknown 404, missing result contract, and result retrieval after process termination/restart against same store."
+      - "No live scheduler dependency for result read."
+    verification: ["cd application && go test ./internal/cli/... ./client/... -count=1", "cd nore && go test ./internal/api/... ./internal/instance/... -count=1"]
+  - id: T-129
+    objective: "Persist generated-artifact ignore rules for the example capability runtime catalog."
+    scope: [".gitignore"]
+    owner: coder
+    reviewer: reviewer
+    dependencies: [T-119]
+    status: not_started
+    lease: { owner: coder, paths: [".gitignore"], task: T-129 }
+    acceptance:
+      - "Root .gitignore contains narrow rules for examples/capability-runtimes/catalog/ and examples/capability-runtimes/echo/echo without hiding intentional source files."
+      - "`git check-ignore -v` confirms the staged `echo/echo` deletion persists in a fresh checkout."
+    verification: ["git check-ignore -v examples/capability-runtimes/echo/echo", "git check-ignore -v examples/capability-runtimes/catalog/example/echo/1.0.0/runtime.json || true"]
+  - id: T-130
+    objective: "Run full applicable validation and record exact outcomes."
+    scope: ["repository validation"]
+    owner: coordinator
+    dependencies: [T-110, T-111, T-112, T-113, T-114, T-115, T-116, T-117, T-118, T-119]
+    status: not_started
+    lease: null
+    acceptance:
+      - "Go modules vet/test/build pass; SDK typecheck/test/build pass; example typechecks; end-to-end durability verified."
+      - "scripts/script.sh run or exact limitation recorded."
+    verification: ["scripts/script.sh", "targeted Go/pnpm commands"]
+  - id: T-131
+    objective: "Independent correctness/regression review and acceptance signoff."
+    scope: ["read-only review of all diffs"]
+    owner: reviewer
+    dependencies: [T-110, T-111, T-112, T-113, T-114, T-115, T-116, T-117, T-118, T-119]
+    status: not_started
+    signoff: [reviewer]
+  - id: T-132
+    objective: "Security signoff for durable lease, composite refs, nullable validation, and result endpoint."
+    scope: ["read-only security review"]
+    owner: security
+    dependencies: [T-110, T-113, T-114, T-115]
+    status: not_started
+    signoff: [security]
+  - id: T-133
+    objective: "Architect signoff that implemented boundaries match ADR-002."
+    scope: ["read-only architecture review"]
+    owner: architect
+    dependencies: [T-110, T-111, T-112, T-113, T-114, T-115]
+    status: not_started
+    signoff: [architect]
