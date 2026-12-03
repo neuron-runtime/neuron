@@ -126,7 +126,7 @@ func AcquireOwnerLease(s Store, ctx context.Context, ownerID string, role OwnerR
 			wrote = true
 			return nil
 		}
-		if current.OwnerID == ownerID {
+		if current.OwnerID == ownerID && !now.After(current.LeaseExpiresAt) {
 			if current.Role != role {
 				return ErrOwnerConflict
 			}
@@ -299,7 +299,10 @@ func ClaimFencing(s Store, ctx context.Context, ownerID string, expectedRevision
 		if err := json.Unmarshal(data, &current); err != nil {
 			return fmt.Errorf("decode owner lease: %w", err)
 		}
-		if current.OwnerID != ownerID {
+		if current.OwnerID != ownerID || current.OwnerID == "" {
+			return ErrOwnerConflict
+		}
+		if time.Now().UTC().After(current.LeaseExpiresAt) {
 			return ErrOwnerConflict
 		}
 		if current.Revision != expectedRevision {
@@ -347,5 +350,5 @@ func ClaimFencingByOwner(s Store, ctx context.Context, ownerID string) error {
 // stored LeaseExpiresAt time. This is a pure check; the caller must still
 // acquire a new lease if work is needed.
 func LeaseExpired(lease *OwnerLeaseModel) bool {
-	return lease.LeaseExpiresAt.Before(time.Now().UTC())
+	return lease == nil || lease.LeaseExpiresAt.IsZero() || lease.LeaseExpiresAt.Before(time.Now().UTC())
 }

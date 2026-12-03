@@ -520,3 +520,13 @@ progress_log:
       scheduler test function caused by a repeated append. The SDK test failure from the earlier
       run was fixed by using actual Capability.result expressions for dependency collection. Removed
       the duplicate test and normalized all three Go files before rerunning CI.
+
+
+  - date: "2026-12-03"
+    branch_head: "ec99339d86e0c7b275381d07c8ab11466ebf5178"
+    note: >-
+      Tightened the lease implementation after source review: same-owner acquire is idempotent only
+      while its lease is live; after expiry it must acquire a new fencing epoch. ClaimFencing now
+      explicitly rejects expired and released leases (in addition to ClaimFencingByOwner). The
+      previous CI run had only formatting failures; the next run includes normalized Go files and
+      this additional expiry guard.
