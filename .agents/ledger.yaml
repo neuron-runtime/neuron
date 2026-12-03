@@ -413,3 +413,11 @@ progress_log:
     pre_existing_policy: >-
       Do not broaden scope to unrelated baseline issues discovered during review. Leave them unchanged
       and record them separately if they block validation.
+
+  - date: "2026-12-03"
+    branch_head: "0af5c8b14ee88cea8a994919f9df549356e7a155"
+    note: >-
+      Follow-up CI on the previous repair found the detach path must use ExecuteByKeyOrTarget,
+      the root CLI lacked the result command import, and the result handler source lacked its
+      final newline (gofmt failure). The SDK test job passed. These follow-up corrections are
+      being applied; full Go and release-matrix validation remains pending.

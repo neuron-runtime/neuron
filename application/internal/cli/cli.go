@@ -19,6 +19,7 @@ import (
 	"github.com/neuron-runtime/neuron/application/internal/cli/newcmd"
 	providercmd "github.com/neuron-runtime/neuron/application/internal/cli/provider"
 	"github.com/neuron-runtime/neuron/application/internal/cli/register"
+	resultcmd "github.com/neuron-runtime/neuron/application/internal/cli/result"
 	"github.com/neuron-runtime/neuron/application/internal/cli/run"
 	versioncmd "github.com/neuron-runtime/neuron/application/internal/cli/version"
 	buildversion "github.com/neuron-runtime/neuron/shared/version"
