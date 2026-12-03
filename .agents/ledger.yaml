@@ -421,3 +421,12 @@ progress_log:
       the root CLI lacked the result command import, and the result handler source lacked its
       final newline (gofmt failure). The SDK test job passed. These follow-up corrections are
       being applied; full Go and release-matrix validation remains pending.
+
+  - date: "2026-12-03"
+    branch_head: "b29affc6ec1cc6b14189cad8e1e67e4e7dd3ae0a"
+    note: >-
+      CI compile failure isolated the result HTTP handler calling a nonexistent Instance method;
+      the implementation is on Manager because it resolves durable snapshots and frozen artifacts.
+      Handler now calls Manager.ResolveExecutionResult and verifies the execution's instance ID
+      before returning data, preserving the instance-scoped authorization boundary. This is a
+      required in-scope integration fix; endpoint tests and full CI remain to be confirmed.
