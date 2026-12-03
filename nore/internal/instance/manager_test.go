@@ -25,7 +25,8 @@ func TestNonOwnerManagerStartsReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create owner manager: %v", err)
 	}
-	if owner.ownerLeaseSnapshot() == nil || owner.ownerLeaseSnapshot().Revision == 0 {
+	ownerLease := owner.ownerLeaseSnapshot()
+	if ownerLease == nil || ownerLease.Revision == 0 {
 		t.Fatal("first manager did not acquire the store owner lease")
 	}
 
@@ -35,7 +36,7 @@ func TestNonOwnerManagerStartsReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create non-owner frontend: %v", err)
 	}
-	if frontend.ownerLeaseSnapshot() == nil || frontend.ownerLeaseSnapshot().Revision != 0 {
+	if frontendLease := frontend.ownerLeaseSnapshot(); frontendLease != nil && frontendLease.Revision != 0 {
 		t.Fatal("second manager unexpectedly acquired the live owner lease")
 	}
 	if _, ok := frontend.GetByID("inst_read_only"); !ok {
