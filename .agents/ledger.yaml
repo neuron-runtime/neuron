@@ -718,3 +718,11 @@ progress_log:
       value. Added the fields to Instance and copied them from constructor options. The previous
       CI run failed Go vet, standalone module build, and release build because of this compile-time
       defect; validation on the corrected commit is pending.
+
+
+  - date: "2026-12-03"
+    branch_head: "4c28ac44"
+    note: >-
+      CI identified a formatting-only issue in the Instance struct literal after adding the retained
+      ownerID/leaseRevision fields. Corrected the field alignment; all earlier compile errors are
+      addressed in the current source. Re-run CI before treating the owner-fencing changes as green.
