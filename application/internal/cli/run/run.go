@@ -51,6 +51,8 @@ func New() *cobra.Command {
 	cmd.Flags().StringVarP(&capabilityRuntime, "capability-runtime", "c", "", "run a Capability Runtime directly: a built-in core runtime (neuron:core:set) or an installed one (name[@version])")
 	cmd.Flags().StringVar(&overridePort, "port", "", "Override local runtime port (default: auto-discover from project)")
 	cmd.Flags().StringVar(&format, "format", "json", "Output format for the result (json, text)")
+	cmd.Flags().BoolVar(&detach, "detach", false, "Return immediately with execution and instance IDs")
+	cmd.Flags().BoolVar(&renderJSON, "json", false, "Render output as JSON (cannot be combined with --format)")
 
 	return cmd
 }
@@ -138,6 +140,14 @@ func runCmdHandler(cmd *cobra.Command, args []string) error {
 	}
 
 	// Run the execution.
+	outputFormat := format
+	if renderJSON {
+		if cmd.Flags().Changed("format") {
+			return fmt.Errorf("--json cannot be combined with --format")
+		}
+		outputFormat = "json"
+	}
+
 	var result protocol.ExecutionResult
 	var outputErr error
 
@@ -151,7 +161,7 @@ func runCmdHandler(cmd *cobra.Command, args []string) error {
 			ExecutionID: result.ExecutionID,
 			InstanceID:  result.InstanceID,
 			Status:      result.Status,
-		}, format)
+		}, outputFormat)
 	}
 
 	// Synchronous mode: wait for completion
@@ -161,7 +171,7 @@ func runCmdHandler(cmd *cobra.Command, args []string) error {
 	}
 
 	// Output the Assembly result
-	return outputResult(cmd, result, renderJSON ? "json" : format)
+	return outputResult(cmd, result, outputFormat)
 }
 
 // runDirect runs a single Capability Runtime without a project, a build, or a

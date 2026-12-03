@@ -227,8 +227,15 @@ describe("CapabilityDefinition manifest snapshots", () => {
 
     payload.nested.value = 99;
     expect(node.bindings.payload).toEqual({
-      kind: "literal",
-      value: { nested: { value: 1 } },
+      kind: "object",
+      fields: {
+        nested: {
+          kind: "object",
+          fields: {
+            value: { kind: "literal", value: 1 },
+          },
+        },
+      },
     });
   });
 });

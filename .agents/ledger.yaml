@@ -19,7 +19,7 @@ context:
 constraints:
   - "Read AGENTS.md in full before acting; preserve documented architectural boundaries."
   - "Do not weaken tests, suppress diagnostics, or hide failures."
-  - "Do not push to any remote."
+  - "Push completed changes only to fix/sdk-runtime-durability-hardening, as explicitly requested by the user."
   - "General/source edits only by delegated mutating owners inside explicit leases."
   - ".agents/ is gitignored; ledger/reports are local coordination only."
 user_decisions:
@@ -335,8 +335,9 @@ tasks:
     reviewer: reviewer
     signoff: [architect, security, documenter]
     dependencies: [T-122, T-124]
-    status: not_started
+    status: in_progress
     lease: { owner: coder, paths: ["application/client/client.go", "application/internal/cli/cli.go", "application/internal/cli/command/command.go", "application/internal/cli/run/run.go", "application/internal/cli/result/result.go"], task: T-125 }
+    evidence: ["CI at bc458c4 exposed an invalid Go ternary in run.go and compile errors in result.go; fixes are being applied and require CI verification."]
     acceptance:
       - "`neuron run --detach` returns stable execution/instance IDs immediately; `--json` renders JSON; `--json` vs `--format` conflict is a clear usage error."
       - "`neuron result <execution-id> [--json]` retrieves once; text default; stable non-zero exit for non-terminal/unknown/error."
@@ -399,3 +400,16 @@ tasks:
     dependencies: [T-110, T-111, T-112, T-113, T-114, T-115]
     status: not_started
     signoff: [architect]
+
+progress_log:
+  - date: "2026-12-03"
+    branch_head: "bc458c45a089d6e46a711fc5d2edc77d7f29fe95"
+    note: >-
+      Inspected latest Actions runs. CI failures: invalid Go ternary in application/internal/cli/run/run.go;
+      result command used the wrong config/client APIs and treated interface/pointer fields as concrete
+      map/string values; two SDK tests asserted the pre-composite literal representation. .NET executor
+      workflow passed. These are in-scope regressions in the ongoing result/composite-reference work.
+      Fixes are being committed on this branch and must be confirmed by the next Actions run.
+    pre_existing_policy: >-
+      Do not broaden scope to unrelated baseline issues discovered during review. Leave them unchanged
+      and record them separately if they block validation.

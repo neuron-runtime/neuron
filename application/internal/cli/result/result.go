@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/neuron-runtime/neuron/application/client"
 	"github.com/neuron-runtime/neuron/application/config"
+	"github.com/neuron-runtime/neuron/application/internal/cli/bootstrap"
 	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	"github.com/neuron-runtime/neuron/application/internal/cli/utils"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
 	"github.com/spf13/cobra"
 )
 
@@ -48,33 +46,32 @@ func resultCmdHandler(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("execution ID is required")
 	}
 
-	// Load config
-	cfg, err := config.FromContext(ctx)
-	if err != nil {
-		return fmt.Errorf("load configuration: %w", err)
+	// Load config. The CLI config is injected as a value plus a presence bit.
+	cfg, ok := config.FromContext(ctx)
+	if !ok {
+		return fmt.Errorf("configuration not loaded")
 	}
 
-	// Create client
-	endpoint, token, err := utils.ResolveEffectiveEndpoint(cfg)
+	// Use the same project-runtime discovery and authentication path as the
+	// other instance-domain commands. This also honors an explicitly configured
+	// remote endpoint.
+	c, cleanup, err := bootstrap.SetupInstanceClient(ctx, bootstrap.Options{Config: cfg})
 	if err != nil {
-		return fmt.Errorf("resolve endpoint: %w", err)
+		return fmt.Errorf("connect to runtime: %w", err)
 	}
+	defer cleanup()
 
-	conn, err := utils.NewConnection(endpoint, token)
-	if err != nil {
-		return fmt.Errorf("create connection: %w", err)
-	}
-	defer conn.Close()
-
-	c := client.New(conn)
-
-	// Retrieve the result
+	// Retrieve the result once; the endpoint reports 404 for unknown IDs and
+	// 409 while an execution is non-terminal.
 	result, err := c.Result(ctx, executionID)
 	if err != nil {
 		return err
 	}
 
-	// Output the result
+	if format != "json" && format != "text" {
+		return fmt.Errorf("unknown format %q (expected json or text)", format)
+	}
+
 	if format == "json" {
 		data, err := json.MarshalIndent(result, "", "  ")
 		if err != nil {
@@ -83,15 +80,21 @@ func resultCmdHandler(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(cmd.OutOrStdout(), string(data))
 	} else {
 		fmt.Fprintf(cmd.OutOrStdout(), "status: %s\n", result.Status)
-		if result.Result != nil {
-			for k, v := range result.Result {
+		if values, ok := result.Result.(map[string]any); ok {
+			for k, v := range values {
 				fmt.Fprintf(cmd.OutOrStdout(), "  %s: %v\n", k, v)
 			}
+		} else if result.Result != nil {
+			fmt.Fprintf(cmd.OutOrStdout(), "result: %v\n", result.Result)
 		}
-		if result.Error != "" {
-			fmt.Fprintf(cmd.ErrOrStderr(), "error: %s\n", result.Error)
+		if result.Error != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "error: %s\n", result.Error.Message)
+			return fmt.Errorf("execution failed: %s", result.Error.Message)
 		}
 	}
 
+	if result.Error != nil {
+		return fmt.Errorf("execution failed: %s", result.Error.Message)
+	}
 	return nil
 }
