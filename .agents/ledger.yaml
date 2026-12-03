@@ -175,7 +175,7 @@ tasks:
     signoff: [architect, security]
     dependencies: [T-106, T-107, T-113]
     status: in_progress
-    evidence: ["Owner lease APIs and recovery/transition wiring exist", "Audit found same-role live takeover, renewal changing the fencing epoch, expired lease fencing acceptance, and missing manager heartbeat; storage fixes and tests are being added", "Manager metadata Save and removal writes now use transaction-scoped ClaimFencingTx; event-key discovery/deletion is atomic with the fence; stale-owner SaveFenced/DeleteFenced regression tests added", "Manager heartbeat and comprehensive process-level recovery verification remain outstanding"]
+    evidence: ["Owner lease APIs and recovery/transition wiring exist", "Audit found same-role live takeover, renewal changing the fencing epoch, expired lease fencing acceptance, and missing manager heartbeat; storage fixes and tests are being added", "Manager metadata Save and removal writes now use transaction-scoped ClaimFencingTx; event-key discovery/deletion is atomic with the fence; stale-owner SaveFenced/DeleteFenced regression tests added", "Non-owner managers now restore metadata and start as read-only frontends without attempting recovery; added a two-manager shared-store regression test", "Manager heartbeat and comprehensive process-level recovery verification remain outstanding"]
     lease: null
     acceptance:
       - "Store-scoped runtime lease with role preference; project runtime wins, daemon acts as frontend."
@@ -282,7 +282,7 @@ tasks:
     dependencies: [T-114]
     status: in_progress
     lease: null
-    evidence: ["T-107 audit found same-role owner takeover, fencing that ignored lease expiry, and missing manager heartbeat. Storage boundary fixes and tests are being added; manager renewal and process-level verification remain.", "Additional source audit found manager metadata writes and post-transaction event cleanup were not atomically fenced; T-114 now routes metadata writes and removal through transaction-scoped owner fencing. Full mutation-path audit remains open."]
+    evidence: ["T-107 audit found same-role owner takeover, fencing that ignored lease expiry, and missing manager heartbeat. Storage boundary fixes and tests are being added; manager renewal and process-level verification remain.", "Additional source audit found manager metadata writes and post-transaction event cleanup were not atomically fenced; T-114 now routes metadata writes and removal through transaction-scoped owner fencing. Full mutation-path audit remains open.", "The manager also failed startup when a competing live owner held the lease; it now restores metadata and remains read-only instead of attempting recovery. Two-manager regression coverage added."]
     acceptance:
       - "Evidence-based pass/fail for each T-107 signoff control that applies to T-114, with file:line references and a bounded remediation list."
     verification: [".agents/reports/T-121.md"]
@@ -688,3 +688,14 @@ progress_log:
       post-commit unfenced execution/event deletes. Added stale-owner metadata save/delete tests.
       Changes are committed; current CI must validate them. T-114 remains in_progress pending full
       mutation-path review and cross-process recovery tests.
+
+  - date: "2026-12-03"
+    branch_head: "e7be40d28282f1c443127c1b7f7fd581d3742f40"
+    note: >-
+      Continued T-114/T-121 from the security audit. A non-owner manager previously failed startup
+      because reconcile always called recoverExecutions, which rejected the missing lease. Reconcile
+      now restores metadata and starts as a read-only frontend when another live owner holds the
+      store lease; recovery remains owner-only. Added a two-manager shared-store regression test that
+      proves the second manager starts, reads restored metadata, and cannot create an instance.
+      CI validation pending. T-114 remains in_progress pending full mutation-path review and
+      process-level recovery verification.
