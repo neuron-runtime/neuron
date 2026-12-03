@@ -30,29 +30,35 @@ func recordFor(i *Instance, status Status) metadata {
 // Runtime machinery (bus, scheduler, engine) is not recreated; persisted
 // executions and events remain queryable through the shared storage.Store.
 //
-// Instances that were interrupted mid-run are coerced to failed: their
-// in-memory state is not trustworthy, and they must not be reported as
-// running when they have no runtime.
+// Owner recovery and read-only restoration are deliberately different. A
+// non-owner frontend preserves the persisted status and execution snapshots;
+// only the owner may terminalize work that cannot resume in a non-durable mode.
 //
-// resumeDurable selects whether unfinished executions are left non-terminal for
-// recovery. In durable mode they are left untouched so the recovery protocol can
-// resume them. In "none" and "history" modes their unfinished executions are
-// drained: nothing in this process can advance them, so reporting them as
-// running would be a permanent lie rather than a temporary inaccuracy.
+// preserveUnfinished leaves execution snapshots untouched. It is true for
+// durable owners (which recover them) and all non-owners (which are read-only).
 func restoreInstance(
 	parent context.Context,
 	rec metadata,
 	store contracts.ExecutionRepository,
 	eventStore *event.Store,
-	resumeDurable bool,
+	preserveUnfinished bool,
+	preserveStatus bool,
+	ownerID string,
+	ownerRevision uint64,
 ) (*Instance, error) {
 	status := rec.Status
-	if status == StatusStarting || status == StatusRunning {
+	if !preserveStatus && (status == StatusStarting || status == StatusRunning) {
 		status = StatusFailed
 	}
 
-	if !resumeDurable {
-		if err := sweepUnresumableExecutions(parent, store, shared.ID(rec.ID), restoredWithoutRuntime(rec.ID)); err != nil {
+	if !preserveUnfinished {
+		var err error
+		if ownerRevision != 0 {
+			err = sweepUnresumableExecutionsFenced(parent, store, shared.ID(rec.ID), restoredWithoutRuntime(rec.ID), ownerID, ownerRevision)
+		} else {
+			err = sweepUnresumableExecutions(parent, store, shared.ID(rec.ID), restoredWithoutRuntime(rec.ID))
+		}
+		if err != nil {
 			return nil, err
 		}
 	}

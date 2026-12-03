@@ -181,21 +181,39 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 // process so their executions and events remain queryable after a restart.
 // Instances are restored as metadata-only records and are not started.
 func (m *Manager) reconcile(ctx context.Context) error {
+	// Establish ownership before restore: history-mode restore can terminalize
+	// interrupted executions, so it must never run on a read-only frontend.
+	ownerErr := m.enforceOwner()
+	isOwner := ownerErr == nil
+	if ownerErr != nil && !errors.Is(ownerErr, storage.ErrOwnerConflict) {
+		return fmt.Errorf("verify execution owner before restore: %w", ownerErr)
+	}
+	ownerID, ownerRevision := "", uint64(0)
+	if isOwner {
+		var err error
+		ownerID, ownerRevision, err = m.ownerFence()
+		if err != nil {
+			return fmt.Errorf("capture execution owner fence: %w", err)
+		}
+	}
+
 	records, err := m.metadata.List(ctx)
 	if err != nil {
 		return fmt.Errorf("load instance metadata: %w", err)
 	}
-	// Only durable mode may leave interrupted executions non-terminal for
-	// recovery. "none" and "history" keep the previous behavior: an execution
-	// with no runtime to advance it is failed during restore.
-	resumeDurable := m.durability == DurabilityDurable
+	// Non-owners must not sweep or rewrite execution state. Durable owners leave
+	// interrupted work for recovery; history/none owners fail it under the lease.
+	preserveUnfinished := m.durability == DurabilityDurable || !isOwner
 	for _, rec := range records {
 		i, err := restoreInstance(
 			m.parent,
 			rec,
 			execution.NewExecutionStore(m.store),
 			event.NewStore(m.store),
-			resumeDurable,
+			preserveUnfinished,
+			!isOwner,
+			ownerID,
+			ownerRevision,
 		)
 		if err != nil {
 			return fmt.Errorf("restore instance %s: %w", rec.ID, err)
@@ -203,15 +221,9 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		m.instancesByID[rec.ID] = i
 		m.instancesByKey[i.Key] = i
 	}
-	// A manager that lost the store lease is still useful as a read-only
-	// API/transport frontend. Restore metadata above so callers can inspect
-	// instances, but never attempt recovery without the current owner fence.
-	if err := m.enforceOwner(); err != nil {
-		if errors.Is(err, storage.ErrOwnerConflict) {
-			slog.Info("manager is not the execution owner; durable recovery is deferred")
-			return nil
-		}
-		return fmt.Errorf("verify execution owner before recovery: %w", err)
+	if !isOwner {
+		slog.Info("manager is not the execution owner; restored instances remain read-only")
+		return nil
 	}
 
 	// Phase 4: only the current store owner may recover unfinished executions.

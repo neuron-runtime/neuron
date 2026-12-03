@@ -7,6 +7,7 @@ import (
 	"log/slog"
 
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
+	executionmodel "github.com/neuron-runtime/neuron/nore/internal/execution"
 	"github.com/neuron-runtime/neuron/nore/internal/event"
 	"github.com/neuron-runtime/neuron/nore/internal/storage"
 )
@@ -38,19 +39,24 @@ var stateChangingEventTypes = []event.Type{
 // observed. It is the only writer of execution snapshots beyond the initial
 // Add; the scheduler and engine remain persistence free.
 type executionPersister struct {
-	store  contracts.ExecutionRepository
-	events event.Subscription
+	store         contracts.ExecutionRepository
+	ownerID       string
+	leaseRevision uint64
+	events        event.Subscription
 }
 
-func newExecutionPersister(bus *event.Bus, store contracts.ExecutionRepository) (*executionPersister, error) {
+func newExecutionPersister(bus *event.Bus, store contracts.ExecutionRepository, ownerID string, leaseRevision uint64) (*executionPersister, error) {
 	if bus == nil || store == nil {
 		return nil, fmt.Errorf("event bus and execution repository are required")
+	}
+	if (ownerID == "") != (leaseRevision == 0) {
+		return nil, fmt.Errorf("execution persister owner ID and lease revision must be supplied together")
 	}
 	events, err := bus.Subscribe(event.All, 256)
 	if err != nil {
 		return nil, err
 	}
-	return &executionPersister{store: store, events: events}, nil
+	return &executionPersister{store: store, ownerID: ownerID, leaseRevision: leaseRevision, events: events}, nil
 }
 
 func (p *executionPersister) Run(ctx context.Context) error {
@@ -77,10 +83,23 @@ func (p *executionPersister) Run(ctx context.Context) error {
 				)
 				continue
 			}
-			if err := p.store.Save(ctx, execution); err != nil {
+			var persistErr error
+			if p.leaseRevision != 0 {
+				fenced, ok := p.store.(interface {
+					SaveTransition(context.Context, *executionmodel.Execution, []*executionmodel.DispatchIntent, string, uint64) error
+				})
+				if !ok {
+					persistErr = fmt.Errorf("execution repository does not support fenced transitions")
+				} else {
+					persistErr = fenced.SaveTransition(ctx, execution, nil, p.ownerID, p.leaseRevision)
+				}
+			} else {
+				persistErr = p.store.Save(ctx, execution)
+			}
+			if persistErr != nil {
 				slog.Error("persist execution snapshot",
 					slog.String("execution_id", string(execution.ID)),
-					slog.String("error", err.Error()),
+					slog.String("error", persistErr.Error()),
 				)
 				continue
 			}

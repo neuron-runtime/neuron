@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/neuron-runtime/neuron/nore/internal/assembly"
+	"github.com/neuron-runtime/neuron/nore/internal/execution"
 	"github.com/neuron-runtime/neuron/nore/internal/runtimeconfig"
 	"github.com/neuron-runtime/neuron/nore/internal/storage"
 	"github.com/neuron-runtime/neuron/shared/types/protocol"
@@ -42,6 +43,34 @@ func TestNonOwnerManagerStartsReadOnly(t *testing.T) {
 	}
 	if _, _, err := frontend.GetOrCreate(frontendCtx, key); !errors.Is(err, storage.ErrOwnerConflict) {
 		t.Fatalf("non-owner GetOrCreate error = %v, want owner conflict", err)
+	}
+}
+
+func TestNonOwnerHistoryManagerDoesNotSweepExecutions(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	key := protocol.InstanceKey{AssemblyID: "sys_read_only_history", Version: "1.0.0", Hash: "read_only_history_hash"}
+	registerRecoveryAssembly(t, store, key, "cap_read_only_history")
+	persistRecoveryMetadata(t, store, "inst_read_only_history", key)
+	exec := persistRecoveryExecution(t, store, "inst_read_only_history", key, "cap_read_only_history", true, map[string]any{"value": "preserve"})
+
+	if _, err := store.AcquireOwnerLease(ctx, "live-project-owner", storage.OwnerRoleProject); err != nil {
+		t.Fatalf("acquire live owner lease: %v", err)
+	}
+
+	frontend, err := NewManager(ctx, 1, 0, store, assembly.NewRepository(store), WithDurability(DurabilityHistory))
+	if err != nil {
+		t.Fatalf("create non-owner history frontend: %v", err)
+	}
+	if _, ok := frontend.GetByID("inst_read_only_history"); !ok {
+		t.Fatal("non-owner frontend did not restore instance metadata")
+	}
+	reloaded, err := execution.NewExecutionStore(store).Get(ctx, exec.ID)
+	if err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if reloaded.Status() != execution.StatusRunning {
+		t.Fatalf("non-owner history frontend changed execution status to %s; want %s", reloaded.Status(), execution.StatusRunning)
 	}
 }
 

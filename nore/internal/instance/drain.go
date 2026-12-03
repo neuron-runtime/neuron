@@ -51,6 +51,16 @@ func sweepUnresumableExecutions(ctx context.Context, store contracts.ExecutionRe
 	return sweepExecutions(ctx, store, instanceID, reason, "", 0, nil)
 }
 
+// sweepUnresumableExecutionsFenced is used by the current store owner when a
+// non-durable history mode is restored. The failure snapshots are committed
+// only while the same owner revision remains current.
+func sweepUnresumableExecutionsFenced(ctx context.Context, store contracts.ExecutionRepository, instanceID shared.ID, reason error, ownerID string, revision uint64) error {
+	if ownerID == "" || revision == 0 {
+		return fmt.Errorf("restore sweep requires an owner fencing identity")
+	}
+	return sweepExecutions(ctx, store, instanceID, reason, ownerID, revision, nil)
+}
+
 // sweepAbandonedExecutions drives the executions an instance owned to failed
 // after it stops, leaving detached executions alone.
 //

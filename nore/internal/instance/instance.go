@@ -430,7 +430,7 @@ func New(
 	// created and none runs.
 	var persister *executionPersister
 	if !durable {
-		persister, err = newExecutionPersister(bus, store)
+		persister, err = newExecutionPersister(bus, store, optsApplied.ownerID, optsApplied.leaseRevision)
 		if err != nil {
 			cancel()
 			bus.Close()
