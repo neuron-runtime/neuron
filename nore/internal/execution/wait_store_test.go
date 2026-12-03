@@ -467,3 +467,67 @@ func TestSignalDeliveryPayloadHashIsCanonical(t *testing.T) {
 		t.Fatal("delivery without an ID was accepted")
 	}
 }
+
+
+func TestSaveTransitionRejectsExpiredOwnerInsideCommitTransaction(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	lease, err := raw.AcquireOwnerLease(ctx, "owner-a", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewExecutionStore(raw)
+	exec := newWaitExecution(t, shared.ID("cap_fenced"))
+	if err := store.Add(ctx, exec); err != nil {
+		t.Fatal(err)
+	}
+
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveTransition(ctx, exec, nil, "owner-a", lease.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("SaveTransition error = %v, want owner conflict", err)
+	}
+	if got := durableRevision(t, store, exec.ID); got != 1 {
+		t.Fatalf("durable revision after stale owner transition = %d, want 1", got)
+	}
+}
+
+func TestSaveWaitTransitionRejectsExpiredOwnerInsideCommitTransaction(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	lease, err := raw.AcquireOwnerLease(ctx, "owner-a", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewExecutionStore(raw)
+	exec := newWaitExecution(t, shared.ID("cap_wait_fenced"))
+	if err := store.Add(ctx, exec); err != nil {
+		t.Fatal(err)
+	}
+
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.SaveWaitTransition(ctx, WaitTransitionRequest{
+		Execution:     exec,
+		OwnerID:       "owner-a",
+		OwnerRevision: lease.Revision,
+	})
+	if !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("SaveWaitTransition error = %v, want owner conflict", err)
+	}
+	if got := durableRevision(t, store, exec.ID); got != 1 {
+		t.Fatalf("durable revision after stale wait transition = %d, want 1", got)
+	}
+}

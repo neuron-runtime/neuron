@@ -596,3 +596,12 @@ progress_log:
       CI on the previous commit passed TypeScript SDK tests but stopped at gofmt in the three
       scheduler files where owner fields were added to wait transition literals. Normalized the
       literal alignment before the next validation run.
+
+
+  - date: "2026-12-03"
+    branch_head: "a09edc6bedd2c6e787cdabc04105c62b69339e22"
+    note: >-
+      Added regression coverage proving both ordinary durable transitions and wait transitions
+      reject an expired owner within the same transaction and leave the execution revision unchanged.
+      The tests exercise ClaimFencingTx through ExecutionStore rather than only testing the helper
+      in isolation. CI validation for the atomic fencing changes is still running.
