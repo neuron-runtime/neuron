@@ -159,4 +159,16 @@ func TestManagerPassesExecutionPolicyToCreatedInstance(t *testing.T) {
 	if inst.executionPolicy != policy {
 		t.Fatalf("instance policy = %+v, want %+v", inst.executionPolicy, policy)
 	}
+
+	exec, err := inst.Execute(ctx, map[string]any{"value": "manager-none-mode"})
+	if err != nil {
+		t.Fatalf("execute through none-mode manager instance: %v", err)
+	}
+	waitFor(t, 10*time.Second, exec.IsTerminal, "none-mode manager execution did not finish")
+	if exec.Status() != execution.StatusCompleted {
+		t.Fatalf("none-mode manager execution status = %s, want completed: %s", exec.Status(), exec.Error())
+	}
+	if _, err := store.Get(ctx, "executions/"+string(exec.ID)); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("none-mode manager persisted execution snapshot: %v", err)
+	}
 }
