@@ -67,8 +67,10 @@ type Manager struct {
 
 	// ownerLease is the current execution owner lease for this store. It is
 	// acquired at manager startup and checked before every durable mutation.
-	ownerLease *storage.OwnerLeaseModel
-	ownerID    string
+	ownerLeaseMu sync.RWMutex
+	ownerLease   *storage.OwnerLeaseModel
+	ownerID      string
+	leaseCancel  context.CancelFunc
 }
 
 // ErrActiveExecutions reports a destructive operation refused because an
@@ -153,10 +155,20 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 			Role:    role,
 		}
 	}
-	m.ownerLease = lease
+	m.setOwnerLease(lease)
 	m.ownerID = ownerID
 
+	// Keep the store-scoped lease alive for the lifetime of the manager. The
+	// heartbeat starts before recovery because rebuilding a large durable
+	// instance can take longer than the lease TTL.
+	if lease != nil && lease.OwnerID == ownerID && lease.Revision != 0 {
+		leaseCtx, cancel := context.WithCancel(parent)
+		m.leaseCancel = cancel
+		go m.renewOwnerLeaseLoop(leaseCtx)
+	}
+
 	if err := m.reconcile(parent); err != nil {
+		if m.leaseCancel != nil { m.leaseCancel() }
 		return nil, err
 	}
 
@@ -312,21 +324,63 @@ func failUnrecoverable(ctx context.Context, store *execution.ExecutionStore, exe
 	return errors.Join(failures...)
 }
 
+// setOwnerLease replaces the cached lease under the lease mutex.
+func (m *Manager) setOwnerLease(lease *storage.OwnerLeaseModel) {
+	m.ownerLeaseMu.Lock()
+	defer m.ownerLeaseMu.Unlock()
+	if lease == nil {
+		m.ownerLease = nil
+		return
+	}
+	copy := *lease
+	m.ownerLease = &copy
+}
+
+// ownerLeaseSnapshot returns a detached copy so callers never race a heartbeat
+// updating the expiry timestamp.
+func (m *Manager) ownerLeaseSnapshot() *storage.OwnerLeaseModel {
+	m.ownerLeaseMu.RLock()
+	defer m.ownerLeaseMu.RUnlock()
+	if m.ownerLease == nil {
+		return nil
+	}
+	copy := *m.ownerLease
+	return &copy
+}
+
+// renewOwnerLeaseLoop renews the store-scoped lease without changing its
+// fencing epoch. Ownership conflicts are terminal for this manager: it becomes
+// read-only and must not try to steal ownership back from another process.
+func (m *Manager) renewOwnerLeaseLoop(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			lease, err := m.store.RenewOwnerLease(ctx, m.ownerID, m.ownerRole)
+			if errors.Is(err, storage.ErrOwnerConflict) || (err == nil && lease == nil) {
+				m.setOwnerLease(nil)
+				slog.Error("execution owner lease lost; manager is now read-only", slog.String("owner_id", m.ownerID))
+				return
+			}
+			if err != nil {
+				// A transient store error is logged and retried on the next tick.
+				// Durable writes remain protected by store-side fencing.
+				slog.Warn("could not renew execution owner lease", slog.String("owner_id", m.ownerID), slog.String("error", err.Error()))
+				continue
+			}
+			m.setOwnerLease(lease)
+		}
+	}
+}
+
 // enforceOwner checks that the current process is the lease owner. If not, it
 // returns ErrOwnerConflict and the caller must not proceed with the mutation.
 func (m *Manager) enforceOwner() error {
-	if m.ownerLease == nil {
-		return storage.ErrOwnerConflict
-	}
-	if storage.LeaseExpired(m.ownerLease) {
-		// Lease has expired; try to acquire a new one.
-		// For now, reject with conflict so the caller can re-acquire.
-		return storage.ErrOwnerConflict
-	}
-	if m.ownerID != m.ownerLease.OwnerID {
-		return storage.ErrOwnerConflict
-	}
-	if m.ownerLease.Revision == 0 {
+	lease := m.ownerLeaseSnapshot()
+	if lease == nil || storage.LeaseExpired(lease) || m.ownerID != lease.OwnerID || lease.Revision == 0 {
 		return storage.ErrOwnerConflict
 	}
 	return nil
@@ -365,7 +419,7 @@ func (m *Manager) recoverInstance(
 		WithDurability(m.durability),
 		WithExecutionPolicy(m.executionPolicy),
 		WithOwner(m.ownerID),
-		WithLeaseRevision(m.ownerLease.Revision),
+		WithLeaseRevision(m.ownerLeaseSnapshot().Revision),
 	)
 	if err != nil {
 		return fmt.Errorf("create recovery instance %s: %w", rec.ID, err)

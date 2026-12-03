@@ -501,3 +501,13 @@ progress_log:
       expressions; corrected it to use actual Capability definitions. Go formatting check also
       identified the nested scheduler test formatting, now normalized. The storage regression tests
       were not reached by this run because the Go workflow stopped at formatting.
+
+
+  - date: "2026-12-03"
+    branch_head: "49388b8f62b2726ae025157149f3a91ab14931c4"
+    note: >-
+      Added manager-level lease renewal before recovery begins. The heartbeat runs every five seconds,
+      renews without changing the fencing epoch, updates the cached lease safely, retries transient
+      storage errors, and drops ownership on an explicit conflict or expired lease. Durable mutation
+      enforcement still requires a complete audit of all write paths; this is not yet a security
+      signoff. CI verification pending.
