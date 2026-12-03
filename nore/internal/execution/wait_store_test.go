@@ -468,7 +468,6 @@ func TestSignalDeliveryPayloadHashIsCanonical(t *testing.T) {
 	}
 }
 
-
 func TestSaveTransitionRejectsExpiredOwnerInsideCommitTransaction(t *testing.T) {
 	ctx := context.Background()
 	raw := storage.NewMemoryStore()

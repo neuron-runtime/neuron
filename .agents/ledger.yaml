@@ -605,3 +605,11 @@ progress_log:
       reject an expired owner within the same transaction and leave the execution revision unchanged.
       The tests exercise ClaimFencingTx through ExecutionStore rather than only testing the helper
       in isolation. CI validation for the atomic fencing changes is still running.
+
+
+  - date: "2026-12-03"
+    branch_head: "15bcd6a8eec797f24a43e270052ee0243df3cf17"
+    note: >-
+      The Go workflow passed formatting for all prior lease and scheduler changes; only the new
+      wait_store_test.go had an extra blank line. Normalized it. TypeScript SDK tests passed on the
+      preceding run; Go tests have not yet completed on this commit.
