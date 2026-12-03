@@ -276,7 +276,7 @@ func (m *Manager) recoverExecutions(ctx context.Context) error {
 		reg, err := m.assemblies.Resolve(ctx, key)
 		if err != nil {
 			if errors.Is(err, storage.ErrNotFound) {
-				if failErr := failUnrecoverable(ctx, execStore, executions, key, err); failErr != nil {
+				if failErr := m.failUnrecoverable(ctx, execStore, executions, key, err); failErr != nil {
 					return failErr
 				}
 				continue
@@ -323,7 +323,7 @@ func recoveryKey(rec metadata, executions []*execution.Execution) protocol.Insta
 // advance; silently dropping them would hide the loss. The failure names the
 // artifact so an operator can decide whether retention or the execution is at
 // fault.
-func failUnrecoverable(ctx context.Context, store *execution.ExecutionStore, executions []*execution.Execution, key protocol.InstanceKey, cause error) error {
+func (m *Manager) failUnrecoverable(ctx context.Context, store *execution.ExecutionStore, executions []*execution.Execution, key protocol.InstanceKey, cause error) error {
 	var failures []error
 	for _, exec := range executions {
 		reason := fmt.Errorf("recover execution %s: immutable assembly artifact %s is unavailable: %w", exec.ID, key.String(), cause)

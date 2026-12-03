@@ -726,3 +726,13 @@ progress_log:
       CI identified a formatting-only issue in the Instance struct literal after adding the retained
       ownerID/leaseRevision fields. Corrected the field alignment; all earlier compile errors are
       addressed in the current source. Re-run CI before treating the owner-fencing changes as green.
+
+
+  - date: "2026-12-03"
+    branch_head: "86fa8d540da407d3a0b6916211070cd88fc31c12"
+    note: >-
+      Standalone module compilation exposed interface-boundary mistakes: Instance stores its
+      repository as contracts.ExecutionRepository, so fenced Add/SaveTransition must be accessed
+      through narrow capability interfaces rather than concrete methods. The manager's
+      failUnrecoverable helper was also a package function but referenced receiver m; converted it
+      to a Manager method and updated its caller. CI validation pending.

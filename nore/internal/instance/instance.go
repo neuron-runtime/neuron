@@ -807,7 +807,14 @@ func (i *Instance) CancelExecution(ctx context.Context, executionID shared.ID, r
 		}
 		var persistErr error
 		if i.leaseRevision != 0 {
-			persistErr = i.store.SaveTransition(ctx, exec, nil, i.ownerID, i.leaseRevision)
+			fenced, ok := i.store.(interface {
+				SaveTransition(context.Context, *execution.Execution, []*execution.DispatchIntent, string, uint64) error
+			})
+			if !ok {
+				persistErr = fmt.Errorf("execution repository does not support fenced transitions")
+			} else {
+				persistErr = fenced.SaveTransition(ctx, exec, nil, i.ownerID, i.leaseRevision)
+			}
 		} else {
 			persistErr = i.store.Save(ctx, exec)
 		}
