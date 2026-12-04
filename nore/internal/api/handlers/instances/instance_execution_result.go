@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"github.com/neuron-runtime/neuron/shared/types/protocol"
 )
 
+const maxExecutionResultResponseBytes = 1 << 20
+
 // GetExecutionResult handles GET /v1/instances/{id}/executions/{execID}/result.
 // Both identifiers are required: an execution ID is not an authorization
 // capability. A mismatch is deliberately indistinguishable from an unknown
@@ -20,6 +23,11 @@ func (h *Handler) GetExecutionResult(w http.ResponseWriter, r *http.Request) {
 	execID := utils.PathID(r.PathValue("execID"))
 	if instanceID == "" || execID == "" {
 		utils.ErrorJSON(w, http.StatusNotFound, fmt.Errorf("execution not found"))
+		return
+	}
+
+	if _, ok := h.instances.GetByID(instanceID); !ok {
+		utils.ErrorJSON(w, http.StatusNotFound, fmt.Errorf("execution %s not found", execID))
 		return
 	}
 
@@ -44,14 +52,26 @@ func (h *Handler) GetExecutionResult(w http.ResponseWriter, r *http.Request) {
 		utils.ErrorJSON(w, http.StatusNotFound, fmt.Errorf("execution %s not found", execID))
 		return
 	}
-	if _, ok := h.instances.GetByID(instanceID); !ok {
-		utils.ErrorJSON(w, http.StatusNotFound, fmt.Errorf("execution %s not found", execID))
-		return
-	}
-
-	utils.WriteJSON(w, http.StatusOK, protocol.Response{
+	response := protocol.Response{
 		Message: "execution result",
 		Status:  http.StatusOK,
 		Data:    result,
-	})
+	}
+	payload, err := json.Marshal(response)
+	if err != nil {
+		utils.ErrorJSON(w, http.StatusInternalServerError, fmt.Errorf("encode execution result: %w", err))
+		return
+	}
+	if len(payload)+1 > maxExecutionResultResponseBytes {
+		utils.WriteJSON(w, http.StatusRequestEntityTooLarge, protocol.Response{
+			Message: "execution result exceeds the maximum response size",
+			Status:  http.StatusRequestEntityTooLarge,
+			Code:    "execution_result_too_large",
+		})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", fmt.Sprint(len(payload)+1))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(payload, byte(10)))
 }
