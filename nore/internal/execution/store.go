@@ -1801,11 +1801,18 @@ func (s *ExecutionStore) SaveWaitTransition(ctx context.Context, req WaitTransit
 	return result, nil
 }
 
-// ClaimWaitTimer claims a due timer under a fresh owner token. Owner must be a
-// non-empty, opaque per-claim value; reusing one across claims breaks fencing.
-// It returns false when the timer is missing, not yet due, or under a live
-// lease.
+// ClaimWaitTimer claims a due timer for non-durable and storage-level callers.
+// Durable schedulers use ClaimWaitTimerFenced.
 func (s *ExecutionStore) ClaimWaitTimer(ctx context.Context, key, owner string, lease time.Duration) (bool, error) {
+	return s.ClaimWaitTimerFenced(ctx, key, owner, lease, "", 0)
+}
+
+// ClaimWaitTimerFenced checks the runtime owner fence in the same timer
+// transaction that claims the due timer.
+func (s *ExecutionStore) ClaimWaitTimerFenced(ctx context.Context, key, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) (bool, error) {
+	if err := validateRuntimeFence(runtimeOwnerID, revision); err != nil {
+		return false, err
+	}
 	if key == "" {
 		return false, fmt.Errorf("wait timer key is required")
 	}
@@ -1815,13 +1822,32 @@ func (s *ExecutionStore) ClaimWaitTimer(ctx context.Context, key, owner string, 
 	if lease <= 0 {
 		return false, fmt.Errorf("wait timer lease must be positive")
 	}
-	return s.store.ClaimTimer(ctx, key, owner, lease)
+	claimed := false
+	err := s.store.WithTimer(ctx, func(tx storage.TimerTx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
+		var err error
+		claimed, err = tx.ClaimTimer(ctx, key, owner, lease)
+		return err
+	})
+	return claimed, err
 }
 
-// RenewWaitTimer extends a live lease held by owner. Lease loss is reported as
-// ErrWaitTimerLeaseLost instead of an ambiguous false so callers stop work
-// before attempting a fenced commit.
+// RenewWaitTimer extends a live timer claim for non-durable and storage-level
+// callers. Durable schedulers use RenewWaitTimerFenced.
 func (s *ExecutionStore) RenewWaitTimer(ctx context.Context, key, owner string, lease time.Duration) error {
+	return s.RenewWaitTimerFenced(ctx, key, owner, lease, "", 0)
+}
+
+// RenewWaitTimerFenced checks the runtime owner fence in the same timer
+// transaction that renews the per-timer claim.
+func (s *ExecutionStore) RenewWaitTimerFenced(ctx context.Context, key, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) error {
+	if err := validateRuntimeFence(runtimeOwnerID, revision); err != nil {
+		return err
+	}
 	if key == "" {
 		return fmt.Errorf("wait timer key is required")
 	}
@@ -1831,20 +1857,38 @@ func (s *ExecutionStore) RenewWaitTimer(ctx context.Context, key, owner string, 
 	if lease <= 0 {
 		return fmt.Errorf("wait timer lease must be positive")
 	}
-	ok, err := s.store.RenewTimer(ctx, key, owner, lease)
+	renewed := false
+	err := s.store.WithTimer(ctx, func(tx storage.TimerTx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
+		var err error
+		renewed, err = tx.RenewTimer(ctx, key, owner, lease)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	if !ok {
+	if !renewed {
 		return ErrWaitTimerLeaseLost
 	}
 	return nil
 }
 
 // DeleteWaitTimerOwned removes a timer only while owner still holds the claim.
-// Lease loss is reported explicitly; a timer already removed by the owner's
-// own committed transition returns false because it is no longer owned.
+// Durable schedulers use DeleteWaitTimerOwnedFenced.
 func (s *ExecutionStore) DeleteWaitTimerOwned(ctx context.Context, key, owner string) (bool, error) {
+	return s.DeleteWaitTimerOwnedFenced(ctx, key, owner, "", 0)
+}
+
+// DeleteWaitTimerOwnedFenced checks the runtime owner fence in the same timer
+// transaction that deletes the claimed timer and its due-index entry.
+func (s *ExecutionStore) DeleteWaitTimerOwnedFenced(ctx context.Context, key, owner, runtimeOwnerID string, revision uint64) (bool, error) {
+	if err := validateRuntimeFence(runtimeOwnerID, revision); err != nil {
+		return false, err
+	}
 	if key == "" {
 		return false, fmt.Errorf("wait timer key is required")
 	}
@@ -1853,6 +1897,11 @@ func (s *ExecutionStore) DeleteWaitTimerOwned(ctx context.Context, key, owner st
 	}
 	deleted := false
 	err := s.store.WithTimer(ctx, func(tx storage.TimerTx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
 		ok, err := tx.DeleteTimerOwned(ctx, key, owner)
 		if err != nil || !ok {
 			deleted = ok
@@ -1865,4 +1914,13 @@ func (s *ExecutionStore) DeleteWaitTimerOwned(ctx context.Context, key, owner st
 		return nil
 	})
 	return deleted, err
+}
+
+// validateRuntimeFence rejects partial fencing identities while preserving
+// explicit ownerless calls used by non-durable and isolated storage tests.
+func validateRuntimeFence(ownerID string, revision uint64) error {
+	if (ownerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
+	return nil
 }
