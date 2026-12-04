@@ -108,6 +108,19 @@ func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 	if envelope.Data.InstanceID == "" {
 		t.Error("instance ID is empty, want owning instance")
 	}
+
+	// Knowing a valid execution ID must not grant access through another
+	// instance's route. The response remains 404 to avoid confirming that the
+	// execution exists outside the requested instance.
+	crossInstanceReq := httptest.NewRequest(http.MethodGet,
+		protocol.ExecutionResultURL("inst_other", string(runEnvelope.Data.ExecutionID)), nil)
+	crossInstanceReq.SetPathValue("id", "inst_other")
+	crossInstanceReq.SetPathValue("execID", string(runEnvelope.Data.ExecutionID))
+	crossInstanceRec := httptest.NewRecorder()
+	h.GetExecutionResult(crossInstanceRec, crossInstanceReq)
+	if crossInstanceRec.Code != http.StatusNotFound {
+		t.Fatalf("cross-instance result status = %d, want 404 (body %s)", crossInstanceRec.Code, crossInstanceRec.Body.String())
+	}
 }
 
 func TestGetExecutionResultUnknownExecutionReturnsNotFound(t *testing.T) {
