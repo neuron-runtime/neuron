@@ -297,15 +297,12 @@ func (s *Scheduler) processDueTimer(ctx context.Context, instanceID core.ID, tim
 // new owner reaches its own decision about the timer — and is not reported as an
 // error.
 func (s *Scheduler) discardClaimedTimer(ctx context.Context, key, owner string) error {
-	if _, err := func() (bool, error) {
-		runtimeOwnerID, revision := s.runtimeOwnerFence()
-		return s.waitStore.DeleteWaitTimerOwnedFenced(ctx, key, owner, runtimeOwnerID, revision)
-	}(); err != nil {
+	runtimeOwnerID, revision := s.runtimeOwnerFence()
+	if _, err := s.waitStore.DeleteWaitTimerOwnedFenced(ctx, key, owner, runtimeOwnerID, revision); err != nil {
 		return fmt.Errorf("discard claimed wait timer %s: %w", key, err)
 	}
 	return nil
 }
-
 
 // runtimeOwnerFence returns the scheduler's store-wide lease identity. A zero
 // revision is reserved for non-durable scheduler/test instances and therefore
