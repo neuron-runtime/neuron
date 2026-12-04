@@ -609,3 +609,41 @@ func TestFencedDispatchCompletionRejectsExpiredRuntimeOwner(t *testing.T) {
 		t.Fatalf("stale owner deleted dispatch intent: %v", err)
 	}
 }
+
+
+func TestWaitTimerOperationsRejectPreemptedRuntimeOwner(t *testing.T) {
+	ctx := context.Background()
+	raw := openTestStore(t)
+	store := NewExecutionStore(raw)
+	daemon, err := raw.AcquireOwnerLease(ctx, "daemon-timer-owner", storage.OwnerRoleDaemon)
+	if err != nil {
+		t.Fatalf("acquire daemon lease: %v", err)
+	}
+	key := "wait_timers/exec_timer/cap_timer/attempt_timer"
+	if err := raw.PutTimer(ctx, key, time.Now().UTC().Add(-time.Second), []byte("{}")); err != nil {
+		t.Fatalf("put wait timer: %v", err)
+	}
+	claimed, err := store.ClaimWaitTimerFenced(ctx, key, "daemon-timer-claim", time.Minute, daemon.OwnerID, daemon.Revision)
+	if err != nil || !claimed {
+		t.Fatalf("daemon timer claim = %v, %v; want true, nil", claimed, err)
+	}
+
+	project, err := raw.AcquireOwnerLease(ctx, "project-timer-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("preempt daemon lease: %v", err)
+	}
+	if project.Revision <= daemon.Revision {
+		t.Fatalf("project revision = %d, want greater than daemon revision %d", project.Revision, daemon.Revision)
+	}
+
+	if err := store.RenewWaitTimerFenced(ctx, key, "daemon-timer-claim", time.Minute, daemon.OwnerID, daemon.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("stale timer renewal error = %v, want owner conflict", err)
+	}
+	deleted, err := store.DeleteWaitTimerOwnedFenced(ctx, key, "daemon-timer-claim", daemon.OwnerID, daemon.Revision)
+	if !errors.Is(err, storage.ErrOwnerConflict) || deleted {
+		t.Fatalf("stale timer delete = %v, %v; want false and owner conflict", deleted, err)
+	}
+	if _, err := raw.GetTimer(ctx, key); err != nil {
+		t.Fatalf("stale owner removed the wait timer: %v", err)
+	}
+}
