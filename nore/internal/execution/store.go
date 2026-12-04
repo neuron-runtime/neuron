@@ -398,6 +398,11 @@ func (s *ExecutionStore) Delete(ctx context.Context, executionID shared.ID) erro
 	}
 
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
 		data, err := tx.Get(ctx, key)
 		if err != nil && !errors.Is(err, storage.ErrNotFound) {
 			return err
@@ -1187,6 +1192,15 @@ func dispatchIntentClaimable(intent *DispatchIntent, now time.Time) bool {
 // no-op for a missing intent or a different owner, so a stale worker cannot
 // release work that has since been re-claimed.
 func (s *ExecutionStore) ReleaseDispatchIntent(ctx context.Context, executionID, capabilityID, attemptID shared.ID, owner string) error {
+	return s.ReleaseDispatchIntentFenced(ctx, executionID, capabilityID, attemptID, owner, "", 0)
+}
+
+// ReleaseDispatchIntentFenced clears a claim only while both the per-intent
+// claim owner and the store-wide runtime owner fence remain valid.
+func (s *ExecutionStore) ReleaseDispatchIntentFenced(ctx context.Context, executionID, capabilityID, attemptID shared.ID, owner, runtimeOwnerID string, revision uint64) error {
+	if (runtimeOwnerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	if owner == "" {
 		return fmt.Errorf("dispatch intent owner is required")
 	}
@@ -1320,6 +1334,15 @@ const dispatchClaimReleaseTimeout = 5 * time.Second
 // those claims remain lease-bounded and become claimable again when their
 // leases expire.
 func (s *ExecutionStore) ClaimReadyDispatchIntents(ctx context.Context, instanceID shared.ID, owner string, lease time.Duration, limit int) ([]*DispatchIntent, error) {
+	return s.ClaimReadyDispatchIntentsFenced(ctx, instanceID, owner, lease, limit, "", 0)
+}
+
+// ClaimReadyDispatchIntentsFenced atomically checks the runtime owner fence
+// with every individual intent claim and any rollback release.
+func (s *ExecutionStore) ClaimReadyDispatchIntentsFenced(ctx context.Context, instanceID shared.ID, owner string, lease time.Duration, limit int, runtimeOwnerID string, revision uint64) ([]*DispatchIntent, error) {
+	if (runtimeOwnerID == "") != (revision == 0) {
+		return nil, fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	if instanceID == "" {
 		return nil, fmt.Errorf("instance ID is required")
 	}
@@ -1360,7 +1383,7 @@ func (s *ExecutionStore) ClaimReadyDispatchIntents(ctx context.Context, instance
 			continue
 		}
 
-		intent, won, err := s.claimDispatchIntent(ctx, intentKey, owner, lease)
+		intent, won, err := s.claimDispatchIntentFenced(ctx, intentKey, owner, lease, runtimeOwnerID, revision)
 		if err != nil {
 			batchErr = fmt.Errorf("claim dispatch intents: %w", err)
 			break
@@ -1370,7 +1393,7 @@ func (s *ExecutionStore) ClaimReadyDispatchIntents(ctx context.Context, instance
 		}
 	}
 	if batchErr != nil {
-		if releaseErr := s.releaseClaimedDispatchIntents(ctx, claimed, owner); releaseErr != nil {
+		if releaseErr := s.releaseClaimedDispatchIntents(ctx, claimed, owner, runtimeOwnerID, revision); releaseErr != nil {
 			return nil, fmt.Errorf("%w; release cleanup failed for %d claimed intents, which remain leased until expiry: %w",
 				batchErr, len(claimed), releaseErr)
 		}
@@ -1414,13 +1437,13 @@ func (s *ExecutionStore) dispatchIntentBelongsToInstance(ctx context.Context, in
 // fence. It detaches from ctx and bounds the work so a failed claim cannot leave
 // owned intents behind when the caller's context is cancelled. Every release is
 // attempted so one failure cannot hide another leaked claim.
-func (s *ExecutionStore) releaseClaimedDispatchIntents(ctx context.Context, claimed []*DispatchIntent, owner string) error {
+func (s *ExecutionStore) releaseClaimedDispatchIntents(ctx context.Context, claimed []*DispatchIntent, owner, runtimeOwnerID string, revision uint64) error {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchClaimReleaseTimeout)
 	defer cancel()
 
 	var releaseErrs []error
 	for _, intent := range claimed {
-		if err := s.ReleaseDispatchIntent(cleanupCtx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, owner); err != nil {
+		if err := s.ReleaseDispatchIntentFenced(cleanupCtx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, owner, runtimeOwnerID, revision); err != nil {
 			releaseErrs = append(releaseErrs, err)
 		}
 	}
