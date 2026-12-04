@@ -10,7 +10,6 @@
     "typescript": "^5.9.2"
   },
   "scripts": {
-    "build": "neuron build",
     "typecheck": "tsc --noEmit"
   }
 }
