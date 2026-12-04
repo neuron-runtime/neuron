@@ -30,9 +30,18 @@ spec:
     - direction: input
       source: marker
       target: marker
+    - direction: input
+      source: stage
+      target: stage
     - direction: output
       source: done
       target: done
+    - direction: output
+      source: marker
+      target: marker
+    - direction: output
+      source: stage
+      target: stage
 `
 
 const blockingAssembly = `apiVersion: neuron/v1

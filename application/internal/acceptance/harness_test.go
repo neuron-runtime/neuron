@@ -383,6 +383,18 @@ func startRuntime(t *testing.T, dir string, args ...string) *runtimeSession {
 		t.Fatal(err)
 	}
 
+	// Snapshot existing sessions before launch. Reading after Start races a
+	// fast child that can publish its record before the parent reads the
+	// baseline, causing this helper to mistake its own record for an old one.
+	existing, err := projectruntime.ReadAll(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := make(map[string]bool, len(existing))
+	for _, record := range existing {
+		previous[record.SessionID] = true
+	}
+
 	cmd := exec.Command(harness.neuronBin, append([]string{"--nore-path", harness.noreBin}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = os.Environ()
@@ -402,14 +414,6 @@ func startRuntime(t *testing.T, dir string, args ...string) *runtimeSession {
 		session.stop()
 		logFile.Close()
 	})
-
-	// Another session for the same project may already be running. Wait for
-	// this session's own record, not whichever record happens to be newest.
-	existing, err := projectruntime.ReadAll(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	previous := make(map[string]bool, len(existing))
 	for _, record := range existing {
 		previous[record.SessionID] = true
 	}
