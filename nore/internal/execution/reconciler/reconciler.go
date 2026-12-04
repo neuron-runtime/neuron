@@ -43,10 +43,10 @@ type Config struct {
 	InstanceID    core.ID
 	OwnerID       string
 	OwnerRevision uint64
-	Interval   time.Duration
-	BatchSize  int
-	Lease      time.Duration
-	Logger     *slog.Logger
+	Interval      time.Duration
+	BatchSize     int
+	Lease         time.Duration
+	Logger        *slog.Logger
 }
 
 func (c Config) validated() (Config, error) {
