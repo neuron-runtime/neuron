@@ -30,9 +30,36 @@ func NewStore(store storage.Store) *Store {
 }
 
 func (s *Store) Save(ctx context.Context, evt Event) error {
+	key, data, err := s.encode(evt)
+	if err != nil {
+		return err
+	}
+	return s.store.Put(ctx, key, data)
+}
+
+// SaveFenced appends an event only while the caller still holds the current
+// store-wide execution-owner fencing revision. Durable event history must not
+// accept writes from a stale process after ownership transfers.
+func (s *Store) SaveFenced(ctx context.Context, evt Event, ownerID string, revision uint64) error {
+	if ownerID == "" || revision == 0 {
+		return fmt.Errorf("event persistence requires an owner fencing identity")
+	}
+	key, data, err := s.encode(evt)
+	if err != nil {
+		return err
+	}
+	return s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if err := storage.ClaimFencingTx(ctx, tx, ownerID, revision); err != nil {
+			return err
+		}
+		return tx.Put(ctx, key, data)
+	})
+}
+
+func (s *Store) encode(evt Event) (string, []byte, error) {
 	payload, err := json.Marshal(evt.Payload)
 	if err != nil {
-		return fmt.Errorf("marshal event payload: %w", err)
+		return "", nil, fmt.Errorf("marshal event payload: %w", err)
 	}
 
 	pe := persistedEvent{
@@ -47,15 +74,15 @@ func (s *Store) Save(ctx context.Context, evt Event) error {
 
 	data, err := json.Marshal(pe)
 	if err != nil {
-		return fmt.Errorf("marshal persisted event: %w", err)
+		return "", nil, fmt.Errorf("marshal persisted event: %w", err)
 	}
 
 	key, err := s.key(evt.Metadata.ExecutionID, evt.Metadata.EventID)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 
-	return s.store.Put(ctx, key, data)
+	return key, data, nil
 }
 
 func (s *Store) List(ctx context.Context, executionID core.ID) ([]Event, error) {
