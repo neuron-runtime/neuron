@@ -31,7 +31,7 @@ func (h *Handler) GetExecutionResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.instances.ResolveExecutionResult(r.Context(), execID)
+	result, err := h.instances.ResolveExecutionResultForInstance(r.Context(), instanceID, execID)
 	if err != nil {
 		status := http.StatusInternalServerError
 		switch {
@@ -44,14 +44,6 @@ func (h *Handler) GetExecutionResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Bind the durable execution to the requested instance before checking
-	// visibility. Returning the same 404 for a mismatch prevents cross-instance
-	// execution-ID probing. The manager lookup also preserves the existing
-	// instance read-visibility contract for restored and live metadata.
-	if result.InstanceID != instanceID {
-		utils.ErrorJSON(w, http.StatusNotFound, fmt.Errorf("execution %s not found", execID))
-		return
-	}
 	writeExecutionResultResponse(w, result)
 }
 
