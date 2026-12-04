@@ -126,10 +126,11 @@ func TestMultiProcessRecoveryHasSingleOwnerAndOrderedReplay(t *testing.T) {
 	}
 
 	marker := filepath.Join(t.TempDir(), "dispatches.log")
+	release := filepath.Join(t.TempDir(), "release-first-stage")
 	params, err := json.Marshal(map[string]any{
-		"sleep_ms": 8000,
 		"marker":   marker,
 		"stage":    "first",
+		"wait_for": release,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +191,15 @@ func TestMultiProcessRecoveryHasSingleOwnerAndOrderedReplay(t *testing.T) {
 		t.Fatalf("contender execution owner changed unexpectedly: %v", contender.record.ExecutionOwner)
 	}
 
-	result := waitForExecutionResult(t, replacement.record, executionID, 45*time.Second)
+	// The recovered first-stage invocation is also held at the fixture gate.
+	// Release it only after its replay marker is observed, so the downstream
+	// capability cannot race ahead of the recovery-count assertion.
+	waitForMarkerStages(t, marker, []string{"first", "first"}, 30*time.Second)
+	if err := os.WriteFile(release, []byte("continue"), 0o600); err != nil {
+		t.Fatalf("release recovered first stage: %v", err)
+	}
+
+	result := waitForExecutionResult(t, replacement.record, executionID, 30*time.Second)
 	if result.Status != "completed" {
 		t.Fatalf("recovered execution status = %q, want completed (error: %#v)", result.Status, result.Error)
 	}

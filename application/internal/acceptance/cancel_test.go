@@ -33,6 +33,9 @@ spec:
     - direction: input
       source: stage
       target: stage
+    - direction: input
+      source: wait_for
+      target: wait_for
     - direction: output
       source: done
       target: done

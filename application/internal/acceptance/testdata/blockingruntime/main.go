@@ -58,6 +58,20 @@ func main() {
 			}
 		}
 
+		if waitFor, ok := req.Params["wait_for"].(string); ok && waitFor != "" {
+			for {
+				_, err := os.Stat(waitFor)
+				if err == nil {
+					break
+				}
+				if !os.IsNotExist(err) {
+					_ = encoder.Encode(response{Error: err.Error()})
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+
 		if ms, ok := req.Params["sleep_ms"].(float64); ok && ms > 0 {
 			time.Sleep(time.Duration(ms) * time.Millisecond)
 		}
