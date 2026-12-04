@@ -77,7 +77,8 @@ func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL(string(runEnvelope.Data.InstanceID), string(runEnvelope.Data.ExecutionID)), nil)
-	req.SetPathValue("execution_id", string(runEnvelope.Data.ExecutionID))
+	req.SetPathValue("id", string(runEnvelope.Data.InstanceID))
+	req.SetPathValue("execID", string(runEnvelope.Data.ExecutionID))
 	rec := httptest.NewRecorder()
 	h.GetExecutionResult(rec, req)
 
