@@ -27,7 +27,7 @@ neuron
 In another terminal, start the assembly without waiting for its terminal result:
 
 \`\`\`bash
-neuron run --detach --json --params '{"jobId":"job-42","payload":"reconcile-orders"}'
+neuron run --detach --json --params '{"jobId":"job-42","nullableLabel":null}'
 \`\`\`
 
 The response contains an \`execution_id\`. Retrieve the terminal Assembly result
