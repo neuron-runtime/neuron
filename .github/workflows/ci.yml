@@ -106,6 +106,9 @@ jobs:
       - name: Typecheck SDK
         run: pnpm --filter @neuronruntime/sdk typecheck
 
+      - name: Typecheck durable execution example
+        run: pnpm --filter durable_execution_ts typecheck
+
   release-validation:
     name: Release build matrix
     runs-on: ubuntu-latest
