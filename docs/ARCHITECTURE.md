@@ -1107,9 +1107,10 @@ neuron result <instance-id> <execution-id> --json
 The corresponding authenticated API is
 `GET /v1/instances/{instance_id}/executions/{execution_id}/result`. It returns HTTP 200 with the
 terminal result (or terminal execution error), HTTP 409 while the execution is
-not terminal, HTTP 404 for an unknown execution or an instance/execution mismatch, and HTTP 413 when the serialized result exceeds the 1 MiB response budget (`execution_result_too_large`). A global API token does not make an execution ID an authorization capability. The endpoint reads the
-persisted execution and recompiles its pinned immutable assembly artifact to
-resolve the declared result contract; it does not re-run capabilities or depend
+not terminal, HTTP 404 for an unknown execution or an instance/execution mismatch, and HTTP 413 when the serialized result exceeds the 1 MiB response budget (`execution_result_too_large`). A global API token does not make an execution ID an authorization capability. The manager
+checks the persisted execution's owning instance before compiling its pinned immutable
+assembly artifact, so a cross-instance ID probe cannot trigger result-resolution work.
+The endpoint then resolves the declared result contract; it does not re-run capabilities or depend
 on the original client connection. All routes except the health probe require
 the runtime API token.
 
