@@ -380,8 +380,8 @@ func New(
 		}
 		dispatchReconciler, err = reconciler.New(reconciler.Config{
 			InstanceID:    shared.ID(id),
-			OwnerID:       ownerID,
-			OwnerRevision: leaseRevision,
+			OwnerID:       optsApplied.ownerID,
+			OwnerRevision: optsApplied.leaseRevision,
 			Interval:      interval,
 			BatchSize:     batchSize,
 			Lease:         scheduler.DefaultTimerPollConfig().Lease,
