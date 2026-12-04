@@ -379,10 +379,12 @@ func New(
 			batchSize = defaults.TimerPollBatchSize
 		}
 		dispatchReconciler, err = reconciler.New(reconciler.Config{
-			InstanceID: shared.ID(id),
-			Interval:   interval,
-			BatchSize:  batchSize,
-			Lease:      scheduler.DefaultTimerPollConfig().Lease,
+			InstanceID:    shared.ID(id),
+			OwnerID:       ownerID,
+			OwnerRevision: leaseRevision,
+			Interval:      interval,
+			BatchSize:     batchSize,
+			Lease:         scheduler.DefaultTimerPollConfig().Lease,
 		}, store, store, bus)
 		if err != nil {
 			cancel()
