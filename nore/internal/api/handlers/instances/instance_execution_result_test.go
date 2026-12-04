@@ -76,7 +76,7 @@ func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 		}
 	})
 
-	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL(string(runEnvelope.Data.ExecutionID)), nil)
+	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL(string(runEnvelope.Data.InstanceID), string(runEnvelope.Data.ExecutionID)), nil)
 	req.SetPathValue("execution_id", string(runEnvelope.Data.ExecutionID))
 	rec := httptest.NewRecorder()
 	h.GetExecutionResult(rec, req)
@@ -112,8 +112,9 @@ func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 
 func TestGetExecutionResultUnknownExecutionReturnsNotFound(t *testing.T) {
 	h := newTestHandler(t)
-	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL("exec_missing"), nil)
-	req.SetPathValue("execution_id", "exec_missing")
+	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL("inst_missing", "exec_missing"), nil)
+	req.SetPathValue("id", "inst_missing")
+	req.SetPathValue("execID", "exec_missing")
 	rec := httptest.NewRecorder()
 
 	h.GetExecutionResult(rec, req)
@@ -161,8 +162,9 @@ func TestGetExecutionResultNonTerminalExecutionReturnsConflict(t *testing.T) {
 		t.Fatalf("persist pending execution: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL(string(exec.ID)), nil)
-	req.SetPathValue("execution_id", string(exec.ID))
+	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL("inst_nonterminal", string(exec.ID)), nil)
+	req.SetPathValue("id", "inst_nonterminal")
+	req.SetPathValue("execID", string(exec.ID))
 	rec := httptest.NewRecorder()
 	h.GetExecutionResult(rec, req)
 
