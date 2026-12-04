@@ -5,6 +5,7 @@ package result
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/neuron-runtime/neuron/application/config"
@@ -75,8 +76,13 @@ func resultCmdHandler(cmd *cobra.Command, args []string) error {
 	} else {
 		fmt.Fprintf(cmd.OutOrStdout(), "status: %s\n", result.Status)
 		if values, ok := result.Result.(map[string]any); ok {
-			for k, v := range values {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s: %v\n", k, v)
+			keys := make([]string, 0, len(values))
+			for key := range values {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				fmt.Fprintf(cmd.OutOrStdout(), "  %s: %v\n", key, values[key])
 			}
 		} else if result.Result != nil {
 			fmt.Fprintf(cmd.OutOrStdout(), "result: %v\n", result.Result)
