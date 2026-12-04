@@ -36,10 +36,10 @@ const (
 	// SignalExecutionPath above remains as a compatibility surface.
 	ExecutionSignalPath = "/v1/executions/{id}/signals/{name}"
 
-	// ExecutionResultPath is the top-level result route. It addresses the
-	// execution directly, so a result can be retrieved from durable state
-	// without naming the owning instance in the URL.
-	ExecutionResultPath = "/v1/executions/{execution_id}/result"
+	// ExecutionResultPath scopes result retrieval to the owning instance. The
+	// execution ID alone is not an authorization capability; requiring both IDs
+	// lets the handler reject cross-instance lookups without disclosing results.
+	ExecutionResultPath = "/v1/instances/{id}/executions/{execID}/result"
 
 	// RunPath is the simple synchronous execution facade: one request in, one
 	// Assembly result out. The advanced per-instance execution resources above
@@ -114,11 +114,10 @@ func SignalExecution(instanceID, executionID, signalName string) string {
 	return fillRoute(SignalExecutionPath, instanceID, executionID, signalName)
 }
 
-// ExecutionResultURL returns the path addressing the result of one execution.
-// The name is distinct from the ExecutionResult type to keep the path
-// constructor and the result DTO from colliding in the same package.
-func ExecutionResultURL(executionID string) string {
-	return fillRoute(ExecutionResultPath, executionID)
+// ExecutionResultURL returns the instance-scoped path addressing one execution result.
+// Both identifiers are required because an execution ID is not an authorization capability.
+func ExecutionResultURL(instanceID, executionID string) string {
+	return fillRoute(ExecutionResultPath, instanceID, executionID)
 }
 
 // ExecutionSignal returns the path addressing the signaling of an execution
