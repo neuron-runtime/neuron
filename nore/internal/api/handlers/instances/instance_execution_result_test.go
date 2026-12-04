@@ -150,6 +150,11 @@ func TestGetExecutionResultNonTerminalExecutionReturnsConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
 	}
+	t.Cleanup(func() {
+		if err := manager.Close(context.Background()); err != nil {
+			t.Errorf("close nonterminal result manager: %v", err)
+		}
+	})
 	cel, err := resolver.NewCELCompiler(resolver.DefaultCELConfig())
 	if err != nil {
 		t.Fatalf("new CEL compiler: %v", err)
