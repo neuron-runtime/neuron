@@ -965,10 +965,10 @@ type takeoverWaitStore struct {
 	claimed chan string
 }
 
-func (s *takeoverWaitStore) ClaimWaitTimer(ctx context.Context, key, owner string, lease time.Duration) (bool, error) {
+func (s *takeoverWaitStore) ClaimWaitTimerFenced(ctx context.Context, key, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) (bool, error) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		claimed, err := s.ExecutionStore.ClaimWaitTimer(ctx, key, owner, lease)
+		claimed, err := s.ExecutionStore.ClaimWaitTimerFenced(ctx, key, owner, lease, runtimeOwnerID, revision)
 		if err != nil || claimed {
 			if claimed {
 				select {
