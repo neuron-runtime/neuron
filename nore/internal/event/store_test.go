@@ -133,7 +133,6 @@ func TestListSeparatesPrefixCollidingExecutions(t *testing.T) {
 	}
 }
 
-
 func TestSaveFencedRejectsPreemptedOwner(t *testing.T) {
 	ctx := context.Background()
 	raw, err := sqlite.New(ctx, storage.Config{DataDir: t.TempDir()})
