@@ -25,7 +25,7 @@ func TestExecutionResultRouteRequiresToken(t *testing.T) {
 	mux := http.NewServeMux()
 	handler := BuildRoutes(mux, nil, nil, nil, "secret")
 
-	req := httptest.NewRequest(http.MethodGet, "/v1/executions/exec_123/result", nil)
+	req := httptest.NewRequest(http.MethodGet, "/v1/instances/inst_123/executions/exec_123/result", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
