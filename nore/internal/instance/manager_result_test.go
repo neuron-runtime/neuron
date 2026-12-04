@@ -336,7 +336,6 @@ func TestManagerResolveExecutionResultAfterStoreRestart(t *testing.T) {
 	}
 }
 
-
 func TestManagerResolveExecutionResultForInstanceRejectsMismatchBeforeContractLookup(t *testing.T) {
 	store := newTestStore(t)
 	key := protocol.InstanceKey{AssemblyID: "sys_scoped_result", Version: "1.0.0", Hash: "hash_scoped"}
