@@ -61,7 +61,6 @@ func newTestWSServer(t *testing.T, events []shared.Message) *httptest.Server {
 	return srv
 }
 
-
 func TestResultUsesInstanceScopedRoute(t *testing.T) {
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
