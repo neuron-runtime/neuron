@@ -45,11 +45,11 @@ func (l *operationLog) snapshot() []string {
 // proves New does not require intent completion to construct a reconciler.
 type minimalClaimer struct{}
 
-func (*minimalClaimer) ClaimReadyDispatchIntents(context.Context, core.ID, string, time.Duration, int) ([]*executionmodel.DispatchIntent, error) {
+func (*minimalClaimer) ClaimReadyDispatchIntentsFenced(context.Context, core.ID, string, time.Duration, int, string, uint64) ([]*executionmodel.DispatchIntent, error) {
 	return nil, nil
 }
 
-func (*minimalClaimer) ReleaseDispatchIntent(context.Context, core.ID, core.ID, core.ID, string) error {
+func (*minimalClaimer) ReleaseDispatchIntentFenced(context.Context, core.ID, core.ID, core.ID, string, string, uint64) error {
 	return nil
 }
 
