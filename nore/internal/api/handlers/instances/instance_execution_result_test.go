@@ -22,7 +22,25 @@ import (
 func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 	h := newTestHandler(t)
 	key := protocol.InstanceKey{AssemblyID: "result_lookup", Version: "1.0.0", Hash: "result-hash", Env: "test"}
-	registerRunnableAssembly(t, h, key)
+	_, _, err := h.assemblies.Register(context.Background(), assembly.RegisteredAssembly{
+		Key: key,
+		Assembly: core.Assembly{
+			Metadata: core.Metadata{Name: key.AssemblyID, Version: key.Version},
+			Result: &core.AssemblyResult{
+				Schema: []core.Port{{Name: "status", Type: core.ValueString, Required: true}},
+				Fields: []core.AssemblyResultField{{Name: "status", Source: &core.ValueRef{
+					Kind: core.ValueRefLiteral, Value: "ok",
+				}}},
+			},
+			Specification: core.AssemblySpec{Capabilities: []core.Capability{{
+				Metadata: core.Metadata{ID: core.NewID("svc_"), Name: "sys.say", Version: "1.0.0"},
+				Type: core.CoreName("set"),
+			}}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("register result assembly: %v", err)
+	}
 
 	run := runRequest(t, h, "?assembly="+key.ColonString(), `{"params":{}}`)
 	if run.Code != http.StatusOK {
@@ -37,6 +55,16 @@ func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 	if runEnvelope.Data.ExecutionID == "" {
 		t.Fatal("run response omitted execution ID")
 	}
+	// Stop the live instance before the test store is closed. The manager's
+	// background reconciler otherwise continues polling the closed test store.
+	t.Cleanup(func() {
+		if err := h.instances.Stop(context.Background(), string(runEnvelope.Data.InstanceID)); err != nil {
+			t.Errorf("stop test instance: %v", err)
+		}
+		if err := h.instances.Close(context.Background()); err != nil {
+			t.Errorf("close test manager: %v", err)
+		}
+	})
 
 	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL(string(runEnvelope.Data.ExecutionID)), nil)
 	req.SetPathValue("execution_id", string(runEnvelope.Data.ExecutionID))
@@ -62,7 +90,10 @@ func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 		t.Errorf("error = %#v, want nil", envelope.Data.Error)
 	}
 	if envelope.Data.Result == nil {
-		t.Error("result is nil, want resolved Assembly result")
+		t.Fatal("result is nil, want resolved Assembly result")
+	}
+	if got := envelope.Data.Result["status"]; got != "ok" {
+		t.Errorf("result status = %#v, want %q", got, "ok")
 	}
 	if envelope.Data.InstanceID == "" {
 		t.Error("instance ID is empty, want owning instance")
