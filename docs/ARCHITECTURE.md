@@ -80,6 +80,47 @@ Nothing downstream of the **canonical manifest** knows how an assembly was autho
 
 ---
 
+## Canonical value contracts
+
+The TypeScript SDK, manifest compiler, planner, and runtime share one value
+contract. The canonical boolean type spelling is `boolean`; `bool` is not an
+alias. The compiler parses and validates port types at the boundary instead of
+casting arbitrary manifest strings into runtime types.
+
+A port's presence and nullability are independent properties. New schema
+builders are required and non-null by default; `.optional()` changes whether
+the key must be present, and `.nullable()` changes whether a present key may
+contain `null`.
+
+| Port contract | Key absent | Present `null` | Present value |
+| --- | --- | --- | --- |
+| Required, non-nullable | Reject | Reject | Type-check |
+| Required, nullable | Reject | Accept | Type-check |
+| Optional, non-nullable | Accept | Reject | Type-check |
+| Optional, nullable | Accept | Accept | Type-check |
+
+The runtime checks presence first, nullability second, and value type third.
+It does not coerce values such as the string `"true"` into booleans. Legacy
+manifests that encoded structural flags in schema rules are normalized at the
+canonicalization boundary; runtime validation consumes the canonical port
+contract rather than consulting rules.
+
+### Composite value references
+
+Bindings and Assembly results use structured `ValueRef` values, not evaluated
+expression strings. Leaf references identify capability results, capability
+params, Assembly params, variables, or literals. Arrays and objects are
+recursive reference nodes, so a composite may contain both literals and
+references without losing dependency information.
+
+The canonical validator enforces exact kind-specific payloads, rejects cycles
+and malformed unions, and bounds recursive trees to depth 64 and 4096 nodes.
+The TypeScript SDK and Go runtime apply matching limits. The planner walks
+nested references to derive dependency edges; the scheduler resolves them to
+native arrays and objects while preserving missing-versus-null semantics.
+Capability binding mappings remain scoped to their declared source, while an
+Assembly result may compose references from multiple capabilities.
+
 ## What lives where
 
 The repository is a monorepo organized into strictly separated Go modules:
