@@ -14,6 +14,7 @@ The two examples below express the same composition in each surface. Adding anot
 ## Examples
 
 - `hello` — the minimal TypeScript assembly. One capability, no bindings. Use this to verify an installation end to end.
+- `durable_execution_ts` — a TypeScript assembly plus runtime instructions for detached execution, durable recovery configuration, and result lookup by execution ID.
 - `ecommerce_order_ts` — an order-processing assembly authored in TypeScript.
 - `ecommerce_order` — the same order-processing assembly authored in YAML.
 - `capability-runtimes` — a reference capability runtime implemented in Go, together with a local registry catalog.
@@ -31,5 +32,7 @@ neuron run --params '{"name":"World"}'   # run the assembly in another terminal
 ```
 
 Each example declares a result contract, so `neuron run` prints what the assembly produced instead of `null` — for `hello`, `{"message": "Hello, Neuron!", "name": "World"}`.
+
+See [Durable execution](./durable_execution_ts/README.md) for the detached execution and result-retrieval workflow.
 
 See [Getting started](../docs/GETTING_STARTED.md) for a full walkthrough.
