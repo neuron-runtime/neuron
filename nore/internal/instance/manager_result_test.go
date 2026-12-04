@@ -3,6 +3,7 @@ package instance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/neuron-runtime/neuron/nore/internal/assembly"
@@ -332,5 +333,20 @@ func TestManagerResolveExecutionResultAfterStoreRestart(t *testing.T) {
 	}
 	if result["value"] != "resolved" || result["label"] != "persisted" {
 		t.Fatalf("result after restart = %+v", result)
+	}
+}
+
+
+func TestManagerResolveExecutionResultForInstanceRejectsMismatchBeforeContractLookup(t *testing.T) {
+	store := newTestStore(t)
+	key := protocol.InstanceKey{AssemblyID: "sys_scoped_result", Version: "1.0.0", Hash: "hash_scoped"}
+	asm := resultTestAssembly(key, "scoped", true)
+	exec := persistResultTestExecution(t, store, key, "inst_result_owner", asm, execution.StatusCompleted, nil)
+
+	manager := resultTestManager(t, store)
+	_, err := manager.ResolveExecutionResultForInstance(context.Background(), "inst_other", string(exec.ID))
+	want := fmt.Sprintf("%s: %s", storage.ErrNotFound, exec.ID)
+	if err == nil || err.Error() != want {
+		t.Fatalf("cross-instance result error = %v, want %q", err, want)
 	}
 }
