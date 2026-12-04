@@ -83,7 +83,7 @@ func TestR4_24SigKillRecoveryVerifiesExecutionState(t *testing.T) {
 	// The capability leaves a marker once it has started, then blocks long
 	// enough that the runtime can be killed while the execution is in flight.
 	marker := filepath.Join(t.TempDir(), "started")
-	params, err := json.Marshal(map[string]any{"sleep_ms": 5000, "marker": marker, "stage": "recovery"})
+	params, err := json.Marshal(map[string]any{"sleep_ms": 5000, "marker": marker, "stage": "recovery", "wait_for": ""})
 	if err != nil {
 		t.Fatal(err)
 	}
