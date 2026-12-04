@@ -21,7 +21,6 @@ func TestBuildRoutesDoesNotPanic(t *testing.T) {
 	_ = BuildRoutes(mux, nil, nil, nil, "")
 }
 
-
 func TestExecutionResultRouteRequiresToken(t *testing.T) {
 	mux := http.NewServeMux()
 	handler := BuildRoutes(mux, nil, nil, nil, "secret")
