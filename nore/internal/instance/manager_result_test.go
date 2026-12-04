@@ -10,6 +10,7 @@ import (
 	"github.com/neuron-runtime/neuron/nore/internal/planner"
 	"github.com/neuron-runtime/neuron/nore/internal/resolver"
 	"github.com/neuron-runtime/neuron/nore/internal/storage"
+	"github.com/neuron-runtime/neuron/nore/internal/storage/sqlite"
 	"github.com/neuron-runtime/neuron/nore/internal/types"
 	shared "github.com/neuron-runtime/neuron/shared/types/core"
 	"github.com/neuron-runtime/neuron/shared/types/protocol"
@@ -267,5 +268,63 @@ func TestManagerResolveExecutionResultMissingContract(t *testing.T) {
 				t.Fatalf("error = %v, want ErrMissingResultContract", err)
 			}
 		})
+	}
+}
+
+func TestManagerResolveExecutionResultAfterStoreRestart(t *testing.T) {
+	ctx := context.Background()
+	dataDir := t.TempDir()
+
+	store, err := sqlite.New(ctx, storage.Config{DataDir: dataDir})
+	if err != nil {
+		t.Fatalf("open initial sqlite store: %v", err)
+	}
+	key := protocol.InstanceKey{AssemblyID: "sys_restart_result", Version: "1.0.0", Hash: "hash_restart"}
+	asm := resultTestAssembly(key, "persisted", true)
+	registerResultTestAssembly(t, store, key, asm)
+	exec := persistResultTestExecution(t, store, key, "inst_restart_result", asm, execution.StatusCompleted, nil)
+
+	firstManager, err := NewManager(ctx, 2, 0, store, assembly.NewRepository(store))
+	if err != nil {
+		t.Fatalf("create initial manager: %v", err)
+	}
+	if err := firstManager.Close(ctx); err != nil {
+		t.Fatalf("close initial manager: %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("close initial store: %v", err)
+	}
+
+	reopened, err := sqlite.New(ctx, storage.Config{DataDir: dataDir})
+	if err != nil {
+		t.Fatalf("reopen sqlite store: %v", err)
+	}
+	secondManager, err := NewManager(ctx, 2, 0, reopened, assembly.NewRepository(reopened))
+	if err != nil {
+		_ = reopened.Close()
+		t.Fatalf("create manager after restart: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := secondManager.Close(context.Background()); err != nil {
+			t.Errorf("close restarted manager: %v", err)
+		}
+		if err := reopened.Close(); err != nil {
+			t.Errorf("close reopened store: %v", err)
+		}
+	})
+
+	got, err := secondManager.ResolveExecutionResult(ctx, string(exec.ID))
+	if err != nil {
+		t.Fatalf("resolve result after store restart: %v", err)
+	}
+	if got.Status != string(execution.StatusCompleted) {
+		t.Fatalf("status = %q, want completed", got.Status)
+	}
+	result, ok := got.Result.(map[string]any)
+	if !ok {
+		t.Fatalf("result type = %T, want map[string]any", got.Result)
+	}
+	if result["value"] != "resolved" || result["label"] != "persisted" {
+		t.Fatalf("result after restart = %+v", result)
 	}
 }
