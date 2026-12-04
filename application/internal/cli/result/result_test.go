@@ -7,16 +7,19 @@ import (
 	"github.com/neuron-runtime/neuron/shared/types/protocol"
 )
 
-func TestNewRequiresExecutionIDAndSupportsJSON(t *testing.T) {
+func TestNewRequiresInstanceAndExecutionIDsAndSupportsJSON(t *testing.T) {
 	cmd := New()
-	if cmd.Use != "result <execution-id>" {
-		t.Fatalf("Use = %q, want result <execution-id>", cmd.Use)
+	if cmd.Use != "result <instance-id> <execution-id>" {
+		t.Fatalf("Use = %q, want result <instance-id> <execution-id>", cmd.Use)
 	}
-	if err := cmd.Args(cmd, []string{"exec_123"}); err != nil {
-		t.Fatalf("one execution ID rejected: %v", err)
+	if err := cmd.Args(cmd, []string{"inst_123", "exec_123"}); err != nil {
+		t.Fatalf("instance and execution IDs rejected: %v", err)
+	}
+	if err := cmd.Args(cmd, []string{"exec_123"}); err == nil {
+		t.Fatal("missing instance ID was accepted")
 	}
 	if err := cmd.Args(cmd, nil); err == nil {
-		t.Fatal("missing execution ID was accepted")
+		t.Fatal("missing IDs were accepted")
 	}
 	flag := cmd.Flags().Lookup("json")
 	if flag == nil || flag.DefValue != "false" {
