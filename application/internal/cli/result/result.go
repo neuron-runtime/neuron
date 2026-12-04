@@ -74,26 +74,30 @@ func resultCmdHandler(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), string(data))
 	} else {
-		fmt.Fprintf(cmd.OutOrStdout(), "status: %s\n", result.Status)
-		if values, ok := result.Result.(map[string]any); ok {
-			keys := make([]string, 0, len(values))
-			for key := range values {
-				keys = append(keys, key)
-			}
-			sort.Strings(keys)
-			for _, key := range keys {
-				fmt.Fprintf(cmd.OutOrStdout(), "  %s: %v\n", key, values[key])
-			}
-		} else if result.Result != nil {
-			fmt.Fprintf(cmd.OutOrStdout(), "result: %v\n", result.Result)
-		}
-		if result.Error != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "error: %s\n", result.Error.Message)
-		}
+		writeTextResult(cmd, result)
 	}
 
 	if result.Error != nil {
 		return fmt.Errorf("execution failed: %s", result.Error.Message)
 	}
 	return nil
+}
+
+func writeTextResult(cmd *cobra.Command, result protocol.ExecutionResultResponse) {
+	fmt.Fprintf(cmd.OutOrStdout(), "status: %s\n", result.Status)
+	if values, ok := result.Result.(map[string]any); ok {
+		keys := make([]string, 0, len(values))
+		for key := range values {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			fmt.Fprintf(cmd.OutOrStdout(), "  %s: %v\n", key, values[key])
+		}
+	} else if result.Result != nil {
+		fmt.Fprintf(cmd.OutOrStdout(), "result: %v\n", result.Result)
+	}
+	if result.Error != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "error: %s\n", result.Error.Message)
+	}
 }
