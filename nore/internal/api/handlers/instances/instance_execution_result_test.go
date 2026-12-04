@@ -82,7 +82,6 @@ func TestGetExecutionResultUnknownExecutionReturnsNotFound(t *testing.T) {
 	}
 }
 
-
 func TestGetExecutionResultNonTerminalExecutionReturnsConflict(t *testing.T) {
 	store, err := sqlite.New(context.Background(), storage.Config{DataDir: t.TempDir()})
 	if err != nil {
