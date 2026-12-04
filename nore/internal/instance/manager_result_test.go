@@ -125,7 +125,13 @@ func persistResultTestExecution(t *testing.T, store storage.Store, key protocol.
 
 func resultTestManager(t *testing.T, store storage.Store) *Manager {
 	t.Helper()
-	return newTestManager(t, store, DurabilityNone)
+	manager := newTestManager(t, store, DurabilityNone)
+	t.Cleanup(func() {
+		if err := manager.Close(context.Background()); err != nil {
+			t.Errorf("close result test manager: %v", err)
+		}
+	})
+	return manager
 }
 
 // TestManagerResolveExecutionResultUsesFrozenBlueprint proves a terminal result
