@@ -3,7 +3,9 @@
 This example separates assembly authoring from runtime durability policy. The
 TypeScript SDK emits an ordinary assembly manifest; the runtime's deployment
 configuration determines whether execution history is retained or unfinished
-work is resumed after a restart.
+work is resumed after a restart. It uses only the built-in `set` and `command`
+runtimes. The command runs Node for 30 seconds so there is time to terminate the
+runtime and observe recovery.
 
 ## Build
 
@@ -40,7 +42,8 @@ neuron result <execution-id> --json
 
 A result request made before the execution is terminal returns HTTP 409 and the
 CLI exits non-zero. Retry the same result command after completion. An unknown
-execution ID returns HTTP 404.
+execution ID returns HTTP 404. The final result should contain `output` equal to
+`work-finished` and `success` equal to `true`.
 
 ## Durability guarantees
 
