@@ -1,11 +1,21 @@
 package instances
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/neuron-runtime/neuron/nore/internal/assembly"
+	executionmodel "github.com/neuron-runtime/neuron/nore/internal/execution"
+	"github.com/neuron-runtime/neuron/nore/internal/instance"
+	"github.com/neuron-runtime/neuron/nore/internal/planner"
+	"github.com/neuron-runtime/neuron/nore/internal/resolver"
+	"github.com/neuron-runtime/neuron/nore/internal/storage"
+	"github.com/neuron-runtime/neuron/nore/internal/storage/sqlite"
+	"github.com/neuron-runtime/neuron/nore/internal/types"
+	"github.com/neuron-runtime/neuron/shared/types/core"
 	"github.com/neuron-runtime/neuron/shared/types/protocol"
 )
 
@@ -69,5 +79,54 @@ func TestGetExecutionResultUnknownExecutionReturnsNotFound(t *testing.T) {
 
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("result status = %d, want 404 (body %s)", rec.Code, rec.Body.String())
+	}
+}
+
+
+func TestGetExecutionResultNonTerminalExecutionReturnsConflict(t *testing.T) {
+	store, err := sqlite.New(context.Background(), storage.Config{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	assemblies := assembly.NewRepository(store)
+	manager, err := instance.NewManager(context.Background(), 2, 0, store, assemblies)
+	if err != nil {
+		t.Fatalf("new manager: %v", err)
+	}
+	cel, err := resolver.NewCELCompiler(resolver.DefaultCELConfig())
+	if err != nil {
+		t.Fatalf("new CEL compiler: %v", err)
+	}
+	compiler, err := planner.NewCompiler(cel)
+	if err != nil {
+		t.Fatalf("new planner compiler: %v", err)
+	}
+	h := New(manager, assemblies, compiler)
+
+	exec, err := executionmodel.NewExecution(
+		&types.ExecutionBlueprint{},
+		"",
+		core.ID("inst_nonterminal"),
+		"assembly",
+		"1.0.0",
+		"hash",
+		"test",
+	)
+	if err != nil {
+		t.Fatalf("new pending execution: %v", err)
+	}
+	if err := executionmodel.NewExecutionStore(store).Add(context.Background(), exec); err != nil {
+		t.Fatalf("persist pending execution: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL(string(exec.ID)), nil)
+	req.SetPathValue("execution_id", string(exec.ID))
+	rec := httptest.NewRecorder()
+	h.GetExecutionResult(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("result status = %d, want 409 (body %s)", rec.Code, rec.Body.String())
 	}
 }
