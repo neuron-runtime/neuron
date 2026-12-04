@@ -28,14 +28,24 @@ func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 			Metadata: core.Metadata{Name: key.AssemblyID, Version: key.Version},
 			Result: &core.AssemblyResult{
 				Schema: []core.Port{{Name: "status", Type: core.ValueString, Required: true}},
-				Fields: []core.AssemblyResultField{{Name: "status", Source: &core.ValueRef{
-					Kind: core.ValueRefLiteral, Value: "ok",
-				}}},
+				Fields: []core.AssemblyResultField{
+					{
+						Name: "status",
+						Source: &core.ValueRef{
+							Kind:  core.ValueRefLiteral,
+							Value: "ok",
+						},
+					},
+				},
 			},
-			Specification: core.AssemblySpec{Capabilities: []core.Capability{{
-				Metadata: core.Metadata{ID: core.NewID("svc_"), Name: "sys.say", Version: "1.0.0"},
-				Type: core.CoreName("set"),
-			}}},
+			Specification: core.AssemblySpec{
+				Capabilities: []core.Capability{
+					{
+						Metadata: core.Metadata{ID: core.NewID("svc_"), Name: "sys.say", Version: "1.0.0"},
+						Type:     core.CoreName("set"),
+					},
+				},
+			},
 		},
 	})
 	if err != nil {
