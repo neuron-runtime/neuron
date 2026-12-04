@@ -99,10 +99,11 @@ func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 	if envelope.Data.Error != nil {
 		t.Errorf("error = %#v, want nil", envelope.Data.Error)
 	}
-	if envelope.Data.Result == nil {
-		t.Fatal("result is nil, want resolved Assembly result")
+	result, ok := envelope.Data.Result.(map[string]any)
+	if !ok {
+		t.Fatalf("result type = %T, want map[string]any", envelope.Data.Result)
 	}
-	if got := envelope.Data.Result["status"]; got != "ok" {
+	if got := result["status"]; got != "ok" {
 		t.Errorf("result status = %#v, want %q", got, "ok")
 	}
 	if envelope.Data.InstanceID == "" {
