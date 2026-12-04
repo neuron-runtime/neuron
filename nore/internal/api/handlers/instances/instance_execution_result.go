@@ -11,11 +11,18 @@ import (
 	"github.com/neuron-runtime/neuron/shared/types/protocol"
 )
 
-// GetExecutionResult handles GET /v1/executions/{execution_id}/result.
-// It returns the resolved Assembly result for terminal executions. Non-terminal
-// executions return 409 Conflict and unknown executions return 404.
+// GetExecutionResult handles GET /v1/instances/{id}/executions/{execID}/result.
+// Both identifiers are required: an execution ID is not an authorization
+// capability. A mismatch is deliberately indistinguishable from an unknown
+// execution so callers cannot probe results across instance boundaries.
 func (h *Handler) GetExecutionResult(w http.ResponseWriter, r *http.Request) {
-	execID := utils.PathID(r.PathValue("execution_id"))
+	instanceID := utils.PathID(r.PathValue("id"))
+	execID := utils.PathID(r.PathValue("execID"))
+	if instanceID == "" || execID == "" {
+		utils.ErrorJSON(w, http.StatusNotFound, fmt.Errorf("execution not found"))
+		return
+	}
+
 	result, err := h.instances.ResolveExecutionResult(r.Context(), execID)
 	if err != nil {
 		status := http.StatusInternalServerError
@@ -29,9 +36,15 @@ func (h *Handler) GetExecutionResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The route is execution-scoped, but results are visible only while the
-	// owning instance is present in this manager's restored/live metadata.
-	if _, ok := h.instances.GetByID(result.InstanceID); !ok {
+	// Bind the durable execution to the requested instance before checking
+	// visibility. Returning the same 404 for a mismatch prevents cross-instance
+	// execution-ID probing. The manager lookup also preserves the existing
+	// instance read-visibility contract for restored and live metadata.
+	if result.InstanceID != instanceID {
+		utils.ErrorJSON(w, http.StatusNotFound, fmt.Errorf("execution %s not found", execID))
+		return
+	}
+	if _, ok := h.instances.GetByID(instanceID); !ok {
 		utils.ErrorJSON(w, http.StatusNotFound, fmt.Errorf("execution %s not found", execID))
 		return
 	}
