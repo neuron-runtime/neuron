@@ -1093,14 +1093,14 @@ The response includes a stable `execution_id` and `instance_id`. Retrieve the
 terminal Assembly result using the instance ID and execution ID:
 
 ```bash
-neuron result <execution-id>
+neuron result <instance-id> <execution-id>
 neuron result <execution-id> --json
 ```
 
 The corresponding authenticated API is
 `GET /v1/instances/{instance_id}/executions/{execution_id}/result`. It returns HTTP 200 with the
 terminal result (or terminal execution error), HTTP 409 while the execution is
-not terminal, and HTTP 404 for an unknown execution. The endpoint reads the
+not terminal, and HTTP 404 for an unknown execution or an instance/execution mismatch. A global API token does not make an execution ID an authorization capability. The endpoint reads the
 persisted execution and recompiles its pinned immutable assembly artifact to
 resolve the declared result contract; it does not re-run capabilities or depend
 on the original client connection. All routes except the health probe require
