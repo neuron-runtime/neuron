@@ -1081,6 +1081,11 @@ semantics required by durable mode. A process crash may leave a lease until
 ownership can be safely transferred; fencing, rather than a process-local mutex,
 is what prevents the old owner from writing after that transfer.
 
+Durable execution snapshots, dispatch intents, wait/timer transitions, instance metadata,
+and event-history appends are committed under the same store-owner fencing identity.
+Event persistence uses an atomic lease check and write transaction; a process that has
+lost ownership cannot append late history after takeover.
+
 ### Detached execution and result retrieval
 
 A caller can start an assembly execution without waiting for it to finish:
