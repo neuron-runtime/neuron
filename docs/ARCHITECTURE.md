@@ -1083,9 +1083,10 @@ is what prevents the old owner from writing after that transfer.
 
 Durable execution snapshots, dispatch intents, wait/timer transitions, instance metadata,
 and event-history appends are committed under the store-owner fencing identity. Event
-persistence and dispatch-reconciler claim/release operations check the owner ID and
-fencing revision in the same transaction as each write; a process that has lost ownership
-cannot append late history or claim/release dispatch work after takeover.
+persistence, dispatch-reconciler claim/release, and due-timer claim/renew/delete operations
+check the owner ID and fencing revision in the same transaction as each write; a process
+that has lost ownership cannot append late history, claim/release dispatch work, or mutate
+timer leases after takeover.
 
 ### Detached execution and result retrieval
 
