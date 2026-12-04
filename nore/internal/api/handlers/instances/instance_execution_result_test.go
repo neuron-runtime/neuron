@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/neuron-runtime/neuron/nore/internal/assembly"
@@ -190,5 +191,29 @@ func TestGetExecutionResultNonTerminalExecutionReturnsConflict(t *testing.T) {
 
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("result status = %d, want 409 (body %s)", rec.Code, rec.Body.String())
+	}
+}
+
+
+func TestWriteExecutionResultResponseRejectsOversizedPayload(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeExecutionResultResponse(rec, protocol.ExecutionResultResponse{
+		ExecutionID: "exec_large",
+		InstanceID:  "inst_large",
+		Status:      "completed",
+		Result:      map[string]any{"payload": strings.Repeat("x", maxExecutionResultResponseBytes)},
+	})
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", rec.Code)
+	}
+	var envelope protocol.Response
+	if err := json.Unmarshal(rec.Body.Bytes(), &envelope); err != nil {
+		t.Fatalf("decode oversized response: %v", err)
+	}
+	if envelope.Code != "execution_result_too_large" {
+		t.Fatalf("error code = %q, want execution_result_too_large", envelope.Code)
+	}
+	if rec.Body.Len() > 1024 {
+		t.Fatalf("oversized response error body = %d bytes, want bounded error body", rec.Body.Len())
 	}
 }
