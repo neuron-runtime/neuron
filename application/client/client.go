@@ -218,15 +218,17 @@ func (c *Client) StreamExecutionEvents(ctx context.Context, instanceID string, e
 	})
 }
 
-// Result retrieves the resolved Assembly result for a completed execution by
-// execution ID. It calls the result endpoint once. It does not poll events or
-// depend on a live execution stream. Higher-level retry/polling policy belongs
-// to the CLI or caller, not the transport method.
+// Result retrieves the resolved Assembly result for an execution within the
+// specified instance. Both IDs are required: execution IDs are identifiers,
+// not authorization capabilities. It calls the endpoint once and does not poll
+// events or depend on a live execution stream.
 //
-// The execution must be in a terminal state (completed or failed). A
-// non-terminal execution returns an error (the handler translates this to
-// HTTP 409 Conflict). An unknown execution ID returns 404 Not Found.
-func (c *Client) Result(ctx context.Context, executionID string) (protocol.ExecutionResultResponse, error) {
+// A non-terminal execution returns HTTP 409. Unknown executions and
+// cross-instance mismatches both return HTTP 404.
+func (c *Client) Result(ctx context.Context, instanceID, executionID string) (protocol.ExecutionResultResponse, error) {
+	if instanceID == "" {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("instance ID is required")
+	}
 	if executionID == "" {
 		return protocol.ExecutionResultResponse{}, fmt.Errorf("execution ID is required")
 	}
@@ -234,7 +236,7 @@ func (c *Client) Result(ctx context.Context, executionID string) (protocol.Execu
 	var response struct {
 		Data protocol.ExecutionResultResponse `json:"data"`
 	}
-	endPoint := protocol.ExecutionResultURL(executionID)
+	endPoint := protocol.ExecutionResultURL(instanceID, executionID)
 	if err := c.conn.Do(ctx, http.MethodGet, endPoint, nil, &response); err != nil {
 		return protocol.ExecutionResultResponse{}, err
 	}
