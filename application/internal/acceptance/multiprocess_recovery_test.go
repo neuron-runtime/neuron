@@ -275,7 +275,10 @@ func waitForExecutionResult(t *testing.T, record projectruntime.Record, executio
 	client := &http.Client{Timeout: 5 * time.Second}
 	deadline := time.Now().Add(timeout)
 	for {
-		req, err := http.NewRequest(http.MethodGet, record.Endpoint()+protocol.ExecutionResultURL(executionID), nil)
+		// The result API is instance-scoped. Discover the current instance IDs
+		// from the authenticated frontend and try the requested execution under
+		// each one; only the owning instance can return the result.
+		req, err := http.NewRequest(http.MethodGet, record.Endpoint()+protocol.InstancesPath, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -283,29 +286,61 @@ func waitForExecutionResult(t *testing.T, record projectruntime.Record, executio
 		resp, err := client.Do(req)
 		if err != nil {
 			if time.Now().After(deadline) {
-				t.Fatalf("get recovered execution result: %v", err)
+				t.Fatalf("list instances before result lookup: %v", err)
 			}
 			time.Sleep(50 * time.Millisecond)
 			continue
 		}
-		var envelope struct {
-			Data protocol.ExecutionResultResponse `json:"data"`
+		var instancesEnvelope struct {
+			Data []protocol.InstanceResponse `json:"data"`
 		}
-		if resp.StatusCode == http.StatusOK {
-			decodeErr := json.NewDecoder(resp.Body).Decode(&envelope)
-			resp.Body.Close()
-			if decodeErr != nil {
-				t.Fatalf("decode execution result: %v", decodeErr)
-			}
-			return envelope.Data
-		}
+		decodeErr := json.NewDecoder(resp.Body).Decode(&instancesEnvelope)
 		status := resp.StatusCode
 		resp.Body.Close()
-		if status != http.StatusConflict && status != http.StatusNotFound {
-			t.Fatalf("get execution result status = %d, want 200/404/409", status)
+		if decodeErr != nil {
+			t.Fatalf("decode instances response: %v", decodeErr)
+		}
+		if status != http.StatusOK {
+			t.Fatalf("list instances status = %d, want 200", status)
+		}
+
+		lastStatus := http.StatusNotFound
+		for _, instance := range instancesEnvelope.Data {
+			resultReq, err := http.NewRequest(
+				http.MethodGet,
+				record.Endpoint()+protocol.ExecutionResultURL(instance.ID, executionID),
+				nil,
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resultReq.Header.Set(apitoken.AuthorizationHeader, apitoken.Header(record.Token))
+			resultResp, err := client.Do(resultReq)
+			if err != nil {
+				if time.Now().After(deadline) {
+					t.Fatalf("get recovered execution result: %v", err)
+				}
+				continue
+			}
+			if resultResp.StatusCode == http.StatusOK {
+				var envelope struct {
+					Data protocol.ExecutionResultResponse `json:"data"`
+				}
+				decodeErr := json.NewDecoder(resultResp.Body).Decode(&envelope)
+				resultResp.Body.Close()
+				if decodeErr != nil {
+					t.Fatalf("decode execution result: %v", decodeErr)
+				}
+				return envelope.Data
+			}
+			lastStatus = resultResp.StatusCode
+			resultResp.Body.Close()
+			if lastStatus != http.StatusConflict && lastStatus != http.StatusNotFound {
+				t.Fatalf("get execution result status = %d, want 200/404/409", lastStatus)
+			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("execution %s result did not become available; last status %d", executionID, status)
+			t.Fatalf("execution %s result did not become available; last status %d", executionID, lastStatus)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
