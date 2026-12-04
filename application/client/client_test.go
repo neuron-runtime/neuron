@@ -61,6 +61,47 @@ func newTestWSServer(t *testing.T, events []shared.Message) *httptest.Server {
 	return srv
 }
 
+
+func TestResultUsesInstanceScopedRoute(t *testing.T) {
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		_ = json.NewEncoder(w).Encode(protocol.Response{
+			Status:  http.StatusOK,
+			Message: "execution result",
+			Data: protocol.ExecutionResultResponse{
+				ExecutionID: "exec_1",
+				InstanceID:  "inst_1",
+				Status:      "completed",
+				Result:      map[string]any{"status": "ok"},
+			},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewEndpoint(srv.URL)
+	result, err := c.Result(context.Background(), "inst_1", "exec_1")
+	if err != nil {
+		t.Fatalf("Result: %v", err)
+	}
+	if gotPath != protocol.ExecutionResultURL("inst_1", "exec_1") {
+		t.Fatalf("path = %q, want %q", gotPath, protocol.ExecutionResultURL("inst_1", "exec_1"))
+	}
+	if result.InstanceID != "inst_1" || result.ExecutionID != "exec_1" || result.Status != "completed" {
+		t.Fatalf("result = %+v", result)
+	}
+}
+
+func TestResultRequiresBothIdentifiers(t *testing.T) {
+	c := NewEndpoint("http://127.0.0.1")
+	if _, err := c.Result(context.Background(), "", "exec_1"); err == nil {
+		t.Fatal("Result accepted an empty instance ID")
+	}
+	if _, err := c.Result(context.Background(), "inst_1", ""); err == nil {
+		t.Fatal("Result accepted an empty execution ID")
+	}
+}
+
 func TestStreamExecutionEventsWS(t *testing.T) {
 	evtData, _ := json.Marshal(protocol.StreamEvent{
 		ID:   "evt_1",
