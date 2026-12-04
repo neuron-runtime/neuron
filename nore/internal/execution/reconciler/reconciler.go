@@ -22,10 +22,10 @@ import (
 type Claimer interface {
 	// ClaimReadyDispatchIntents claims at most limit ready intents owned by
 	// instanceID under a fresh fencing token and lease.
-	ClaimReadyDispatchIntents(ctx context.Context, instanceID core.ID, owner string, lease time.Duration, limit int) ([]*executionmodel.DispatchIntent, error)
+	ClaimReadyDispatchIntentsFenced(ctx context.Context, instanceID core.ID, owner string, lease time.Duration, limit int, runtimeOwnerID string, revision uint64) ([]*executionmodel.DispatchIntent, error)
 	// ReleaseDispatchIntent clears a claim held by owner, returning the intent to
 	// the discoverable pool.
-	ReleaseDispatchIntent(ctx context.Context, executionID, capabilityID, attemptID core.ID, owner string) error
+	ReleaseDispatchIntentFenced(ctx context.Context, executionID, capabilityID, attemptID core.ID, owner, runtimeOwnerID string, revision uint64) error
 }
 
 // ExecutionLookup is the narrow read surface needed to assert durable ownership
@@ -40,7 +40,9 @@ type ExecutionLookup interface {
 // claim primitive. The host supplies all three from the resolved policy and the
 // scheduler's validated lease authority.
 type Config struct {
-	InstanceID core.ID
+	InstanceID    core.ID
+	OwnerID       string
+	OwnerRevision uint64
 	Interval   time.Duration
 	BatchSize  int
 	Lease      time.Duration
@@ -50,6 +52,9 @@ type Config struct {
 func (c Config) validated() (Config, error) {
 	if c.InstanceID == "" {
 		return c, fmt.Errorf("dispatch reconciler requires an instance ID")
+	}
+	if c.OwnerID == "" || c.OwnerRevision == 0 {
+		return c, fmt.Errorf("dispatch reconciler requires the current runtime owner fence")
 	}
 	if c.Interval <= 0 {
 		return c, fmt.Errorf("dispatch reconciler interval must be positive")
@@ -145,7 +150,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 		return err
 	}
 	owner := string(r.cfg.InstanceID) + "/reconciler/" + string(core.NewID("claim_"))
-	intents, err := r.claims.ClaimReadyDispatchIntents(ctx, r.cfg.InstanceID, owner, r.cfg.Lease, r.cfg.BatchSize)
+	intents, err := r.claims.ClaimReadyDispatchIntentsFenced(ctx, r.cfg.InstanceID, owner, r.cfg.Lease, r.cfg.BatchSize, r.cfg.OwnerID, r.cfg.OwnerRevision)
 	if err != nil {
 		return fmt.Errorf("claim dispatch intents: %w", err)
 	}
@@ -164,7 +169,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 			r.cfg.Logger.Warn("load execution for dispatch reconciliation",
 				slog.String("execution_id", string(intent.ExecutionID)),
 				slog.String("error", err.Error()))
-			if releaseErr := r.claims.ReleaseDispatchIntent(ctx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, owner); releaseErr != nil {
+			if releaseErr := r.claims.ReleaseDispatchIntentFenced(ctx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, owner, r.cfg.OwnerID, r.cfg.OwnerRevision); releaseErr != nil {
 				r.cfg.Logger.Error("release dispatch claim after lookup failure",
 					slog.String("execution_id", string(intent.ExecutionID)),
 					slog.String("error", releaseErr.Error()))
