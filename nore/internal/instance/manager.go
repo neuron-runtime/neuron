@@ -699,6 +699,21 @@ var ErrMissingResultContract = errors.New("execution has no result contract")
 //   - A completed execution with no frozen result contract returns
 //     ErrMissingResultContract rather than an empty successful result.
 func (m *Manager) ResolveExecutionResult(ctx context.Context, executionID string) (protocol.ExecutionResultResponse, error) {
+	return m.resolveExecutionResult(ctx, "", executionID)
+}
+
+// ResolveExecutionResultForInstance verifies the durable execution's owning
+// instance before compiling its frozen result contract. A cross-instance ID
+// probe is indistinguishable from an unknown execution and cannot trigger
+// result-resolution work for another instance.
+func (m *Manager) ResolveExecutionResultForInstance(ctx context.Context, instanceID, executionID string) (protocol.ExecutionResultResponse, error) {
+	if instanceID == "" {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: empty instance id", storage.ErrNotFound)
+	}
+	return m.resolveExecutionResult(ctx, instanceID, executionID)
+}
+
+func (m *Manager) resolveExecutionResult(ctx context.Context, expectedInstanceID, executionID string) (protocol.ExecutionResultResponse, error) {
 	if executionID == "" {
 		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: empty execution id", storage.ErrNotFound)
 	}
@@ -708,6 +723,10 @@ func (m *Manager) ResolveExecutionResult(ctx context.Context, executionID string
 			return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: %s", storage.ErrNotFound, executionID)
 		}
 		return protocol.ExecutionResultResponse{}, fmt.Errorf("load execution %s: %w", executionID, err)
+	}
+
+	if expectedInstanceID != "" && string(exec.InstanceID) != expectedInstanceID {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: %s", storage.ErrNotFound, executionID)
 	}
 
 	status := exec.Status()
