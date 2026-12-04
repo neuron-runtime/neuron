@@ -610,7 +610,6 @@ func TestFencedDispatchCompletionRejectsExpiredRuntimeOwner(t *testing.T) {
 	}
 }
 
-
 func TestWaitTimerOperationsRejectPreemptedRuntimeOwner(t *testing.T) {
 	ctx := context.Background()
 	raw := openTestStore(t)
