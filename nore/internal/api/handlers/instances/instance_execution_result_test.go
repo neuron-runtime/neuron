@@ -167,14 +167,28 @@ func TestGetExecutionResultNonTerminalExecutionReturnsConflict(t *testing.T) {
 	}
 	h := New(manager, assemblies, compiler)
 
+	key := protocol.InstanceKey{AssemblyID: "nonterminal_result", Version: "1.0.0", Hash: "nonterminal-hash", Env: "test"}
+	if _, _, err := assemblies.Register(context.Background(), assembly.RegisteredAssembly{
+		Key: key,
+		Assembly: core.Assembly{
+			Metadata: core.Metadata{Name: key.AssemblyID, Version: key.Version},
+		},
+	}); err != nil {
+		t.Fatalf("register nonterminal assembly: %v", err)
+	}
+	inst, _, err := manager.GetOrCreate(context.Background(), key)
+	if err != nil {
+		t.Fatalf("create visible instance: %v", err)
+	}
+
 	exec, err := executionmodel.NewExecution(
 		&types.ExecutionBlueprint{},
 		"",
-		core.ID("inst_nonterminal"),
-		"assembly",
-		"1.0.0",
-		"hash",
-		"test",
+		core.ID(inst.ID),
+		key.AssemblyID,
+		key.Version,
+		key.Hash,
+		key.Env,
 	)
 	if err != nil {
 		t.Fatalf("new pending execution: %v", err)
@@ -183,8 +197,8 @@ func TestGetExecutionResultNonTerminalExecutionReturnsConflict(t *testing.T) {
 		t.Fatalf("persist pending execution: %v", err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL("inst_nonterminal", string(exec.ID)), nil)
-	req.SetPathValue("id", "inst_nonterminal")
+	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL(inst.ID, string(exec.ID)), nil)
+	req.SetPathValue("id", inst.ID)
 	req.SetPathValue("execID", string(exec.ID))
 	rec := httptest.NewRecorder()
 	h.GetExecutionResult(rec, req)
