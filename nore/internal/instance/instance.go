@@ -913,11 +913,17 @@ func (i *Instance) persistEvents(ctx context.Context) {
 			if !ok {
 				return
 			}
-			if err := i.eventStore.Save(ctx, evt); err != nil {
+			var persistErr error
+			if i.leaseRevision != 0 {
+				persistErr = i.eventStore.SaveFenced(ctx, evt, i.ownerID, i.leaseRevision)
+			} else {
+				persistErr = i.eventStore.Save(ctx, evt)
+			}
+			if persistErr != nil {
 				slog.Error("persist event",
 					slog.String("event_id", string(evt.Metadata.EventID)),
 					slog.String("execution_id", string(evt.Metadata.ExecutionID)),
-					slog.String("error", err.Error()),
+					slog.String("error", persistErr.Error()),
 				)
 			}
 		}
