@@ -24,7 +24,6 @@ func TestNewRequiresExecutionIDAndSupportsJSON(t *testing.T) {
 	}
 }
 
-
 func TestWriteTextResultSortsResultFields(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	cmd := New()
