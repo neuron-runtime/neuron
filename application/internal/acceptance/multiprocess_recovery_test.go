@@ -130,6 +130,7 @@ func TestMultiProcessRecoveryHasSingleOwnerAndOrderedReplay(t *testing.T) {
 	params, err := json.Marshal(map[string]any{
 		"marker":   marker,
 		"stage":    "first",
+		"sleep_ms": 0,
 		"wait_for": release,
 	})
 	if err != nil {
