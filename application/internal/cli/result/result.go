@@ -11,6 +11,7 @@ import (
 	"github.com/neuron-runtime/neuron/application/config"
 	"github.com/neuron-runtime/neuron/application/internal/cli/bootstrap"
 	"github.com/neuron-runtime/neuron/application/internal/cli/command"
+	"github.com/neuron-runtime/neuron/shared/types/protocol"
 	"github.com/spf13/cobra"
 )
 
