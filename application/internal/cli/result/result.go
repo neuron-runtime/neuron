@@ -1,5 +1,5 @@
 // Package result implements the `neuron result` command. It retrieves the
-// resolved Assembly result for a completed execution by execution ID.
+// resolved Assembly result for an execution scoped to its owning instance.
 package result
 
 import (
@@ -15,17 +15,17 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// New returns the `neuron result` command, which retrieves the resolved Assembly
-// result for a completed execution by execution ID.
+// New returns the `neuron result` command, which retrieves a result using both
+// the owning instance ID and the execution ID.
 func New() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   command.Result + " <execution-id>",
+		Use:   command.Result + " <instance-id> <execution-id>",
 		Short: "Retrieve the Assembly result for a completed execution",
-		Long: "Retrieve the resolved Assembly result for a completed execution by " +
-			"execution ID. The execution must be in a terminal state (completed or " +
-			"failed). A non-terminal execution returns an error (HTTP 409 Conflict). " +
-			"An unknown execution ID returns 404 Not Found.",
-		Args: cobra.ExactArgs(1),
+		Long: "Retrieve the resolved Assembly result for an execution within its owning " +
+			"instance. Both IDs are required; an execution ID alone is not an access " +
+			"capability. A non-terminal execution returns HTTP 409. Unknown executions " +
+			"and cross-instance mismatches both return HTTP 404.",
+		Args: cobra.ExactArgs(2),
 		RunE: resultCmdHandler,
 	}
 
@@ -36,7 +36,11 @@ func New() *cobra.Command {
 
 func resultCmdHandler(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
-	executionID := strings.TrimSpace(args[0])
+	instanceID := strings.TrimSpace(args[0])
+	executionID := strings.TrimSpace(args[1])
+	if instanceID == "" {
+		return fmt.Errorf("instance ID is required")
+	}
 	if executionID == "" {
 		return fmt.Errorf("execution ID is required")
 	}
@@ -63,7 +67,7 @@ func resultCmdHandler(cmd *cobra.Command, args []string) error {
 
 	// Retrieve the result once; the endpoint reports 404 for unknown IDs and
 	// 409 while an execution is non-terminal.
-	result, err := c.Result(ctx, executionID)
+	result, err := c.Result(ctx, instanceID, executionID)
 	if err != nil {
 		return err
 	}
