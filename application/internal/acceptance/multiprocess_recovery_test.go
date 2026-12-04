@@ -199,7 +199,7 @@ func TestMultiProcessRecoveryHasSingleOwnerAndOrderedReplay(t *testing.T) {
 		t.Fatalf("release recovered first stage: %v", err)
 	}
 
-	result := waitForExecutionResult(t, replacement.record, executionID, 30*time.Second)
+	result := waitForExecutionResult(t, replacement.record, string(executionID), 30*time.Second)
 	if result.Status != "completed" {
 		t.Fatalf("recovered execution status = %q, want completed (error: %#v)", result.Status, result.Error)
 	}
