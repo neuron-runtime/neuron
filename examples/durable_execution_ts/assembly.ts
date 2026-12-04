@@ -1,23 +1,36 @@
 import { Assembly, Capability, string } from "@neuronruntime/sdk";
 
-// A deliberately small assembly: the same execution/result contract can be
-// used in history or durable mode. Durability is selected by the runtime,
-// never by the assembly manifest.
+// Durability is a runtime deployment policy, not part of the assembly manifest.
+// This schema demonstrates required-by-default, optional, and nullable inputs.
 const echoJob = Capability("durable.echo")
   .runtime({ name: "neuron:core:set" })
-  .paramsSchema<{ jobId: string; payload: string }>()
-  .resultSchema({ jobId: string; payload: string });
+  .paramsSchema({
+    jobId: string(),
+    optionalNote: string().optional(),
+    nullableLabel: string().nullable(),
+  })
+  .resultSchema({
+    jobId: string(),
+    nullableLabel: string().nullable(),
+  });
 
 const manifest = Assembly()
-  .paramsSchema<{ jobId: string; payload: string }>()
-  .resultSchema({ jobId: string; payload: string })
+  .paramsSchema({
+    jobId: string(),
+    optionalNote: string().optional(),
+    nullableLabel: string().nullable(),
+  })
+  .resultSchema({
+    jobId: string(),
+    nullableLabel: string().nullable(),
+  })
   .withParams((data) => echoJob.withParams({
     jobId: data.jobId,
-    payload: data.payload,
+    nullableLabel: data.nullableLabel,
   }))
   .result({
     jobId: echoJob.result.jobId,
-    payload: echoJob.result.payload,
+    nullableLabel: echoJob.result.nullableLabel,
   })
   .toManifest();
 
