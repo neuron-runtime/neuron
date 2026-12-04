@@ -88,7 +88,8 @@ func (s *Scheduler) processDueTimer(ctx context.Context, instanceID core.ID, tim
 	if err != nil {
 		return 0, err
 	}
-	claimed, err := s.waitStore.ClaimWaitTimer(ctx, timer.Key, owner, s.pollConfig.Lease)
+	runtimeOwnerID, revision := s.runtimeOwnerFence()
+	claimed, err := s.waitStore.ClaimWaitTimerFenced(ctx, timer.Key, owner, s.pollConfig.Lease, runtimeOwnerID, revision)
 	if err != nil {
 		return 0, fmt.Errorf("claim wait timer %s: %w", timer.Key, err)
 	}
@@ -99,7 +100,7 @@ func (s *Scheduler) processDueTimer(ctx context.Context, instanceID core.ID, tim
 	// Re-check ownership before touching execution state. A claim whose lease
 	// was already lost must not mutate a live execution, and the fenced commit
 	// below is what finally removes the timer.
-	if err := s.waitStore.RenewWaitTimer(ctx, timer.Key, owner, s.pollConfig.Lease); err != nil {
+	if err := s.waitStore.RenewWaitTimerFenced(ctx, timer.Key, owner, s.pollConfig.Lease, runtimeOwnerID, revision); err != nil {
 		if errors.Is(err, executionmodel.ErrWaitTimerLeaseLost) {
 			return 0, nil
 		}
@@ -296,8 +297,22 @@ func (s *Scheduler) processDueTimer(ctx context.Context, instanceID core.ID, tim
 // new owner reaches its own decision about the timer — and is not reported as an
 // error.
 func (s *Scheduler) discardClaimedTimer(ctx context.Context, key, owner string) error {
-	if _, err := s.waitStore.DeleteWaitTimerOwned(ctx, key, owner); err != nil {
+	if _, err := func() (bool, error) {
+		runtimeOwnerID, revision := s.runtimeOwnerFence()
+		return s.waitStore.DeleteWaitTimerOwnedFenced(ctx, key, owner, runtimeOwnerID, revision)
+	}(); err != nil {
 		return fmt.Errorf("discard claimed wait timer %s: %w", key, err)
 	}
 	return nil
+}
+
+
+// runtimeOwnerFence returns the scheduler's store-wide lease identity. A zero
+// revision is reserved for non-durable scheduler/test instances and therefore
+// deliberately returns an empty owner ID as well.
+func (s *Scheduler) runtimeOwnerFence() (string, uint64) {
+	if s.leaseRevision == 0 {
+		return "", 0
+	}
+	return s.owner, s.leaseRevision
 }
