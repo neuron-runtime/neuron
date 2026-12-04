@@ -43,8 +43,8 @@ func TestConstructorsRenderEveryParameterizedRoute(t *testing.T) {
 		},
 		{
 			"execution result",
-			ExecutionResultURL("exec_1"),
-			"/v1/executions/exec_1/result",
+			ExecutionResultURL("inst_1", "exec_1"),
+			"/v1/instances/inst_1/executions/exec_1/result",
 		},
 	}
 	for _, tc := range tests {
@@ -119,8 +119,8 @@ func TestFillRouteEscapesEachValueAsOneSegment(t *testing.T) {
 		},
 		{
 			"execution result segment",
-			ExecutionResultURL("exec/1"),
-			"/v1/executions/exec%2F1/result",
+			ExecutionResultURL("inst/1", "exec/1"),
+			"/v1/instances/inst%2F1/executions/exec%2F1/result",
 		},
 	}
 	for _, tc := range tests {
