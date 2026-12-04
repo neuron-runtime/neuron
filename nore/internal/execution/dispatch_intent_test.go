@@ -754,7 +754,6 @@ func exerciseDispatchIntentLifecycle(t *testing.T, store storage.Store) {
 	}
 }
 
-
 func TestReconcilerBatchClaimAndReleaseRequireCurrentRuntimeFence(t *testing.T) {
 	ctx := context.Background()
 	raw := openTestStore(t)
