@@ -1082,9 +1082,10 @@ ownership can be safely transferred; fencing, rather than a process-local mutex,
 is what prevents the old owner from writing after that transfer.
 
 Durable execution snapshots, dispatch intents, wait/timer transitions, instance metadata,
-and event-history appends are committed under the same store-owner fencing identity.
-Event persistence uses an atomic lease check and write transaction; a process that has
-lost ownership cannot append late history after takeover.
+and event-history appends are committed under the store-owner fencing identity. Event
+persistence and dispatch-reconciler claim/release operations check the owner ID and
+fencing revision in the same transaction as each write; a process that has lost ownership
+cannot append late history or claim/release dispatch work after takeover.
 
 ### Detached execution and result retrieval
 
