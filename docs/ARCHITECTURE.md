@@ -1017,6 +1017,54 @@ All three modes are wired through the CLI, daemon, and project launch paths. Ins
 
 The store (`nore/internal/execution/store.go`) exposes a bounded, owner-fenced, instance-filtered claim over a `dispatch_ready/` ready index, and durable instances run an instance-scoped poll loop over bounded due-wait and deadline indexes. A consumer-local reconciler (`nore/internal/execution/reconciler`) claims bounded per-instance batches with a fresh fencing token per pass, releases each claim before publishing `CapabilityReady` on its own instance bus, and never completes intents; failed publishes leave intents discoverable. End-to-end restart, duplicate-delivery, authorization, worker-occupancy, and deadline-policy acceptance tests pass, and the final Phase 5 validation gate (T-032) passed after T-081 (`./scripts/script.sh` printed `All modules built and tested successfully.`). PostgreSQL parity remains unverified without a test DSN.
 
+### Store ownership and fencing
+
+A durable storage root has one execution owner at a time. The project runtime has
+priority over the daemon; when a project runtime takes ownership, the daemon
+continues as a read-only API frontend. A second project runtime does not preempt
+a live project owner. This prevents two processes sharing the same store from
+independently recovering or dispatching the same execution.
+
+The owner lease is stored with the execution data and carries a monotonically
+increasing fencing revision. The owner renews the lease while it is running.
+Every durable mutation must be fenced against the current owner and revision in
+the same storage transaction as the mutation; a separate ownership preflight is
+not sufficient because ownership could change between the check and the write.
+A stale process therefore cannot commit an execution transition, claim or
+complete a dispatch intent, or overwrite owner-protected metadata after takeover.
+A non-owner may serve authenticated reads but must reject execution mutations.
+
+The lease is a local single-store coordination mechanism, not distributed
+consensus. It assumes the storage backend provides the transaction/CAS
+semantics required by durable mode. A process crash may leave a lease until
+ownership can be safely transferred; fencing, rather than a process-local mutex,
+is what prevents the old owner from writing after that transfer.
+
+### Detached execution and result retrieval
+
+A caller can start an assembly execution without waiting for it to finish:
+
+```bash
+neuron run --detach --json --params '{"jobId":"job-42"}'
+```
+
+The response includes a stable `execution_id` and `instance_id`. Retrieve the
+terminal Assembly result using the execution ID:
+
+```bash
+neuron result <execution-id>
+neuron result <execution-id> --json
+```
+
+The corresponding authenticated API is
+`GET /v1/executions/{execution_id}/result`. It returns HTTP 200 with the
+terminal result (or terminal execution error), HTTP 409 while the execution is
+not terminal, and HTTP 404 for an unknown execution. The endpoint reads the
+persisted execution and recompiles its pinned immutable assembly artifact to
+resolve the declared result contract; it does not re-run capabilities or depend
+on the original client connection. All routes except the health probe require
+the runtime API token.
+
 ### Execution policy
 
 Wait and timer behavior is also governed by deployment-level settings under `runtime.execution`. These are operational settings owned by the deployment, not by an assembly: project configuration rejects the key, and values are supplied through global configuration, `NEURON_*` environment variables, or `nore` flags before being forwarded to N.O.R.E. They never enter assembly identity and never turn a non-durable execution into a durable one.
