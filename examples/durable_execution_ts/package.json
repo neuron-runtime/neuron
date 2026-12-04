@@ -1,0 +1,16 @@
+{
+  "name": "durable_execution_ts",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "dependencies": {
+    "@neuronruntime/sdk": "file:../../packages/assembly-sdks/typescript"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.2"
+  },
+  "scripts": {
+    "build": "neuron build",
+    "typecheck": "tsc --noEmit"
+  }
+}
