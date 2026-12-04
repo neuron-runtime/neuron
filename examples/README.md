@@ -14,7 +14,7 @@ The two examples below express the same composition in each surface. Adding anot
 ## Examples
 
 - `hello` — the minimal TypeScript assembly. One capability, no bindings. Use this to verify an installation end to end.
-- `durable_execution_ts` — a TypeScript assembly plus runtime instructions for detached execution, durable recovery configuration, and result lookup by execution ID.
+- `durable_execution_ts` — a TypeScript assembly plus runtime instructions for detached execution, durable recovery configuration, and result lookup scoped by instance and execution ID.
 - `ecommerce_order_ts` — an order-processing assembly authored in TypeScript.
 - `ecommerce_order` — the same order-processing assembly authored in YAML.
 - `capability-runtimes` — a reference capability runtime implemented in Go, together with a local registry catalog.
