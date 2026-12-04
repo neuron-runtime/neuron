@@ -33,3 +33,17 @@ func TestExecutionResultRouteRequiresToken(t *testing.T) {
 		t.Fatalf("unauthenticated result request status = %d, want 401 (body %s)", rec.Code, rec.Body.String())
 	}
 }
+
+func TestUnscopedExecutionResultRouteIsNotRegistered(t *testing.T) {
+	mux := http.NewServeMux()
+	handler := BuildRoutes(mux, nil, nil, nil, "secret")
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/executions/exec_123/result", nil)
+	req.Header.Set("Authorization", "Bearer secret")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unscoped result request status = %d, want 404 (body %s)", rec.Code, rec.Body.String())
+	}
+}
