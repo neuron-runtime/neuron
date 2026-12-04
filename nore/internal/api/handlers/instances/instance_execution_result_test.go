@@ -194,7 +194,6 @@ func TestGetExecutionResultNonTerminalExecutionReturnsConflict(t *testing.T) {
 	}
 }
 
-
 func TestWriteExecutionResultResponseRejectsOversizedPayload(t *testing.T) {
 	rec := httptest.NewRecorder()
 	writeExecutionResultResponse(rec, protocol.ExecutionResultResponse{
