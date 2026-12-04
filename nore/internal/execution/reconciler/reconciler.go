@@ -186,7 +186,7 @@ func (r *Reconciler) Reconcile(ctx context.Context) error {
 				slog.String("owner_instance", string(exec.InstanceID)))
 			return nil
 		}
-		if err := r.claims.ReleaseDispatchIntent(ctx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, owner); err != nil {
+		if err := r.claims.ReleaseDispatchIntentFenced(ctx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, owner, r.cfg.OwnerID, r.cfg.OwnerRevision); err != nil {
 			r.cfg.Logger.Error("release dispatch claim",
 				slog.String("execution_id", string(intent.ExecutionID)),
 				slog.String("capability_id", string(intent.CapabilityID)),
