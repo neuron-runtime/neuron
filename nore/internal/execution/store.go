@@ -398,11 +398,6 @@ func (s *ExecutionStore) Delete(ctx context.Context, executionID shared.ID) erro
 	}
 
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
-		if revision != 0 {
-			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
-				return err
-			}
-		}
 		data, err := tx.Get(ctx, key)
 		if err != nil && !errors.Is(err, storage.ErrNotFound) {
 			return err
@@ -1210,6 +1205,11 @@ func (s *ExecutionStore) ReleaseDispatchIntentFenced(ctx context.Context, execut
 	}
 
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
 		data, err := tx.Get(ctx, key)
 		if errors.Is(err, storage.ErrNotFound) {
 			return nil
