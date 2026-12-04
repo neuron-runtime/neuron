@@ -186,10 +186,10 @@ func testConfig(instanceID core.ID) Config {
 		InstanceID:    instanceID,
 		OwnerID:       "test-runtime-owner",
 		OwnerRevision: 1,
-		Interval:   time.Second,
-		BatchSize:  8,
-		Lease:      30 * time.Second,
-		Logger:     slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+		Interval:      time.Second,
+		BatchSize:     8,
+		Lease:         30 * time.Second,
+		Logger:        slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
 	}
 }
 
