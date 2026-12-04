@@ -52,6 +52,13 @@ func (h *Handler) GetExecutionResult(w http.ResponseWriter, r *http.Request) {
 		utils.ErrorJSON(w, http.StatusNotFound, fmt.Errorf("execution %s not found", execID))
 		return
 	}
+	writeExecutionResultResponse(w, result)
+}
+
+
+// writeExecutionResultResponse enforces the public response budget before
+// writing any result bytes to the client.
+func writeExecutionResultResponse(w http.ResponseWriter, result protocol.ExecutionResultResponse) {
 	response := protocol.Response{
 		Message: "execution result",
 		Status:  http.StatusOK,
