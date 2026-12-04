@@ -305,5 +305,14 @@ func runtimeProcessAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
+	// A SIGKILLed child may briefly remain as a zombie. Signal(0) still
+	// succeeds for zombies, but they cannot serve requests or own execution.
+	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid)); err == nil {
+		closeParen := strings.LastIndex(string(data), ")")
+		if closeParen >= 0 {
+			fields := strings.Fields(string(data)[closeParen+1:])
+			return len(fields) > 0 && fields[0] != "Z" && fields[0] != "X"
+		}
+	}
 	return syscall.Kill(pid, 0) == nil
 }

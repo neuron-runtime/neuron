@@ -244,7 +244,7 @@ tasks:
       - "Existing SIGKILL acceptance coverage proves restart recovery for a single process; the new concurrent-runtime test extends it to a live read-only contender."
       - "Fixed startRuntime test harness baseline capture to snapshot existing discovery records before launching a child, eliminating a race where a fast child could publish before its own session was recorded as new."
       - "Blocking runtime fixture now appends stage markers and returns marker/stage metadata so replay count, downstream order, and the final result can be asserted across process restart."
-      - "A two-stage durable recovery acceptance test is being added: kill the execution owner during stage one, keep a second non-owner runtime alive, start a replacement owner, and verify exactly one replay plus ordered downstream completion."
+      - "Added a two-stage durable recovery acceptance test: kill the execution owner during stage one, keep a second non-owner runtime alive, start a replacement owner, and verify exactly one replay, ordered downstream completion, final result retrieval, and one live owner."
     acceptance:
       - "Test starts durable execution, kills runtime, restarts same store, verifies recovery, exactly one dispatch, downstream ordering, final result."
       - "Test starts two runtime processes against one store and asserts single recovery."

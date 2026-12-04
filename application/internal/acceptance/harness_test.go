@@ -414,9 +414,6 @@ func startRuntime(t *testing.T, dir string, args ...string) *runtimeSession {
 		session.stop()
 		logFile.Close()
 	})
-	for _, record := range existing {
-		previous[record.SessionID] = true
-	}
 
 	deadline := time.Now().Add(30 * time.Second)
 	for {
