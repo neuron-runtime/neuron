@@ -55,7 +55,6 @@ func (h *Handler) GetExecutionResult(w http.ResponseWriter, r *http.Request) {
 	writeExecutionResultResponse(w, result)
 }
 
-
 // writeExecutionResultResponse enforces the public response budget before
 // writing any result bytes to the client.
 func writeExecutionResultResponse(w http.ResponseWriter, result protocol.ExecutionResultResponse) {
