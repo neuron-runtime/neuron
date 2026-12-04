@@ -31,7 +31,7 @@ neuron run --detach --json --params '{"jobId":"job-42","nullableLabel":null}'
 
 The schema makes `jobId` required by default, `optionalNote` optional, and `nullableLabel` required but nullable. This request omits `optionalNote` and explicitly passes `null` for `nullableLabel`.
 
-The response contains an `execution_id` and `instance_id`. The command step waits 30 seconds and then writes `work-finished` to stdout.
+The response contains an `execution_id` and `instance_id`; both are required for the scoped result lookup. The command step waits 30 seconds and then writes `work-finished` to stdout.
 
 ## Verify restart recovery
 
@@ -44,11 +44,11 @@ The response contains an `execution_id` and `instance_id`. The command step wait
 Retrieve the terminal Assembly result using the original execution ID:
 
 ```bash
-neuron result <execution-id>
-neuron result <execution-id> --json
+neuron result <instance-id> <execution-id>
+neuron result <instance-id> <execution-id> --json
 ```
 
-A result request before the execution is terminal returns HTTP 409 and the CLI exits non-zero; retry after completion. An unknown execution ID returns HTTP 404. The final result should contain `output: "work-finished"` and `success: true`.
+A result request before the execution is terminal returns HTTP 409 and the CLI exits non-zero; retry after completion. An unknown execution ID or an instance/execution mismatch returns HTTP 404. The final result should contain `output: "work-finished"` and `success: true`.
 
 ## Durability guarantees
 
