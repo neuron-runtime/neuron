@@ -172,6 +172,14 @@ func TestGetExecutionResultNonTerminalExecutionReturnsConflict(t *testing.T) {
 		Key: key,
 		Assembly: core.Assembly{
 			Metadata: core.Metadata{Name: key.AssemblyID, Version: key.Version},
+			Specification: core.AssemblySpec{
+				Capabilities: []core.Capability{
+					{
+						Metadata: core.Metadata{ID: core.NewID("svc_"), Name: "nonterminal.wait", Version: "1.0.0"},
+						Type:     core.CoreName("set"),
+					},
+				},
+			},
 		},
 	}); err != nil {
 		t.Fatalf("register nonterminal assembly: %v", err)

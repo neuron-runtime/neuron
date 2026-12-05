@@ -126,6 +126,70 @@ describe("Assembly", () => {
     expect(manifest.bindings[1].to).toBe("c");
   });
 
+  it("binds an array of targets as sibling branches from the same source", () => {
+    const source = Capability("source").resultSchema({ id: string(), valid: boolean() });
+    const first = Capability("first").paramsSchema({ id: string() });
+    const second = Capability("second").paramsSchema({ id: string() });
+
+    const manifest = Assembly().run(source.bind([
+      first.withParams({ id: source.result.id }),
+      second.withParams({ id: source.result.id }),
+    ])).toManifest();
+
+    expect(manifest.bindings.map(({ from, to }) => ({ from, to }))).toEqual([
+      { from: "source", to: "first" },
+      { from: "source", to: "second" },
+    ]);
+  });
+
+  it("applies a bind condition to every target in an array", () => {
+    const source = Capability("source").resultSchema({ valid: boolean() });
+    const first = Capability("first");
+    const second = Capability("second");
+
+    const manifest = Assembly().run(source.bind([
+      first.withParams({}),
+      second.withParams({}),
+    ], {
+      when: source.result.valid.equals(true),
+      message: "Source is invalid",
+    })).toManifest();
+
+    expect(manifest.bindings).toHaveLength(2);
+    for (const binding of manifest.bindings) {
+      expect(binding.from).toBe("source");
+      expect(binding.validations).toEqual([
+        { expression: "source.result.valid == true", message: "Source is invalid" },
+      ]);
+    }
+  });
+
+  it("keeps array targets as siblings when binding from an existing composition", () => {
+    const source = Capability("source").resultSchema({ id: string() });
+    const middle = Capability("middle").paramsSchema({ id: string() }).resultSchema({ id: string() });
+    const left = Capability("left").paramsSchema({ id: string() });
+    const right = Capability("right").paramsSchema({ id: string() });
+
+    const manifest = Assembly().run(
+      source.withParams({}).bind(middle.withParams({ id: source.result.id }))
+        .bind([
+          left.withParams({ id: middle.result.id }),
+          right.withParams({ id: middle.result.id }),
+        ])
+    ).toManifest();
+
+    expect(manifest.bindings.map(({ from, to }) => ({ from, to }))).toEqual([
+      { from: "source", to: "middle" },
+      { from: "middle", to: "left" },
+      { from: "middle", to: "right" },
+    ]);
+  });
+
+  it("rejects an empty bind target array", () => {
+    const source = Capability("source");
+    expect(() => source.bind([])).toThrow("must include at least one target");
+  });
+
   it("runs independent capabilities as parallel entries with no bindings", () => {
     const a = Capability("a");
     const b = Capability("b");

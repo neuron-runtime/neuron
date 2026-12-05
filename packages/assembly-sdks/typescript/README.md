@@ -260,7 +260,9 @@ githubRead.withParams({
 
 ## Composing capabilities — `.bind()`
 
-`.bind()` collects capability invocations into a **flat composition**. Execution edges are derived from the data each capability references: a target names its predecessor by reading the previous capability's `.result`, and the compiler produces the incoming binding for it. There is no explicit pipeline or parallel operator in the SDK — concurrency is the shape of the references.
+`.bind()` collects capability invocations into a **flat composition**. Execution edges are derived from the data each capability references: a target names its predecessor by reading a capability's `.result`, and the compiler produces the incoming binding for it. There is no separate parallel operator — concurrency is the shape of the references.
+
+Pass one target to append a single step, or pass an array to declare multiple **sibling branches** from the same receiver. Array order does not chain one branch after another. The SDK flattens the array, derives each branch's edges from its own references, and uses the receiver as the positional fallback for targets with no explicit source references. When a condition is supplied as the second argument, it is applied to every array entry.
 
 ```ts
 const pipeline = validateOrder
@@ -364,11 +366,13 @@ Two capabilities that reference the **same** capability's result run in **parall
 ```ts
 const notify = validateResult
   .withParams({ order: assemblyParams.order })
-  .bind(sendReceipt.withParams({ email: validateResult.result.customerEmail }))
-  .bind(updateCrm.withParams({ customerId: validateResult.result.customerId }));
+  .bind([
+    sendReceipt.withParams({ email: validateResult.result.customerEmail }),
+    updateCrm.withParams({ customerId: validateResult.result.customerId }),
+  ]);
 ```
 
-Both `sendReceipt` and `updateCrm` read `validateResult.result`, so the manifest carries two bindings from `validate-result` — a fan-out the execution engine runs in parallel:
+Both `sendReceipt` and `updateCrm` read `validateResult.result`, so the manifest carries two bindings from `validate-result` — a fan-out the execution engine runs in parallel. Writing them in one array makes the sibling relationship explicit:
 
 ```mermaid
 flowchart LR

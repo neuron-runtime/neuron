@@ -109,6 +109,9 @@ jobs:
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
 
+      - name: Typecheck ecommerce order TypeScript example
+        run: pnpm --filter ecommerce-order-ts typecheck
+
   release-validation:
     name: Release build matrix
     runs-on: ubuntu-latest

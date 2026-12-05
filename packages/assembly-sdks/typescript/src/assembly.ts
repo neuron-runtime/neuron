@@ -245,10 +245,34 @@ export class AssemblyDefinition<
     return createExecutionContext<TParams>().params;
   }
 
+  /**
+   * Declares the assembly's first capability or composition using typed
+   * assembly input. Access input fields through the supplied `data` proxy.
+   *
+   * @example
+   * ```ts
+   * Assembly().paramsSchema<{ orderId: string }>().withParams((data) =>
+   *   loadOrder.withParams({ orderId: data.orderId })
+   * );
+   * ```
+   */
   withParams(define: (data: Expressionify<TParams>) => Runnable): AssemblyDefinition<TParams, TResult, TParamMode, TResultMode> {
     return this.run(define(this.params));
   }
 
+  /**
+   * Adds a capability invocation, composition, or array of runnable entries.
+   * Array entries are independent assembly roots unless their bindings refer
+   * to one another; independent roots are eligible to execute concurrently.
+   *
+   * @example
+   * ```ts
+   * Assembly().run([
+   *   writeAuditRecord.withParams({ event: "order.created" }),
+   *   publishMetric.withParams({ name: "orders.created" }),
+   * ]);
+   * ```
+   */
   run(node: Runnable): AssemblyDefinition<TParams, TResult, TParamMode, TResultMode> {
     return this.clone({ nodes: [...this._nodes, ...toNodeList(node)] });
   }
@@ -402,6 +426,16 @@ function clonePortManifest(port: PortManifest): PortManifest {
 // Factory
 // ---------------------------------------------------------------------------
 
+/**
+ * Creates an empty Assembly builder.
+ *
+ * @example
+ * ```ts
+ * const assembly = Assembly()
+ *   .paramsSchema<{ orderId: string }>()
+ *   .withParams((data) => loadOrder.withParams({ orderId: data.orderId }));
+ * ```
+ */
 export function Assembly(): AssemblyDefinition {
   return new AssemblyDefinition();
 }
