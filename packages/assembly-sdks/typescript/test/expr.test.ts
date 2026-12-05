@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Capability } from "../src/capability.js";
-import { createExecutionContext, createExpressionProxy, createSourceContext, expressionRef } from "../src/expression.js";
+import { cloneValueRef, createExecutionContext, createExpressionProxy, createSourceContext, expressionRef, referencedCapabilities, toValueRef } from "../src/expression.js";
 import { string, boolean, number, list, record } from "../src/schema.js";
 
 describe("typed expression proxies", () => {
@@ -105,5 +105,110 @@ describe("execution context", () => {
     const exec = createExecutionContext<{ order: { items: string[] } }>();
     expect(String(exec.params.order)).toBe("execution.params.order");
     expect(String(exec.params.order.items)).toBe("execution.params.order.items");
+  });
+});
+
+describe("recursive structured mapping values", () => {
+  it("converts nested arrays and objects into recursive ValueRefs", () => {
+    const source = createSourceContext<{ id: string; valid: boolean }>();
+    const reference = toValueRef([
+      source.result.id,
+      "literal",
+      { validation: { valid: source.result.valid } },
+    ]);
+
+    expect(reference).toEqual({
+      kind: "array",
+      items: [
+        { kind: "capabilityResult", path: ["id"] },
+        { kind: "literal", value: "literal" },
+        {
+          kind: "object",
+          fields: {
+            validation: {
+              kind: "object",
+              fields: {
+                valid: { kind: "capabilityResult", path: ["valid"] },
+              },
+            },
+          },
+        },
+      ],
+    });
+  });
+
+  it("collects every distinct capability dependency from nested values", () => {
+    const first = Capability("first").resultSchema<{ id: string }>();
+    const second = Capability("second").resultSchema<{ id: string }>();
+    const reference = toValueRef({
+      ids: [first.result.id, second.result.id, first.result.id],
+      metadata: { owner: second.result.id },
+    });
+
+    expect(referencedCapabilities(reference)).toEqual(["first", "second"]);
+  });
+
+  it("rejects cycles, sparse arrays, and computed expressions in nested values", () => {
+    const source = createSourceContext<{ valid: boolean }>();
+    const cyclic: unknown[] = [];
+    cyclic.push(cyclic);
+
+    expect(() => toValueRef(cyclic)).toThrow(/contains a cycle/);
+    expect(() => toValueRef(new Array(2))).toThrow(/is sparse/);
+    expect(() => toValueRef([source.result.valid.equals(true)])).toThrow(/operator result/);
+  });
+});
+
+
+describe("bounded ValueRef helpers", () => {
+  it("rejects oversized input arrays before expanding their child nodes", () => {
+    const tooWide = Array.from({ length: 4096 }, () => "value");
+    expect(() => toValueRef(tooWide)).toThrow(/maximum reference node count/);
+  });
+
+  it("uses the same root depth budget as the Go ValueRef validator", () => {
+    let value: unknown = "leaf";
+    for (let i = 0; i < 63; i++) value = [value];
+    expect(() => toValueRef(value)).not.toThrow();
+
+    value = [value];
+    expect(() => toValueRef(value)).toThrow(/maximum reference depth/);
+  });
+
+  it("rejects cycles passed directly to dependency traversal and clone helpers", () => {
+    const cyclic = { kind: "array", items: [] } as unknown as import("../src/manifest.js").ValueRefManifest;
+    cyclic.items = [cyclic];
+    expect(() => referencedCapabilities(cyclic)).toThrow(/contains a cycle/);
+    expect(() => cloneValueRef(cyclic)).toThrow(/contains a cycle/);
+  });
+
+  it("bounds reference clone and dependency collection node counts", () => {
+    const tooWide = {
+      kind: "array",
+      items: Array.from({ length: 4096 }, () => ({ kind: "literal", value: 1 })),
+    } as unknown as import("../src/manifest.js").ValueRefManifest;
+    expect(() => cloneValueRef(tooWide)).toThrow(/maximum node count/);
+    expect(() => referencedCapabilities(tooWide)).toThrow(/maximum node count/);
+  });
+});
+
+
+describe("ValueRef object key preservation", () => {
+  it("preserves '__proto__' as an ordinary object field through conversion and cloning", () => {
+    const value = Object.create(null) as Record<string, unknown>;
+    Object.defineProperty(value, "__proto__", {
+      value: "data",
+      enumerable: true,
+      configurable: true,
+    });
+
+    const reference = toValueRef(value);
+    expect(reference.kind).toBe("object");
+    expect(Object.keys(reference.fields ?? {})).toEqual(["__proto__"]);
+    expect(reference.fields?.["__proto__"]).toEqual({ kind: "literal", value: "data" });
+
+    const clone = cloneValueRef(reference);
+    expect(Object.keys(clone.fields ?? {})).toEqual(["__proto__"]);
+    expect(JSON.stringify(clone)).toContain('"__proto__"');
   });
 });

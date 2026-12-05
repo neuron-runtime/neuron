@@ -60,8 +60,8 @@ describe("Assembly", () => {
       ignored: number(),
     });
     const b = Capability("b").paramsSchema({
-      content: string().required(),
-      path: string().required(),
+      content: string(),
+      path: string(),
       count: number(),
     });
 
@@ -75,7 +75,7 @@ describe("Assembly", () => {
 
   it("produces a manifest with mappings from withParams bindings", () => {
     const a = Capability("a").resultSchema({ data: string(), valid: boolean() });
-    const b = Capability("b").paramsSchema({ data: string().required() });
+    const b = Capability("b").paramsSchema({ data: string() });
 
     const sys = Assembly().run(
       a.bind(
@@ -124,6 +124,70 @@ describe("Assembly", () => {
     expect(manifest.bindings.map((binding) => binding.from)).toEqual(["a", "a"]);
     expect(manifest.bindings[0].to).toBe("b");
     expect(manifest.bindings[1].to).toBe("c");
+  });
+
+  it("binds an array of targets as sibling branches from the same source", () => {
+    const source = Capability("source").resultSchema({ id: string(), valid: boolean() });
+    const first = Capability("first").paramsSchema({ id: string() });
+    const second = Capability("second").paramsSchema({ id: string() });
+
+    const manifest = Assembly().run(source.bind([
+      first.withParams({ id: source.result.id }),
+      second.withParams({ id: source.result.id }),
+    ])).toManifest();
+
+    expect(manifest.bindings.map(({ from, to }) => ({ from, to }))).toEqual([
+      { from: "source", to: "first" },
+      { from: "source", to: "second" },
+    ]);
+  });
+
+  it("applies a bind condition to every target in an array", () => {
+    const source = Capability("source").resultSchema({ valid: boolean() });
+    const first = Capability("first");
+    const second = Capability("second");
+
+    const manifest = Assembly().run(source.bind([
+      first.withParams({}),
+      second.withParams({}),
+    ], {
+      when: source.result.valid.equals(true),
+      message: "Source is invalid",
+    })).toManifest();
+
+    expect(manifest.bindings).toHaveLength(2);
+    for (const binding of manifest.bindings) {
+      expect(binding.from).toBe("source");
+      expect(binding.validations).toEqual([
+        { expression: "source.result.valid == true", message: "Source is invalid" },
+      ]);
+    }
+  });
+
+  it("keeps array targets as siblings when binding from an existing composition", () => {
+    const source = Capability("source").resultSchema({ id: string() });
+    const middle = Capability("middle").paramsSchema({ id: string() }).resultSchema({ id: string() });
+    const left = Capability("left").paramsSchema({ id: string() });
+    const right = Capability("right").paramsSchema({ id: string() });
+
+    const manifest = Assembly().run(
+      source.withParams({}).bind(middle.withParams({ id: source.result.id }))
+        .bind([
+          left.withParams({ id: middle.result.id }),
+          right.withParams({ id: middle.result.id }),
+        ])
+    ).toManifest();
+
+    expect(manifest.bindings.map(({ from, to }) => ({ from, to }))).toEqual([
+      { from: "source", to: "middle" },
+      { from: "middle", to: "left" },
+      { from: "middle", to: "right" },
+    ]);
+  });
+
+  it("rejects an empty bind target array", () => {
+    const source = Capability("source");
+    expect(() => source.bind([])).toThrow("must include at least one target");
   });
 
   it("runs independent capabilities as parallel entries with no bindings", () => {
@@ -215,7 +279,7 @@ describe("Assembly", () => {
   it("supports connect() connections with when() conditions", () => {
     const verify = Capability("verify")
       .resultSchema({ verified: boolean(), id: string() });
-    const save = Capability("save").paramsSchema({ id: string().required() });
+    const save = Capability("save").paramsSchema({ id: string() });
 
     const source = createSourceContext<{ verified: boolean }>();
     const verifyToSave = connect<{ verified: boolean; id: string }, { id: string }>((src) => ({ id: src.result.id }))
@@ -241,14 +305,14 @@ describe("Assembly result contract", () => {
   it("emits assembly params and a structured result contract", () => {
     const exec = createExecutionContext<{ order: { id: string } }>();
     const validate = Capability("validate")
-      .paramsSchema({ order: record().required() })
+      .paramsSchema({ order: record() })
       .resultSchema({ orderId: string(), valid: boolean() });
     const ship = Capability("ship")
-      .paramsSchema({ orderId: string().required() })
+      .paramsSchema({ orderId: string() })
       .resultSchema({ tracking: string(), carrier: string() });
 
     const sys = Assembly()
-      .paramsSchema({ order: record().required() })
+      .paramsSchema({ order: record() })
       .resultSchema({ passed: boolean(), shipment: string(), carrier: string() })
       .withParams((data) =>
         validate
@@ -320,7 +384,7 @@ describe("Assembly result contract", () => {
   it("requires mappings for required schema fields", () => {
     const validate = Capability("validate").resultSchema({ valid: boolean() });
     const sys = Assembly()
-      .resultSchema({ status: string().required(), note: string() })
+      .resultSchema({ status: string(), note: string().optional() })
       .run(validate.withParams({}));
 
     expect(() => (sys as any).result({ note: "optional note" })).toThrow(
@@ -352,15 +416,15 @@ describe("Assembly result contract", () => {
       .toManifest();
 
     expect(manifest.result?.schema).toEqual([
-      { name: "statusCode", type: "any", required: true },
-      { name: "message", type: "any", required: true },
+      { name: "statusCode", type: "any", required: true, nullable: false },
+      { name: "message", type: "any", required: true, nullable: false },
     ]);
   });
 
   it("allows references to runtime-owned built-in result contracts", () => {
     const request = http("request");
     const manifest = Assembly()
-      .resultSchema({ statusCode: number().required() })
+      .resultSchema({ statusCode: number() })
       .run(request.withParams({ url: "https://example.com" }))
       .result({ statusCode: request.result.status_code })
       .toManifest();
@@ -436,23 +500,23 @@ describe("Assembly with full ecommerce pipeline", () => {
     }>();
     const validateOrder = Capability("validate-order")
       .runtime({ name: "set" })
-      .paramsSchema({ order: record().required() })
+      .paramsSchema({ order: record() })
       .resultSchema({ valid: boolean(), status: string() });
 
     const parseOrder = Capability("parse-order")
       .runtime({ name: "set" })
-      .paramsSchema({ validationData: record().required() })
+      .paramsSchema({ validationData: record() })
       .resultSchema({ currency: string(), items: record() });
 
     const enrichCustomer = Capability("enrich-customer")
       .runtime({ name: "set" })
-      .paramsSchema({ customerId: string().required() })
+      .paramsSchema({ customerId: string() })
       .resultSchema({ customerData: record() });
 
     const calculateTotals = Capability("calculate-totals")
       .runtime({ name: "set" })
       .paramsSchema({
-        items: record().required(),
+        items: record(),
         customerTier: string(),
         shippingState: string(),
         email: string().email(),
@@ -462,21 +526,21 @@ describe("Assembly with full ecommerce pipeline", () => {
     const authorizePayment = Capability("authorize-payment")
       .runtime({ name: "set" })
       .paramsSchema({
-        amountCents: number().required(),
-        currency: string().required(),
+        amountCents: number(),
+        currency: string(),
         email: string().email(),
       })
       .resultSchema({ paymentIntent: record() });
 
     const capturePayment = Capability("capture-payment")
       .runtime({ name: "set" })
-      .paramsSchema({ paymentIntentId: string().required() })
+      .paramsSchema({ paymentIntentId: string() })
       .resultSchema({ captureResult: record() });
 
     const createShipment = Capability("create-shipment")
       .runtime({ name: "set" })
       .paramsSchema({
-        order: record().required(),
+        order: record(),
         email: string().email(),
       })
       .resultSchema({ shipment: record() });
@@ -573,7 +637,7 @@ describe("Assembly schema hardening", () => {
     const typed = Assembly().paramsSchema<{ order: object }>();
     expect(() =>
       (typed as unknown as { paramsSchema: (schema: object) => unknown }).paramsSchema({
-        order: record().required(),
+        order: record(),
       })
     ).toThrow(/params schema is already declared/);
   });
@@ -594,5 +658,56 @@ describe("Assembly schema hardening", () => {
     expect(() =>
       assembly.result({ active: source.result.active.equals(true) } as never)
     ).toThrow(/expression operator result/);
+  });
+});
+
+describe("recursive binding values", () => {
+  it("emits nested array/object references and keeps the source dependency", () => {
+    const source = Capability("source").resultSchema<{ id: string; valid: boolean }>();
+    type TargetParams = {
+      payload: {
+        ids: string[];
+        metadata: { valid: boolean };
+      };
+    };
+    const target = Capability("target").paramsSchema<TargetParams>();
+
+    const manifest = Assembly()
+      .run(source.bind(target.withParams({
+        payload: {
+          ids: [source.result.id, "fallback"],
+          metadata: { valid: source.result.valid },
+        },
+      })))
+      .toManifest();
+
+    expect(manifest.bindings).toEqual([
+      {
+        from: "source",
+        to: "target",
+        mappings: [{
+          target: "payload",
+          source: {
+            kind: "object",
+            fields: {
+              ids: {
+                kind: "array",
+                items: [
+                  { kind: "capabilityResult", capability: "source", path: ["id"] },
+                  { kind: "literal", value: "fallback" },
+                ],
+              },
+              metadata: {
+                kind: "object",
+                fields: {
+                  valid: { kind: "capabilityResult", capability: "source", path: ["valid"] },
+                },
+              },
+            },
+          },
+        }],
+        validations: [],
+      },
+    ]);
   });
 });

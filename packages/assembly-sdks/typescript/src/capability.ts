@@ -10,7 +10,9 @@ import {
   createExpressionProxy,
   createSourceContext,
   expressionRef,
+  referencedCapabilities,
   toValueRef,
+  type BindValue,
   type Expression,
   type Expressionify,
   type SourceContext,
@@ -113,8 +115,14 @@ export type Condition = {
   message?: string;
 };
 
-/** A mapping value is a literal or a plain data reference, never a predicate. */
-export type ParamValue<T> = T | Expressionify<Exclude<T, undefined>>;
+/**
+ * A mapping value is a recursive literal-or-reference container, never a
+ * predicate. {@link BindValue} lets each leaf be a literal or a plain data
+ * reference; {@link Expressionify} additionally accepts a whole source value
+ * (for example an entire array or object field read from a capability result)
+ * as a single reference.
+ */
+export type ParamValue<T> = BindValue<T> | Expressionify<Exclude<T, undefined>>;
 
 type RequiredKeys<T extends object> = {
   [K in keyof T]-?: {} extends Pick<T, K> ? never : K;
@@ -220,16 +228,46 @@ export class CompositionNode<TParams extends object = object, TResult extends ob
     ]);
   }
 
+  /**
+   * Adds one or more downstream targets to this capability invocation.
+   *
+   * Pass an array to declare sibling branches: every entry is attached to this
+   * same source, rather than being chained after the preceding array entry.
+   * References in each target's `.withParams()` still determine its actual
+   * dependency. A supplied condition is applied to every array entry.
+   *
+   * @example Fan out two independent branches from the same result:
+   * ```ts
+   * validateOrder.bind([
+   *   calculateTotals.withParams({ order: validateOrder.result.order }),
+   *   enrichCustomer.withParams({ customerId: validateOrder.result.customerId }),
+   * ]);
+   * ```
+   */
+  bind<const TTargets extends readonly BindTarget<TResult, any, any>[]>(
+    targets: TTargets,
+    condition?: Condition
+  ): Composition<BindTargetResult<LastTupleElement<TTargets>>>;
+  /**
+   * Adds one downstream target. A target with no explicit source reference
+   * uses this capability as its positional predecessor.
+   *
+   * @example `validateOrder.bind(calculateTotals.withParams({ order: validateOrder.result.order }))`
+   */
   bind<TNextParams extends object, TNextResult extends object>(
     target: BindTarget<TResult, TNextParams, TNextResult>,
     condition?: Condition
-  ): Composition<TNextResult> {
+  ): Composition<TNextResult>;
+  bind(
+    target: BindTarget<TResult, any, any> | readonly BindTarget<TResult, any, any>[],
+    condition?: Condition
+  ): Composition<any> {
     const targets = toNodes(target, condition).map((node) =>
       node.sources.length === 0 && !node.anchor
         ? { ...node, anchor: this._composition.capabilityRef }
         : node
     );
-    return new Composition<TNextResult>([this._composition, ...targets]);
+    return new Composition([this._composition, ...targets]);
   }
 }
 
@@ -260,10 +298,38 @@ export class Composition<TResult extends object = object> {
     return createExpressionProxy<TResult>("source.result", last?.capabilityRef, ["source", "result"]);
   }
 
+  /**
+   * Appends one or more targets to this composition.
+   *
+   * When `targets` is an array, every entry is a sibling of the other entries
+   * and resolves its fallback dependency against the composition's final node.
+   * Explicit result references always take precedence. A supplied condition is
+   * applied to each array entry.
+   *
+   * @example Add two parallel branches after `parseOrder`:
+   * ```ts
+   * orderFlow.bind([
+   *   calculateTotals.withParams({ order: parseOrder.result.order }),
+   *   authorizePayment.withParams({ order: parseOrder.result.order }),
+   * ]);
+   * ```
+   */
+  bind<const TTargets extends readonly BindTarget<TResult, any, any>[]>(
+    targets: TTargets,
+    condition?: Condition
+  ): Composition<BindTargetResult<LastTupleElement<TTargets>>>;
+  /**
+   * Appends one target. With no explicit source reference, the final node in
+   * this composition is used as the positional predecessor.
+   */
   bind<TNextParams extends object, TNextResult extends object>(
     target: BindTarget<TResult, TNextParams, TNextResult>,
     condition?: Condition
-  ): Composition<TNextResult> {
+  ): Composition<TNextResult>;
+  bind(
+    target: BindTarget<TResult, any, any> | readonly BindTarget<TResult, any, any>[],
+    condition?: Condition
+  ): Composition<any> {
     const last = this._nodes[this._nodes.length - 1];
     const anchor = last?.capabilityRef;
     const targets = toNodes(target, condition).map((node) =>
@@ -271,7 +337,7 @@ export class Composition<TResult extends object = object> {
         ? { ...node, anchor }
         : node
     );
-    return new Composition<TNextResult>([...this._nodes, ...targets]);
+    return new Composition([...this._nodes, ...targets]);
   }
 }
 
@@ -322,6 +388,14 @@ export class CapabilityDefinition<
     return this.clone({ runtime: resolveRuntimeDeclaration(declaration) }) as this;
   }
 
+  /**
+   * Declares the input contract for this capability.
+   *
+   * Use the type-only form for compile-time checking, or pass a schema to emit
+   * runtime ports and validation metadata into the assembly manifest.
+   *
+   * @example `Capability("users.get").paramsSchema({ userId: string() })`
+   */
   paramsSchema<T extends object>(
     this: CapabilityDefinition<object, object, "none", TResultMode>
   ): CapabilityDefinition<T, TResult, "typed", TResultMode>;
@@ -345,6 +419,14 @@ export class CapabilityDefinition<
     return next;
   }
 
+  /**
+   * Declares the result contract produced by this capability.
+   *
+   * Result fields are available through `.result` references and are checked
+   * against downstream parameter bindings when the manifest is built.
+   *
+   * @example `Capability("users.get").resultSchema({ email: string() })`
+   */
   resultSchema<T extends object>(
     this: CapabilityDefinition<TParams, object, TParamMode, "none">
   ): CapabilityDefinition<TParams, T, TParamMode, "typed">;
@@ -374,17 +456,25 @@ export class CapabilityDefinition<
     return createExpressionProxy<TParams>("source.params", this.ref, ["source", "params"]);
   }
 
+  /**
+   * Creates an invocation of this capability and maps its params from literals
+   * or upstream result references.
+   *
+   * @example `sendEmail.withParams({ to: validateOrder.result.customerEmail })`
+   */
   withParams(bindings: ParamBindings<TParams>): CompositionNode<TParams, TResult>;
   withParams<TSource extends object>(connection: Connection<TSource, TParams>): CompositionNode<TParams, TResult>;
   withParams(bindingsOrConnection: ParamBindings<TParams> | Connection<object, TParams>): CompositionNode<TParams, TResult> {
     if (isConnection(bindingsOrConnection)) {
+      const bindings = bindingsFromConnection(bindingsOrConnection);
       return new CompositionNode<TParams, TResult>(this.ref, {
         capabilityDef: this as unknown as CapabilityDefinition<object, object>,
-        bindings: bindingsFromConnection(bindingsOrConnection),
+        bindings,
         incomingConditions: bindingsOrConnection.__conditions.map((c) => ({
           expression: c.expression,
           message: c.message,
         })),
+        sources: sourcesFromBindings(bindings),
       });
     }
     const { bindings, sources } = bindingsFromObject(bindingsOrConnection, this.ref);
@@ -395,16 +485,55 @@ export class CapabilityDefinition<
     });
   }
 
+  /**
+   * Creates a reusable, explicitly typed mapping from a source result into
+   * this capability's params.
+   *
+   * @example
+   * ```ts
+   * const mapping = charge.connect<PaymentResult>((source) => ({
+   *   amountCents: source.result.totalCents,
+   * }));
+   * ```
+   */
   connect<TSource extends object>(
     define: (source: SourceContext<TSource>) => ParamBindings<TParams>
   ): Connection<TSource, TParams> {
     return makeConnection(this.ref, define(createSourceContext<TSource>()));
   }
 
+  /**
+   * Starts a composition from this capability and attaches one or more targets.
+   *
+   * An array declares sibling branches that all follow this capability; array
+   * order does not create dependencies between those branches. Use result
+   * references in `.withParams()` to declare dependencies explicitly. A
+   * condition passed as the second argument is applied to each array entry.
+   *
+   * @example Fan out work after validating an order:
+   * ```ts
+   * validateOrder.bind([
+   *   calculateTotals.withParams({ order: validateOrder.result.order }),
+   *   authorizePayment.withParams({ order: validateOrder.result.order }),
+   * ]);
+   * ```
+   */
+  bind<const TTargets extends readonly BindTarget<TResult, any, any>[]>(
+    targets: TTargets,
+    condition?: Condition
+  ): Composition<BindTargetResult<LastTupleElement<TTargets>>>;
+  /**
+   * Starts a composition with one downstream target. If the target contains no
+   * capability reference, this capability supplies its positional dependency.
+   */
   bind<TNextParams extends object, TNextResult extends object>(
     target: BindTarget<TResult, TNextParams, TNextResult>,
     condition?: Condition
-  ): Composition<TNextResult> {
+  ): Composition<TNextResult>;
+  bind(
+    target: BindTarget<TResult, any, any> | readonly BindTarget<TResult, any, any>[],
+    condition?: Condition
+  ): Composition<any> {
     const sourceComp: CapabilityComposition = {
       kind: "capability",
       capabilityRef: this.ref,
@@ -416,7 +545,7 @@ export class CapabilityDefinition<
     const targets = toNodes(target, condition).map((node) =>
       node.sources.length === 0 && !node.anchor ? { ...node, anchor: this.ref } : node
     );
-    return new Composition<TNextResult>([sourceComp, ...targets]);
+    return new Composition([sourceComp, ...targets]);
   }
 
   toManifest(): CapabilityManifest {
@@ -465,6 +594,7 @@ function clonePortManifest(port: PortManifest): PortManifest {
     name: port.name,
     type: port.type,
     required: port.required,
+    nullable: port.nullable,
   };
   if (port.rules) clone.rules = cloneRuleManifest(port.rules);
   return clone;
@@ -512,6 +642,18 @@ function resolveRuntimeDeclaration(declaration: RuntimeDeclaration): CapabilityR
 // Factory
 // ---------------------------------------------------------------------------
 
+/**
+ * Defines a named capability. The name is its stable logical identity inside
+ * an assembly; the selected runtime implementation is declared separately
+ * with `.runtime(...)`.
+ *
+ * @example
+ * ```ts
+ * const lookupUser = Capability("users.lookup")
+ *   .paramsSchema({ userId: string() })
+ *   .resultSchema({ email: string() });
+ * ```
+ */
 export function Capability<TParams extends object = object, TResult extends object = object>(
   name: string
 ): CapabilityDefinition<TParams, TResult> {
@@ -557,10 +699,33 @@ type BindTarget<TSource extends object, TParams extends object, TResult extends 
   | Composition<TResult>
   | Connection<TSource, TParams>;
 
-function toNodes<TParams extends object, TResult extends object>(
-  value: BindTarget<object, TParams, TResult>,
+// Array binding is a tuple when authored inline. Preserve the result contract
+// of its final entry because Composition.result represents the final node.
+type LastTupleElement<T extends readonly unknown[]> =
+  T extends readonly [...unknown[], infer TLast] ? TLast : T[number];
+
+type BindTargetResult<TTarget> =
+  TTarget extends CompositionNode<any, infer TResult> ? TResult
+    : TTarget extends Composition<infer TResult> ? TResult
+      : TTarget extends CapabilityReference<any, infer TResult> ? TResult
+        : object;
+
+function toNodes(
+  value: BindTarget<any, any, any> | readonly BindTarget<any, any, any>[],
   condition?: Condition
 ): CapabilityComposition[] {
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      throw new SdkError({
+        code: "INVALID_COMPOSITION",
+        message: "A .bind([...]) call must include at least one target.",
+        hint: "Pass one or more capability definitions, invocations, connections, or compositions.",
+      });
+    }
+    // Flatten every target independently so all entries remain siblings of the
+    // same receiver; the caller applies the receiver's fallback anchor below.
+    return value.flatMap((target) => toNodes(target, condition));
+  }
   if (value instanceof CompositionNode) {
     return [applyCondition(value._composition, condition)];
   }
@@ -572,15 +737,16 @@ function toNodes<TParams extends object, TResult extends object>(
     return nodes;
   }
   if (isConnection(value)) {
+    const bindings = bindingsFromConnection(value);
     const comp: CapabilityComposition = {
       kind: "capability",
       capabilityRef: value.__capabilityRef ?? "",
-      bindings: bindingsFromConnection(value),
+      bindings,
       incomingConditions: value.__conditions.map((c) => ({
         expression: c.expression,
         message: c.message,
       })),
-      sources: [],
+      sources: sourcesFromBindings(bindings),
     };
     return [applyCondition(comp, condition)];
   }
@@ -624,17 +790,54 @@ function bindingsFromObject<T extends object>(bindings: ParamBindings<T>, capabi
   const sources = new Set<string>();
   for (const [name, value] of Object.entries(bindings)) {
     if (value === undefined) continue;
-    const ref = expressionRef(value);
-    if (ref) sources.add(ref);
-    map[name] = toValueRef(value, `capability "${capabilityRef}" binding "${name}"`);
+    const path = `capability "${capabilityRef}" binding "${name}"`;
+    const source = toValueRef(value, path);
+    const refs = referencedCapabilities(source);
+    if (refs.length > 1) throw crossSourceError(path, refs);
+    if (refs.length === 1) sources.add(refs[0]!);
+    map[name] = source;
   }
   return { bindings: map, sources: [...sources] };
 }
 
 function bindingsFromConnection(connection: Connection<object, object>): Record<string, ValueRefManifest> {
-  return Object.fromEntries(
-    connection.__bindings.map((b) => [b.target, cloneValueRef(b.source, `connection binding "${b.target}"`)])
-  );
+  const map: Record<string, ValueRefManifest> = {};
+  for (const binding of connection.__bindings) {
+    const path = `connection binding "${binding.target}"`;
+    const refs = referencedCapabilities(binding.source);
+    if (refs.length > 1) throw crossSourceError(path, refs);
+    map[binding.target] = cloneValueRef(binding.source, path);
+  }
+  return map;
+}
+
+/**
+ * sourcesFromBindings collects the distinct capability identities a node's
+ * bindings reference, so dependency edges come from the actual nested
+ * references rather than only top-level ones.
+ */
+function sourcesFromBindings(bindings: Record<string, ValueRefManifest>): string[] {
+  const sources = new Set<string>();
+  for (const source of Object.values(bindings)) {
+    for (const ref of referencedCapabilities(source)) sources.add(ref);
+  }
+  return [...sources];
+}
+
+/**
+ * crossSourceError reports a mapping that reads from more than one capability.
+ * A binding mapping is evaluated against exactly one source capability; a
+ * hidden join would be ambiguous, so it is rejected instead.
+ */
+function crossSourceError(path: string, refs: string[]): SdkError {
+  return new SdkError({
+    code: "INVALID_MAPPING",
+    message: `mapping value at "${path}" combines references from capabilities ${refs
+      .map((ref) => `"${ref}"`)
+      .join(", ")}; a binding mapping may reference at most one capability`,
+    path,
+    hint: "Split the value into separate mappings or compose the values in an assembly result.",
+  });
 }
 
 function cloneComposition(node: CapabilityComposition): CapabilityComposition {

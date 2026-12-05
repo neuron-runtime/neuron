@@ -37,27 +37,23 @@ export function buildPipeline(data: Expressionify<{ order: AssemblyParams["order
         validationData: validateOrder.result,
       })
     )
-    .bind(
+    .bind([
       enrichCustomer.withParams({
         order: parseOrder.result.order,
         customerId: parseOrder.result.order.customerId,
-      })
-    )
-    .bind(
+      }),
       calculateTotals.withParams({
         order: parseOrder.result.order,
         items: parseOrder.result.order.items,
         email: parseOrder.result.order.customerEmail,
-      })
-    )
-    .bind(
+      }),
       authorizePayment.withParams({
         order: parseOrder.result.order,
         amountCents: parseOrder.result.order.total,
         currency: parseOrder.result.order.currency,
         email: parseOrder.result.order.customerEmail,
-      })
-    )
+      }),
+    ])
     .bind(
       capturePayment.withParams({
         order: authorizePayment.result.order,

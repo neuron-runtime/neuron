@@ -38,6 +38,9 @@ type SignalDeliveryResult struct {
 // instance delegates to its scheduler, which owns wait lookup, replay, the
 // atomic transition, and publication.
 func (i *Instance) DeliverSignal(ctx context.Context, req SignalDeliveryRequest) (*SignalDeliveryResult, error) {
+	if i.readOnly {
+		return nil, storage.ErrOwnerConflict
+	}
 	if req.ExecutionID == "" || req.DeliveryID == "" || req.SignalName == "" {
 		return nil, fmt.Errorf("execution ID, delivery ID, and signal name are required")
 	}

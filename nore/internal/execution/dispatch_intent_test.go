@@ -753,3 +753,62 @@ func exerciseDispatchIntentLifecycle(t *testing.T, store storage.Store) {
 		t.Fatalf("intent after complete = %v, want ErrNotFound", err)
 	}
 }
+
+func TestReconcilerBatchClaimAndReleaseRequireCurrentRuntimeFence(t *testing.T) {
+	ctx := context.Background()
+	raw := openTestStore(t)
+	s := NewExecutionStore(raw)
+
+	daemon, err := raw.AcquireOwnerLease(ctx, "daemon-runtime", storage.OwnerRoleDaemon)
+	if err != nil {
+		t.Fatalf("acquire daemon owner lease: %v", err)
+	}
+	first := dispatchIntentForInstance(t, s, "inst_fenced_reconciler")
+	second := dispatchIntentForInstance(t, s, "inst_fenced_reconciler")
+	for _, intent := range []*DispatchIntent{first, second} {
+		if err := s.EnqueueDispatchIntent(ctx, intent); err != nil {
+			t.Fatalf("enqueue intent: %v", err)
+		}
+	}
+	if _, won, err := s.ClaimDispatchIntentFenced(ctx, first, "daemon-claim", time.Minute, daemon.OwnerID, daemon.Revision); err != nil || !won {
+		t.Fatalf("daemon claim = won %v, err %v; want success", won, err)
+	}
+
+	project, err := raw.AcquireOwnerLease(ctx, "project-runtime", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("preempt daemon owner lease: %v", err)
+	}
+	if project.Revision <= daemon.Revision {
+		t.Fatalf("project revision = %d, want greater than daemon revision %d", project.Revision, daemon.Revision)
+	}
+
+	if err := s.ReleaseDispatchIntentFenced(ctx, first.ExecutionID, first.CapabilityID, first.AttemptID, "daemon-claim", daemon.OwnerID, daemon.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("stale reconciler release error = %v, want owner conflict", err)
+	}
+	storedFirst, err := readDispatchIntent(t, raw, first)
+	if err != nil {
+		t.Fatalf("read first intent after stale release: %v", err)
+	}
+	if storedFirst.Owner != "daemon-claim" {
+		t.Fatalf("stale release changed claim owner to %q", storedFirst.Owner)
+	}
+
+	if claimed, err := s.ClaimReadyDispatchIntentsFenced(ctx, "inst_fenced_reconciler", "stale-daemon-reconciler", time.Minute, 10, daemon.OwnerID, daemon.Revision); !errors.Is(err, storage.ErrOwnerConflict) || claimed != nil {
+		t.Fatalf("stale batch claim = %v, %v; want nil and owner conflict", claimed, err)
+	}
+	storedSecond, err := readDispatchIntent(t, raw, second)
+	if err != nil {
+		t.Fatalf("read second intent after stale batch claim: %v", err)
+	}
+	if storedSecond.Owner != "" {
+		t.Fatalf("stale batch claim changed second intent owner to %q", storedSecond.Owner)
+	}
+
+	claimed, err := s.ClaimReadyDispatchIntentsFenced(ctx, "inst_fenced_reconciler", "project-reconciler", time.Minute, 10, project.OwnerID, project.Revision)
+	if err != nil {
+		t.Fatalf("current-owner batch claim: %v", err)
+	}
+	if len(claimed) != 1 || claimed[0].ExecutionID != second.ExecutionID {
+		t.Fatalf("current-owner batch claims = %+v, want only second intent", claimed)
+	}
+}

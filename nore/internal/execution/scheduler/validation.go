@@ -7,6 +7,10 @@ import (
 	core2 "github.com/neuron-runtime/neuron/shared/types/core"
 )
 
+// validateInput enforces the port contract for a capability invocation.
+// Absence and present null are distinct: a missing key is governed by
+// port.Required, a present nil by port.Nullable, and a non-null value by the
+// exact canonical value type. No value is coerced to satisfy a port type.
 func validateInput(capability core2.Capability, input map[string]any) error {
 	for _, port := range capability.Params {
 		value, exists := getPath(input, port.Name)
@@ -17,7 +21,10 @@ func validateInput(capability core2.Capability, input map[string]any) error {
 			continue
 		}
 		if value == nil {
-			return fmt.Errorf("param %q is null for capability %s", port.Name, capability.Metadata.ID)
+			if !port.Nullable {
+				return fmt.Errorf("param %q is null for capability %s", port.Name, capability.Metadata.ID)
+			}
+			continue
 		}
 		if !matchesValueType(value, port.Type) {
 			return fmt.Errorf("param %q for capability %s expected %s but received %T", port.Name, capability.Metadata.ID, port.Type, value)

@@ -14,11 +14,11 @@ import { Capability } from "../src/capability.js";
 describe("schema → manifest conversion", () => {
   it("converts a schema object into port manifests", () => {
     const schema = {
-      name: string().required(),
-      age: number().min(18),
-      tags: list(),
-      profile: record(),
-      active: boolean(),
+      name: string(),
+      age: number().min(18).optional(),
+      tags: list().optional(),
+      profile: record().optional(),
+      active: boolean().optional(),
     };
 
     const { ports } = schemaToManifest(schema);
@@ -27,33 +27,75 @@ describe("schema → manifest conversion", () => {
         name: "name",
         type: "string",
         required: true,
-        rules: { type: "string", required: true },
+        nullable: false,
+        rules: { type: "string" },
       },
       {
         name: "age",
         type: "number",
         required: false,
+        nullable: false,
         rules: { type: "number", minimum: 18 },
       },
       {
         name: "tags",
         type: "array",
         required: false,
+        nullable: false,
         rules: { type: "array" },
       },
       {
         name: "profile",
         type: "object",
         required: false,
+        nullable: false,
         rules: { type: "object" },
       },
       {
         name: "active",
         type: "boolean",
         required: false,
+        nullable: false,
         rules: { type: "boolean" },
       },
     ]);
+  });
+
+  it("emits all four required/nullable port combinations", () => {
+    const { ports } = schemaToManifest({
+      defaultField: string(),
+      optionalField: string().optional(),
+      nullableField: string().nullable(),
+      bothField: string().optional().nullable(),
+    });
+
+    expect(ports.map(({ name, required, nullable }) => ({ name, required, nullable }))).toEqual([
+      { name: "defaultField", required: true, nullable: false },
+      { name: "optionalField", required: false, nullable: false },
+      { name: "nullableField", required: true, nullable: true },
+      { name: "bothField", required: false, nullable: true },
+    ]);
+    for (const port of ports) {
+      expect(port.rules).toEqual({ type: "string" });
+      expect(port.rules).not.toHaveProperty("required");
+      expect(port.rules).not.toHaveProperty("nullable");
+    }
+  });
+
+  it("treats optional/nullable composition order as equivalent", () => {
+    const { ports } = schemaToManifest({
+      optionalThenNullable: string().optional().nullable(),
+      nullableThenOptional: string().nullable().optional(),
+    });
+
+    expect(ports[0]).toEqual({
+      name: "optionalThenNullable",
+      type: "string",
+      required: false,
+      nullable: true,
+      rules: { type: "string" },
+    });
+    expect(ports[1]).toEqual({ ...ports[0], name: "nullableThenOptional" });
   });
 
   it("snapshots mutable schema builder rules", () => {
@@ -99,7 +141,7 @@ describe("Infer type utility", () => {
 describe("typed capability with schema", () => {
   it("carries the schema in the manifest via toManifest", () => {
     const svc = Capability("user.create").paramsSchema({
-      email: string().email().required(),
+      email: string().email(),
     });
 
     const manifest = svc.toManifest();
@@ -121,14 +163,14 @@ describe("schema rule validation", () => {
     ).toThrow(/unsupported schema rule "unsupported"/);
   });
 
-  it("accepts nested properties, item rules, enum, and nullable rules", () => {
+  it("accepts nested properties, item rules, and enum rules", () => {
     expect(() =>
       validateFieldRules(
         {
           type: "object",
           properties: {
             tier: { type: "string", enum: ["gold", "silver"] },
-            count: { type: "number", nullable: true },
+            count: { type: "number", minimum: 0 },
           },
         },
         "manifest.rules.payload"
@@ -142,6 +184,15 @@ describe("schema rule validation", () => {
     ).not.toThrow();
   });
 
+  it("rejects presence and nullability flags inside schema rules", () => {
+    expect(() =>
+      validateFieldRules({ type: "string", required: true } as never, "manifest.rules.name")
+    ).toThrow(/port contract state, not a schema rule/);
+    expect(() =>
+      validateFieldRules({ type: "string", nullable: true } as never, "manifest.rules.name")
+    ).toThrow(/port contract state, not a schema rule/);
+  });
+
   it("rejects cyclic rule graphs", () => {
     const rules: Record<string, unknown> = { type: "object" };
     rules.properties = { self: rules };
@@ -150,26 +201,26 @@ describe("schema rule validation", () => {
 
   it("preserves required and optional field ports in a nested schema", () => {
     const schema = {
-      payload: record({ tier: string().enum(["gold"]).required() }).required(),
-      tags: list().of(string()).required(),
-      note: string(),
+      payload: record({ tier: string().enum(["gold"]) }),
+      tags: list().of(string()),
+      note: string().optional(),
     };
 
     const { ports, rules } = schemaToManifest(schema);
     expect(ports).toMatchObject([
-      { name: "payload", type: "object", required: true },
-      { name: "tags", type: "array", required: true },
-      { name: "note", type: "string", required: false },
+      { name: "payload", type: "object", required: true, nullable: false },
+      { name: "tags", type: "array", required: true, nullable: false },
+      { name: "note", type: "string", required: false, nullable: false },
     ]);
     expect(rules.payload).toMatchObject({
       type: "object",
-      required: true,
-      properties: { tier: { type: "string", required: true } },
+      properties: { tier: { type: "string", enum: ["gold"] } },
     });
+    expect(rules.payload).not.toHaveProperty("required");
     expect(rules.tags).toMatchObject({
       type: "array",
-      required: true,
       items: { type: "string" },
     });
+    expect(rules.tags).not.toHaveProperty("required");
   });
 });

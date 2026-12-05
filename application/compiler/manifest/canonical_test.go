@@ -146,3 +146,99 @@ func TestCanonicalizeNil(t *testing.T) {
 		t.Errorf("Canonicalize(nil) should return nil")
 	}
 }
+
+func TestCanonicalizeRecursesIntoCompositeReferences(t *testing.T) {
+	m := &Assembly{
+		Bindings: []Binding{{
+			From: "upstream",
+			To:   "downstream",
+			Mappings: []BindingMapping{{
+				Target: "payload",
+				Source: &core.ValueRef{
+					Kind: core.ValueRefObject,
+					Fields: map[string]core.ValueRef{
+						"items": {
+							Kind: core.ValueRefArray,
+							Items: []core.ValueRef{
+								{Kind: core.ValueRefCapabilityResult, Capability: "upstream", Path: []string{"customerId"}},
+								{Kind: core.ValueRefObject, Fields: map[string]core.ValueRef{
+									"shippingAddress": {Kind: core.ValueRefAssemblyParams, Path: []string{"order", "shippingAddress"}},
+								}},
+							},
+						},
+					},
+				},
+			}},
+		}},
+	}
+	canonical, err := Canonicalize(m)
+	if err != nil {
+		t.Fatalf("Canonicalize: %v", err)
+	}
+	ref := canonical.Bindings[0].Mappings[0].Source
+	if ref.Fields["items"].Items[0].Path[0] != "customer_id" {
+		t.Fatalf("nested capability path was not normalized: %#v", ref.Fields["items"].Items[0].Path)
+	}
+	nested := ref.Fields["items"].Items[1].Fields["shippingAddress"]
+	if !reflect.DeepEqual(nested.Path, []string{"order", "shipping_address"}) {
+		t.Fatalf("nested assembly path = %v, want [order shipping_address]", nested.Path)
+	}
+}
+
+func TestCanonicalizeRejectsInvalidNestedReference(t *testing.T) {
+	m := &Assembly{
+		Bindings: []Binding{{
+			From: "upstream",
+			To:   "downstream",
+			Mappings: []BindingMapping{{
+				Target: "payload",
+				Source: &core.ValueRef{
+					Kind: core.ValueRefArray,
+					Items: []core.ValueRef{
+						{Kind: core.ValueRefLiteral, Value: "literal", Path: []string{"not_allowed"}},
+					},
+				},
+			}},
+		}},
+	}
+	if _, err := Canonicalize(m); err == nil {
+		t.Fatal("invalid nested literal path was accepted")
+	}
+}
+
+func TestCanonicalizeRejectsOversizedLegacyCompositeBeforeConversion(t *testing.T) {
+	oversized := make([]any, canonicalValueRefMaxNodes+1)
+	m := &Assembly{
+		Bindings: []Binding{{
+			From: "upstream",
+			To:   "downstream",
+			Mappings: []BindingMapping{{
+				Target: "payload",
+				Source: &core.ValueRef{Kind: core.ValueRefLiteral, Value: oversized},
+			}},
+		}},
+	}
+	if _, err := Canonicalize(m); err == nil {
+		t.Fatal("oversized legacy literal array was converted")
+	}
+}
+
+func TestCanonicalizeRejectsOversizedReferencePathBeforeWalking(t *testing.T) {
+	m := &Assembly{
+		Bindings: []Binding{{
+			From: "upstream",
+			To:   "downstream",
+			Mappings: []BindingMapping{{
+				Target: "payload",
+				Source: &core.ValueRef{
+					Kind:       core.ValueRefCapabilityResult,
+					Capability: "upstream",
+					Path:       make([]string, canonicalValueRefMaxDepth+1),
+				},
+			}},
+		}},
+	}
+	if _, err := Canonicalize(m); err == nil {
+		t.Fatal("oversized structured path was accepted")
+	}
+}

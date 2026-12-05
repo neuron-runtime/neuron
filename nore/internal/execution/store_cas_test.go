@@ -190,7 +190,8 @@ func TestSaveTransitionAcrossStoresRejectsStaleWriter(t *testing.T) {
 	}
 
 	intent := NewDispatchIntent(stale.ID, "cap_a", "attempt_a")
-	err = second.SaveTransition(ctx, stale, []*DispatchIntent{intent})
+	putTestOwnerLease(t, ctx, secondStore, "owner-1", 1)
+	err = second.SaveTransition(ctx, stale, []*DispatchIntent{intent}, "owner-1", 1)
 	if !errors.Is(err, storage.ErrConflict) {
 		t.Fatalf("stale cross-store SaveTransition error = %v, want ErrConflict", err)
 	}

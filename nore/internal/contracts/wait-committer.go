@@ -23,14 +23,14 @@ type WaitCommitter interface {
 
 	// ClaimWaitTimer claims a due timer under owner. It reports false when the
 	// timer is missing, not yet due, or held under a live lease.
-	ClaimWaitTimer(ctx context.Context, key, owner string, lease time.Duration) (bool, error)
+	ClaimWaitTimerFenced(ctx context.Context, key, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) (bool, error)
 
 	// RenewWaitTimer extends a live claim. Lease loss is reported as
 	// execution.ErrWaitTimerLeaseLost.
-	RenewWaitTimer(ctx context.Context, key, owner string, lease time.Duration) error
+	RenewWaitTimerFenced(ctx context.Context, key, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) error
 
 	// DeleteWaitTimerOwned removes a timer only while owner holds its claim.
-	DeleteWaitTimerOwned(ctx context.Context, key, owner string) (bool, error)
+	DeleteWaitTimerOwnedFenced(ctx context.Context, key, owner, runtimeOwnerID string, revision uint64) (bool, error)
 }
 
 var _ WaitCommitter = (*executionmodel.ExecutionStore)(nil)

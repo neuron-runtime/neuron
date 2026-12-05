@@ -10,7 +10,11 @@ const VALUE_REF_KINDS = new Set([
   "assemblyParams",
   "variable",
   "literal",
+  "array",
+  "object",
 ]);
+const MAX_VALUE_REF_DEPTH = 64;
+const MAX_VALUE_REF_NODES = 4096;
 const EXECUTION_MODES = new Set(["wait", "detach"]);
 const RETRY_POLICIES = new Set(["none", "fixed", "exponential"]);
 
@@ -20,6 +24,10 @@ const RETRY_POLICIES = new Set(["none", "fixed", "exponential"]);
  * compiling and validating a manifest from every source language.
  */
 export function validateManifestShape(value: unknown): AssemblyManifest {
+  // Inspect recursive references before cloning the complete input manifest.
+  // The ValueRef node/depth budget must bound this authoring boundary itself,
+  // not only work performed after a potentially large snapshot allocation.
+  validateManifestValueRefsBeforeClone(value);
   const snapshot = cloneJsonValue(value, "manifest") as unknown;
   if (!isPlainObject(snapshot)) throw invalidManifest("manifest", "expected an object");
   assertKeys(snapshot, [
@@ -141,13 +149,16 @@ function validateRuntimeConfig(value: unknown, path: string): void {
 
 function validatePort(value: unknown, path: string): void {
   if (!isPlainObject(value)) throw invalidManifest(path, "expected an object");
-  assertKeys(value, ["name", "type", "required", "rules"], path);
+  assertKeys(value, ["name", "type", "required", "nullable", "rules"], path);
   requireNonEmptyString(value.name, `${path}.name`);
   if (typeof value.type !== "string" || !PORT_TYPES.has(value.type)) {
     throw invalidManifest(`${path}.type`, "expected a supported port type");
   }
   if (typeof value.required !== "boolean") {
     throw invalidManifest(`${path}.required`, "expected a boolean");
+  }
+  if (typeof value.nullable !== "boolean") {
+    throw invalidManifest(`${path}.nullable`, "expected a boolean");
   }
   if (value.rules !== undefined) {
     if (!isPlainObject(value.rules)) throw invalidManifest(`${path}.rules`, "expected an object");
@@ -204,21 +215,126 @@ function validateResult(value: unknown, path: string): void {
   });
 }
 
+
+function validateManifestValueRefsBeforeClone(value: unknown): void {
+  if (!isPlainObject(value)) return;
+
+  if (Array.isArray(value.bindings)) {
+    value.bindings.forEach((binding, bindingIndex) => {
+      if (!isPlainObject(binding) || !Array.isArray(binding.mappings)) return;
+      binding.mappings.forEach((mapping, mappingIndex) => {
+        if (!isPlainObject(mapping) || mapping.source === undefined) return;
+        validateValueRef(mapping.source, `manifest.bindings[${bindingIndex}].mappings[${mappingIndex}].source`);
+      });
+    });
+  }
+
+  if (isPlainObject(value.result) && Array.isArray(value.result.fields)) {
+    value.result.fields.forEach((field, fieldIndex) => {
+      if (!isPlainObject(field) || field.source === undefined) return;
+      validateValueRef(field.source, `manifest.result.fields[${fieldIndex}].source`);
+    });
+  }
+}
+
 function validateValueRef(value: unknown, path: string): void {
-  if (!isPlainObject(value)) throw invalidManifest(path, "expected an object");
-  assertKeys(value, ["kind", "capability", "path", "value"], path);
-  if (typeof value.kind !== "string" || !VALUE_REF_KINDS.has(value.kind)) {
-    throw invalidManifest(`${path}.kind`, "expected a supported value reference kind");
-  }
-  if (value.capability !== undefined && typeof value.capability !== "string") {
-    throw invalidManifest(`${path}.capability`, "expected a string");
-  }
-  if (value.path !== undefined) {
-    const segments = requireArray(value.path, `${path}.path`);
-    if (!segments.every((segment) => typeof segment === "string")) {
-      throw invalidManifest(`${path}.path`, "expected an array of strings");
+  let nodes = 0;
+  const ancestors = new Set<object>();
+
+  const visit = (node: unknown, nodePath: string, depth: number): void => {
+    if (depth > MAX_VALUE_REF_DEPTH) {
+      throw invalidManifest(nodePath, `value reference exceeds maximum depth of ${MAX_VALUE_REF_DEPTH}`);
+    }
+    nodes += 1;
+    if (nodes > MAX_VALUE_REF_NODES) {
+      throw invalidManifest(nodePath, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
+    }
+    if (!isPlainObject(node)) throw invalidManifest(nodePath, "expected an object");
+    if (ancestors.has(node)) throw invalidManifest(nodePath, "value reference contains a cycle");
+    ancestors.add(node);
+
+    try {
+      if (typeof node.kind !== "string" || !VALUE_REF_KINDS.has(node.kind)) {
+        throw invalidManifest(`${nodePath}.kind`, "expected a supported value reference kind");
+      }
+
+      const validatePath = (): void => {
+        if (node.path === undefined) return;
+        const segments = requireArray(node.path, `${nodePath}.path`);
+        if (
+          segments.length > MAX_VALUE_REF_DEPTH ||
+          !segments.every((segment) => typeof segment === "string" && segment.length > 0)
+        ) {
+          throw invalidManifest(`${nodePath}.path`, "expected at most 64 non-empty string segments");
+        }
+      };
+
+      switch (node.kind) {
+        case "capabilityResult":
+        case "capabilityParams":
+          assertKeys(node, ["kind", "capability", "path"], nodePath);
+          requireNonEmptyString(node.capability, `${nodePath}.capability`);
+          validatePath();
+          return;
+        case "assemblyParams":
+        case "variable":
+          assertKeys(node, ["kind", "path"], nodePath);
+          validatePath();
+          return;
+        case "literal":
+          assertKeys(node, ["kind", "value"], nodePath);
+          if (!Object.prototype.hasOwnProperty.call(node, "value")) {
+            throw invalidManifest(`${nodePath}.value`, "literal references require a value");
+          }
+          if (
+            node.value !== null &&
+            typeof node.value !== "string" &&
+            typeof node.value !== "boolean" &&
+            !(typeof node.value === "number" && Number.isFinite(node.value))
+          ) {
+            throw invalidManifest(`${nodePath}.value`, "literal values must be finite JSON scalars");
+          }
+          return;
+        case "array": {
+          assertKeys(node, ["kind", "items"], nodePath);
+          const items = requireArray(node.items, `${nodePath}.items`);
+          if (items.length > MAX_VALUE_REF_NODES - nodes) {
+            throw invalidManifest(`${nodePath}.items`, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
+          }
+          items.forEach((item, index) => visit(item, `${nodePath}.items[${index}]`, depth + 1));
+          return;
+        }
+        case "object": {
+          assertKeys(node, ["kind", "fields"], nodePath);
+          if (!isPlainObject(node.fields)) {
+            throw invalidManifest(`${nodePath}.fields`, "expected an object");
+          }
+          const keys = sortedValueRefKeys(node.fields, MAX_VALUE_REF_NODES - nodes, `${nodePath}.fields`);
+          for (const key of keys) {
+            if (key.trim().length === 0) throw invalidManifest(`${nodePath}.fields`, "object field names must be non-empty");
+            visit(node.fields[key], `${nodePath}.fields.${key}`, depth + 1);
+          }
+          return;
+        }
+      }
+    } finally {
+      ancestors.delete(node);
+    }
+  };
+
+  visit(value, path, 1);
+}
+
+function sortedValueRefKeys(value: Record<string, unknown>, remainingNodes: number, path: string): string[] {
+  let count = 0;
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    count += 1;
+    if (count > remainingNodes) {
+      throw invalidManifest(path, `value reference exceeds maximum node count of ${MAX_VALUE_REF_NODES}`);
     }
   }
+  return Object.keys(value).sort();
 }
 
 function requireArray(value: unknown, path: string): unknown[] {
@@ -234,8 +350,10 @@ function requireNonEmptyString(value: unknown, path: string): string {
 }
 
 function assertKeys(value: Record<string, unknown>, allowed: readonly string[], path: string): void {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) throw invalidManifest(`${path}.${key}`, "unexpected field");
+  for (const key in value) {
+    if (Object.prototype.hasOwnProperty.call(value, key) && !allowed.includes(key)) {
+      throw invalidManifest(`${path}.${key}`, "unexpected field");
+    }
   }
 }
 

@@ -91,7 +91,8 @@ func TestExecutionDeadlineIndexTracksLifecycle(t *testing.T) {
 	for backend, open := range indexBackends(t) {
 		t.Run(backend, func(t *testing.T) {
 			ctx := context.Background()
-			s := NewExecutionStore(open(t))
+			raw := open(t)
+			s := NewExecutionStore(raw)
 			base := time.Now().UTC().Truncate(time.Second)
 			early := base.Add(time.Minute)
 			later := base.Add(2 * time.Minute)
@@ -122,7 +123,8 @@ func TestExecutionDeadlineIndexTracksLifecycle(t *testing.T) {
 			if !exec.MarkFailed(errors.New("terminal")) {
 				t.Fatal("MarkFailed did not reach a terminal state")
 			}
-			if err := s.SaveTransition(ctx, exec, nil); err != nil {
+			putTestOwnerLease(t, ctx, raw, "owner-1", 1)
+			if err := s.SaveTransition(ctx, exec, nil, "owner-1", 1); err != nil {
 				t.Fatalf("SaveTransition terminal: %v", err)
 			}
 			assertDeadlineIDs(t, mustDueDeadlines(t, s, "inst_a", base.Add(time.Hour), 10))
@@ -330,7 +332,8 @@ func TestTerminalSaveRemovesAdoptedDeadlineIndexEntry(t *testing.T) {
 			if !loaded.MarkFailed(errors.New("terminal")) {
 				t.Fatal("MarkFailed did not reach a terminal state")
 			}
-			if err := s.SaveTransition(ctx, loaded, nil); err != nil {
+			putTestOwnerLease(t, ctx, raw, "owner-1", 1)
+			if err := s.SaveTransition(ctx, loaded, nil, "owner-1", 1); err != nil {
 				t.Fatalf("SaveTransition terminal: %v", err)
 			}
 

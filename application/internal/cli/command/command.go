@@ -42,6 +42,8 @@ var (
 	// installation.
 	Builtins = "builtins [name]"
 
+	Result = "result"
+
 	Add    = "add [name@version]"
 	Remove = "remove [name@version]"
 

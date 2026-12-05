@@ -30,9 +30,21 @@ spec:
     - direction: input
       source: marker
       target: marker
+    - direction: input
+      source: stage
+      target: stage
+    - direction: input
+      source: wait_for
+      target: wait_for
     - direction: output
       source: done
       target: done
+    - direction: output
+      source: marker
+      target: marker
+    - direction: output
+      source: stage
+      target: stage
 `
 
 const blockingAssembly = `apiVersion: neuron/v1
@@ -125,7 +137,7 @@ func TestCancelledExecutionExitsNonZero(t *testing.T) {
 	session := startRuntime(t, p.root)
 
 	marker := filepath.Join(t.TempDir(), "started")
-	params, err := json.Marshal(map[string]any{"sleep_ms": 30_000, "marker": marker})
+	params, err := json.Marshal(map[string]any{"sleep_ms": 30_000, "marker": marker, "stage": "cancel", "wait_for": ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +191,7 @@ func TestCancelledExecutionExitsNonZero(t *testing.T) {
 		t.Fatalf("runtime did not survive cancellation: %v", err)
 	}
 
-	quick, err := json.Marshal(map[string]any{"sleep_ms": 0, "marker": ""})
+	quick, err := json.Marshal(map[string]any{"sleep_ms": 0, "marker": "", "stage": "after-cancel", "wait_for": ""})
 	if err != nil {
 		t.Fatal(err)
 	}

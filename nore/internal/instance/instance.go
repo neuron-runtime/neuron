@@ -63,6 +63,26 @@ type options struct {
 	// timers, and execution lifetime. When unset the canonical defaults are used.
 	executionPolicy    runtimeconfig.ExecutionPolicy
 	executionPolicySet bool
+
+	// ownerRole is the execution owner role for the manager. The role
+	// determines lease preference: project runtime wins over daemon. If not set,
+	// the default role is OwnerRoleProject.
+	ownerRole storage.OwnerRole
+
+	// onOwnerChanged reports transitions into or out of execution
+	// ownership. Hosts can use it to keep discovery metadata accurate.
+	onOwnerChanged func(bool)
+
+	// ownerID is the execution-owner lease holder this instance uses when
+	// fencing transition commits and dispatch-intent claims. When empty in
+	// durable mode the instance acquires the store lease itself; when supplied
+	// (by the manager that owns the store lease) it is used directly.
+	ownerID string
+
+	// leaseRevision is the execution-owner lease revision this instance claims
+	// when fencing transitions. It is supplied by the manager that owns the
+	// store lease, or by the instance when it acquires the lease itself.
+	leaseRevision uint64
 }
 
 // WithResolvedCapabilityRuntimes supplies the frozen capability runtime set persisted with the
@@ -116,6 +136,43 @@ func WithExecutionPolicy(policy runtimeconfig.ExecutionPolicy) Option {
 	}
 }
 
+// WithOwnerRole sets the execution owner role for the manager. The role
+// determines lease preference: project runtime wins over daemon. If not set,
+// the default role is OwnerRoleProject.
+func WithOwnerRole(role storage.OwnerRole) Option {
+	return func(o *options) {
+		o.ownerRole = role
+	}
+}
+
+// WithOwnerStateChangeHandler registers a callback for manager ownership
+// transitions. The callback runs after the manager releases its lease lock.
+func WithOwnerStateChangeHandler(handler func(bool)) Option {
+	return func(o *options) {
+		o.onOwnerChanged = handler
+	}
+}
+
+// WithOwner sets the execution-owner lease holder this instance uses when
+// fencing transition commits and dispatch-intent claims. When empty in
+// durable mode the instance acquires the store lease itself; when supplied
+// (by the manager that owns the store lease) it is used directly.
+func WithOwner(id string) Option {
+	return func(o *options) {
+		o.ownerID = id
+	}
+}
+
+// WithLeaseRevision sets the execution-owner lease revision this instance
+// claims when fencing transitions. It must match the store's current owner
+// lease revision. It is supplied by the manager that owns the store lease,
+// or by the instance when it acquires the lease itself.
+func WithLeaseRevision(revision uint64) Option {
+	return func(o *options) {
+		o.leaseRevision = revision
+	}
+}
+
 type Instance struct {
 	ID        string
 	Key       protocol.InstanceKey
@@ -148,6 +205,16 @@ type Instance struct {
 	// execution persister persists snapshots; in "durable" mode the scheduler
 	// owns transition persistence.
 	durability string
+
+	// ownerID and leaseRevision bind durable execution mutations to the
+	// manager's store-scoped execution-owner lease.
+	ownerID       string
+	leaseRevision uint64
+
+	// readOnly marks metadata-only instances restored by a manager that does
+	// not own the shared store. Such instances may be inspected but cannot
+	// stop, execute, cancel, recover, or deliver signals.
+	readOnly bool
 
 	// executionPolicy is the resolved deployment policy this instance applies.
 	// It is stored so the host owns wait deadlines and maximum lifetimes without
@@ -221,6 +288,11 @@ func New(
 	// metadata continues to use the caller's store through the manager.
 	if durability == DurabilityNone {
 		persistentStore = storage.NewMemoryStore()
+		// None-mode execution state is process-local and has no shared durable
+		// owner lease to claim. Keep the manager's lease on its own metadata
+		// boundary, but do not pass it into this ephemeral execution store.
+		optsApplied.ownerID = ""
+		optsApplied.leaseRevision = 0
 	}
 
 	store := execution.NewExecutionStore(persistentStore)
@@ -249,6 +321,25 @@ func New(
 	// those intents, so the event-driven persister must not also write snapshots.
 	// One writer per mode keeps the two from racing on the revision guard.
 	durable := durability == DurabilityDurable
+
+	// In durable mode the instance needs an execution-owner identity for
+	// fencing transition commits. When the manager supplies one (via
+	// WithOwner/WithLeaseRevision) it is used directly; otherwise the instance
+	// acquires the store lease itself so standalone instances can commit
+	// recovered transitions. Only OwnerRoleProject is used here: the daemon is
+	// a frontend and never the execution owner for durable recovery.
+	if durable && optsApplied.ownerID == "" {
+		acquiredID := string(shared.NewID("inst_"))
+		acquired, err := storage.AcquireOwnerLease(persistentStore, ctx, acquiredID, storage.OwnerRoleProject)
+		if err != nil {
+			cancel()
+			bus.Close()
+			return nil, fmt.Errorf("acquire execution owner lease: %w", err)
+		}
+		optsApplied.ownerID = acquiredID
+		optsApplied.leaseRevision = acquired.Revision
+	}
+
 	var schedOpts []scheduler.Option
 	var engineOpts []engine.Option
 	if durable {
@@ -266,8 +357,10 @@ func New(
 		schedOpts = append(schedOpts,
 			scheduler.WithTransitionCommitter(store),
 			scheduler.WithWaitStore(store, pollConfig),
+			scheduler.WithOwner(optsApplied.ownerID),
+			scheduler.WithLeaseRevision(optsApplied.leaseRevision),
 		)
-		engineOpts = append(engineOpts, engine.WithTransitionCommitter(store))
+		engineOpts = append(engineOpts, engine.WithTransitionCommitter(store), engine.WithOwner(optsApplied.ownerID), engine.WithLeaseRevision(optsApplied.leaseRevision))
 	}
 
 	// The reconciler shares the durable poll cadence and batch from the resolved
@@ -286,10 +379,12 @@ func New(
 			batchSize = defaults.TimerPollBatchSize
 		}
 		dispatchReconciler, err = reconciler.New(reconciler.Config{
-			InstanceID: shared.ID(id),
-			Interval:   interval,
-			BatchSize:  batchSize,
-			Lease:      scheduler.DefaultTimerPollConfig().Lease,
+			InstanceID:    shared.ID(id),
+			OwnerID:       optsApplied.ownerID,
+			OwnerRevision: optsApplied.leaseRevision,
+			Interval:      interval,
+			BatchSize:     batchSize,
+			Lease:         scheduler.DefaultTimerPollConfig().Lease,
 		}, store, store, bus)
 		if err != nil {
 			cancel()
@@ -359,7 +454,7 @@ func New(
 	// created and none runs.
 	var persister *executionPersister
 	if !durable {
-		persister, err = newExecutionPersister(bus, store)
+		persister, err = newExecutionPersister(bus, store, optsApplied.ownerID, optsApplied.leaseRevision)
 		if err != nil {
 			cancel()
 			bus.Close()
@@ -385,6 +480,8 @@ func New(
 		analytics:          anly,
 		execPersister:      persister,
 		durability:         optsApplied.Durability,
+		ownerID:            optsApplied.ownerID,
+		leaseRevision:      optsApplied.leaseRevision,
 		executionPolicy:    executionPolicy,
 		timerPollInterval:  executionPolicy.TimerPollInterval,
 		waitLifecycle:      lifecycle,
@@ -520,6 +617,9 @@ func (i *Instance) fail(err error) {
 }
 
 func (i *Instance) Stop() error {
+	if i.readOnly {
+		return storage.ErrOwnerConflict
+	}
 	i.mu.Lock()
 	if i.status == StatusStopped {
 		i.mu.Unlock()
@@ -544,7 +644,12 @@ func (i *Instance) Stop() error {
 
 	sweepCtx, cancelSweep := context.WithTimeout(context.Background(), sweepPersistenceTimeout)
 	defer cancelSweep()
-	sweepErr := sweepAbandonedExecutions(sweepCtx, i.store, shared.ID(i.ID), stoppedBeforeFinished(i.ID))
+	var sweepErr error
+	if i.leaseRevision != 0 {
+		sweepErr = sweepAbandonedExecutionsFenced(sweepCtx, i.store, shared.ID(i.ID), stoppedBeforeFinished(i.ID), i.ownerID, i.leaseRevision)
+	} else {
+		sweepErr = sweepAbandonedExecutions(sweepCtx, i.store, shared.ID(i.ID), stoppedBeforeFinished(i.ID))
+	}
 
 	// Release capability runtime-backed resources (wasm runtimes) now that no execution
 	// can be in flight.
@@ -583,6 +688,9 @@ func (i *Instance) EventStore() *event.Store {
 }
 
 func (i *Instance) Execute(ctx context.Context, input map[string]any) (*execution.Execution, error) {
+	if i.readOnly {
+		return nil, storage.ErrOwnerConflict
+	}
 	if i.Status() != StatusRunning {
 		return nil, fmt.Errorf("instance %s is not running", i.ID)
 	}
@@ -605,8 +713,21 @@ func (i *Instance) Execute(ctx context.Context, input map[string]any) (*executio
 		deadline := time.Now().UTC().Add(i.executionPolicy.MaxLifetime)
 		exec.SetExecutionDeadline(&deadline)
 	}
-	if err := i.store.Add(ctx, exec); err != nil {
-		return nil, err
+	var addErr error
+	if i.leaseRevision != 0 {
+		fenced, ok := i.store.(interface {
+			AddFenced(context.Context, *execution.Execution, string, uint64) error
+		})
+		if !ok {
+			addErr = fmt.Errorf("execution repository does not support fenced admission")
+		} else {
+			addErr = fenced.AddFenced(ctx, exec, i.ownerID, i.leaseRevision)
+		}
+	} else {
+		addErr = i.store.Add(ctx, exec)
+	}
+	if addErr != nil {
+		return nil, addErr
 	}
 
 	if err := i.bus.Publish(
@@ -637,6 +758,9 @@ func (i *Instance) Execute(ctx context.Context, input map[string]any) (*executio
 // start event that never reached the scheduler. A pending root execution already
 // carries its input on the snapshot.
 func (i *Instance) RecoverExecution(ctx context.Context, exec *execution.Execution, blueprint *types.ExecutionBlueprint, pendingInput map[string]any) error {
+	if i.readOnly {
+		return storage.ErrOwnerConflict
+	}
 	if exec == nil {
 		return fmt.Errorf("execution is required")
 	}
@@ -670,8 +794,14 @@ func (i *Instance) RecoverExecution(ctx context.Context, exec *execution.Executi
 	if !ok {
 		return fmt.Errorf("instance %s does not use a durable execution store", i.ID)
 	}
-	if err := store.Adopt(ctx, exec); err != nil {
-		return err
+	var adoptErr error
+	if i.leaseRevision != 0 {
+		adoptErr = store.AdoptFenced(ctx, exec, i.ownerID, i.leaseRevision)
+	} else {
+		adoptErr = store.Adopt(ctx, exec)
+	}
+	if adoptErr != nil {
+		return adoptErr
 	}
 
 	if exec.ParentExecutionID != "" {
@@ -700,6 +830,9 @@ var ErrExecutionNotCancellable = errors.New("execution already reached a termina
 // decision. A restored instance has no scheduler -- and therefore no work to
 // stop -- so there the execution's record is simply corrected and persisted.
 func (i *Instance) CancelExecution(ctx context.Context, executionID shared.ID, reason error) error {
+	if i.readOnly {
+		return storage.ErrOwnerConflict
+	}
 	exec, err := i.store.Get(ctx, executionID)
 	if errors.Is(err, storage.ErrNotFound) {
 		return fmt.Errorf("%w: %s", ErrExecutionNotFound, executionID)
@@ -715,8 +848,21 @@ func (i *Instance) CancelExecution(ctx context.Context, executionID shared.ID, r
 		if !exec.MarkCancelled(reason) {
 			return fmt.Errorf("%w: %s is %s", ErrExecutionNotCancellable, executionID, exec.Status())
 		}
-		if err := i.store.Save(ctx, exec); err != nil {
-			return fmt.Errorf("persist cancelled execution %s: %w", executionID, err)
+		var persistErr error
+		if i.leaseRevision != 0 {
+			fenced, ok := i.store.(interface {
+				SaveTransition(context.Context, *execution.Execution, []*execution.DispatchIntent, string, uint64) error
+			})
+			if !ok {
+				persistErr = fmt.Errorf("execution repository does not support fenced transitions")
+			} else {
+				persistErr = fenced.SaveTransition(ctx, exec, nil, i.ownerID, i.leaseRevision)
+			}
+		} else {
+			persistErr = i.store.Save(ctx, exec)
+		}
+		if persistErr != nil {
+			return fmt.Errorf("persist cancelled execution %s: %w", executionID, persistErr)
 		}
 		return nil
 	}
@@ -769,11 +915,17 @@ func (i *Instance) persistEvents(ctx context.Context) {
 			if !ok {
 				return
 			}
-			if err := i.eventStore.Save(ctx, evt); err != nil {
+			var persistErr error
+			if i.leaseRevision != 0 {
+				persistErr = i.eventStore.SaveFenced(ctx, evt, i.ownerID, i.leaseRevision)
+			} else {
+				persistErr = i.eventStore.Save(ctx, evt)
+			}
+			if persistErr != nil {
 				slog.Error("persist event",
 					slog.String("event_id", string(evt.Metadata.EventID)),
 					slog.String("execution_id", string(evt.Metadata.ExecutionID)),
-					slog.String("error", err.Error()),
+					slog.String("error", persistErr.Error()),
 				)
 			}
 		}

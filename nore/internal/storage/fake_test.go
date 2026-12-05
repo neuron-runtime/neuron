@@ -255,6 +255,28 @@ func (s *fakeStore) Close() error {
 	return nil
 }
 
+// Execution owner lease and fencing. These delegate to the package-level
+// functions in the storage package so every backend shares one implementation.
+func (s *fakeStore) AcquireOwnerLease(ctx context.Context, ownerID string, role storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return storage.AcquireOwnerLease(s, ctx, ownerID, role)
+}
+
+func (s *fakeStore) RenewOwnerLease(ctx context.Context, ownerID string, role storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return storage.RenewOwnerLease(s, ctx, ownerID, role)
+}
+
+func (s *fakeStore) ReleaseOwnerLease(ctx context.Context, ownerID string, expectedRevision uint64) error {
+	return storage.ReleaseOwnerLease(s, ctx, ownerID, expectedRevision)
+}
+
+func (s *fakeStore) ClaimFencing(ctx context.Context, ownerID string, expectedRevision uint64) error {
+	return storage.ClaimFencing(s, ctx, ownerID, expectedRevision)
+}
+
+func (s *fakeStore) ClaimFencingByOwner(ctx context.Context, ownerID string) error {
+	return storage.ClaimFencingByOwner(s, ctx, ownerID)
+}
+
 type fakeTx struct {
 	store *fakeStore
 }

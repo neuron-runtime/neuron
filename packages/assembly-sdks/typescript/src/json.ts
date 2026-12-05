@@ -77,11 +77,13 @@ export function cloneJsonValue(
     throw invalidLiteral(path, "only plain objects and arrays are JSON values");
   }
 
-  const out: Record<string, JsonValue> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    out[key] = cloneJsonValue(entry, `${path}.${key}`, nextAncestors, nextPaths, depth + 1);
-  }
-  return out;
+  const entries = Object.entries(value).map(([key, entry]) => [
+    key,
+    cloneJsonValue(entry, `${path}.${key}`, nextAncestors, nextPaths, depth + 1),
+  ] as const);
+  // Object.fromEntries uses CreateDataProperty, so an authored "__proto__"
+  // field remains ordinary data instead of mutating the output prototype.
+  return Object.fromEntries(entries);
 }
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {

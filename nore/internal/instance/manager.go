@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -11,7 +12,9 @@ import (
 	"github.com/neuron-runtime/neuron/nore/internal/assembly"
 	"github.com/neuron-runtime/neuron/nore/internal/event"
 	"github.com/neuron-runtime/neuron/nore/internal/execution"
+	"github.com/neuron-runtime/neuron/nore/internal/planner"
 	"github.com/neuron-runtime/neuron/nore/internal/plugin"
+	"github.com/neuron-runtime/neuron/nore/internal/resolver"
 	"github.com/neuron-runtime/neuron/nore/internal/runtimeconfig"
 	"github.com/neuron-runtime/neuron/nore/internal/storage"
 	"github.com/neuron-runtime/neuron/shared/types/builtins"
@@ -31,6 +34,15 @@ type Manager struct {
 	metadata   *metadataStore
 	assemblies *assembly.Repository
 
+	// blueprintCompiler recompiles the frozen assembly artifact for result
+	// reads. Execution snapshots deliberately omit the blueprint, so the
+	// result contract has to be rebuilt from the immutable artifact the
+	// execution recorded when it started.
+	blueprintCompiler *planner.Compiler
+	// blueprintMu serializes compilation: planner.Compiler holds transient
+	// state for the duration of Compile and is not safe for concurrent use.
+	blueprintMu sync.Mutex
+
 	// detachedDrainTimeout is the budget each instance gives detached work to
 	// finish after the instance stops. A non-positive value selects the engine
 	// default.
@@ -48,6 +60,23 @@ type Manager struct {
 	// executionPolicy is the resolved deployment policy every instance created
 	// by this manager applies to waits, timers, and execution lifetime.
 	executionPolicy runtimeconfig.ExecutionPolicy
+
+	// ownerRole is the desired owner role for this manager. Used to determine
+	// lease preference when acquiring the execution owner lease.
+	ownerRole storage.OwnerRole
+
+	// onOwnerChanged publishes lease ownership transitions.
+	onOwnerChanged func(bool)
+
+	// ownerLease is the current execution owner lease for this store. It is
+	// acquired at manager startup and checked before every durable mutation.
+	ownerLeaseMu sync.RWMutex
+	ownerLease   *storage.OwnerLeaseModel
+	ownerID      string
+	leaseCancel  context.CancelFunc
+	leaseDone    chan struct{}
+	closeOnce    sync.Once
+	closeErr     error
 }
 
 // ErrActiveExecutions reports a destructive operation refused because an
@@ -80,6 +109,24 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 			return nil, fmt.Errorf("resolve default execution policy: %w", err)
 		}
 	}
+	// Result reads rebuild the frozen blueprint from the registered artifact;
+	// compile once per manager rather than once per read. The compiler is
+	// owned here so instance reads never depend on a live instance runtime.
+	celCompiler, err := resolver.NewCELCompiler(resolver.DefaultCELConfig())
+	if err != nil {
+		return nil, fmt.Errorf("create cel compiler: %w", err)
+	}
+	blueprintCompiler, err := planner.NewCompiler(celCompiler)
+	if err != nil {
+		return nil, fmt.Errorf("create blueprint compiler: %w", err)
+	}
+
+	// Determine the owner role from options, defaulting to Project.
+	role := storage.OwnerRoleProject
+	if optsApplied.ownerRole != "" {
+		role = optsApplied.ownerRole
+	}
+
 	m := &Manager{
 		instancesByKey:       make(map[protocol.InstanceKey]*Instance),
 		instancesByID:        make(map[string]*Instance),
@@ -88,14 +135,57 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 		store:                store,
 		metadata:             newMetadataStore(store),
 		assemblies:           assemblies,
+		blueprintCompiler:    blueprintCompiler,
 		detachedDrainTimeout: detachedDrainTimeout,
 		builtinPolicy:        optsApplied.builtinPolicy,
 		durability:           durability,
 		executionPolicy:      executionPolicy,
+		ownerRole:            role,
 	}
+
+	m.onOwnerChanged = optsApplied.onOwnerChanged
+
+	// Acquire the execution owner lease BEFORE recovering executions so that
+	// recovery and dispatch are fenced to the lease holder. The project
+	// runtime has preference over the daemon; if another process already owns
+	// the lease, the new manager records a conflict so mutable operations are
+	// rejected and recovery is deferred to the existing owner.
+	ownerID := string(core.NewID("manager_"))
+	lease, err := m.store.AcquireOwnerLease(m.parent, ownerID, role)
+	if err != nil {
+		// If we cannot acquire the lease (e.g., daemon holds it and project
+		// cannot preempt because daemon lease is still live), we still allow
+		// the manager to start but mark it as a non-owner so that mutable
+		// operations are rejected.
+		slog.Warn("could not acquire execution owner lease", slog.String("error", err.Error()))
+		lease = &storage.OwnerLeaseModel{
+			OwnerID: ownerID,
+			Role:    role,
+		}
+	}
+	m.ownerID = ownerID
+	m.setOwnerLease(lease)
+
+	// Keep the store-scoped lease alive for the lifetime of the manager. The
+	// heartbeat starts before recovery because rebuilding a large durable
+	// instance can take longer than the lease TTL.
+	if lease != nil && lease.OwnerID == ownerID && lease.Revision != 0 {
+		leaseCtx, cancel := context.WithCancel(parent)
+		m.leaseCancel = cancel
+		m.leaseDone = make(chan struct{})
+		go func() {
+			defer close(m.leaseDone)
+			m.renewOwnerLeaseLoop(leaseCtx)
+		}()
+	}
+
 	if err := m.reconcile(parent); err != nil {
+		if m.leaseCancel != nil {
+			m.leaseCancel()
+		}
 		return nil, err
 	}
+
 	return m, nil
 }
 
@@ -103,21 +193,39 @@ func NewManager(parent context.Context, workers int, detachedDrainTimeout time.D
 // process so their executions and events remain queryable after a restart.
 // Instances are restored as metadata-only records and are not started.
 func (m *Manager) reconcile(ctx context.Context) error {
+	// Establish ownership before restore: history-mode restore can terminalize
+	// interrupted executions, so it must never run on a read-only frontend.
+	ownerErr := m.enforceOwner()
+	isOwner := ownerErr == nil
+	if ownerErr != nil && !errors.Is(ownerErr, storage.ErrOwnerConflict) {
+		return fmt.Errorf("verify execution owner before restore: %w", ownerErr)
+	}
+	ownerID, ownerRevision := "", uint64(0)
+	if isOwner {
+		var err error
+		ownerID, ownerRevision, err = m.ownerFence()
+		if err != nil {
+			return fmt.Errorf("capture execution owner fence: %w", err)
+		}
+	}
+
 	records, err := m.metadata.List(ctx)
 	if err != nil {
 		return fmt.Errorf("load instance metadata: %w", err)
 	}
-	// Only durable mode may leave interrupted executions non-terminal for
-	// recovery. "none" and "history" keep the previous behavior: an execution
-	// with no runtime to advance it is failed during restore.
-	resumeDurable := m.durability == DurabilityDurable
+	// Non-owners must not sweep or rewrite execution state. Durable owners leave
+	// interrupted work for recovery; history/none owners fail it under the lease.
+	preserveUnfinished := m.durability == DurabilityDurable || !isOwner
 	for _, rec := range records {
 		i, err := restoreInstance(
 			m.parent,
 			rec,
 			execution.NewExecutionStore(m.store),
 			event.NewStore(m.store),
-			resumeDurable,
+			preserveUnfinished,
+			!isOwner,
+			ownerID,
+			ownerRevision,
 		)
 		if err != nil {
 			return fmt.Errorf("restore instance %s: %w", rec.ID, err)
@@ -125,7 +233,12 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		m.instancesByID[rec.ID] = i
 		m.instancesByKey[i.Key] = i
 	}
-	// Phase 4: recover unfinished durable executions.
+	if !isOwner {
+		slog.Info("manager is not the execution owner; restored instances remain read-only")
+		return nil
+	}
+
+	// Phase 4: only the current store owner may recover unfinished executions.
 	if err := m.recoverExecutions(ctx); err != nil {
 		return fmt.Errorf("recover executions: %w", err)
 	}
@@ -133,6 +246,10 @@ func (m *Manager) reconcile(ctx context.Context) error {
 }
 
 func (m *Manager) recoverExecutions(ctx context.Context) error {
+	// Enforce owner lease: only the lease owner may recover executions.
+	if err := m.enforceOwner(); err != nil {
+		return fmt.Errorf("recover executions: %w", err)
+	}
 	// Recovery is meaningful only in durable mode. In "none" and "history"
 	// modes restoreInstance has already failed every unfinished execution, so
 	// there is nothing to resume and recovery is deliberately a no-op.
@@ -183,7 +300,7 @@ func (m *Manager) recoverExecutions(ctx context.Context) error {
 		reg, err := m.assemblies.Resolve(ctx, key)
 		if err != nil {
 			if errors.Is(err, storage.ErrNotFound) {
-				if failErr := failUnrecoverable(ctx, execStore, executions, key, err); failErr != nil {
+				if failErr := m.failUnrecoverable(ctx, execStore, executions, key, err); failErr != nil {
 					return failErr
 				}
 				continue
@@ -230,18 +347,184 @@ func recoveryKey(rec metadata, executions []*execution.Execution) protocol.Insta
 // advance; silently dropping them would hide the loss. The failure names the
 // artifact so an operator can decide whether retention or the execution is at
 // fault.
-func failUnrecoverable(ctx context.Context, store *execution.ExecutionStore, executions []*execution.Execution, key protocol.InstanceKey, cause error) error {
+func (m *Manager) failUnrecoverable(ctx context.Context, store *execution.ExecutionStore, executions []*execution.Execution, key protocol.InstanceKey, cause error) error {
 	var failures []error
 	for _, exec := range executions {
 		reason := fmt.Errorf("recover execution %s: immutable assembly artifact %s is unavailable: %w", exec.ID, key.String(), cause)
 		if !exec.MarkFailed(reason) {
 			continue
 		}
-		if err := store.Save(ctx, exec); err != nil {
+		ownerID, revision, ownerErr := m.ownerFence()
+		if ownerErr != nil {
+			failures = append(failures, fmt.Errorf("fence unrecoverable execution %s: %w", exec.ID, ownerErr))
+			continue
+		}
+		if err := store.SaveTransition(ctx, exec, nil, ownerID, revision); err != nil {
 			failures = append(failures, fmt.Errorf("persist unrecoverable execution %s: %w", exec.ID, err))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+// setOwnerLease replaces the cached lease under the lease mutex.
+func (m *Manager) setOwnerLease(lease *storage.OwnerLeaseModel) {
+	m.ownerLeaseMu.Lock()
+	wasOwner := m.ownerLease != nil &&
+		m.ownerLease.OwnerID == m.ownerID &&
+		m.ownerLease.Revision != 0
+	if lease == nil {
+		m.ownerLease = nil
+	} else {
+		copy := *lease
+		m.ownerLease = &copy
+	}
+	isOwner := m.ownerLease != nil &&
+		m.ownerLease.OwnerID == m.ownerID &&
+		m.ownerLease.Revision != 0 &&
+		!storage.LeaseExpired(m.ownerLease)
+	m.ownerLeaseMu.Unlock()
+
+	if wasOwner != isOwner && m.onOwnerChanged != nil {
+		m.onOwnerChanged(isOwner)
+	}
+}
+
+// IsExecutionOwner reports whether this manager currently holds the execution
+// owner lease, checking the authoritative store rather than only cached state.
+func (m *Manager) IsExecutionOwner() bool {
+	return m.enforceOwner() == nil
+}
+
+// ownerLeaseSnapshot returns a detached copy so callers never race a heartbeat
+// updating the expiry timestamp.
+func (m *Manager) ownerLeaseSnapshot() *storage.OwnerLeaseModel {
+	m.ownerLeaseMu.RLock()
+	defer m.ownerLeaseMu.RUnlock()
+	if m.ownerLease == nil {
+		return nil
+	}
+	copy := *m.ownerLease
+	return &copy
+}
+
+// renewOwnerLeaseLoop renews the store-scoped lease without changing its
+// fencing epoch. Ownership conflicts are terminal for this manager: it becomes
+// read-only and must not try to steal ownership back from another process.
+// Close stops the lease heartbeat and releases this manager's current
+// store-scoped owner lease. The fencing revision is checked by storage, so a
+// stale manager can never release a lease that has already been transferred.
+// Callers should stop live instances before closing the manager.
+func (m *Manager) Close(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	m.closeOnce.Do(func() {
+		if m.leaseCancel != nil {
+			m.leaseCancel()
+		}
+		if m.leaseDone != nil {
+			select {
+			case <-m.leaseDone:
+			case <-ctx.Done():
+				m.closeErr = ctx.Err()
+				return
+			}
+		}
+
+		lease := m.ownerLeaseSnapshot()
+		if lease == nil || lease.OwnerID != m.ownerID || lease.Revision == 0 {
+			return
+		}
+		m.closeErr = storage.ReleaseOwnerLease(m.store, ctx, m.ownerID, lease.Revision)
+		if errors.Is(m.closeErr, storage.ErrOwnerConflict) {
+			// Ownership was already transferred or expired. This manager has
+			// no authority to release the newer lease.
+			m.closeErr = nil
+		}
+		if m.closeErr == nil {
+			m.setOwnerLease(nil)
+		}
+	})
+	return m.closeErr
+}
+
+func (m *Manager) renewOwnerLeaseLoop(ctx context.Context) {
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if !m.renewOwnerLease(ctx) {
+				return
+			}
+		}
+	}
+}
+
+// renewOwnerLease performs one heartbeat attempt. It returns false when this
+// manager has definitively lost ownership, making that transition terminal for
+// the heartbeat loop. Transient store errors are retried on the next tick.
+// Keeping one renewal step separate makes lease renewal and fencing-loss
+// behavior directly testable without sleeping for a full heartbeat interval.
+func (m *Manager) renewOwnerLease(ctx context.Context) bool {
+	lease, err := m.store.RenewOwnerLease(ctx, m.ownerID, m.ownerRole)
+	if errors.Is(err, storage.ErrOwnerConflict) || (err == nil && lease == nil) {
+		m.setOwnerLease(nil)
+		slog.Error("execution owner lease lost; manager is now read-only", slog.String("owner_id", m.ownerID))
+		return false
+	}
+	if err != nil {
+		// A transient store error is logged and retried on the next tick.
+		// Durable writes remain protected by store-side fencing.
+		slog.Warn("could not renew execution owner lease", slog.String("owner_id", m.ownerID), slog.String("error", err.Error()))
+		return true
+	}
+	m.setOwnerLease(lease)
+	return true
+}
+
+// enforceOwner checks that the current process is the lease owner. If not, it
+// returns ErrOwnerConflict and the caller must not proceed with the mutation.
+func (m *Manager) enforceOwner() error {
+	lease := m.ownerLeaseSnapshot()
+	if lease == nil || m.ownerID != lease.OwnerID || lease.Revision == 0 {
+		return storage.ErrOwnerConflict
+	}
+	if storage.LeaseExpired(lease) {
+		m.setOwnerLease(nil)
+		return storage.ErrOwnerConflict
+	}
+	// The cached expiry is only a fast local guard. The store is authoritative:
+	// a higher-preference process may have preempted this manager since its last
+	// heartbeat, so every manager mutation rechecks the current fencing epoch.
+	if err := m.store.ClaimFencing(m.parent, m.ownerID, lease.Revision); err != nil {
+		if errors.Is(err, storage.ErrOwnerConflict) {
+			m.setOwnerLease(nil)
+		}
+		return err
+	}
+	return nil
+}
+
+// ownerFence returns the manager's current fencing identity. Callers must
+// use it inside the same transaction as every durable state mutation.
+func (m *Manager) ownerFence() (string, uint64, error) {
+	lease := m.ownerLeaseSnapshot()
+	if lease == nil || storage.LeaseExpired(lease) || lease.OwnerID != m.ownerID || lease.Revision == 0 {
+		return "", 0, storage.ErrOwnerConflict
+	}
+	return m.ownerID, lease.Revision, nil
+}
+
+// saveMetadata writes instance metadata with an atomic store-owner check.
+func (m *Manager) saveMetadata(ctx context.Context, rec metadata) error {
+	ownerID, revision, err := m.ownerFence()
+	if err != nil {
+		return err
+	}
+	return m.metadata.SaveFenced(ctx, rec, ownerID, revision)
 }
 
 // recoverInstance rebuilds the runtime for an instance that has unfinished
@@ -256,6 +539,14 @@ func (m *Manager) recoverInstance(
 	byID map[core.ID]*execution.Execution,
 	execStore *execution.ExecutionStore,
 ) error {
+	// Enforce owner lease: only the lease owner may recover this instance.
+	if err := m.enforceOwner(); err != nil {
+		return fmt.Errorf("recover instance: %w", err)
+	}
+	lease := m.ownerLeaseSnapshot()
+	if lease == nil {
+		return storage.ErrOwnerConflict
+	}
 	execOpt, err := withCapabilityRuntimes(reg)
 	if err != nil {
 		return fmt.Errorf("recover instance %s: %w", rec.ID, err)
@@ -272,6 +563,8 @@ func (m *Manager) recoverInstance(
 		WithBuiltinPolicy(m.builtinPolicy),
 		WithDurability(m.durability),
 		WithExecutionPolicy(m.executionPolicy),
+		WithOwner(m.ownerID),
+		WithLeaseRevision(lease.Revision),
 	)
 	if err != nil {
 		return fmt.Errorf("create recovery instance %s: %w", rec.ID, err)
@@ -333,7 +626,7 @@ func (m *Manager) recoverInstance(
 	m.instancesByKey[inst.Key] = inst
 	m.mu.Unlock()
 
-	if err := m.metadata.Save(ctx, recordFor(inst, inst.Status())); err != nil {
+	if err := m.saveMetadata(ctx, recordFor(inst, inst.Status())); err != nil {
 		return fmt.Errorf("persist recovered instance metadata for %s: %w", inst.ID, err)
 	}
 	return nil
@@ -381,6 +674,150 @@ func (m *Manager) Resolve(ctx context.Context, key protocol.InstanceKey) (*Insta
 	return nil, false, nil
 }
 
+// ErrMissingResultContract reports that a completed execution has no frozen
+// result contract to resolve. A zero result would present an unresolved
+// execution as a successful empty result, so readers must surface this instead.
+var ErrMissingResultContract = errors.New("execution has no result contract")
+
+// ResolveExecutionResult resolves the durable Assembly result for an execution
+// by its execution ID. It loads the durable execution snapshot, recompiles the
+// blueprint from the immutable assembly artifact the execution recorded, and
+// resolves the result through that frozen contract. It never re-executes work
+// and never inspects the live scheduler, event stream, or lease: a frontend may
+// answer from durable state after the owning process is gone. Instance
+// visibility and caller authorization remain the transport handler's
+// responsibility, as they are for the other execution read endpoints.
+//
+// Resolution rules:
+//
+//   - A completed successful execution returns status and result.
+//   - A failed or cancelled execution returns status and its terminal error,
+//     with no fabricated success result. An execution failure is a result.
+//   - A non-terminal execution returns core.ErrNotTerminal, which the caller
+//     translates to HTTP 409 Conflict so the same endpoint can be polled.
+//   - An unknown execution ID returns storage.ErrNotFound (HTTP 404).
+//   - A completed execution with no frozen result contract returns
+//     ErrMissingResultContract rather than an empty successful result.
+func (m *Manager) ResolveExecutionResult(ctx context.Context, executionID string) (protocol.ExecutionResultResponse, error) {
+	return m.resolveExecutionResult(ctx, "", executionID)
+}
+
+// ResolveExecutionResultForInstance verifies the durable execution's owning
+// instance before compiling its frozen result contract. A cross-instance ID
+// probe is indistinguishable from an unknown execution and cannot trigger
+// result-resolution work for another instance.
+func (m *Manager) ResolveExecutionResultForInstance(ctx context.Context, instanceID, executionID string) (protocol.ExecutionResultResponse, error) {
+	if instanceID == "" {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: empty instance id", storage.ErrNotFound)
+	}
+	return m.resolveExecutionResult(ctx, instanceID, executionID)
+}
+
+func (m *Manager) resolveExecutionResult(ctx context.Context, expectedInstanceID, executionID string) (protocol.ExecutionResultResponse, error) {
+	if executionID == "" {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: empty execution id", storage.ErrNotFound)
+	}
+	exec, err := execution.NewExecutionStore(m.store).Get(ctx, core.ID(executionID))
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: %s", storage.ErrNotFound, executionID)
+		}
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("load execution %s: %w", executionID, err)
+	}
+
+	if expectedInstanceID != "" && string(exec.InstanceID) != expectedInstanceID {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: %s", storage.ErrNotFound, executionID)
+	}
+
+	status := exec.Status()
+	response := protocol.ExecutionResultResponse{
+		ExecutionID: string(exec.ID),
+		InstanceID:  string(exec.InstanceID),
+		Status:      string(status),
+	}
+	if attemptID, _ := exec.AttemptIdentity(); attemptID != "" {
+		response.AttemptID = string(attemptID)
+	}
+	if completedAt := exec.CompletedAt(); !completedAt.IsZero() {
+		completedAt = completedAt.UTC()
+		response.CompletedAt = &completedAt
+	}
+
+	// Terminal status decides the shape of the response before any result
+	// work: a failed execution does not need a resolvable result contract, and
+	// a running one must not be reported as a partial result.
+	switch status {
+	case execution.StatusFailed, execution.StatusCancelled:
+		response.Error = &protocol.ExecutionError{
+			Code:    string(status),
+			Message: exec.Error(),
+		}
+		return response, nil
+	case execution.StatusCompleted:
+		// Fall through to result resolution below.
+	default:
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: execution %s is %s", core.ErrNotTerminal, executionID, status)
+	}
+
+	if err := m.attachFrozenBlueprint(ctx, exec); err != nil {
+		return protocol.ExecutionResultResponse{}, err
+	}
+	result, err := exec.ResolveAssemblyResult()
+	if err != nil {
+		if errors.Is(err, core.ErrNotTerminal) {
+			return protocol.ExecutionResultResponse{}, fmt.Errorf(
+				"%w: execution %s result contract references values absent from its durable snapshot: %w",
+				ErrMissingResultContract, executionID, err,
+			)
+		}
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("resolve assembly result for execution %s: %w", executionID, err)
+	}
+	// ResolveAssemblyResult returns nil only when no result contract was
+	// compiled. A declared contract with zero fields produces an empty map.
+	if result == nil {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("%w: execution %s", ErrMissingResultContract, executionID)
+	}
+	response.Result = result
+	return response, nil
+}
+
+// attachFrozenBlueprint restores the result contract a durable execution was
+// created with. The blueprint is intentionally not persisted with the snapshot,
+// so the exact artifact identity carried by the execution is resolved and
+// compiled here; a newer registration for the same version cannot change the
+// result the caller sees.
+func (m *Manager) attachFrozenBlueprint(ctx context.Context, exec *execution.Execution) error {
+	key := protocol.InstanceKey{
+		AssemblyID: exec.AssemblyID,
+		Version:    exec.Version,
+		Hash:       exec.Hash,
+		Env:        exec.Env,
+	}
+	if key.AssemblyID == "" || key.Version == "" {
+		return fmt.Errorf("%w: execution %s has no immutable assembly identity", ErrMissingResultContract, exec.ID)
+	}
+	reg, err := m.assemblies.Resolve(ctx, key)
+	if err != nil {
+		return fmt.Errorf("resolve frozen assembly %s for execution %s: %w", key.String(), exec.ID, err)
+	}
+
+	m.blueprintMu.Lock()
+	blueprint, err := m.blueprintCompiler.Compile(reg.Assembly)
+	m.blueprintMu.Unlock()
+	if err != nil {
+		return fmt.Errorf("compile frozen assembly %s for execution %s: %w", key.String(), exec.ID, err)
+	}
+	if exec.DetachedCapabilityID != "" {
+		scope, ok := blueprint.Detached[exec.DetachedCapabilityID]
+		if !ok {
+			return fmt.Errorf("%w: execution %s has no detached scope for capability %s", ErrMissingResultContract, exec.ID, exec.DetachedCapabilityID)
+		}
+		blueprint = scope
+	}
+	exec.AttachBlueprint(blueprint)
+	return nil
+}
+
 // GetOrCreate returns the live runtime for key, lazily constructing it from
 // the durable RegisteredAssembly when it is not already running. Registration
 // itself never creates an instance; this is the only entry point that does.
@@ -388,6 +825,13 @@ func (m *Manager) Resolve(ctx context.Context, key protocol.InstanceKey) (*Insta
 // resolved to its canonical form first so every addressing style shares the
 // same runtime.
 func (m *Manager) GetOrCreate(ctx context.Context, key protocol.InstanceKey) (*Instance, bool, error) {
+	if err := m.enforceOwner(); err != nil {
+		return nil, false, err
+	}
+	lease := m.ownerLeaseSnapshot()
+	if lease == nil {
+		return nil, false, storage.ErrOwnerConflict
+	}
 	reg, err := m.assemblies.Get(ctx, key)
 	if err != nil {
 		return nil, false, err
@@ -417,7 +861,9 @@ func (m *Manager) GetOrCreate(ctx context.Context, key protocol.InstanceKey) (*I
 	}
 	i, err := New(m.parent, string(id), canonical, &reg.Assembly, m.workers, m.store,
 		execOpt, WithDetachedDrainTimeout(m.detachedDrainTimeout), WithBuiltinPolicy(m.builtinPolicy), WithDurability(m.durability),
-		WithExecutionPolicy(m.executionPolicy))
+		WithExecutionPolicy(m.executionPolicy),
+		WithOwner(m.ownerID),
+		WithLeaseRevision(lease.Revision))
 	if err != nil {
 		return nil, false, err
 	}
@@ -427,7 +873,7 @@ func (m *Manager) GetOrCreate(ctx context.Context, key protocol.InstanceKey) (*I
 
 	m.instancesByKey[canonical] = i
 	m.instancesByID[string(id)] = i
-	if err := m.metadata.Save(ctx, recordFor(i, i.Status())); err != nil {
+	if err := m.saveMetadata(ctx, recordFor(i, i.Status())); err != nil {
 		delete(m.instancesByKey, canonical)
 		delete(m.instancesByID, string(id))
 		stopErr := i.Stop()
@@ -473,6 +919,9 @@ func withCapabilityRuntimes(reg assembly.RegisteredAssembly) (Option, error) {
 }
 
 func (m *Manager) Stop(ctx context.Context, id string) error {
+	if err := m.enforceOwner(); err != nil {
+		return err
+	}
 	m.mu.RLock()
 	i, ok := m.instancesByID[id]
 	m.mu.RUnlock()
@@ -486,7 +935,7 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if err := m.metadata.Save(ctx, recordFor(i, StatusStopped)); err != nil {
+	if err := m.saveMetadata(ctx, recordFor(i, StatusStopped)); err != nil {
 		return fmt.Errorf("persist instance metadata for %s: %w", i.ID, err)
 	}
 	return nil
@@ -497,6 +946,9 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 // deleted along with its durable metadata. Unless force is set, removal is
 // refused while the instance owns unfinished executions.
 func (m *Manager) Remove(ctx context.Context, target string, force bool) (removed bool, err error) {
+	if err := m.enforceOwner(); err != nil {
+		return false, err
+	}
 	if strings.HasPrefix(strings.TrimSpace(target), "inst_") {
 		var inst *Instance
 		inst, ok := m.GetByID(target)
@@ -546,15 +998,6 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 			return err
 		}
 		keys = append(keys, k)
-		prefix, err := storage.Prefix("events", string(exec.ID))
-		if err != nil {
-			return err
-		}
-		ekeys, err := m.store.List(ctx, prefix)
-		if err != nil {
-			return fmt.Errorf("list events for execution %s on %s: %w", exec.ID, inst.ID, err)
-		}
-		keys = append(keys, ekeys...)
 	}
 	mkey, err := storage.Key("instances", inst.ID)
 	if err != nil {
@@ -562,7 +1005,28 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 	}
 	keys = append(keys, mkey)
 
+	ownerID, ownerRevision, err := m.ownerFence()
+	if err != nil {
+		return err
+	}
 	if err := m.store.WithTx(ctx, func(tx storage.Tx) error {
+		if err := storage.ClaimFencingTx(ctx, tx, ownerID, ownerRevision); err != nil {
+			return err
+		}
+		// Discover and delete event records in the same transaction as the
+		// owner fence and execution/instance snapshots. This avoids a stale
+		// list followed by an unfenced best-effort delete after commit.
+		for _, exec := range executions {
+			prefix, err := storage.Prefix("events", string(exec.ID))
+			if err != nil {
+				return err
+			}
+			eventKeys, err := tx.List(ctx, prefix)
+			if err != nil {
+				return fmt.Errorf("list events for execution %s on %s: %w", exec.ID, inst.ID, err)
+			}
+			keys = append(keys, eventKeys...)
+		}
 		for _, k := range keys {
 			if err := tx.Delete(ctx, k); err != nil {
 				return err
@@ -572,17 +1036,6 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 	}); err != nil {
 		return err
 	}
-
-	// Clear memory caches if present (best effort)
-	for _, exec := range executions {
-		if es := inst.Store(); es != nil {
-			_ = es.Delete(ctx, exec.ID)
-		}
-		_ = inst.EventStore().DeleteExecution(ctx, exec.ID)
-	}
-	// metadata already deleted in tx; ensure mem cleared
-	_ = m.metadata.Delete(ctx, inst.ID)
-
 	m.mu.Lock()
 	delete(m.instancesByID, inst.ID)
 	delete(m.instancesByKey, inst.Key)
@@ -595,6 +1048,9 @@ func (m *Manager) removeInstance(ctx context.Context, inst *Instance, force bool
 // instances removed. Unless force is set, removal is refused when any matching
 // instance still owns unfinished executions.
 func (m *Manager) RemoveByAssembly(ctx context.Context, key protocol.InstanceKey, force bool) (int, error) {
+	if err := m.enforceOwner(); err != nil {
+		return 0, err
+	}
 	m.mu.RLock()
 	var matches []*Instance
 	for _, inst := range m.instancesByID {
@@ -646,6 +1102,9 @@ func refuseActiveExecutions(ctx context.Context, inst *Instance) error {
 // Clear stops and removes every tracked instance. Unless force is set, clearing
 // is refused when any instance still owns unfinished executions.
 func (m *Manager) Clear(ctx context.Context, force bool) error {
+	if err := m.enforceOwner(); err != nil {
+		return err
+	}
 	m.mu.RLock()
 	instances := make([]*Instance, 0, len(m.instancesByID))
 	for _, inst := range m.instancesByID {

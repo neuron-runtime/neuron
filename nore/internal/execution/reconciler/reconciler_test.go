@@ -52,7 +52,7 @@ type recordingClaimer struct {
 	completeCalls int
 }
 
-func (c *recordingClaimer) ClaimReadyDispatchIntents(_ context.Context, instanceID core.ID, owner string, lease time.Duration, limit int) ([]*executionmodel.DispatchIntent, error) {
+func (c *recordingClaimer) ClaimReadyDispatchIntentsFenced(_ context.Context, instanceID core.ID, owner string, lease time.Duration, limit int, runtimeOwnerID string, revision uint64) ([]*executionmodel.DispatchIntent, error) {
 	c.mu.Lock()
 	c.claims = append(c.claims, claimCall{instanceID: instanceID, owner: owner, lease: lease, limit: limit})
 	c.operations = append(c.operations, "claim")
@@ -84,7 +84,7 @@ func (c *recordingClaimer) ClaimReadyDispatchIntents(_ context.Context, instance
 	return claimed, nil
 }
 
-func (c *recordingClaimer) ReleaseDispatchIntent(_ context.Context, executionID, capabilityID, attemptID core.ID, owner string) error {
+func (c *recordingClaimer) ReleaseDispatchIntentFenced(_ context.Context, executionID, capabilityID, attemptID core.ID, owner, runtimeOwnerID string, revision uint64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.releases = append(c.releases, releaseCall{executionID: executionID, capabilityID: capabilityID, attemptID: attemptID, owner: owner})
@@ -183,11 +183,13 @@ func (b *recordingBus) snapshot() ([]event.Event, []string) {
 
 func testConfig(instanceID core.ID) Config {
 	return Config{
-		InstanceID: instanceID,
-		Interval:   time.Second,
-		BatchSize:  8,
-		Lease:      30 * time.Second,
-		Logger:     slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
+		InstanceID:    instanceID,
+		OwnerID:       "test-runtime-owner",
+		OwnerRevision: 1,
+		Interval:      time.Second,
+		BatchSize:     8,
+		Lease:         30 * time.Second,
+		Logger:        slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)),
 	}
 }
 

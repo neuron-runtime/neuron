@@ -133,12 +133,10 @@ func findRuntimeRecord(startDir string) (projectruntime.Record, bool, error) {
 	}
 }
 
-// selectRuntimeRecord returns the newest live runtime record for a project root,
-// or nil when the project has no runtime record at all. Several sessions may
-// publish records for the same project; the newest whose process is still alive
-// and whose project root matches wins. If records exist but none is usable, the
-// newest unusable record is reported as an error so the caller learns the
-// project's runtime is stale rather than absent.
+// selectRuntimeRecord prefers the live session that currently owns execution
+// storage. Multiple foreground sessions may coexist for one project, but only
+// one is allowed to execute mutations against the shared store. Legacy records
+// without ownership metadata retain newest-live-record selection.
 func selectRuntimeRecord(root string) (*projectruntime.Record, error) {
 	records, err := projectruntime.ReadAll(root)
 	if err != nil {
@@ -147,12 +145,38 @@ func selectRuntimeRecord(root string) (*projectruntime.Record, error) {
 	if len(records) == 0 {
 		return nil, nil
 	}
+
+	var newestLive *projectruntime.Record
+	var newestStaleErr error
+	ownershipAware := false
 	for i := range records {
-		if err := validateRuntimeRecord(records[i], root); err == nil {
-			return &records[i], nil
+		record := &records[i]
+		if record.ExecutionOwner != nil {
+			ownershipAware = true
+		}
+		if err := validateRuntimeRecord(*record, root); err != nil {
+			if newestStaleErr == nil {
+				newestStaleErr = err
+			}
+			continue
+		}
+		if newestLive == nil {
+			newestLive = record
+		}
+		if record.ExecutionOwner != nil && *record.ExecutionOwner {
+			return record, nil
 		}
 	}
-	return nil, validateRuntimeRecord(records[0], root)
+	if newestLive == nil {
+		if newestStaleErr != nil {
+			return nil, newestStaleErr
+		}
+		return nil, nil
+	}
+	if ownershipAware {
+		return nil, fmt.Errorf("no live project runtime currently owns execution storage for %s", root)
+	}
+	return newestLive, nil
 }
 
 // validateRuntimeRecord rejects a record that cannot belong to a live runtime

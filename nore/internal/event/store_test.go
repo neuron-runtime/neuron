@@ -2,6 +2,7 @@ package event
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -129,5 +130,50 @@ func TestListSeparatesPrefixCollidingExecutions(t *testing.T) {
 	}
 	if len(listAB) != 1 || listAB[0].Metadata.EventID != ab.Metadata.EventID {
 		t.Fatalf("exec_ab returned the wrong events: %+v", listAB)
+	}
+}
+
+func TestSaveFencedRejectsPreemptedOwner(t *testing.T) {
+	ctx := context.Background()
+	raw, err := sqlite.New(ctx, storage.Config{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = raw.Close() })
+	store := NewStore(raw)
+
+	daemon, err := raw.AcquireOwnerLease(ctx, "daemon-owner", storage.OwnerRoleDaemon)
+	if err != nil {
+		t.Fatalf("acquire daemon lease: %v", err)
+	}
+	project, err := raw.AcquireOwnerLease(ctx, "project-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("preempt daemon with project lease: %v", err)
+	}
+	if project.Revision <= daemon.Revision {
+		t.Fatalf("project revision = %d, want greater than daemon revision %d", project.Revision, daemon.Revision)
+	}
+
+	evt := New(ExecutionStarted, core.ID("exec_fenced"), "corr", "", ExecutionStartedPayload{})
+	if err := store.SaveFenced(ctx, evt, daemon.OwnerID, daemon.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("stale SaveFenced error = %v, want owner conflict", err)
+	}
+	events, err := store.List(ctx, core.ID("exec_fenced"))
+	if err != nil {
+		t.Fatalf("list events after rejected write: %v", err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("stale owner persisted %d events, want none", len(events))
+	}
+
+	if err := store.SaveFenced(ctx, evt, project.OwnerID, project.Revision); err != nil {
+		t.Fatalf("current owner SaveFenced: %v", err)
+	}
+	events, err = store.List(ctx, core.ID("exec_fenced"))
+	if err != nil {
+		t.Fatalf("list events after current-owner write: %v", err)
+	}
+	if len(events) != 1 || events[0].Metadata.EventID != evt.Metadata.EventID {
+		t.Fatalf("current owner persisted events = %+v, want exactly the submitted event", events)
 	}
 }

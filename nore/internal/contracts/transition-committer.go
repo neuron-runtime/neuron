@@ -26,7 +26,10 @@ type TransitionCommitter interface {
 	// SaveTransition atomically persists execution's next revision together
 	// with the intents the transition produced. A successful return is the
 	// commit-ownership boundary: the snapshot and every intent are durable.
-	SaveTransition(ctx context.Context, execution *executionmodel.Execution, intents []*executionmodel.DispatchIntent) error
+	// ownerID is the current execution owner lease holder, fenced against the
+	// store's lease; expectedRevision is the revision the caller's snapshot is
+	// based on, compared against the stored revision before committing.
+	SaveTransition(ctx context.Context, execution *executionmodel.Execution, intents []*executionmodel.DispatchIntent, ownerID string, expectedRevision uint64) error
 
 	// ClaimDispatchIntent attempts to take ownership of an intent under a
 	// lease. It reports false when the intent is missing, not ready, already
@@ -41,4 +44,16 @@ type TransitionCommitter interface {
 	// CompleteDispatchIntent removes an intent once owner has finished with
 	// it. It is a no-op for a missing intent or a different owner.
 	CompleteDispatchIntent(ctx context.Context, executionID, capabilityID, attemptID core.ID, owner string) error
+
+	// ClaimFencingByOwner checks that the caller is the current lease owner,
+	// without checking the revision. It is used before dispatch intent claims
+	// so only the store's owner may dispatch work.
+	ClaimFencingByOwner(ctx context.Context, ownerID string) error
+}
+
+// FencedDispatchCommitter binds dispatch claim and completion writes to the
+// current runtime-owner lease in the same transaction as each intent mutation.
+type FencedDispatchCommitter interface {
+	ClaimDispatchIntentFenced(ctx context.Context, intent *executionmodel.DispatchIntent, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) (*executionmodel.DispatchIntent, bool, error)
+	CompleteDispatchIntentFenced(ctx context.Context, executionID, capabilityID, attemptID core.ID, owner, runtimeOwnerID string, revision uint64) error
 }

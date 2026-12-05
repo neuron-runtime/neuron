@@ -55,6 +55,9 @@ type CapabilityRuntimeEngine struct {
 	// another engine owns.
 	owner string
 
+	// ownerRevision is the stable store fencing epoch for durable dispatch.
+	ownerRevision uint64
+
 	// detachedDrainTimeout is how much of it a detached task may spend running
 	// after the instance stops accepting new work.
 	detachedDrainTimeout time.Duration
@@ -73,6 +76,24 @@ func WithTransitionCommitter(committer contracts.TransitionCommitter) Option {
 	}
 }
 
+// WithOwner sets the engine's execution-owner identity. Dispatch-intent claims
+// are fenced against the store's owner lease using this identity, so it must
+// match the lease holder. When unset (non-durable or test use), the engine
+// generates a private identity.
+func WithOwner(id string) Option {
+	return func(e *CapabilityRuntimeEngine) {
+		e.owner = id
+	}
+}
+
+// WithLeaseRevision binds durable dispatch mutations to the manager's fencing
+// epoch, which remains stable across lease renewals.
+func WithLeaseRevision(revision uint64) Option {
+	return func(e *CapabilityRuntimeEngine) {
+		e.ownerRevision = revision
+	}
+}
+
 func NewCapabilityRuntimeEngine(bus contracts.EventBus, registry contracts.CapabilityRuntimeRegistry, executions contracts.ExecutionRepository, scopes *exec.ScopeRegistry, maxConcurrency int, detachedDrainTimeout time.Duration, opts ...Option) (*CapabilityRuntimeEngine, error) {
 	if maxConcurrency <= 0 {
 		maxConcurrency = 8
@@ -83,11 +104,16 @@ func NewCapabilityRuntimeEngine(bus contracts.EventBus, registry contracts.Capab
 	if scopes == nil {
 		return nil, fmt.Errorf("execution scope registry is required")
 	}
-	e := &CapabilityRuntimeEngine{owner: string(core.NewID("engine_"))}
+	e := &CapabilityRuntimeEngine{}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(e)
 		}
+	}
+	if e.owner == "" {
+		// Non-durable or test use: a private identity is sufficient because no
+		// dispatch-intent claim fences against the store lease.
+		e.owner = string(core.NewID("engine_"))
 	}
 	ready, err := bus.Subscribe(event.CapabilityReady, maxConcurrency*4)
 	if err != nil {
@@ -346,15 +372,37 @@ func (e *CapabilityRuntimeEngine) claimDispatch(ctx context.Context, execution *
 	if policy.timeout > 0 {
 		lease += policy.timeout
 	}
-	if _, won, err := e.committer.ClaimDispatchIntent(ctx, intent, e.owner, lease); err != nil {
-		return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, err)
-	} else if !won {
+	var won bool
+	var claimErr error
+	if e.ownerRevision != 0 {
+		fenced, ok := e.committer.(contracts.FencedDispatchCommitter)
+		if !ok {
+			return nil, false, fmt.Errorf("durable dispatch committer does not support atomic owner fencing")
+		}
+		_, won, claimErr = fenced.ClaimDispatchIntentFenced(ctx, intent, e.owner, lease, e.owner, e.ownerRevision)
+	} else {
+		if err := e.committer.ClaimFencingByOwner(ctx, e.owner); err != nil {
+			return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, err)
+		}
+		_, won, claimErr = e.committer.ClaimDispatchIntent(ctx, intent, e.owner, lease)
+	}
+	if claimErr != nil {
+		return nil, false, fmt.Errorf("claim dispatch intent for capability %s: %w", capabilityID, claimErr)
+	}
+	if !won {
 		return nil, false, nil
 	}
 	return func() {
 		completeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchCompleteTimeout)
 		defer cancel()
-		if err := e.committer.CompleteDispatchIntent(completeCtx, execution.ID, capabilityID, attemptID, e.owner); err != nil {
+		var completeErr error
+		if e.ownerRevision != 0 {
+			fenced := e.committer.(contracts.FencedDispatchCommitter)
+			completeErr = fenced.CompleteDispatchIntentFenced(completeCtx, execution.ID, capabilityID, attemptID, e.owner, e.owner, e.ownerRevision)
+		} else {
+			completeErr = e.committer.CompleteDispatchIntent(completeCtx, execution.ID, capabilityID, attemptID, e.owner)
+		}
+		if err := completeErr; err != nil {
 			slog.Error("complete dispatch intent",
 				slog.String("execution_id", string(execution.ID)),
 				slog.String("capability_id", string(capabilityID)),

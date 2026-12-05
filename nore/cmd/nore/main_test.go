@@ -254,6 +254,26 @@ func (nonTransactionalStore) DueTimers(context.Context, time.Time, int) ([]stora
 	return nil, nil
 }
 
+func (nonTransactionalStore) AcquireOwnerLease(context.Context, string, storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return nil, errors.New("owner leases are not supported")
+}
+
+func (nonTransactionalStore) RenewOwnerLease(context.Context, string, storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return nil, errors.New("owner leases are not supported")
+}
+
+func (nonTransactionalStore) ReleaseOwnerLease(context.Context, string, uint64) error {
+	return errors.New("owner leases are not supported")
+}
+
+func (nonTransactionalStore) ClaimFencing(context.Context, string, uint64) error {
+	return errors.New("owner leases are not supported")
+}
+
+func (nonTransactionalStore) ClaimFencingByOwner(context.Context, string) error {
+	return errors.New("owner leases are not supported")
+}
+
 func (nonTransactionalStore) Close() error { return nil }
 
 func TestVerifyDurableBackendRejectsNonTransactionalStore(t *testing.T) {
