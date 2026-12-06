@@ -1,7 +1,11 @@
 package local_test
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -119,5 +123,88 @@ func TestNewMultiRejectsEmptyOrMissingRoots(t *testing.T) {
 	}
 	if _, err := local.NewMulti("/does/not/exist"); err == nil {
 		t.Fatal("NewMulti with a missing root must error")
+	}
+}
+
+
+// TestPackageArchiveUsesArchiveChecksum verifies that a local canonical package
+// archive is pinned by the digest of the archive bytes, not the platform binary
+// digest embedded in runtime.json. The installer verifies the downloaded
+// archive before extraction, so those two digests are not interchangeable.
+func TestPackageArchiveUsesArchiveChecksum(t *testing.T) {
+	root := t.TempDir()
+	versionDir := writeVersionDir(t, root, "acme:echo", "1.0.0", "")
+	payload := []byte("local capability runtime executable")
+	platformDigest := sha256.Sum256(payload)
+	platformSHA256 := "sha256:" + hex.EncodeToString(platformDigest[:])
+
+	manifest := &capabilityrt.Manifest{
+		APIVersion: capabilityrt.APIVersion,
+		Kind:       capabilityrt.Kind,
+		Metadata:   capabilityrt.ManifestMetadata{Name: "acme:echo", Version: "1.0.0"},
+		Runtime: capabilityrt.ManifestRuntime{
+			Type: capabilityrt.RuntimeKindProcess, Entrypoint: "run.sh", Protocol: capabilityrt.ProtocolJSONV1,
+		},
+		Capabilities: []string{"echo"},
+		Platforms: map[string]capabilityrt.Platform{
+			"linux-amd64": {Artifact: "run.sh", SHA256: platformSHA256},
+		},
+	}
+	manifestData := mustMarshal(t, manifest)
+	if err := os.WriteFile(filepath.Join(versionDir, capabilityrt.ManifestFile), manifestData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(versionDir, "run.sh"), payload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	archivePath := filepath.Join(versionDir, capabilityrt.PackageArchiveName("acme:echo", "1.0.0"))
+	archiveFile, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(archiveFile)
+	tw := tar.NewWriter(gz)
+	for _, entry := range []struct {
+		name string
+		data []byte
+	}{{capabilityrt.ManifestFile, manifestData}, {"run.sh", payload}} {
+		if err := tw.WriteHeader(&tar.Header{Name: entry.name, Mode: 0o755, Size: int64(len(entry.data)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(entry.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := archiveFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	archiveBytes, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveDigest := sha256.Sum256(archiveBytes)
+	wantArchiveSHA256 := "sha256:" + hex.EncodeToString(archiveDigest[:])
+
+	registry, err := local.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := registry.Package(context.Background(), "acme:echo", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Artifact.SHA256 != wantArchiveSHA256 {
+		t.Fatalf("archive checksum = %q, want archive digest %q", pkg.Artifact.SHA256, wantArchiveSHA256)
+	}
+	if pkg.Artifact.SHA256 == platformSHA256 {
+		t.Fatalf("archive checksum incorrectly reused platform binary digest %q", pkg.Artifact.SHA256)
 	}
 }
