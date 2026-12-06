@@ -13,7 +13,8 @@ import (
 // exact canonical value type. No value is coerced to satisfy a port type.
 func validateInput(capability core2.Capability, input map[string]any) error {
 	for _, port := range capability.Params {
-		value, exists := getPath(input, port.Name)
+		canonicalName := core2.CamelToSnake(port.Name)
+		value, exists := getPath(input, canonicalName)
 		if !exists {
 			if port.Required {
 				return fmt.Errorf("required param %q is missing for capability %s", port.Name, capability.Metadata.ID)
