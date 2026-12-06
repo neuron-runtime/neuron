@@ -1,0 +1,35 @@
+{
+  "name": "assembly-sdk-e2e",
+  "version": "1.0.0",
+  "lang": "typescript",
+  "assemblies": [
+    {
+      "name": "sdk-local-echo",
+      "entry": "assemblies/local-echo.ts",
+      "default": true
+    },
+    {
+      "name": "sdk-core-pipeline",
+      "entry": "assemblies/core-pipeline.ts"
+    },
+    {
+      "name": "sdk-durable-work",
+      "entry": "assemblies/durable-work.ts"
+    }
+  ],
+  "capabilityRuntimes": {
+    "localRoots": ["../capability-runtimes/catalog"],
+    "defaultRegistries": ["local"]
+  },
+  "runtime": {
+    "execution": {
+      "mode": "wait",
+      "timeout": "120s"
+    },
+    "host": "127.0.0.1",
+    "port": "auto"
+  },
+  "inspector": {
+    "enabled": false
+  }
+}
