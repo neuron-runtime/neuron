@@ -157,11 +157,7 @@ func runCmdHandler(cmd *cobra.Command, args []string) error {
 		if outputErr != nil {
 			return outputErr
 		}
-		return outputResult(cmd, protocol.ExecutionResult{
-			ExecutionID: result.ExecutionID,
-			InstanceID:  result.InstanceID,
-			Status:      result.Status,
-		}, outputFormat)
+		return outputDetachedResult(cmd, result, outputFormat)
 	}
 
 	// Synchronous mode: wait for completion
@@ -404,6 +400,38 @@ func currentDefaultKey(root string, cfg config.Config) (string, error) {
 		}
 		return "", fmt.Errorf("multiple Assemblies built (%v); specify one as an argument", names)
 	}
+}
+
+// outputDetachedResult writes the stable execution handle returned by a
+// detached invocation. A detached execution has no Assembly result yet, so it
+// must not use outputResult (which would serialize its nil Result as JSON null).
+func outputDetachedResult(cmd *cobra.Command, result protocol.ExecutionResult, format string) error {
+	if result.ExecutionID == "" || result.InstanceID == "" {
+		return errors.New("detached execution response did not include execution_id and instance_id")
+	}
+	type executionHandle struct {
+		ExecutionID string `json:"execution_id"`
+		InstanceID  string `json:"instance_id"`
+		Status      string `json:"status"`
+	}
+	handle := executionHandle{
+		ExecutionID: string(result.ExecutionID),
+		InstanceID:  string(result.InstanceID),
+		Status:      result.Status,
+	}
+	switch format {
+	case "json":
+		data, err := json.MarshalIndent(handle, "", "  ")
+		if err != nil {
+			return fmt.Errorf("marshal detached execution handle: %w", err)
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+	case "text":
+		fmt.Fprintf(cmd.OutOrStdout(), "execution_id: %s\ninstance_id: %s\nstatus: %s\n", handle.ExecutionID, handle.InstanceID, handle.Status)
+	default:
+		return fmt.Errorf("unknown format: %s", format)
+	}
+	return nil
 }
 
 // outputResult writes the Assembly result to stdout in the specified format.
