@@ -144,3 +144,21 @@ func capabilityWithPort(port core.Port) core.Capability {
 		Params:   []core.Port{port},
 	}
 }
+
+
+// TypeScript Assembly ports are authored in camelCase, but Instance.Execute
+// canonicalizes incoming params to snake_case before scheduling. Validation
+// must apply the same key normalization when looking up declared ports.
+func TestValidateInputCamelCasePortUsesCanonicalSnakeCaseKey(t *testing.T) {
+	capability := core.Capability{
+		Metadata: core.Metadata{ID: "camel-case"},
+		Params: []core.Port{
+			{Name: "orderId", Type: core.ValueString, Required: true},
+			{Name: "totalCents", Type: core.ValueNumber, Required: true},
+		},
+	}
+	input := map[string]any{"order_id": "ord-1", "total_cents": float64(4250)}
+	if err := validateInput(capability, input); err != nil {
+		t.Fatalf("validateInput(camelCase ports, snake_case input) = %v, want nil", err)
+	}
+}
