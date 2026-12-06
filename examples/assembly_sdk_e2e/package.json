@@ -1,0 +1,17 @@
+{
+  "name": "assembly-sdk-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "dependencies": {
+    "@neuronruntime/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "5.9.2"
+  },
+  "scripts": {
+    "build:local-runtime": "bash ../capability-runtimes/build.sh",
+    "typecheck": "tsc --noEmit",
+    "build": "neuron build"
+  }
+}
