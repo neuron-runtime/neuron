@@ -257,23 +257,23 @@ Starting an execution (optionally detached) and streaming its events remain adva
 
 ### `neuron result`
 
-Retrieve the resolved Assembly result for a terminal execution by its execution ID. The command makes one result request; it does not poll or subscribe to execution events. If the execution is still running or waiting, the runtime returns HTTP 409 and the command exits non-zero. An unknown execution ID returns 404.
+Retrieve the resolved Assembly result for a terminal execution within its owning instance. Both IDs are required: an execution ID alone is not an access capability. The command makes one result request; it does not poll or subscribe to execution events. If the execution is still running or waiting, the runtime returns HTTP 409 and the command exits non-zero. Unknown executions and instance mismatches both return 404.
 
 ```
 Usage:
-  neuron result <execution-id> [flags]
+  neuron result <instance-id> <execution-id> [flags]
 
 Flags:
       --json   Render the complete result response as JSON
 ```
 
 ```bash
-# Start detached, then retrieve the result when the execution is terminal
-neuron run --detach
-neuron result exec_123
+# Start detached, then retrieve the result using the returned instance/execution IDs
+neuron run --detach --json
+neuron result inst_123 exec_123
 
 # Retrieve the complete response as JSON
-neuron result exec_123 --json
+neuron result inst_123 exec_123 --json
 ```
 
 Text output prints the terminal status followed by result fields in deterministic key order. A terminal execution failure is printed to stderr and exits non-zero; JSON output includes the complete result response, including its error when present.
