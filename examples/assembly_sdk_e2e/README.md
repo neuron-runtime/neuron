@@ -45,7 +45,7 @@ Runtime directly:
 
 ```bash
 neuron run sdk-local-echo --params '{"value":"local-runtime-ok"}'
-neuron run sdk-core-pipeline --params '{"orderId":"ord-e2e-1","totalCents":4250}
+neuron run sdk-core-pipeline --params '{"orderId":"ord-e2e-1","totalCents":4250}'
 neuron run -c example:echo@1.0.0 --params '{"value":"direct-local-runtime-ok"}'
 ```
 
