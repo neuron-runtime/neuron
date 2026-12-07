@@ -41,7 +41,7 @@ const collectInfo = Capability("neuron:core:command:collect")
 // Record approval (guarded side-effect)
 const recordApproval = Capability("neuron:core:set:approval")
   .runtime({ name: "neuron:core:set" })
-  .paramsSchema({ release_id: string(), version: string(), check_count: number(), artifact_digest: string() })
+  .paramsSchema({ release_id: string(), version: string(), check_count: number(), artifact_digest: string(), approved: boolean() })
   .resultSchema({ approved: boolean() });
 
 // Default assembly: release-gate
@@ -84,6 +84,7 @@ const releaseGate = Assembly()
           version: checkRelease.result.version,
           check_count: checkRelease.result.check_count,
           artifact_digest: buildArtifacts.result.manifest_digest,
+          approved: checkRelease.result.passed,
         }),
         { when: checkRelease.result.passed, message: "release checks failed" }
       )
