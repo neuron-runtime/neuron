@@ -265,6 +265,7 @@ tasks:
   - id: T-209
     objective: Make local capability-runtime replacement transactional so failed builds or installs preserve the last-known-good installed version.
     scope:
+      - ".agents/decisions/ADR-004-transactional-runtime-replacement.md"
       - "application/internal/runtimectl/build.go"
       - "application/capabilityruntime/installer.go"
       - "application/capabilityruntime/store/**"
@@ -285,12 +286,15 @@ tasks:
       - "cd application && go test -count=1 ./internal/runtimectl/... ./capabilityruntime/..."
       - "cd application && go test -race -count=1 ./internal/runtimectl/... ./capabilityruntime/..."
       - "./scripts/script.sh"
-    status: not_started
+    status: in_progress
     lease: null
-    evidence: []
-    reports: [".agents/reports/T-208-review.md"]
+    evidence:
+      - "ADR-004 defines an additive active.json pointer per (type, version), immutable digest directories, validation-before-activation, atomic pointer replacement, legacy migration, explicit replacement semantics, per-version cross-process serialization, and separate garbage collection."
+      - "The design explicitly avoids eagerly deleting old digest directories during activation so already-started runtimes are not invalidated."
+      - "Implementation and tests remain outstanding; no transactional behaviour is claimed yet."
+    reports: [".agents/reports/T-208-review.md", ".agents/decisions/ADR-004-transactional-runtime-replacement.md"]
     open_risks:
-      - "Current Store.Get scans content-addressed digest directories and returns the first valid record; a replacement design must define a deterministic active-version representation before allowing old and new digests to coexist."
+      - "The Store interface and all implementations/fakes must be updated consistently; compatibility migration must fail closed for ambiguous legacy multi-digest versions."
 research:
   - id: R-101
     scope: "TypeScript Assembly SDK surface"
