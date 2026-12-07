@@ -3,6 +3,7 @@ package runtimectl
 import (
 	"archive/tar"
 	"compress/gzip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -411,6 +412,52 @@ func TestBuildLocalStalePrebuiltArtifactForcesReinstall(t *testing.T) {
 // TestBuildEnvironmentAllowlist proves build commands and fingerprints see only
 // the explicit allowlist. Token-bearing variables must never be forwarded or
 // hashed into a record persisted under .neuron.
+func TestBuildLocalFailedReplacementPreservesLastKnownGoodRuntime(t *testing.T) {
+	root := t.TempDir()
+	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
+	versionDir := filepath.Join(root, "example", "echo", "1.0.0")
+	artifact := filepath.Join(versionDir, "run.sh")
+	originalPayload := []byte("#!/bin/sh\necho original\n")
+	if err := os.WriteFile(artifact, originalPayload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	catalog := testCatalog(t, root)
+	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root}
+	if _, err := catalog.BuildLocal(context.Background(), opts); err != nil {
+		t.Fatalf("initial BuildLocal: %v", err)
+	}
+	original, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatalf("get initial runtime: %v", err)
+	}
+
+	// A process runtime cannot use a WebAssembly module as its executable.
+	// This forces candidate validation to fail after the local inputs change,
+	// which previously happened only after BuildLocal had deleted the old copy.
+	if err := os.WriteFile(artifact, []byte("\x00asm\x01\x00\x00\x00"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catalog.BuildLocal(context.Background(), opts); err == nil {
+		t.Fatal("BuildLocal accepted a WebAssembly payload as a process runtime")
+	}
+
+	stillActive, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatalf("last-known-good runtime disappeared after failed replacement: %v", err)
+	}
+	if stillActive.Digest != original.Digest {
+		t.Fatalf("failed replacement changed active digest from %s to %s", original.Digest, stillActive.Digest)
+	}
+	got, err := os.ReadFile(filepath.Join(stillActive.RootDir, "run.sh"))
+	if err != nil {
+		t.Fatalf("read last-known-good runtime: %v", err)
+	}
+	if !bytes.Equal(got, originalPayload) {
+		t.Fatalf("last-known-good payload changed: got %q want %q", got, originalPayload)
+	}
+}
+
 func TestBuildEnvironmentAllowlist(t *testing.T) {
 	root := t.TempDir()
 	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
