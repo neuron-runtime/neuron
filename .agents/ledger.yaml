@@ -243,6 +243,7 @@ tasks:
       - "R-114 replaces synthetic artifact digests with required caller-supplied SHA-256 declarations and a canonical aggregate manifest digest; deploy runtime is explicitly simulation-only."
       - "CI validated SDK build/tests (148 tests), SDK typecheck, flagship typecheck, manifest assertions, and packaging of all four local Go runtimes. neuron build installed all four from the local catalog, then failed because CI had not supplied the N.O.R.E. binary."
       - "CI and scripts now build N.O.R.E. and pass --nore-path to neuron build; the rerun is pending."
+      - "The zero-input release:project-config local runtime supplies both the fixture path and fixed public REST request policy, avoiding unsupported root literal capability params."
       - "Go vet/test, local runtime packaging, CLI build, neuron build, live Assembly execution, REST request, and durability restart test remain unconfirmed; T-204 remains in progress."
     reports: [".agents/reports/T-204-brief.md", ".agents/reports/R-113-flagship-review.md", ".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
