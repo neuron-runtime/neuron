@@ -45,7 +45,6 @@ const recordApproval = Capability("neuron:core:set:approval")
     release_id: string(),
     version: string(),
     check_count: number(),
-    artifact_digest: string(),
     approved: boolean(),
   })
   .resultSchema({ approved: boolean() });
@@ -91,7 +90,6 @@ const releaseGate = Assembly()
           release_id: validateRelease.result.release_id,
           version: validateRelease.result.version,
           check_count: validateRelease.result.check_count,
-          artifact_digest: aggregateArtifacts.result.manifest_digest,
           approved: validateRelease.result.passed,
         }),
         { when: validateRelease.result.passed, message: "release descriptor validation failed" },
