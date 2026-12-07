@@ -166,7 +166,7 @@ pnpm --dir examples/release_pipeline test
 pnpm --dir examples/release_pipeline build:runtimes
 
 cd examples/release_pipeline
-neuron provider build
+neuron --nore-path /path/to/nore provider build
 PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" neuron --nore-path /path/to/nore build
 ```
 
