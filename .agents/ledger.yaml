@@ -300,6 +300,7 @@ tasks:
       - "Added Installer.Replace validation-failure coverage proving the prior digest and payload remain retrievable."
       - "Added BuildLocal failed-rebuild coverage proving a failed local build leaves the last-known-good installed runtime active."
       - "Added concurrent-reader coverage across 20 alternating digest activations; readers must observe only complete A/B generations and never a missing or malformed active install."
+      - "Store.Commit now validates that its staging directory is a real direct child of the store root with a regular install record; symlinked staging directories are rejected before commit."
       - "Promoted golang.org/x/sys to a direct application module dependency because the Windows atomic pointer publisher and OS lock implementation import it directly."
       - "Vercel sandbox verification on Go 1.26.5: gofmt clean for the touched runtime packages, go test -count=1 ./capabilityruntime/... ./internal/runtimectl/... passed, go vet on those packages passed, go test -race passed, and Windows/amd64 cross-compilation of the store/runtime packages passed."
       - "The full ./scripts/script.sh run progressed through N.O.R.E., shared, and most application packages but failed in the unrelated existing acceptance test TestR5_22_SuspendRestartDeliverSignalResumesWithPayload: the restarted process could not acquire the execution owner lease and reported no live project runtime owner. The isolated test reproduced this in the Vercel sandbox; no unrelated acceptance-test changes were made."
