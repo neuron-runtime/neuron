@@ -22,10 +22,18 @@ type activeInstallRecord struct {
 }
 
 func readActiveInstall(versionDir, typ, version string) (*capabilityruntime.Installed, bool, error) {
-	data, err := os.ReadFile(filepath.Join(versionDir, activeInstallFile))
+	pointerPath := filepath.Join(versionDir, activeInstallFile)
+	pointerInfo, err := os.Lstat(pointerPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, false, nil
 	}
+	if err != nil {
+		return nil, false, fmt.Errorf("inspect active capability runtime pointer: %w", err)
+	}
+	if pointerInfo.Mode()&os.ModeSymlink != 0 || !pointerInfo.Mode().IsRegular() {
+		return nil, true, fmt.Errorf("%w: active pointer for %s@%s is not a regular file", capabilityruntime.ErrManifestInvalid, typ, version)
+	}
+	data, err := os.ReadFile(pointerPath)
 	if err != nil {
 		return nil, false, fmt.Errorf("read active capability runtime pointer: %w", err)
 	}
@@ -39,7 +47,16 @@ func readActiveInstall(versionDir, typ, version string) (*capabilityruntime.Inst
 	}
 
 	digestDir := filepath.Join(versionDir, pointer.Digest)
-	record, err := capabilityruntime.ReadInstallRecord(filepath.Join(digestDir, capabilityrt.InstallFile))
+	digestInfo, err := os.Lstat(digestDir)
+	if err != nil || !digestInfo.IsDir() || digestInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, true, fmt.Errorf("%w: active pointer for %s@%s references a missing or unsafe digest directory", capabilityruntime.ErrManifestInvalid, typ, version)
+	}
+	recordPath := filepath.Join(digestDir, capabilityrt.InstallFile)
+	recordInfo, err := os.Lstat(recordPath)
+	if err != nil || recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+		return nil, true, fmt.Errorf("%w: active pointer for %s@%s references an unsafe install record", capabilityruntime.ErrManifestInvalid, typ, version)
+	}
+	record, err := capabilityruntime.ReadInstallRecord(recordPath)
 	if err != nil {
 		return nil, true, fmt.Errorf("%w: active pointer for %s@%s references an unreadable install: %v", capabilityruntime.ErrManifestInvalid, typ, version, err)
 	}
