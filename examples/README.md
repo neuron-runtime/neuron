@@ -4,7 +4,7 @@ Neuron examples demonstrate assembly authoring, composition, built-in capabiliti
 
 ## Recommended starting point
 
-- **[release_pipeline](./release_pipeline/README.md)** — the flagship multi-Assembly TypeScript project. It combines the current Assembly SDK, filesystem/command/set/http built-ins, three local Go capability runtimes, local-only registry resolution, guarded/fan-out composition, typed `connect()`, detached retry configuration, and an opt-in public REST API. The deploy operation is explicitly a simulation.
+- **[release_pipeline](./release_pipeline/README.md)** — the flagship multi-Assembly TypeScript project. It combines the current Assembly SDK, filesystem/command/set/http built-ins, four local Go capability runtimes, local-only registry resolution, guarded/fan-out composition, typed `connect()`, detached retry configuration, and an opt-in public REST API. The deploy operation is explicitly a simulation.
 
 ## Focused examples
 
