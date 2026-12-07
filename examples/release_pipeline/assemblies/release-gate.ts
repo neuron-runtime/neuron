@@ -1,4 +1,5 @@
-import { Assembly, Capability, string, number, boolean, list } from "@neuronruntime/sdk";
+import { Assembly, Capability, string, number, boolean, list, connect } from "@neuronruntime/sdk";
+import { loadProjectConfig } from "../capabilities/project-config.js";
 
 const readReleaseDescriptor = Capability("release:read-descriptor")
   .runtime({ name: "neuron:core:filesystem" })
@@ -49,8 +50,16 @@ const recordApproval = Capability("neuron:core:set:approval")
   })
   .resultSchema({ approved: boolean() });
 
+type DescriptorConfig = { path: string; operation: string; format: string };
+type FilesystemParams = { path: string; operation: string; format: string };
+const descriptorToRead = connect<DescriptorConfig, FilesystemParams>((source) => ({
+  path: source.result.path,
+  operation: source.result.operation,
+  format: source.result.format,
+}));
+
 const releaseGate = Assembly()
-  .paramsSchema({ document_path: string() })
+  .paramsSchema({})
   .resultSchema({
     release_id: string(),
     version: string(),
@@ -60,9 +69,10 @@ const releaseGate = Assembly()
     validation_checks: list(string()),
     workspace_exit_code: number(),
   })
-  .withParams((params) =>
-    readReleaseDescriptor
-      .withParams({ path: params.document_path, operation: "read", format: "text" })
+  .withParams(() =>
+    loadProjectConfig
+      .withParams({})
+      .bind(readReleaseDescriptor.withParams(descriptorToRead))
       .bind([
         validateRelease.withParams({ document: readReleaseDescriptor.result.content }),
         aggregateArtifacts.withParams({ document: readReleaseDescriptor.result.content }),
