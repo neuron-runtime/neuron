@@ -88,7 +88,7 @@ jobs:
   sdk:
     name: TypeScript SDK
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
