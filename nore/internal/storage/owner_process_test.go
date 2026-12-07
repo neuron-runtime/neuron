@@ -49,6 +49,12 @@ func TestOwnerProcessExitedRequiresMatchingHostAndPIDNamespace(t *testing.T) {
 			},
 		},
 		{
+			name: "recorded machine id unavailable",
+			current: ownerProcessIdentity{
+				BootID: "boot-a", PIDNamespace: "pid:[4026532000]",
+			},
+		},
+		{
 			name: "different boot",
 			current: ownerProcessIdentity{
 				MachineID: "machine-a", BootID: "boot-b", PIDNamespace: "pid:[4026532000]",
