@@ -187,27 +187,21 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 		}
 	}
 
-	// A cache miss is explicit authorization to replace the installed copy:
-	// the fingerprint says local inputs changed. The installer still verifies
-	// the new package and computes its digest; removing the old immutable entry
-	// here is what allows a changed prebuilt artifact to be installed instead
-	// of failing with an integrity conflict.
+	// A cache miss authorizes replacement, but the current installed runtime
+	// remains active until the Installer has staged, validated, and committed
+	// the candidate and atomically switched the store's active pointer.
 	replaceInstalled := opts.Force || built || (cacheEnabled && !cached)
-	if replaceInstalled {
-		if err := c.Store.Remove(ctx, spec.Type, spec.Version); err != nil && !isStoreNotFound(err) {
-			verb := "reinstall"
-			if opts.Force {
-				verb = "force-reinstall"
-			}
-			return result, fmt.Errorf("%s capability runtime %s@%s: %w", verb, spec.Type, spec.Version, err)
-		}
-	}
 
 	pkg, err := local.PackageFromSpec(spec)
 	if err != nil {
 		return result, fmt.Errorf("resolve local capability runtime package %s@%s: %w", spec.Type, spec.Version, err)
 	}
-	installResult, err := c.Installer.Install(ctx, pkg)
+	var installResult *capabilityruntime.InstallResult
+	if replaceInstalled {
+		installResult, err = c.Installer.Replace(ctx, pkg)
+	} else {
+		installResult, err = c.Installer.Install(ctx, pkg)
+	}
 	if err != nil {
 		return result, fmt.Errorf("install capability runtime %s@%s: %w", spec.Type, spec.Version, err)
 	}
