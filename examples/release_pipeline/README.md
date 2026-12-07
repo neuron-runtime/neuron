@@ -104,8 +104,8 @@ The output includes release ID/version, approval decision, validation checks, ag
 
 ## Dispatch the simulated publish
 
-```bash
-neuron run release-publish --params '{"document":"{\"release_id\":\"neuron-2026.12.07\",\"version\":\"1.4.0-rc.1\",\"artifacts\":[{\"name\":\"neuron-linux-amd64\",\"platform\":\"linux-amd64\",\"digest\":\"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"},{\"name\":\"neuron-darwin-arm64\",\"platform\":\"darwin-arm64\",\"digest\":\"486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7\"}]}"}'
+ ```bash
+neuron run release-publish --params '{"document_path":"fixtures/release.json"}'
 ```
 
 The parent returns a dispatch acknowledgement. The detached child has a separate lifecycle/result; do not interpret the parent acknowledgement as a completed deployment. The stable deployment ID demonstrates idempotency for at-least-once retries. This runtime is a simulation only.
