@@ -11,16 +11,30 @@ RUNTIME_LOG="$(mktemp)"
 RESULT_FILE="$(mktemp)"
 ERROR_FILE="$(mktemp)"
 runtime_pid=""
-nore_pid=""
+
+# The CLI can daemonize N.O.R.E. while the foreground CLI process exits. Match
+# only the unique temporary binary paths created by the validation script so
+# both foreground and reparented processes are cleaned up without touching
+# unrelated Neuron runtimes on the host.
+kill_binary_processes() {
+  local binary="$1"
+  local pid command
+  while read -r pid command; do
+    case "$command" in
+      "$binary"*)
+        kill -9 "$pid" 2>/dev/null || true
+        ;;
+    esac
+  done < <(ps -eo pid=,args=)
+}
 
 cleanup() {
-  if [[ -n "$nore_pid" ]]; then
-    kill "$nore_pid" 2>/dev/null || true
-  fi
   if [[ -n "$runtime_pid" ]]; then
     kill "$runtime_pid" 2>/dev/null || true
     wait "$runtime_pid" 2>/dev/null || true
   fi
+  kill_binary_processes "$NORE_BIN"
+  kill_binary_processes "$NEURON_BIN"
   rm -f "$RUNTIME_LOG" "$RESULT_FILE" "$ERROR_FILE"
 }
 trap cleanup EXIT
@@ -37,10 +51,7 @@ start_runtime() {
     fi
 
     if grep -q "Neuron project runtime started" "$RUNTIME_LOG"; then
-      nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
-      if [[ -n "$nore_pid" ]]; then
-        return 0
-      fi
+      return 0
     fi
     sleep 1
   done
@@ -69,9 +80,10 @@ fi
 # The Assembly's command runs for 25 seconds. Allow it to enter the capability
 # before killing both processes, leaving enough work to recover after restart.
 sleep 3
-kill -9 "$nore_pid" "$runtime_pid" 2>/dev/null || true
+kill -9 "$runtime_pid" 2>/dev/null || true
 wait "$runtime_pid" 2>/dev/null || true
-nore_pid=""
+kill_binary_processes "$NORE_BIN"
+kill_binary_processes "$NEURON_BIN"
 runtime_pid=""
 
 start_runtime
