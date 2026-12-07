@@ -14,6 +14,9 @@ import (
 // acquireVersionFileLock obtains an exclusive cross-process byte-range lock.
 // LockFileEx's fail-immediately mode lets the retry loop observe cancellation.
 func acquireVersionFileLock(ctx context.Context, file *os.File) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	handle := windows.Handle(file.Fd())
 	var overlapped windows.Overlapped
 	for {
