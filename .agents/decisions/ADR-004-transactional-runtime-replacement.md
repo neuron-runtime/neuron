@@ -45,7 +45,7 @@ If any operation before step 5 fails, the old active record and old install rema
 
 ### Read semantics
 
-- `Get(type, version)` first reads and validates `active.json`, then loads exactly the referenced digest's install record.
+- `Get(type, version)` acquires the same per-version OS lock used by activation, reads and validates `active.json` once, then loads exactly the referenced digest's install record before releasing the lock. Reads are currently serialized with writes (rather than using shared locks) to avoid Windows replacement failures while a reader has the pointer file open.
 - A present but malformed active record or a pointer to a missing/invalid digest is an integrity error. Do not silently select another digest.
 - For stores created before this ADR, absence of `active.json` triggers the existing legacy scan/migration path. Once one valid legacy install is identified, write an active record atomically. If multiple legacy digest directories exist without an active record, choose deterministically only if their records prove identical identity; otherwise return an explicit ambiguity error and require repair. Never rely on filesystem enumeration order.
 - `List` reports the active install once per (type, version), not every retained historical digest. Existing API semantics describe installed versions, not every content-addressed generation.
@@ -55,7 +55,7 @@ If any operation before step 5 fails, the old active record and old install rema
 - Preserve the existing default install conflict behaviour: an ordinary install of a different digest for an already-active version remains a conflict.
 - Add an explicit replacement path (for example, `Installer.Replace` or an explicit install option) used by local build/force flows. It may activate a new digest only after candidate validation and commit.
 - Put the conflict check, candidate commit, and active-record switch behind a per-(type, version) store lock. Lock acquisition must be context-aware, bounded, and released on every error path. In-process mutexes alone are insufficient because CLI processes can overlap.
-- Readers must either observe the old active record or the new active record, never an absent/partially-written record. Read the active record once per lookup and retain the selected immutable path for the lifetime of that operation.
+- Readers must either observe the old active record or the new active record, never an absent/partially-written record. Read the active record once per lookup and retain the selected immutable path for the lifetime of that operation. The initial implementation uses the exclusive version lock for reads as well as writes; shared-reader locking may be introduced later if contention is measured.
 - Do not remove old digest directories as part of activation. Garbage collection is a separate operation and must account for running processes.
 
 ## Platform and crash-consistency requirements
