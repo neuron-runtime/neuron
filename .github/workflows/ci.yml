@@ -147,6 +147,7 @@ jobs:
           EOF
           chmod +x "$RUNNER_TEMP/neuron-sdk"
           cd examples/release_pipeline
+          "$RUNNER_TEMP/neuron" provider build
           PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
 
       - name: Typecheck durable execution example
