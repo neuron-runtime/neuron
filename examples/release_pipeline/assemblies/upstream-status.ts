@@ -1,28 +1,28 @@
-import { Assembly, Capability, number, string, boolean } from "@neuronruntime/sdk";
+import { Assembly, Capability, number, string, boolean, record } from "@neuronruntime/sdk";
 
-type PublicRepository = {
-  full_name: string;
-  html_url: string;
-  description: string | null;
-  stargazers_count: number;
-  open_issues_count: number;
-  archived: boolean;
-};
+export const PUBLIC_REPOSITORY_URL = "https://api.github.com/repos/neuron-runtime/neuron";
 
 const fetchPublicRepository = Capability("neuron:core:http:public-repository")
   .runtime({ name: "neuron:core:http" })
-  .paramsSchema<{
-    url: string;
-    method: string;
-    headers: Record<string, string>;
-    format: string;
-    timeout: string;
-  }>()
-  .resultSchema<{
-    status_code: number;
-    body: PublicRepository;
-    content_type: string;
-  }>();
+  .paramsSchema({
+    url: string(),
+    method: string(),
+    headers: record<Record<string, string>>(),
+    format: string(),
+    timeout: string(),
+  })
+  .resultSchema({
+    status_code: number(),
+    body: record({
+      full_name: string(),
+      html_url: string(),
+      description: string().nullable(),
+      stargazers_count: number(),
+      open_issues_count: number(),
+      archived: boolean(),
+    }),
+    content_type: string(),
+  });
 
 const upstreamStatus = Assembly()
   .paramsSchema({})
@@ -37,7 +37,7 @@ const upstreamStatus = Assembly()
   })
   .withParams(() =>
     fetchPublicRepository.withParams({
-      url: "https://api.github.com/repos/neuron-runtime/neuron",
+      url: PUBLIC_REPOSITORY_URL,
       method: "GET",
       headers: {
         "User-Agent": "neuron-release-pipeline/1.0",
