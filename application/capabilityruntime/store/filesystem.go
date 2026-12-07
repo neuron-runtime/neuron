@@ -376,7 +376,6 @@ func (s *FileassemblyStore) Remove(ctx context.Context, typ, version string) err
 	})
 }
 
-
 // ensureSafeDirectoryPath rejects existing symlink or non-directory components
 // between the store root and a version directory. It checks only existing
 // components so callers can safely create a new version beneath a valid root.
