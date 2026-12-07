@@ -5,6 +5,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIMES="$ROOT/runtimes"
 CATALOG="$ROOT/catalog"
 VERSION="${RUNTIME_VERSION:-1.0.0}"
+if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+  echo "RUNTIME_VERSION must be a SemVer version" >&2
+  exit 1
+fi
 GOOS_VALUE="$(go env GOOS)"
 GOARCH_VALUE="$(go env GOARCH)"
 PLATFORM="${GOOS_VALUE}-${GOARCH_VALUE}"
