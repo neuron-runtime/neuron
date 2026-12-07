@@ -266,7 +266,6 @@ tasks:
     objective: Make local capability-runtime replacement transactional so failed builds or installs preserve the last-known-good installed version.
     scope:
       - ".agents/decisions/ADR-004-transactional-runtime-replacement.md"
-      - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - "application/internal/runtimectl/build.go"
       - "application/capabilityruntime/installer.go"
       - "application/capabilityruntime/store/**"
@@ -330,49 +329,7 @@ tasks:
       - "The durable suspend/restart acceptance test passes after killing and restarting the project runtime."
     verification:
       - "go test -count=1 ./nore/internal/storage/..."
-      - "go test -count=1 -run '^TestR5_22_SuspendRestartDeliverSignalResumesWithPayload  - id: R-101
-    scope: "TypeScript Assembly SDK surface"
-    report: .agents/reports/R-101-typescript-sdk.md
-  - id: R-102
-    scope: "neuron.config / project configuration surface"
-    report: .agents/reports/R-102-project-config.md
-  - id: R-103
-    scope: "examples, docs references, local capability-runtime packaging"
-    report: .agents/reports/R-103-examples-runtimes.md
-  - id: R-104
-    scope: "public runtime API and built-in capability runtimes"
-    report: .agents/reports/R-104-public-api-builtins.md
-  - id: R-105
-    scope: "casing normalization pipeline and gaps"
-    report: .agents/reports/R-105-casing.md
-  - id: R-106
-    scope: "local registry archive/raw checksum semantics and gaps"
-    report: .agents/reports/R-106-archive-checksum.md
-  - id: R-107
-    scope: "validation and CI surface"
-    report: .agents/reports/R-107-validation-ci.md
-    status: complete
-  - id: R-108
-    scope: "capability-runtime authoring paths and built-in contracts"
-    report: .agents/reports/R-108-runtimes-builtins.md
-    status: complete
-  - id: R-109
-    scope: "TypeScript SDK API map and existing example inventory"
-    report: .agents/reports/R-109-sdk-examples.md
-    status: complete
-  - id: R-110
-    scope: "YAML authoring schema captured before examples/ecommerce_order deletion"
-    report: .agents/reports/R-110-yaml-schema.md
-    status: complete
-  - id: R-111
-    scope: "example/workspace/CI/validation wiring"
-    report: .agents/reports/R-111-example-wiring.md
-    status: complete
-  - id: R-112
-    scope: "built-in http/command/filesystem policy and configuration surface"
-    report: .agents/reports/R-112-builtin-policy.md
-    status: complete
- ./application/internal/acceptance"
+      - "go test -count=1 -run TestR5_22_SuspendRestartDeliverSignalResumesWithPayload ./application/internal/acceptance"
       - "go test -race ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/..."
       - "./scripts/script.sh"
     status: done
