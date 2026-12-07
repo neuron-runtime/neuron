@@ -608,7 +608,8 @@ func TestBuildLocalFailedRebuildPreservesLastKnownGood(t *testing.T) {
 		"sh build.sh", "printf '#!/bin/sh\\n' > run.sh && chmod +x run.sh", "./run.sh")
 
 	catalog := testCatalog(t, root)
-	if _, err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1}); err != nil {
+	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root}
+	if _, err := catalog.BuildLocal(context.Background(), opts); err != nil {
 		t.Fatalf("initial BuildLocal: %v", err)
 	}
 	before, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0")
@@ -617,10 +618,10 @@ func TestBuildLocalFailedRebuildPreservesLastKnownGood(t *testing.T) {
 	}
 
 	buildScript := filepath.Join(root, "example", "echo", "1.0.0", "build.sh")
-	if err := os.WriteFile(buildScript, []byte("exit 1\\n"), 0o755); err != nil {
+	if err := os.WriteFile(buildScript, []byte("exit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1}); err == nil {
+	if _, err := catalog.BuildLocal(context.Background(), opts); err == nil {
 		t.Fatal("BuildLocal succeeded after the rebuild command was changed to fail")
 	}
 
