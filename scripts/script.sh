@@ -97,4 +97,17 @@ for pkg in ./packages/assembly-sdks/* ./packages/executor-sdks/* ./examples/*; d
   ) || exit 1
 done
 
+# Build the CLI from this checkout and register the flagship project against
+# its generated local-only capability runtime catalog.
+neuron_bin="$(mktemp)"
+(
+  cd application || exit 1
+  go build -o "$neuron_bin" ./cmd/neuron
+) || exit 1
+(
+  cd examples/release_pipeline || exit 1
+  "$neuron_bin" build
+) || exit 1
+rm -f "$neuron_bin"
+
 echo "All modules built and tested successfully."
