@@ -1,4 +1,5 @@
 import { Assembly, Capability, string, list, boolean, connect } from "@neuronruntime/sdk";
+import { loadProjectConfig } from "../capabilities/project-config.js";
 
 const readDescriptor = Capability("release:read-descriptor")
   .runtime({ name: "neuron:core:filesystem" })
@@ -39,25 +40,28 @@ const simulateDeployment = Capability("release:deploy")
     simulation: boolean(),
   });
 
-type ArtifactManifest = { release_id: string; version: string; manifest_digest: string; artifacts: string[] };
-type DeployParams = { release_id: string; artifact_digest: string; target: string };
-const manifestToDeploy = connect<ArtifactManifest, DeployParams>((source) => ({
-  release_id: source.result.release_id,
-  artifact_digest: source.result.manifest_digest,
-  target: "staging",
+type DescriptorConfig = { path: string; operation: string; format: string };
+type FilesystemParams = { path: string; operation: string; format: string };
+const descriptorToRead = connect<DescriptorConfig, FilesystemParams>((source) => ({
+  path: source.result.path,
+  operation: source.result.operation,
+  format: source.result.format,
 }));
 
 const publish = Assembly()
-  .paramsSchema({ document_path: string() })
-  .resultSchema({ release_id: string(), version: string(), status: string(), target: string(), document_path: string() })
+  .paramsSchema({ target: string() })
+  .resultSchema({ release_id: string(), version: string(), status: string(), target: string() })
   .withParams((params) =>
-    readDescriptor
-      .withParams({ path: params.document_path, operation: "read", format: "text" })
+    loadProjectConfig
+      .withParams({})
+      .bind(readDescriptor.withParams(descriptorToRead))
+      .bind(aggregateArtifacts.withParams({ document: readDescriptor.result.content }))
       .bind(
-        aggregateArtifacts.withParams({ document: readDescriptor.result.content }),
-      )
-      .bind(
-        simulateDeployment.withParams(manifestToDeploy),
+        simulateDeployment.withParams({
+          release_id: aggregateArtifacts.result.release_id,
+          artifact_digest: aggregateArtifacts.result.manifest_digest,
+          target: params.target,
+        }),
       ),
   );
 
@@ -68,7 +72,6 @@ export default publish
     release_id: aggregateArtifacts.result.release_id,
     version: aggregateArtifacts.result.version,
     status: "deployment_dispatched",
-    target: "staging",
-    document_path: publish.params.document_path,
+    target: publish.params.target,
   })
   .toManifest();
