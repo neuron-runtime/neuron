@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
@@ -144,6 +146,66 @@ func TestVersionLockAcquisitionRejectsAlreadyCanceledContext(t *testing.T) {
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("lock acquisition error = %v, want context.Canceled", err)
+	}
+}
+
+
+func TestReadersObserveOnlyCompleteGenerationDuringReplacement(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if _, err := s.Commit(ctx, stageTransactionCandidate(t, s, transactionDigestA), transactionType, transactionVersion, transactionDigestA); err != nil {
+		t.Fatalf("initial Commit: %v", err)
+	}
+
+	stop := make(chan struct{})
+	errs := make(chan error, 8)
+	var readers sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		readers.Add(1)
+		go func() {
+			defer readers.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				active, err := s.Get(ctx, transactionType, transactionVersion)
+				if err != nil {
+					select {
+					case errs <- err:
+					default:
+					}
+					return
+				}
+				if active.Digest != transactionDigestA && active.Digest != transactionDigestB {
+					select {
+					case errs <- fmt.Errorf("reader observed unexpected digest %q", active.Digest):
+					default:
+					}
+					return
+				}
+			}
+		}()
+	}
+
+	for i := 0; i < 20; i++ {
+		digest := transactionDigestB
+		if i%2 == 1 {
+			digest = transactionDigestA
+		}
+		stage := stageTransactionCandidate(t, s, digest)
+		if _, err := s.Replace(ctx, stage, transactionType, transactionVersion, digest); err != nil {
+			_ = os.RemoveAll(stage)
+			t.Fatalf("Replace iteration %d: %v", i, err)
+		}
+		_ = os.RemoveAll(stage)
+	}
+	close(stop)
+	readers.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent reader observed an invalid state: %v", err)
 	}
 }
 
