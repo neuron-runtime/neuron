@@ -53,6 +53,23 @@ func stageTransactionCandidate(t *testing.T, s *FileassemblyStore, digest string
 	return stage
 }
 
+
+func TestCommitRejectsSymlinkedStageDirectory(t *testing.T) {
+	s := newStore(t)
+	stage := stageTransactionCandidate(t, s, transactionDigestA)
+	alias := filepath.Join(s.Root(), ".tmp-alias")
+	if err := os.Symlink(stage, alias); err != nil {
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+	defer os.Remove(alias)
+	if _, err := s.Commit(context.Background(), alias, transactionType, transactionVersion, transactionDigestA); err == nil {
+		t.Fatal("Commit accepted a symlinked staging directory")
+	}
+	if _, err := s.Get(context.Background(), transactionType, transactionVersion); !errors.Is(err, capabilityruntime.ErrNotFound) {
+		t.Fatalf("Get after rejected symlinked stage = %v, want ErrNotFound", err)
+	}
+}
+
 func TestReplaceActivatesNewDigestAndRetainsPreviousGeneration(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
