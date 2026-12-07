@@ -29,8 +29,8 @@
 
 ## Validation and CI wiring
 
-- Extended `scripts/script.sh` to format/vet/test/build the standalone Go runtime module, run the example package typecheck/manifest tests/local runtime packaging, build the CLI from this checkout, register the example against the generated local catalog, and smoke-run both the default gate and detached publish simulation.
-- Extended `.github/workflows/ci.yml` to run standalone Go runtime checks, module-integrity checks, TypeScript typecheck/manifest tests, local runtime packaging, and a local-only `neuron build`, and smoke-run the default release gate plus detached publish simulation. The REST Assembly is never invoked in CI.
+- Extended `scripts/script.sh` to format/vet/test/build the standalone Go runtime module, run the example package typecheck/manifest tests/local runtime packaging, build the CLI from this checkout, register the example against the generated local catalog.
+- Extended `.github/workflows/ci.yml` to run standalone Go runtime checks, module-integrity checks, TypeScript typecheck/manifest tests, local runtime packaging, and a local-only `neuron build`. The REST Assembly is never invoked in CI; live Assembly execution requires a running project runtime and is documented as a manual step.
 - CI is currently pending for the latest branch commit; it has not yet provided a passing result.
 
 ## Verification boundary
