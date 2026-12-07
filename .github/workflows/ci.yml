@@ -150,6 +150,44 @@ jobs:
           "$RUNNER_TEMP/neuron" provider build
           PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
 
+      - name: Execute offline flagship release gate
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-runtime.log"
+              echo "Neuron runtime exited before the Assembly smoke test" >&2
+              exit 1
+            fi
+            if "$RUNNER_TEMP/neuron" run release-gate --format json > "$RUNNER_TEMP/release-gate-result.json" 2> "$RUNNER_TEMP/release-gate-error.log"; then
+              cat "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"approved":[[:space:]]*true' "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"release_id":[[:space:]]*"neuron-2026.12.07"' "$RUNNER_TEMP/release-gate-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-gate-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-runtime.log" >&2
+          echo "release-gate Assembly did not become executable" >&2
+          exit 1
+
+      - name: Dispatch simulated publish Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          "$RUNNER_TEMP/neuron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json"
+          cat "$RUNNER_TEMP/release-publish-result.json"
+          grep -q 'deployment_dispatched' "$RUNNER_TEMP/release-publish-result.json"
+
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
 
