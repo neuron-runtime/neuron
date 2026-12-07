@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
+	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
 // TestInstalledDirRejectsEscapingPathSegments proves store paths are joined
