@@ -58,6 +58,19 @@ If any operation before step 5 fails, the old active record and old install rema
 - Readers must either observe the old active record or the new active record, never an absent/partially-written record. Read the active record once per lookup and retain the selected immutable path for the lifetime of that operation.
 - Do not remove old digest directories as part of activation. Garbage collection is a separate operation and must account for running processes.
 
+## Platform and crash-consistency requirements
+
+The active-record publication step must be implemented and tested on every supported OS; do not assume that Go's `os.Rename(temp, active.json)` replaces an existing destination atomically on Windows.
+
+- POSIX: create the temporary record in the same version directory, write all bytes, call `Sync`, close, rename over `active.json`, then sync the containing directory where supported.
+- Windows: use a small platform-specific replacement primitive backed by the supported Windows replace/move API (for example, `ReplaceFileW` for an existing destination and a same-volume move for first publication). Keep the platform-specific code isolated behind one store-private function and test both first install and replacement.
+- Never implement replacement as `Remove(active.json)` followed by `Rename`; that creates a visibility gap and can lose the last-known-good pointer on a crash.
+- Temporary pointer files must use a fixed, non-executable format, restrictive permissions where supported, and a unique name created with exclusive creation. Ignore and safely clean stale temporary files; never interpret them as active state.
+- A crash before pointer publication leaves the old pointer authoritative. A crash after successful pointer publication leaves the new immutable digest authoritative. A committed but unreferenced digest is an orphan, not an active install.
+- Directory creation and pointer publication must reject symlink/reparse-point substitution in the version path. Store root and path-component validation remain mandatory.
+
+Cross-process serialization is a correctness requirement, not just an optimization. The lock must be acquired before reading the current active digest and held through candidate commit and pointer publication. Use an OS-backed lock primitive or an exclusive lock-directory protocol with owner metadata and conservative stale-lock recovery. A process must not break a lock solely because its timestamp is old; verify the owner is no longer alive where the platform permits, otherwise fail with an actionable busy/repair error. Lock waits must honor context cancellation and have a bounded timeout. In-process mutexes may reduce contention but do not replace the OS-level lock.
+
 ## Compatibility and migration
 
 - Keep digest directories immutable and retain the current directory shape.
