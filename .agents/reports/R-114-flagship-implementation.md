@@ -48,11 +48,16 @@ The root `scripts/script.sh` previously attempted to run `neuron build` from the
 
 CI run [47880571884](https://github.com/neuron-runtime/neuron/actions/runs/47880571884) passed all four jobs. Its full validation step completed with `All modules built and tested successfully.`; the embedded durable restart test again returned a completed result with `output: "recovered-once"`, `success: true`, and `exitCode: 0`.
 
+## Documentation consolidation
+
+T-205 is complete. The root README now points to the release-pipeline flagship; `docs/GETTING_STARTED.md` walks through local tool builds, local runtime packaging, local-only registration, the offline gate, simulated publish, optional REST, and full validation. Installation, architecture, CLI, and examples documentation no longer point to the obsolete hello/ecommerce example directories. The focused example inventory now describes only maintained test harnesses and the capability-runtime reference.
+
+A content scan of `README.md`, `docs/GETTING_STARTED.md`, `docs/INSTALLATION.md`, `docs/ARCHITECTURE.md`, `application/README.md`, and `examples/README.md` found no references to `examples/hello`, `examples/ecommerce_order`, or `examples/ecommerce_order_ts`. The Getting Started commands correspond to the successful full validation and live smoke paths in CI run 47880571884.
+
 ## Remaining work and boundaries
 
-1. T-205: consolidate documentation and remove stale references to the obsolete hello/ecommerce examples.
-2. T-206: remove obsolete example directories and regenerate the pnpm lockfile.
-3. T-208: complete independent review with file/line evidence.
+1. T-206: remove obsolete example directories and regenerate the pnpm lockfile.
+2. T-208: complete independent review with file/line evidence.
 5. The shell runtime builder assumes Bash, `tar`, `install`, and `sha256sum` or `shasum`; the command built-in uses the Unix absolute path `/usr/bin/env`.
 6. Fixture SHA-256 values are illustrative declarations. The runtime validates their shape and aggregates them; it does not verify artifact file bytes.
 
