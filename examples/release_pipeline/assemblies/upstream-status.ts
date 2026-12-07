@@ -1,15 +1,5 @@
-import { Assembly, Capability, number, string, boolean, record } from "@neuronruntime/sdk";
-
-const preparePublicRequest = Capability("release:upstream-request")
-  .runtime({ name: "release:upstream-request", version: "1.0.0" })
-  .paramsSchema({})
-  .resultSchema({
-    url: string(),
-    method: string(),
-    headers: record<Record<string, string>>(),
-    format: string(),
-    timeout: string(),
-  });
+import { Assembly, Capability, number, string, boolean, record, connect } from "@neuronruntime/sdk";
+import { loadProjectConfig } from "../capabilities/project-config.js";
 
 const fetchPublicRepository = Capability("neuron:core:http:public-repository")
   .runtime({ name: "neuron:core:http" })
@@ -33,6 +23,22 @@ const fetchPublicRepository = Capability("neuron:core:http:public-repository")
     content_type: string(),
   });
 
+type UpstreamConfig = {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  format: string;
+  timeout: string;
+};
+type HttpParams = UpstreamConfig;
+const upstreamToHttp = connect<UpstreamConfig, HttpParams>((source) => ({
+  url: source.result.url,
+  method: source.result.method,
+  headers: source.result.headers,
+  format: source.result.format,
+  timeout: source.result.timeout,
+}));
+
 const upstreamStatus = Assembly()
   .paramsSchema({})
   .resultSchema({
@@ -45,15 +51,9 @@ const upstreamStatus = Assembly()
     archived: boolean(),
   })
   .withParams(() =>
-    preparePublicRequest.withParams({}).bind(
-      fetchPublicRepository.withParams({
-        url: preparePublicRequest.result.url,
-        method: preparePublicRequest.result.method,
-        headers: preparePublicRequest.result.headers,
-        format: preparePublicRequest.result.format,
-        timeout: preparePublicRequest.result.timeout,
-      }),
-    ),
+    loadProjectConfig
+      .withParams({})
+      .bind(fetchPublicRepository.withParams(upstreamToHttp)),
   )
   .result({
     http_status: fetchPublicRepository.result.status_code,
