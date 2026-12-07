@@ -138,7 +138,7 @@ func TestGetMigratesFlatInstall(t *testing.T) {
 	}
 }
 
-func TestGetRejectsAmbiguousLegacyDigests(t *testing.T) {
+func TestGetRejectsAmbiguousUnpointedDigests(t *testing.T) {
 	s := newStore(t)
 	versionDir := writeFlatInstall(t, s.Root(), true)
 	firstDir, err := migrateFlatInstall(versionDir)
@@ -174,6 +174,33 @@ func TestGetRejectsAmbiguousLegacyDigests(t *testing.T) {
 
 	if _, err := s.Get(context.Background(), migrateType, migrateVersion); !errors.Is(err, capabilityruntime.ErrManifestInvalid) {
 		t.Fatalf("Get with multiple legacy digests = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestGetReadsLegacyPrefixedDigestDirectory(t *testing.T) {
+	if filepath.Separator == '\\' {
+		t.Skip("Windows cannot represent the legacy colon-prefixed directory name")
+	}
+	s := newStore(t)
+	versionDir := writeFlatInstall(t, s.Root(), true)
+	portableDir, err := migrateFlatInstall(versionDir)
+	if err != nil {
+		t.Fatalf("migrate flat install: %v", err)
+	}
+	legacyDir := filepath.Join(versionDir, migrateDigest)
+	if err := os.Rename(portableDir, legacyDir); err != nil {
+		t.Fatal(err)
+	}
+
+	installed, err := s.Get(context.Background(), migrateType, migrateVersion)
+	if err != nil {
+		t.Fatalf("Get legacy digest directory: %v", err)
+	}
+	if installed.RootDir != legacyDir {
+		t.Fatalf("RootDir = %q, want legacy path %q", installed.RootDir, legacyDir)
+	}
+	if installed.Digest != migrateDigest {
+		t.Fatalf("Digest = %q, want %q", installed.Digest, migrateDigest)
 	}
 }
 
