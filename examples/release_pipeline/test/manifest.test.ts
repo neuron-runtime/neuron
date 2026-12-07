@@ -22,5 +22,5 @@ test("publish declares a detached retrying local deployment simulation", () => {
 test("public upstream REST assembly is separate and fixed to api.github.com", () => {
   const manifest = JSON.stringify(upstreamStatus);
   assert.match(manifest, /neuron:core:http/);
-  assert.match(manifest, /api\\.github\\.com/);
+  assert.ok(manifest.includes("api.github.com"));
 });
