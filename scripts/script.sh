@@ -93,11 +93,19 @@ for pkg in ./packages/assembly-sdks/* ./packages/executor-sdks/* ./examples/*; d
   (
     cd "$pkg" || exit 1
     pnpm run --if-present typecheck \
-      && pnpm run --if-present test \
-      && pnpm run --if-present build || {
-        echo "FAILED: $pkg" >&2
+      && pnpm run --if-present test || {
+        echo "FAILED: $pkg typecheck/test" >&2
         exit 1
       }
+    # The dedicated Assembly E2E project's build needs the CLI/N.O.R.E.
+    # binaries built below; its local runtime catalog is built in that
+    # integration phase rather than by this pre-CLI package loop.
+    if [ "$pkg" != "./examples/assembly_sdk_e2e" ]; then
+      pnpm run --if-present build || {
+        echo "FAILED: $pkg build" >&2
+        exit 1
+      }
+    fi
   ) || exit 1
 done
 
@@ -122,8 +130,19 @@ chmod +x "$neuron_sdk_bin/neuron-sdk"
 (
   cd examples/release_pipeline || exit 1
   "$neuron_bin" provider build
-  PATH="$neuron_sdk_bin:$PWD/node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build
+  PATH="$neuron_sdk_bin:$repo_root/node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build
 ) || exit 1
+
+# Run the dedicated SDK E2E project through the CLI built from this checkout.
+# This also performs a forced-restart durability test against the same store.
+(
+  cd examples/assembly_sdk_e2e || exit 1
+  pnpm run build:local-runtime &&
+    PATH="$neuron_sdk_bin:$repo_root/node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build &&
+    "$neuron_bin" daemon stop &&
+    PATH="$neuron_sdk_bin:$repo_root/node_modules/.bin:$PATH" bash test/durable-restart.sh "$neuron_bin" "$nore_bin"
+) || exit 1
+
 rm -f "$neuron_bin" "$nore_bin"
 rm -rf "$neuron_sdk_bin"
 
