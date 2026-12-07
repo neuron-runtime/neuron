@@ -241,7 +241,7 @@ tasks:
 
   - id: T-208
     objective: Independent review of the full change set against acceptance criteria and boundaries.
-    scope: []
+    scope: [".agents/reports/T-208-review.md", ".agents/ledger.yaml"]
     owner: reviewer
     reviewer: coordinator
     signoff: []
@@ -250,11 +250,47 @@ tasks:
       - "Findings are recorded with file:line evidence and either fixed in scope or added to todos/."
     verification:
       - ".agents/reports/T-208-review.md"
+    status: done
+    lease: null
+    evidence:
+      - "Reviewed the feature branch source, ledger, artifact extraction, local build/cache, installer/store, flagship publish Assembly, and CI state."
+      - "Recorded T-208-01 at application/internal/runtimectl/build.go:190-212: replacement removes the last-known-good installed runtime before package resolution and installer validation, so a failed replacement can leave the runtime unavailable."
+      - "Tracked the cross-cutting transactional replacement fix as T-209 rather than attempting an unsafe rollback patch inside the review task."
+      - "At review time, tip bd067d7 Executor .NET passed, while the tip's main CI workflow remained in progress; the previous full CI run at 8bc42c3 passed."
+      - "Branch comparison reported 207 commits ahead and 1 behind main; base reconciliation is left explicit rather than silently rebasing."
+    reports: [".agents/reports/T-208-review.md"]
+    open_risks:
+      - "T-209: runtime replacement is not transactional; failed candidate installation can delete the previous working runtime."
+
+  - id: T-209
+    objective: Make local capability-runtime replacement transactional so failed builds or installs preserve the last-known-good installed version.
+    scope:
+      - "application/internal/runtimectl/build.go"
+      - "application/capabilityruntime/installer.go"
+      - "application/capabilityruntime/store/**"
+      - "application/internal/runtimectl/build_test.go"
+      - "application/capabilityruntime/installer_test.go"
+      - "application/capabilityruntime/store/**_test.go"
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-208]
+    acceptance:
+      - "Candidate package materialization, manifest validation, runtime consistency checks, and digest calculation complete before the previous installed version is removed or replaced."
+      - "A failed candidate build, package resolution, install validation, or store commit leaves the prior installed runtime retrievable and executable."
+      - "A successful replacement makes the new digest the single unambiguous installed version for (type, version), then safely reclaims the old digest."
+      - "Concurrent readers never observe a missing runtime during replacement; concurrent writers are serialized or rejected deterministically."
+      - "Tests inject failures before and during commit and prove last-known-good preservation; existing idempotent install and content-addressed store tests remain intact."
+    verification:
+      - "cd application && go test -count=1 ./internal/runtimectl/... ./capabilityruntime/..."
+      - "cd application && go test -race -count=1 ./internal/runtimectl/... ./capabilityruntime/..."
+      - "./scripts/script.sh"
     status: not_started
     lease: null
     evidence: []
-    reports: []
-    open_risks: []
+    reports: [".agents/reports/T-208-review.md"]
+    open_risks:
+      - "Current Store.Get scans content-addressed digest directories and returns the first valid record; a replacement design must define a deterministic active-version representation before allowing old and new digests to coexist."
 research:
   - id: R-101
     scope: "TypeScript Assembly SDK surface"
