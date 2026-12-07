@@ -1,6 +1,7 @@
 package capabilityruntime_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -66,6 +67,99 @@ func installerManifestBytes(t *testing.T, manifest *capabilityrt.Manifest) []byt
 		t.Fatal(err)
 	}
 	return data
+}
+
+func TestInstallerReplaceActivatesOnlyValidatedCandidate(t *testing.T) {
+	root, manifest := writeInstallerReleaseSource(t, "example:echo", "1.0.0")
+	store, err := execstore.NewFileassemblyStore(filepath.Join(t.TempDir(), "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installer := &capabilityruntime.Installer{
+		Store:      store,
+		Downloader: capabilityruntime.NewHTTPDownloader(),
+	}
+	pkg := &capabilityruntime.Package{
+		Type:     "example:echo",
+		Version:  "1.0.0",
+		Registry: "local",
+		Artifact: capabilityruntime.Artifact{
+			URL:    "file://" + filepath.Join(root, "runtime-bin"),
+			Name:   "runtime-bin",
+			SHA256: manifest.Platforms[capabilityruntime.HostPlatform()].SHA256,
+		},
+		Manifest: installerManifestBytes(t, manifest),
+	}
+	if _, err := installer.Install(context.Background(), pkg); err != nil {
+		t.Fatalf("initial install: %v", err)
+	}
+	original, err := store.Get(context.Background(), pkg.Type, pkg.Version)
+	if err != nil {
+		t.Fatalf("get initial install: %v", err)
+	}
+	originalPayload, err := os.ReadFile(filepath.Join(original.RootDir, "runtime-bin"))
+	if err != nil {
+		t.Fatalf("read initial payload: %v", err)
+	}
+
+	// A malformed replacement must fail before activation and leave the
+	// previous committed generation retrievable and byte-for-byte intact.
+	invalid := *pkg
+	invalid.Manifest = []byte("{invalid json")
+	if _, err := installer.Replace(context.Background(), &invalid); err == nil {
+		t.Fatal("replacement with malformed manifest unexpectedly succeeded")
+	}
+	stillActive, err := store.Get(context.Background(), pkg.Type, pkg.Version)
+	if err != nil {
+		t.Fatalf("previous install disappeared after failed replacement: %v", err)
+	}
+	if stillActive.Digest != original.Digest {
+		t.Fatalf("failed replacement changed active digest from %s to %s", original.Digest, stillActive.Digest)
+	}
+	stillPresent, err := os.ReadFile(filepath.Join(stillActive.RootDir, "runtime-bin"))
+	if err != nil {
+		t.Fatalf("read previous payload after failed replacement: %v", err)
+	}
+	if !bytes.Equal(stillPresent, originalPayload) {
+		t.Fatal("failed replacement changed the previous installed payload")
+	}
+
+	// A valid candidate with changed bytes is committed and activated while
+	// the old immutable directory remains available to existing readers.
+	newPayload := []byte("#!/bin/sh\necho replacement\n")
+	if err := os.WriteFile(filepath.Join(root, "runtime-bin"), newPayload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	newManifest := *manifest
+	newManifest.Platforms = map[string]capabilityrt.Platform{
+		capabilityruntime.HostPlatform(): {
+			Artifact: "runtime-bin",
+			SHA256:   artifact.DigestBytes(newPayload),
+		},
+	}
+	replacement := *pkg
+	replacement.Artifact.SHA256 = artifact.DigestBytes(newPayload)
+	replacement.Manifest = installerManifestBytes(t, &newManifest)
+	if _, err := installer.Replace(context.Background(), &replacement); err != nil {
+		t.Fatalf("valid replacement: %v", err)
+	}
+	active, err := store.Get(context.Background(), pkg.Type, pkg.Version)
+	if err != nil {
+		t.Fatalf("get active replacement: %v", err)
+	}
+	if active.Digest == original.Digest {
+		t.Fatal("valid replacement did not switch the active digest")
+	}
+	if _, err := os.Stat(filepath.Join(original.RootDir, "runtime-bin")); err != nil {
+		t.Fatalf("previous immutable generation was reclaimed while readers may still use it: %v", err)
+	}
+	listed, err := store.List(context.Background(), pkg.Type)
+	if err != nil {
+		t.Fatalf("list active runtimes: %v", err)
+	}
+	if len(listed) != 1 || listed[0].Digest != active.Digest {
+		t.Fatalf("List returned %+v, want only active digest %s", listed, active.Digest)
+	}
 }
 
 func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
