@@ -33,7 +33,7 @@ Start the project runtime in one terminal:
 
 ```bash
 cd examples/release_pipeline
-neuron
+neuron --nore-path /path/to/nore
 ```
 
 From a second terminal, run the default Assembly:
