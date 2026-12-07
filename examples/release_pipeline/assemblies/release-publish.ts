@@ -8,7 +8,19 @@ const buildArtifacts = Capability("release:artifacts")
 
 // Deploy release capability (detached with retry)
 const deployRelease = Capability("release:deploy")
-  .runtime({ name: "release:deploy", version: "1.0.0" })
+  .runtime({
+    name: "release:deploy",
+    version: "1.0.0",
+    runtimeConfig: {
+      execution: { mode: "detach", timeout: "60s" },
+      retry: {
+        policy: "exponential",
+        maxAttempts: 3,
+        initialBackoff: "250ms",
+        maxBackoff: "5s",
+      },
+    },
+  })
   .paramsSchema({ release_id: string(), artifact_digest: string(), target: string() })
   .resultSchema({ deployment_id: string(), release_id: string(), target: string(), status: string(), steps: list(string()) });
 
@@ -32,7 +44,13 @@ const releasePublishAssembly = Assembly()
           target: "staging",
         })
       )
-  );
+  )
+  // Detached work is tracked as a child execution; its result is not available
+  // to this parent Assembly. Return a dispatch acknowledgement instead.
+  .result({
+    release_id: data.release_id,
+    status: "deployment_dispatched",
+  });
 
 // Manifest output
 const releasePublishManifest = releasePublishAssembly.toManifest();
