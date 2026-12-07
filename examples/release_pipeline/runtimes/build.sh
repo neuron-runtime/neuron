@@ -16,16 +16,17 @@ export GOWORK=off
 
 build_one() {
   local command_name="$1" owner="$2" capability="$3" description="$4"
+  local artifact_name="$owner-$capability"
   local binary="$TMP/$command_name"
   local package_dir="$CATALOG/$owner/$capability/$VERSION"
   mkdir -p "$package_dir"
   (cd "$RUNTIMES" && go build -trimpath -ldflags="-s -w" -o "$binary" "./cmd/$command_name")
-  install -m 0755 "$binary" "$package_dir/$command_name"
+  install -m 0755 "$binary" "$package_dir/$artifact_name"
   local digest
   if command -v sha256sum >/dev/null 2>&1; then
-    digest="$(sha256sum "$package_dir/$command_name" | awk '{print $1}')"
+    digest="$(sha256sum "$package_dir/$artifact_name" | awk '{print $1}')"
   elif command -v shasum >/dev/null 2>&1; then
-    digest="$(shasum -a 256 "$package_dir/$command_name" | awk '{print $1}')"
+    digest="$(shasum -a 256 "$package_dir/$artifact_name" | awk '{print $1}')"
   else
     echo "sha256sum or shasum is required to package runtime artifacts" >&2
     exit 1
@@ -41,20 +42,20 @@ build_one() {
   },
   "runtime": {
     "type": "process",
-    "entrypoint": "$command_name",
+    "entrypoint": "$artifact_name",
     "protocol": "neuron/capability-runtime-v1-json"
   },
   "capabilities": ["$owner:$capability"],
   "features": [],
   "platforms": {
     "$PLATFORM": {
-      "artifact": "$command_name",
+      "artifact": "$artifact_name",
       "sha256": "sha256:$digest"
     }
   }
 }
 MANIFEST
-  tar -C "$package_dir" -czf "$package_dir/$owner-$capability-$VERSION-capability-runtime.neuron.tar.gz" runtime.json "$command_name"
+  tar -C "$package_dir" -czf "$package_dir/$owner-$capability-$VERSION-capability-runtime.neuron.tar.gz" runtime.json "$artifact_name"
   echo "packaged $owner:$capability@$VERSION ($PLATFORM)"
 }
 
