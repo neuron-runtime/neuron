@@ -58,12 +58,12 @@ func run() error {
 	}
 
 	return writeResult(map[string]any{
-		"release_id": validation.ReleaseID,
+		"release_id":  validation.ReleaseID,
 		"version":    validation.Version,
-		"passed":     validation.Passed,
+		"passed":      validation.Passed,
 		"check_count": len(validation.Checks),
-		"checks":     checks,
-		"failures":   validation.Failures,
+		"checks":      checks,
+		"failures":    validation.Failures,
 	})
 }
 
