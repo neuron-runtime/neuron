@@ -3,7 +3,7 @@
 **Date:** 2026-12-07  
 **Branch:** `feature/flagship-example-and-runtime-hardening`  
 **Base reviewed:** `4476831162e0e15d7ea5f312b4f6f723db220653`  
-**Status:** flagship implementation and live integration verified; full development-script validation is wired into CI and awaiting its first run.
+**Status:** flagship implementation, live integration, and full development-script validation verified.
 
 ## Implemented
 
@@ -44,14 +44,15 @@ A preceding run exposed a timing flaw in `TestGetExecutionResultReturnsCompleted
 
 The CI workflow now runs the offline gate, simulated publish, opt-in public REST request, and forced-restart durability test as separate checks.
 
-The root `scripts/script.sh` previously attempted to run `neuron build` from the `assembly_sdk_e2e` package before building the CLI binary. The script now defers that package's build to its CLI integration phase, builds its local runtime catalog, registers its Assemblies with the CLI built from this checkout, stops the build daemon, and runs the durable restart harness. A new CI step invokes the full script. This additional validation is pending on the workflow triggered by the current script/CI changes; it is not claimed as passed yet.
+The root `scripts/script.sh` previously attempted to run `neuron build` from the `assembly_sdk_e2e` package before building the CLI binary. The script now defers that package's build to its CLI integration phase, builds its local runtime catalog, registers its Assemblies with the CLI built from this checkout, stops the background build daemon after each project registration, and runs the durable restart harness. CI invokes the full script as a required step.
+
+CI run [47880571884](https://github.com/neuron-runtime/neuron/actions/runs/47880571884) passed all four jobs. Its full validation step completed with `All modules built and tested successfully.`; the embedded durable restart test again returned a completed result with `output: "recovered-once"`, `success: true`, and `exitCode: 0`.
 
 ## Remaining work and boundaries
 
-1. Complete the pending full `./scripts/script.sh` CI validation and fix any failures it exposes.
-2. T-205: consolidate documentation and remove stale references to the obsolete hello/ecommerce examples.
-3. T-206: remove obsolete example directories and regenerate the pnpm lockfile.
-4. T-208: complete independent review with file/line evidence.
+1. T-205: consolidate documentation and remove stale references to the obsolete hello/ecommerce examples.
+2. T-206: remove obsolete example directories and regenerate the pnpm lockfile.
+3. T-208: complete independent review with file/line evidence.
 5. The shell runtime builder assumes Bash, `tar`, `install`, and `sha256sum` or `shasum`; the command built-in uses the Unix absolute path `/usr/bin/env`.
 6. Fixture SHA-256 values are illustrative declarations. The runtime validates their shape and aggregates them; it does not verify artifact file bytes.
 
