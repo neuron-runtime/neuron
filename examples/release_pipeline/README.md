@@ -90,9 +90,10 @@ catalog/
     project-config/1.0.0/{runtime.json,release-project-config,*.tar.gz}
 ```
 
-Register the Assemblies after runtime packaging. The CLI also needs a N.O.R.E. runtime binary; if it is not discoverable from your installation, pass its path explicitly:
+Bootstrap the descriptor-only first-party providers locally, then register the Assemblies. No provider registry is required. The CLI also needs a N.O.R.E. runtime binary; if it is not discoverable from your installation, pass its path explicitly:
 
 ```bash
+neuron provider build
 neuron --nore-path /path/to/nore build
 ```
 
