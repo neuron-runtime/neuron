@@ -65,25 +65,18 @@ tasks:
       - "cd shared && go test -count=1 ./types/core/..."
       - "cd nore && go test -count=1 ./internal/data/... ./internal/execution/..."
       - "cd application && go test -count=1 ./compiler/manifest/..."
-    status: in_progress
-    lease:
-      paths:
-        - "nore/internal/execution/execution.go"
-        - "nore/internal/execution/execution_result_test.go"
-        - "nore/internal/execution/scheduler/transition_test.go"
-        - "shared/types/core/case_test.go"
-        - "nore/internal/data/snake_test.go"
-        - "application/compiler/manifest/canonical_test.go"
-      owner: coder
+    status: done
+    lease: null
     evidence:
-      - "Verified defect site: nore/internal/execution/execution.go:922-942 raw m[segment] lookup; compiler canonicalizes to snake_case at application/compiler/manifest/canonical.go:121."
-      - "Verified bindings are unaffected: nore/internal/execution/scheduler/transition.go:21,29 normalizes the environment with data.SnakeMap first."
-      - "Brief: .agents/reports/T-202-brief.md."
-      - "Round 1 produced pathValue (exact key first, then all normalized matches, sorted ambiguity error) plus the required unit/integration tests; it ran out of steps with one new test not compiling (unused reflect import) and int-vs-float64 assertions against canonicalized payloads."
-      - "Coordinator verified data.CanonicalValue maps every JSON number to float64 (nore/internal/data/value.go:26-40), so the scheduler test must read e.Results() and compare float64."
+      - "pathValue in nore/internal/execution/execution.go performs exact-key-first lookup, then compares core.CamelToSnake(key) against the compiler-canonicalized snake_case path; it never rewrites the payload."
+      - "Ambiguous normalized keys are sorted and return a deterministic error naming all matches."
+      - "Coverage includes acronym/digit keys, nested object paths, nested arrays, array traversal rejection, exact-key precedence, ambiguous collisions, preserved user keys, assembly-result resolution, and scheduler transition environment mapping."
+      - "ADR-001-assembly-result-casing.md records the lookup-level contract, collision semantics, and exact test coverage."
+      - "CI run 47886030015 passed Go workspace tests/vet and the full development validation script."
     reports: [".agents/reports/T-202-casing.md"]
     open_risks:
-      - "data.SnakeMap is last-wins for colliding keys under randomized map iteration; scheduler-side limitation recorded, not fixed here."
+      - "Scheduler-side data.SnakeMap remains last-wins for colliding keys; this separate normalization boundary is recorded and was not changed under ADR-001."
+
 
   - id: T-203
     objective: Pin archive vs raw checksum semantics with tests and keep the ExtractTarGz handle-leak fix (R-106).
@@ -91,7 +84,8 @@ tasks:
       - "application/capabilityruntime/source/local/registry_test.go"
       - "application/capabilityruntime/installer_test.go"
       - "application/internal/artifact/archive.go"
-      - "application/internal/artifact/archive_test.go"
+      - "application/internal/artifact/artifact_test.go"
+      - "application/internal/artifact/writer_test.go"
     owner: bugfixer
     reviewer: reviewer
     signoff: [security]
@@ -100,114 +94,25 @@ tasks:
       - "Raw platform artifact selection uses the manifest platform digest; test proves it."
       - "Archive selection uses the archive bytes digest; a corrupt gzip archive still yields the byte digest and installation rejects it."
       - "Installer rejects corrupted archive and wrong raw checksum in tests."
-      - "Extractor accepts a canonical flat archive and rejects `.`/`..` traversal entries, including `./`-prefixed names."
+      - "Extractor accepts a canonical flat archive and rejects dot/dot-dot traversal entries, including ./-prefixed names."
       - "Repeated build replaces the stale archive and the digest tracks the new bytes."
       - "No test is weakened or deleted to pass; tests assert the real contract."
     verification:
       - "cd application && go test -count=1 ./capabilityruntime/... ./internal/artifact/..."
       - "cd application && go vet ./capabilityruntime/... ./internal/artifact/..."
-    status: in_progress
-    lease:
-      paths:
-        - "application/capabilityruntime/installer_test.go"
-        - "application/capabilityruntime/source/local/registry_test.go"
-        - "application/internal/artifact/archive_test.go"
-      owner: bugfixer
+    status: done
+    lease: null
     evidence:
-      - "User pre-applied the ExtractTarGz simplification in application/internal/artifact/archive.go; internal/artifact tests passed on 2026-12-07."
-      - "Added tests did not compile at dispatch: pkg.Artifact compared to string, Package.Manifest is []byte, unaddressable sha256 slice, unused encoding/json/os imports."
-      - "Coordinator verified IsArchive (application/internal/artifact/archive.go:22) checks gzip magic, so plain-text fixtures at the canonical archive name fall through to the platform digest."
-      - "Coordinator verified the chmod-0000 unreadable-archive premise is unattainable: os.Open fails first, and 0o000 does not apply under root. Replaced with a corrupt-gzip-bytes contract."
-      - "Coordinator corrected the acceptance criterion: checkArchiveName rejects `.` components by design, so the extractor must reject `./`-prefixed entries, not accept them."
+      - "Raw platform selection is pinned by TestPackageRawPlatformArtifactUsesManifestChecksum; it asserts the package artifact checksum equals the manifest's host-platform SHA-256."
+      - "Archive selection is pinned by TestPackageArchiveUsesArchiveChecksum and TestPackageCorruptArchiveUsesArchiveBytesChecksum; the corrupt gzip case asserts the archive-byte digest is selected rather than the platform digest."
+      - "Installer tests cover archive checksum mismatch, raw payload checksum mismatch, and corrupt gzip rejection after the supplied archive-byte checksum has passed."
+      - "Extractor tests cover a canonical flat archive and reject absolute, parent, current-directory, and ./-prefixed paths; symlink and non-regular entry protections remain covered."
+      - "TestWriteTarGzReplacesStaleArchiveAndDigestTracksNewBytes writes two versions to the same destination, verifies changed bytes and digest, then extracts the replacement payload."
+      - "CI run 47886030015 passed the Go workspace tests/vet and full ./scripts/script.sh validation, including the new artifact, registry, and installer tests."
+      - "The earlier invalid installer fixture digest was corrected to derive the manifest platform SHA-256 from the actual runtime-bin payload; the archive mismatch remains intentionally wrong to test the installer branch."
     reports: [".agents/reports/T-010-checksum-tests.md"]
-    open_risks:
-      - "The chmod-0000 'unreadable archive' test can behave differently under root; prefer a non-permission-based unreadable payload."
-
-  - id: T-209
-    objective: Decide the assembly-result casing contract implementation shape and record it in ADR-001 (Review 2).
-    scope: [".agents/decisions/**"]
-    owner: architect
-    reviewer: coordinator
-    signoff: []
-    dependencies: []
-    acceptance:
-      - "ADR-001 states the exact lookup contract, collision semantics, and whether payloads are rewritten."
-      - "ADR-001 lists exact tests with file names and assertions."
-    verification:
-      - "Read .agents/decisions/ADR-001-assembly-result-casing.md"
-    status: done
-    lease: null
-    evidence:
-      - "Architect session ses_daf91806cffePZvSRZ13UKPVBq produced ADR-001 Review 2 (lookup-level normalization), ADR-002, ADR-003."
-      - "Coordinator amended ADR-001: ambiguous normalized keys must produce a deterministic error, not a map-iteration-dependent pick."
-    reports: [".agents/decisions/ADR-001-assembly-result-casing.md"]
     open_risks: []
 
-  - id: T-210
-    objective: Record and implement archive-only version-directory discovery in BuildLocal (ADR-002).
-    scope: [".agents/decisions/**"]
-    owner: architect
-    reviewer: coordinator
-    signoff: []
-    dependencies: []
-    acceptance:
-      - "ADR-002 states current control flow with file:line, the minimal change, caller effects, and failure behaviour."
-      - "ADR-002 lists tests including one archive-only build-to-install path."
-    verification:
-      - "Read .agents/decisions/ADR-002-buildlocal-archive-discovery.md"
-    status: done
-    lease: null
-    evidence:
-      - "ADR-002 records the defect with file:line; coordinator amendment fixes an undefined identifier and a wrong typ/version derivation in the ADR's code sketch."
-      - "Verified defect: application/internal/runtimectl/build.go:251-298 discovers only runtime.json, so archive-only version dirs are invisible to neuron build."
-    reports: [".agents/decisions/ADR-002-buildlocal-archive-discovery.md"]
-    open_risks: []
-
-  - id: T-211
-    objective: Record the flagship example layout and claim boundaries (ADR-003) before any example code is written.
-    scope: [".agents/decisions/**"]
-    owner: architect
-    reviewer: coordinator
-    signoff: []
-    dependencies: []
-    acceptance:
-      - "ADR-003 ratifies module boundary, assembly split, script ordering, and claim boundaries."
-      - "ADR-003 lists every claim the example may not make (inert config, no signal/timer SDK API)."
-    verification:
-      - "Read .agents/decisions/ADR-003-flagship-example.md"
-    status: done
-    lease: null
-    evidence:
-      - "ADR-003 accepted one Go module with three cmd/ binaries and a separate opt-in network assembly."
-      - "Coordinator amendment corrected: one authoring language per project (YAML becomes a nested project), the false cross-example catalog-sharing rationale, and the detached-capability result rule."
-    reports: [".agents/decisions/ADR-003-flagship-example.md"]
-    open_risks: []
-
-  - id: T-212
-    objective: Implement the ADR-002 BuildLocal archive-only discovery change with tests.
-    scope:
-      - "application/internal/runtimectl/**"
-    owner: coder
-    reviewer: reviewer
-    signoff: [architect, security]
-    dependencies: [T-210]
-    acceptance:
-      - "A version directory that ships only a canonical package archive is discovered, installed, and reported by neuron build."
-      - "A version directory with both runtime.json and an archive keeps current behaviour."
-      - "Discovery failure modes from ADR-002 are enforced and tested."
-      - "Exactly one implementation derives (type, version) from a version directory."
-    verification:
-      - "cd application && go test -count=1 ./internal/runtimectl/..."
-      - "cd application && go vet ./internal/runtimectl/..."
-    status: needs_review
-    lease: null
-    evidence:
-      - "Dispatched to coder session ses_daf874761ffe22H28K3dV6YRKb with the ADR-002 coordinator amendment."
-      - "Coordinator verified: application/internal/runtimectl/build.go adds versionDirToTypVersion (single derivation used by both loops) plus findLocalArchiveDirs; build_test.go adds TestVersionDirToTypVersion, TestBuildLocalDiscoversArchiveOnlyVersion, TestBuildLocalPrefersManifestOverArchiveInSameDir, TestBuildLocalFailsOnCorruptArchiveOnlyVersion."
-      - "Coordinator ran: cd application && go test -count=1 ./internal/runtimectl/... => ok 0.131s; go vet ./internal/runtimectl/... => clean; gofmt -l internal/runtimectl => empty."
-    reports: [".agents/reports/T-212-buildlocal.md"]
-    open_risks:
-      - "findLocalArchiveDirs treats any directory holding a *-capability-runtime.neuron.tar.gz as a version dir and derives (typ,version) from its path; a misplaced archive elsewhere under a local root produces a bogus requirement. Recorded, not fixed."
 
   - id: T-204
     objective: Build the flagship release-pipeline project (multi-assembly TypeScript SDK, built-ins, local Go runtimes, detached publish, opt-in REST API) with tests and docs.
