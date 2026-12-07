@@ -105,7 +105,13 @@ These checks are intended to be deterministic and offline. Manifest tests inspec
 
 ## Run the default release gate
 
-After `neuron build`:
+After `neuron build`, start the project runtime in one terminal from this directory:
+
+```bash
+neuron
+```
+
+In a second terminal, from the same project directory, run:
 
 ```bash
 neuron run release-gate --params '{"document_path":"fixtures/release.json"}'
