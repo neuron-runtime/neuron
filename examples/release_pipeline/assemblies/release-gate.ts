@@ -1,50 +1,54 @@
 import { Assembly, Capability, string, number, boolean, list } from "@neuronruntime/sdk";
 
-// Read from filesystem - operation "read" on path, format "text"
-const readFile = Capability("neuron:core:filesystem:read")
+const readReleaseDescriptor = Capability("release:read-descriptor")
   .runtime({ name: "neuron:core:filesystem" })
-  .paramsSchema({
-    path: string(),
-    operation: string(),
-    format: string(),
-  })
+  .paramsSchema({ path: string(), operation: string(), format: string() })
   .resultSchema({ content: string() });
 
-// Check release document
-const checkRelease = Capability("release:checks")
-  .runtime({ name: "release:checks" })
+const validateRelease = Capability("release:validate")
+  .runtime({ name: "release:validate", version: "1.0.0" })
   .paramsSchema({ document: string() })
   .resultSchema({
     release_id: string(),
     version: string(),
     passed: boolean(),
     check_count: number(),
+    checks: list(string()),
     failures: list(string()),
   });
 
-// Build artifacts
-const buildArtifacts = Capability("release:artifacts")
-  .runtime({ name: "release:artifacts" })
-  .paramsSchema({ release_id: string(), version: string() })
-  .resultSchema({ manifest_digest: string(), artifacts: list(string()) });
+const aggregateArtifacts = Capability("release:artifacts")
+  .runtime({ name: "release:artifacts", version: "1.0.0" })
+  .paramsSchema({ document: string() })
+  .resultSchema({
+    release_id: string(),
+    version: string(),
+    manifest_digest: string(),
+    artifacts: list(string()),
+  });
 
-// Collect command info
-const collectInfo = Capability("neuron:core:command:collect")
+const inspectWorkspace = Capability("neuron:core:command:inspect")
   .runtime({ name: "neuron:core:command" })
   .paramsSchema({
     command: string(),
     args: list(string()),
     failOnNonZeroExit: boolean(),
+    timeout: string(),
+    maxOutputBytes: number(),
   })
   .resultSchema({ exit_code: number(), stdout: string(), stderr: string() });
 
-// Record approval (guarded side-effect)
 const recordApproval = Capability("neuron:core:set:approval")
   .runtime({ name: "neuron:core:set" })
-  .paramsSchema({ release_id: string(), version: string(), check_count: number(), artifact_digest: string(), approved: boolean() })
+  .paramsSchema({
+    release_id: string(),
+    version: string(),
+    check_count: number(),
+    artifact_digest: string(),
+    approved: boolean(),
+  })
   .resultSchema({ approved: boolean() });
 
-// Default assembly: release-gate
 const releaseGate = Assembly()
   .paramsSchema({ document_path: string() })
   .resultSchema({
@@ -53,49 +57,42 @@ const releaseGate = Assembly()
     approved: boolean(),
     artifact_digest: string(),
     check_count: number(),
-    command_exit_code: number(),
+    validation_checks: list(string()),
+    workspace_exit_code: number(),
   })
-  .withParams((data) =>
-    readFile
-      .withParams({
-        path: data.document_path,
-        operation: "read",
-        format: "text",
-      })
-      .bind(
-        checkRelease.withParams({
-          document: readFile.result.content,
-        })
-      )
+  .withParams((params) =>
+    readReleaseDescriptor
+      .withParams({ path: params.document_path, operation: "read", format: "text" })
       .bind([
-        buildArtifacts.withParams({
-          release_id: checkRelease.result.release_id,
-          version: checkRelease.result.version,
-        }),
-        collectInfo.withParams({
+        validateRelease.withParams({ document: readReleaseDescriptor.result.content }),
+        aggregateArtifacts.withParams({ document: readReleaseDescriptor.result.content }),
+        inspectWorkspace.withParams({
           command: "/usr/bin/env",
           args: ["printf", "release gate evaluated"],
           failOnNonZeroExit: true,
+          timeout: "5s",
+          maxOutputBytes: 4096,
         }),
       ])
       .bind(
         recordApproval.withParams({
-          release_id: checkRelease.result.release_id,
-          version: checkRelease.result.version,
-          check_count: checkRelease.result.check_count,
-          artifact_digest: buildArtifacts.result.manifest_digest,
-          approved: checkRelease.result.passed,
+          release_id: validateRelease.result.release_id,
+          version: validateRelease.result.version,
+          check_count: validateRelease.result.check_count,
+          artifact_digest: aggregateArtifacts.result.manifest_digest,
+          approved: validateRelease.result.passed,
         }),
-        { when: checkRelease.result.passed, message: "release checks failed" }
-      )
+        { when: validateRelease.result.passed, message: "release descriptor validation failed" },
+      ),
   )
   .result({
-    release_id: checkRelease.result.release_id,
-    version: checkRelease.result.version,
-    approved: checkRelease.result.passed,
-    artifact_digest: buildArtifacts.result.manifest_digest,
-    check_count: checkRelease.result.check_count,
-    command_exit_code: collectInfo.result.exit_code,
+    release_id: validateRelease.result.release_id,
+    version: validateRelease.result.version,
+    approved: validateRelease.result.passed,
+    artifact_digest: aggregateArtifacts.result.manifest_digest,
+    check_count: validateRelease.result.check_count,
+    validation_checks: validateRelease.result.checks,
+    workspace_exit_code: inspectWorkspace.result.exit_code,
   })
   .toManifest();
 
