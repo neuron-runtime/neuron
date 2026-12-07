@@ -27,8 +27,19 @@ pnpm typecheck
 pnpm test
 pnpm build:runtimes
 neuron build
-# Start the project runtime in one terminal, then run the Assembly in another:
+```
+
+Start the project runtime in one terminal:
+
+```bash
+cd examples/release_pipeline
 neuron
+```
+
+From a second terminal, run the default Assembly:
+
+```bash
+cd examples/release_pipeline
 neuron run release-gate --params '{"document_path":"fixtures/release.json"}'
 ```
 
