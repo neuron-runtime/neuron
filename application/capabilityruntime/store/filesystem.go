@@ -73,6 +73,9 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 	if err != nil {
 		return nil, err
 	}
+	if err := s.ensureSafeDirectoryPath(filepath.Dir(final)); err != nil {
+		return nil, err
+	}
 	var installed *capabilityruntime.Installed
 	err = s.withVersionLock(ctx, typ, version, func() error {
 		current, currentErr := s.getActiveLocked(ctx, typ, version)
@@ -187,6 +190,9 @@ func (s *FileassemblyStore) withVersionLock(ctx context.Context, typ, version st
 func (s *FileassemblyStore) Get(ctx context.Context, typ, version string) (*capabilityruntime.Installed, error) {
 	versionDir, err := s.versionDir(typ, version)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureSafeDirectoryPath(versionDir); err != nil {
 		return nil, err
 	}
 	if installed, found, err := readActiveInstall(versionDir, typ, version); err != nil {
@@ -353,6 +359,9 @@ func (s *FileassemblyStore) Remove(ctx context.Context, typ, version string) err
 	if err != nil {
 		return err
 	}
+	if err := s.ensureSafeDirectoryPath(versionDir); err != nil {
+		return err
+	}
 	return s.withVersionLock(ctx, typ, version, func() error {
 		if _, err := os.Stat(versionDir); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -365,6 +374,48 @@ func (s *FileassemblyStore) Remove(ctx context.Context, typ, version string) err
 		}
 		return nil
 	})
+}
+
+
+// ensureSafeDirectoryPath rejects existing symlink or non-directory components
+// between the store root and a version directory. It checks only existing
+// components so callers can safely create a new version beneath a valid root.
+func (s *FileassemblyStore) ensureSafeDirectoryPath(path string) error {
+	rootInfo, err := os.Lstat(s.root)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("inspect capability runtime store root: %w", err)
+	}
+	if rootInfo.Mode()&os.ModeSymlink != 0 || !rootInfo.IsDir() {
+		return fmt.Errorf("%w: capability runtime store root is not a regular directory", capabilityruntime.ErrManifestInvalid)
+	}
+	rel, err := filepath.Rel(s.root, path)
+	if err != nil {
+		return fmt.Errorf("resolve capability runtime store path: %w", err)
+	}
+	if rel == "." {
+		return nil
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("%w: capability runtime path escapes store root", capabilityruntime.ErrManifestInvalid)
+	}
+	current := s.root
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("inspect capability runtime directory %s: %w", current, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return fmt.Errorf("%w: capability runtime path component %s is not a regular directory", capabilityruntime.ErrManifestInvalid, current)
+		}
+	}
+	return nil
 }
 
 // installedDir returns the final content-addressed directory for an exact
