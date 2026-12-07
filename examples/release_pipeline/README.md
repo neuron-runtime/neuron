@@ -141,14 +141,33 @@ neuron run upstream-status
 ```
 
 It performs a GET to the fixed public endpoint `https://api.github.com/repos/neuron-runtime/neuron`, sends the required User-Agent header, uses no token, and is constrained by `builtins.http.allowedHosts: ["api.github.com"]`. Rate limits, DNS/network failures, and service errors remain possible. No request is made by `pnpm test` or the default release gate.
+CI has a separate networked smoke step that starts the project runtime, invokes
+`upstream-status`, and asserts HTTP 200 plus the expected repository identity.
+This is intentionally separate from the offline gate and manifest tests.
 
 ## Durability demonstration
 
-The publish capability declares detached execution, a 60-second invocation timeout, and exponential retry (three total attempts). For a restart-recovery demonstration, run with durable execution enabled (for example, set `NEURON_EXECUTION_DURABILITY=durable` for the runtime process), force a restart after dispatch, and inspect the child execution using the CLI's instance-scoped result lookup.
+The publish capability declares detached execution, a 60-second invocation timeout, and exponential retry (three total attempts). The CI durability harness exercises restart recovery independently using the dedicated `examples/assembly_sdk_e2e` project:
 
-Durable execution is at-least-once. A real side-effecting deployer must make the downstream operation idempotent using a stable business key; the local simulation demonstrates key derivation but has no external side effect.
+```bash
+pnpm --dir examples/assembly_sdk_e2e typecheck
+pnpm --dir examples/assembly_sdk_e2e build:local-runtime
+cd examples/assembly_sdk_e2e
+neuron build
+bash test/durable-restart.sh /path/to/neuron /path/to/nore
+```
 
-For a scoped result lookup, the Neuron CLI accepts `neuron result <instance-id> <execution-id> --json`. Capture both identifiers from the detached child execution metadata/inspection surface before querying. The parent Assembly intentionally does not return the child's identifiers or completion result. Nested-child identifier discovery and forced-restart recovery have not yet been verified for this example, so treat this section as a manual verification procedure—not a claim that the example has passed a durability test.
+The harness starts the runtime with `NEURON_EXECUTION_DURABILITY=durable`, dispatches
+`sdk-durable-work` in detached mode, forcibly terminates both Neuron and N.O.R.E.,
+restarts against the same project/storage, and retrieves the result with
+`neuron result <instance-id> <execution-id> --json`. It asserts the recovered
+output, success flag, and exit code. CI runs this test; a successful workflow is
+the evidence that restart recovery passed for that commit.
+
+Durable execution is at-least-once. A command interrupted before committed
+completion may be invoked again after restart. A real side-effecting deployer
+must therefore make downstream operations idempotent using a stable business
+key; the local publish runtime is a simulation and has no external side effect.
 
 ## Platform and scope notes
 
