@@ -166,7 +166,6 @@ func TestVersionLockAcquisitionRejectsAlreadyCanceledContext(t *testing.T) {
 	}
 }
 
-
 func TestReadersObserveOnlyCompleteGenerationDuringReplacement(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
