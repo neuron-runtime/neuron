@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neuron-runtime/neuron/nore/internal/assembly"
 	executionmodel "github.com/neuron-runtime/neuron/nore/internal/execution"
@@ -80,11 +81,24 @@ func TestGetExecutionResultReturnsCompletedResult(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, protocol.ExecutionResultURL(string(runEnvelope.Data.InstanceID), string(runEnvelope.Data.ExecutionID)), nil)
 	req.SetPathValue("id", string(runEnvelope.Data.InstanceID))
 	req.SetPathValue("execID", string(runEnvelope.Data.ExecutionID))
-	rec := httptest.NewRecorder()
-	h.GetExecutionResult(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("result status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	// Dispatch is asynchronous: the run handler can return before the
+	// scheduler commits the terminal execution result. Poll the result endpoint
+	// until it becomes readable instead of depending on scheduler timing.
+	var rec *httptest.ResponseRecorder
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		rec = httptest.NewRecorder()
+		h.GetExecutionResult(rec, req)
+		if rec.Code == http.StatusOK {
+			break
+		}
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("result status = %d, want 200 or pending 409 (body %s)", rec.Code, rec.Body.String())
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("execution result did not become terminal within 5s (last response %s)", rec.Body.String())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	var envelope struct {
 		Data protocol.ExecutionResultResponse `json:"data"`
