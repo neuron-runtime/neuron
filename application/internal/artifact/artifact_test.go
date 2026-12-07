@@ -101,6 +101,28 @@ func TestExtractTarGzStripsCommonPrefix(t *testing.T) {
 	}
 }
 
+func TestExtractTarGzAcceptsCanonicalFlatArchive(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "flat.tar.gz")
+	writeArchiveEntries(t, archive, []archiveEntry{
+		{header: tar.Header{Name: "runtime.json", Mode: 0o644, Size: 2}, body: "{}"},
+		{header: tar.Header{Name: "bin/runtime", Mode: 0o755, Size: 3}, body: "run"},
+	})
+
+	dst := filepath.Join(dir, "out")
+	if err := ExtractTarGz(archive, dst); err != nil {
+		t.Fatalf("ExtractTarGz flat archive: %v", err)
+	}
+	manifest, err := os.ReadFile(filepath.Join(dst, "runtime.json"))
+	if err != nil || string(manifest) != "{}" {
+		t.Fatalf("flat manifest = %q, err %v", manifest, err)
+	}
+	payload, err := os.ReadFile(filepath.Join(dst, "bin", "runtime"))
+	if err != nil || string(payload) != "run" {
+		t.Fatalf("flat payload = %q, err %v", payload, err)
+	}
+}
+
 func TestExtractTarGzRejectsTraversal(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "evil.tar.gz")
@@ -182,6 +204,9 @@ func TestExtractTarGzRejectsNamesOutsideDestination(t *testing.T) {
 	names := []string{
 		"/absolute/escape",
 		"../escape",
+		"./escape",
+		"./pkg/file",
+		"pkg/./escape",
 		"pkg/../escape",
 		"pkg/sub/../../escape",
 	}
