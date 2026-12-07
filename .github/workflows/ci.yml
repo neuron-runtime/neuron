@@ -279,6 +279,9 @@ jobs:
       - name: Typecheck ecommerce order TypeScript example
         run: pnpm --filter ecommerce-order-ts typecheck
 
+      - name: Run full development validation script
+        run: ./scripts/script.sh
+
   release-validation:
     name: Release build matrix
     runs-on: ubuntu-latest
