@@ -21,12 +21,6 @@ type responseEnvelope struct {
 	Error  string         `json:"error,omitempty"`
 }
 
-type artifactResult struct {
-	Name     string `json:"name"`
-	Platform string `json:"platform"`
-	Digest   string `json:"digest"`
-}
-
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -59,7 +53,7 @@ func run() error {
 		return writeError("release document artifacts are required")
 	}
 	artifacts := make([]release.Artifact, 0, len(rawArtifacts))
-	results := make([]artifactResult, 0, len(rawArtifacts))
+	results := make([]string, 0, len(rawArtifacts))
 	for _, raw := range rawArtifacts {
 		item, ok := raw.(map[string]any)
 		if !ok {
@@ -72,7 +66,7 @@ func run() error {
 			digest = release.ComputeDigest(name + "/" + platform + "/" + validated.Version)
 		}
 		artifacts = append(artifacts, release.Artifact{Name: name, Platform: platform, Digest: digest})
-		results = append(results, artifactResult{Name: name, Platform: platform, Digest: digest})
+		results = append(results, fmt.Sprintf("%s@%s#%s", name, platform, digest))
 	}
 	return writeResult(map[string]any{
 		"manifest_digest": release.ManifestDigest(artifacts),
