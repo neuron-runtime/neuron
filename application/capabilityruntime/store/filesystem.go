@@ -66,6 +66,9 @@ func (s *FileassemblyStore) Replace(ctx context.Context, stage, typ, version, di
 }
 
 func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, digest string, replace bool) (*capabilityruntime.Installed, error) {
+	if !validActiveDigest(digest) {
+		return nil, fmt.Errorf("%w: invalid capability runtime digest %q", capabilityruntime.ErrManifestInvalid, digest)
+	}
 	final, err := s.installedDir(typ, version, digest)
 	if err != nil {
 		return nil, err
