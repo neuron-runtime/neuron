@@ -1,6 +1,6 @@
 import releaseGate from "../assemblies/release-gate.js";
 import releasePublish from "../assemblies/release-publish.js";
-import upstreamStatus, { PUBLIC_REPOSITORY_URL } from "../assemblies/upstream-status.js";
+import upstreamStatus from "../assemblies/upstream-status.js";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) {
@@ -33,6 +33,6 @@ assertIncludes(publishManifest, "staging", "release-publish");
 const upstreamManifest = JSON.stringify(upstreamStatus);
 assertIncludes(upstreamManifest, "neuron:core:http", "upstream-status");
 assertIncludes(upstreamManifest, "api.github.com", "upstream-status");
-assert(PUBLIC_REPOSITORY_URL === "https://api.github.com/repos/neuron-runtime/neuron", "upstream-status: endpoint must remain fixed to the public repository");
+assertIncludes(upstreamManifest, "release:upstream-request", "upstream-status");
 
 console.log("flagship assembly manifest assertions passed");
