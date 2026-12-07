@@ -121,6 +121,7 @@ chmod +x "$neuron_sdk_bin/neuron-sdk"
 ) || exit 1
 (
   cd examples/release_pipeline || exit 1
+  "$neuron_bin" provider build
   PATH="$neuron_sdk_bin:$PWD/node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build
 ) || exit 1
 rm -f "$neuron_bin" "$nore_bin"
