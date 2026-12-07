@@ -23,7 +23,7 @@ const (
 	directEchoSourceDir   = "../../../../examples/capability-runtimes/echo"
 	directNoreSourceDir   = "../../../../nore/cmd/nore"
 	directNeuronSourceDir = "../../../cmd/neuron"
-	directTestDigest      = "sha256:test"
+	directTestDigest      = "sha256:" + strings.Repeat("e", 64)
 )
 
 var directE2E struct {
@@ -98,7 +98,7 @@ func TestMain(m *testing.M) {
 		if err != nil {
 			return err
 		}
-		artifactDir := filepath.Join(store, path, "1.0.0", directTestDigest)
+		artifactDir := filepath.Join(store, path, "1.0.0", strings.TrimPrefix(directTestDigest, "sha256:"))
 		if err := os.MkdirAll(artifactDir, 0o755); err != nil {
 			return err
 		}
