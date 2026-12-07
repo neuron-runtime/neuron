@@ -49,7 +49,7 @@ const manifestToDeploy = connect<ArtifactManifest, DeployParams>((source) => ({
 
 const publish = Assembly()
   .paramsSchema({ document_path: string() })
-  .resultSchema({ release_id: string(), version: string(), status: string(), target: string() })
+  .resultSchema({ release_id: string(), version: string(), status: string(), target: string(), document_path: string() })
   .withParams((params) =>
     readDescriptor
       .withParams({ path: params.document_path, operation: "read", format: "text" })
@@ -69,5 +69,6 @@ export default publish
     version: aggregateArtifacts.result.version,
     status: "deployment_dispatched",
     target: "staging",
+    document_path: publish.params.document_path,
   })
   .toManifest();
