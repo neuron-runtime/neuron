@@ -63,7 +63,7 @@ If any operation before step 5 fails, the old active record and old install rema
 The active-record publication step must be implemented and tested on every supported OS; do not assume that Go's `os.Rename(temp, active.json)` replaces an existing destination atomically on Windows.
 
 - POSIX: create the temporary record in the same version directory, write all bytes, call `Sync`, close, rename over `active.json`, then sync the containing directory where supported.
-- Windows: use a small platform-specific replacement primitive backed by the supported Windows replace/move API (for example, `ReplaceFileW` for an existing destination and a same-volume move for first publication). Keep the platform-specific code isolated behind one store-private function and test both first install and replacement.
+- Windows: use a same-volume `MoveFileExW` operation with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` for both first publication and replacement. Keep the platform-specific code isolated behind one store-private function and test both first install and replacement.
 - Never implement replacement as `Remove(active.json)` followed by `Rename`; that creates a visibility gap and can lose the last-known-good pointer on a crash.
 - Temporary pointer files must use a fixed, non-executable format, restrictive permissions where supported, and a unique name created with exclusive creation. Ignore and safely clean stale temporary files; never interpret them as active state.
 - A crash before pointer publication leaves the old pointer authoritative. A crash after successful pointer publication leaves the new immutable digest authoritative. A committed but unreferenced digest is an orphan, not an active install.
