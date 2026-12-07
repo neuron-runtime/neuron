@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -64,5 +65,55 @@ func TestInstalledDirAcceptsPrefixedDigest(t *testing.T) {
 	want := filepath.Join(s.Root(), "example", "echo", "1.0.0", "sha256:abc")
 	if got != want {
 		t.Errorf("InstalledDir = %q, want %q", got, want)
+	}
+}
+
+func TestStoreRejectsSymlinkedVersionDirectory(t *testing.T) {
+	s := newStore(t)
+	typePath, err := capabilityrt.TypePath("example:echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionDir := filepath.Join(s.Root(), typePath, "1.0.0")
+	if err := os.MkdirAll(filepath.Dir(versionDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, versionDir); err != nil {
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+
+	if _, err := s.Get(context.Background(), "example:echo", "1.0.0"); err == nil || errors.Is(err, capabilityruntime.ErrNotFound) {
+		t.Fatalf("Get through symlinked version directory = %v, want path integrity error", err)
+	}
+	if err := s.Remove(context.Background(), "example:echo", "1.0.0"); err == nil || errors.Is(err, capabilityruntime.ErrNotFound) {
+		t.Fatalf("Remove through symlinked version directory = %v, want path integrity error", err)
+	}
+	_, err = s.Commit(context.Background(), stageTransactionCandidate(t, s, transactionDigestA), "example:echo", "1.0.0", transactionDigestA)
+	if err == nil {
+		t.Fatal("Commit through symlinked version directory succeeded")
+	}
+}
+
+func TestGetRejectsSymlinkedActivePointer(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	installed, err := s.Commit(ctx, stageTransactionCandidate(t, s, transactionDigestA), transactionType, transactionVersion, transactionDigestA)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	activePath := filepath.Join(filepath.Dir(installed.RootDir), activeInstallFile)
+	backupPath := activePath + ".backup"
+	if err := os.Rename(activePath, backupPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(backupPath, activePath); err != nil {
+		if renameErr := os.Rename(backupPath, activePath); renameErr != nil {
+			t.Fatalf("restore active pointer after unsupported symlink: %v", renameErr)
+		}
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+	if _, err := s.Get(ctx, transactionType, transactionVersion); err == nil || errors.Is(err, capabilityruntime.ErrNotFound) {
+		t.Fatalf("Get through symlinked active pointer = %v, want integrity error", err)
 	}
 }
