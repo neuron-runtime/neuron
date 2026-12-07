@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/neuron-runtime/neuron/application/capabilityruntime"
 	"github.com/neuron-runtime/neuron/application/capabilityruntime/source/local"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
