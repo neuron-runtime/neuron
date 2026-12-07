@@ -1,0 +1,61 @@
+import { Assembly, Capability, number, string } from "@neuronruntime/sdk";
+
+type PublicRepository = {
+  full_name: string;
+  html_url: string;
+  description: string | null;
+  stargazers_count: number;
+  open_issues_count: number;
+  archived: boolean;
+};
+
+const fetchPublicRepository = Capability("neuron:core:http:public-repository")
+  .runtime({ name: "neuron:core:http" })
+  .paramsSchema<{
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    format: string;
+    timeout: string;
+  }>()
+  .resultSchema<{
+    status_code: number;
+    body: PublicRepository;
+    content_type: string;
+  }>();
+
+const upstreamStatus = Assembly()
+  .paramsSchema({})
+  .resultSchema({
+    http_status: number(),
+    repository: string(),
+    repository_url: string(),
+    description: string(),
+    stars: number(),
+    open_issues: number(),
+    archived: string(),
+  })
+  .withParams(() =>
+    fetchPublicRepository.withParams({
+      url: "https://api.github.com/repos/neuron-runtime/neuron",
+      method: "GET",
+      headers: {
+        "User-Agent": "neuron-release-pipeline/1.0",
+        Accept: "application/vnd.github+json",
+      },
+      format: "json",
+      timeout: "15s",
+    }),
+  )
+  .result({
+    http_status: fetchPublicRepository.result.status_code,
+    repository: fetchPublicRepository.result.body.full_name,
+    repository_url: fetchPublicRepository.result.body.html_url,
+    description: fetchPublicRepository.result.body.description,
+    stars: fetchPublicRepository.result.body.stargazers_count,
+    open_issues: fetchPublicRepository.result.body.open_issues_count,
+    archived: fetchPublicRepository.result.body.archived,
+  })
+  .toManifest();
+
+export default upstreamStatus;
