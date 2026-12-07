@@ -303,13 +303,121 @@ tasks:
       - "Store.Commit now validates that its staging directory is a real direct child of the store root with a regular install record; symlinked staging directories are rejected before commit."
       - "Promoted golang.org/x/sys to a direct application module dependency because the Windows atomic pointer publisher and OS lock implementation import it directly."
       - "Vercel sandbox verification on Go 1.26.5: gofmt clean for the touched runtime packages, go test -count=1 ./capabilityruntime/... ./internal/runtimectl/... passed, go vet on those packages passed, go test -race passed, and Windows/amd64 cross-compilation of the store/runtime packages passed."
-      - "The full ./scripts/script.sh run progressed through N.O.R.E., shared, and most application packages but failed in the unrelated existing acceptance test TestR5_22_SuspendRestartDeliverSignalResumesWithPayload: the restarted process could not acquire the execution owner lease and reported no live project runtime owner. The isolated test reproduced this in the Vercel sandbox; no unrelated acceptance-test changes were made."
-      - "GitHub CI and Executor .NET workflows for the current implementation head are still pending; full CI must confirm the latest commits before T-209 can be marked done."
+      - "Fixed the durable-suspend restart owner-lease failure under T-210: Linux container environments without /etc/machine-id now use matching boot ID, PID namespace, and process start ticks to prove local process exit; machine ID remains an additional check when present."
+      - "Go workspace go vet and go test -race passed across ./nore/..., ./application/..., ./shared/..., and ./packages/executor-sdks/golang/..., including the previously failing durable-suspend acceptance test."
+      - "The full ./scripts/script.sh passed in the Vercel sandbox after pnpm install --frozen-lockfile; it completed with 'All modules built and tested successfully' and the durable restart harness recovered the detached execution to completed with output recovered-once."
+      - "GitHub CI run 47918401338 passed all five jobs, including Windows capability runtime store, Go workspace, TypeScript SDK, module integrity, and release build matrix. Executor .NET run 47918401082 also passed."
     reports: [".agents/reports/T-208-review.md", ".agents/decisions/ADR-004-transactional-runtime-replacement.md"]
     open_risks:
-      - "Old digest generations are intentionally retained; a separate safe garbage-collection policy is not yet implemented and must not be folded into activation."
-      - "The full development validation script remains blocked in the Vercel sandbox by the unrelated durable-suspend acceptance test's execution-owner lease conflict; confirm the latest GitHub CI run before closing this task."
-      - "The Store interface and all implementations/fakes must be updated consistently; compatibility migration must fail closed for ambiguous legacy multi-digest versions."
+      - "Old digest generations are intentionally retained. A safe garbage collector requires cross-process generation pins/leases that span the lifetime of runtime processes; the current Get lock ends before the consumer is finished using the resolved directory."
+      - "Architect and security sign-off remains required before T-209 is closed."
+  - id: T-210
+    objective: Make Linux owner-process lease recovery reliable in container environments without a machine ID.
+    scope:
+      - "nore/internal/storage/owner_process.go"
+      - "nore/internal/storage/owner_process_test.go"
+      - ".agents/reports/T-210-owner-lease-container-recovery.md"
+      - ".agents/ledger.yaml"
+    owner: coder
+    reviewer: reviewer
+    signoff: []
+    dependencies: []
+    acceptance:
+      - "When machine ID is absent, local process death can still be proven using matching Linux boot ID, PID namespace, and process start ticks."
+      - "When a machine ID was recorded, a mismatch or inability to verify it remains fail-closed."
+      - "PID reuse is distinguished by process start ticks; unverifiable process metadata does not cause premature lease reclamation."
+      - "The durable suspend/restart acceptance test passes after killing and restarting the project runtime."
+    verification:
+      - "go test -count=1 ./nore/internal/storage/..."
+      - "go test -count=1 -run '^TestR5_22_SuspendRestartDeliverSignalResumesWithPayload  - id: R-101
+    scope: "TypeScript Assembly SDK surface"
+    report: .agents/reports/R-101-typescript-sdk.md
+  - id: R-102
+    scope: "neuron.config / project configuration surface"
+    report: .agents/reports/R-102-project-config.md
+  - id: R-103
+    scope: "examples, docs references, local capability-runtime packaging"
+    report: .agents/reports/R-103-examples-runtimes.md
+  - id: R-104
+    scope: "public runtime API and built-in capability runtimes"
+    report: .agents/reports/R-104-public-api-builtins.md
+  - id: R-105
+    scope: "casing normalization pipeline and gaps"
+    report: .agents/reports/R-105-casing.md
+  - id: R-106
+    scope: "local registry archive/raw checksum semantics and gaps"
+    report: .agents/reports/R-106-archive-checksum.md
+  - id: R-107
+    scope: "validation and CI surface"
+    report: .agents/reports/R-107-validation-ci.md
+    status: complete
+  - id: R-108
+    scope: "capability-runtime authoring paths and built-in contracts"
+    report: .agents/reports/R-108-runtimes-builtins.md
+    status: complete
+  - id: R-109
+    scope: "TypeScript SDK API map and existing example inventory"
+    report: .agents/reports/R-109-sdk-examples.md
+    status: complete
+  - id: R-110
+    scope: "YAML authoring schema captured before examples/ecommerce_order deletion"
+    report: .agents/reports/R-110-yaml-schema.md
+    status: complete
+  - id: R-111
+    scope: "example/workspace/CI/validation wiring"
+    report: .agents/reports/R-111-example-wiring.md
+    status: complete
+  - id: R-112
+    scope: "built-in http/command/filesystem policy and configuration surface"
+    report: .agents/reports/R-112-builtin-policy.md
+    status: complete
+ ./application/internal/acceptance"
+      - "go test -race ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/..."
+      - "./scripts/script.sh"
+    status: done
+    lease: null
+    evidence:
+      - "Root cause: the previous owner lease had an empty ProcessMachineID in the Vercel container; ownerProcessExited returned false before checking boot ID/PID namespace/process start ticks, leaving the restarted runtime read-only."
+      - "ownerProcessExited now delegates to a testable identity comparator. Boot ID and PID namespace are required; a recorded machine ID is checked when present; process start ticks distinguish PID reuse; permission or metadata errors retain the lease."
+      - "Added tests for missing machine ID, mismatched machine/boot/PID namespace, PID reuse, and unverifiable process metadata."
+      - "The previously failing TestR5_22_SuspendRestartDeliverSignalResumesWithPayload passes in isolation and in the full acceptance package."
+      - "Full Go workspace vet and race tests passed; ./scripts/script.sh passed after frozen-lockfile dependency installation."
+      - "GitHub CI run 47918401338 and Executor .NET run 47918401082 both passed."
+    reports: [".agents/reports/T-210-owner-lease-container-recovery.md"]
+    open_risks: []
+
+  - id: T-211
+    objective: Design and implement safe reclamation of inactive capability-runtime digest generations without invalidating live consumers.
+    scope:
+      - "application/capabilityruntime/store/**"
+      - "application/capabilityruntime/**"
+      - "nore/internal/plugin/**"
+      - "application/internal/runtimectl/**"
+      - ".agents/decisions/**"
+      - ".agents/ledger.yaml"
+    owner: architect
+    reviewer: security
+    signoff: [architect, security]
+    dependencies: [T-209]
+    acceptance:
+      - "A runtime consumer acquires an explicit generation pin before using a resolved digest directory and releases it only after execution/runtime shutdown."
+      - "Pins are process-crash-safe and cross-process; stale-pin recovery is conservative and cannot mistake a live process or reused PID for a dead consumer."
+      - "Garbage collection serializes with activation and pin acquisition, never deletes the active digest, and deletes only generations with no live pins."
+      - "A crash between pin acquisition, runtime start, and release cannot cause an in-use generation to be reclaimed."
+      - "Tests cover concurrent activation, long-lived consumers, crashed consumers, PID reuse, Windows semantics, and GC interruption."
+    verification:
+      - "Linux and Windows store/runtime tests, including race tests."
+      - "A multi-process test holds an old digest while replacement activates a new digest and proves GC preserves the old generation until the consumer releases its pin."
+      - "Full ./scripts/script.sh and CI."
+    status: planned
+    lease: null
+    evidence:
+      - "Deferred intentionally: FileassemblyStore.Get serializes pointer resolution only; runtime consumers can continue using the returned RootDir after the lock is released. A directory-pruning policy based only on active.json or age would invalidate live consumers."
+      - "T-209 therefore retains old immutable generations; T-211 defines the separate cross-process pin/lease lifecycle required before safe deletion."
+    reports: []
+    open_risks:
+      - "Until T-211 is implemented, inactive generations consume disk space by design; do not add age-based or active-pointer-only deletion."
+
 research:
   - id: R-101
     scope: "TypeScript Assembly SDK surface"
