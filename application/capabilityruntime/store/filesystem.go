@@ -211,13 +211,21 @@ func (s *FileassemblyStore) getActiveLocked(ctx context.Context, typ, version st
 			continue
 		}
 		digestDir := filepath.Join(versionDir, entry.Name())
-		record, err := capabilityruntime.ReadInstallRecord(filepath.Join(digestDir, capabilityrt.InstallFile))
+		recordPath := filepath.Join(digestDir, capabilityrt.InstallFile)
+		recordInfo, err := os.Lstat(recordPath)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: digest directory %q has no install record", capabilityruntime.ErrManifestInvalid, entry.Name())
+		}
+		if err != nil || recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: digest directory %q has an unsafe install record", capabilityruntime.ErrManifestInvalid, entry.Name())
+		}
+		record, err := capabilityruntime.ReadInstallRecord(recordPath)
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("%w: digest directory %q has an unreadable install record: %v", capabilityruntime.ErrManifestInvalid, entry.Name(), err)
 		}
 		candidate := record.Installed()
-		if candidate.Type != typ || candidate.Version != version || candidate.Digest != entry.Name() {
-			continue
+		if candidate.Type != typ || candidate.Version != version || candidate.Digest != entry.Name() || !validActiveDigest(candidate.Digest) {
+			return nil, fmt.Errorf("%w: digest directory %q has mismatched install identity", capabilityruntime.ErrManifestInvalid, entry.Name())
 		}
 		candidate.RootDir = digestDir
 		candidate.ManifestPath = filepath.Join(digestDir, capabilityrt.ManifestFile)
