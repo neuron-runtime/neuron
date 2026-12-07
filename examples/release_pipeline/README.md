@@ -14,7 +14,8 @@ It is an educational **release validation and deployment simulation**. It does n
 
 ```mermaid
 flowchart TD
-  A[fixtures/release.json] --> B[filesystem built-in]
+  A[release-gate Assembly] --> P[release:project-config local runtime]
+  P --> B[filesystem built-in]
   B --> C[release:validate local runtime]
   B --> D[release:artifacts local runtime]
   B --> E[command built-in]
@@ -36,7 +37,7 @@ The three Assemblies are authored with the workspace TypeScript SDK and exercise
 - Typed capability parameter/result contracts and runtime schema builders.
 - Assembly parameters mapped into built-in and local capability inputs.
 - Sibling fan-out in `release-gate`, followed by a guarded approval bind.
-- Typed `connect()` mapping from the artifact manifest result into deployment parameters.
+- Typed `connect()` mappings from local project configuration into filesystem and HTTP built-in parameters.
 - Capability-level detached execution, timeout, and exponential retry.
 - Assembly-parameter, capability-result, and literal values in the final result mappings.
 
