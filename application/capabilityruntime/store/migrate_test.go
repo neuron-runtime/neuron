@@ -102,6 +102,9 @@ func assertMigrated(t *testing.T, versionDir string) {
 		t.Fatalf("read version dir: %v", err)
 	}
 	for _, e := range entries {
+		if e.Name() == activeInstallFile {
+			continue
+		}
 		if e.IsDir() {
 			if e.Name() != migrateDigest {
 				t.Errorf("unexpected directory %q under version dir", e.Name())
@@ -132,6 +135,65 @@ func TestGetMigratesFlatInstall(t *testing.T) {
 	}
 	if again.RootDir != installed.RootDir {
 		t.Errorf("second Get RootDir = %q, want %q", again.RootDir, installed.RootDir)
+	}
+}
+
+func TestGetRejectsAmbiguousLegacyDigests(t *testing.T) {
+	s := newStore(t)
+	versionDir := writeFlatInstall(t, s.Root(), true)
+	firstDir, err := migrateFlatInstall(versionDir)
+	if err != nil {
+		t.Fatalf("migrate first legacy digest: %v", err)
+	}
+
+	secondDigest := "sha256:" + strings.Repeat("f", 64)
+	secondDir := filepath.Join(versionDir, secondDigest)
+	if err := os.MkdirAll(secondDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"echo", capabilityrt.ManifestFile} {
+		data, err := os.ReadFile(filepath.Join(firstDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(secondDir, name), data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record, err := capabilityruntime.ReadInstallRecord(filepath.Join(firstDir, capabilityrt.InstallFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Digest = secondDigest
+	record.RootDir = secondDir
+	record.ManifestPath = filepath.Join(secondDir, capabilityrt.ManifestFile)
+	record.ArtifactPath = secondDir
+	if err := capabilityruntime.WriteInstallRecord(filepath.Join(secondDir, capabilityrt.InstallFile), *record); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Get(context.Background(), migrateType, migrateVersion); !errors.Is(err, capabilityruntime.ErrManifestInvalid) {
+		t.Fatalf("Get with multiple legacy digests = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestGetFailsClosedForDanglingActivePointer(t *testing.T) {
+	s := newStore(t)
+	typePath, err := capabilityrt.TypePath(migrateType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionDir := filepath.Join(s.Root(), typePath, migrateVersion)
+	if err := os.MkdirAll(versionDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(versionDir, activeInstallFile), []byte(
+		`{"schemaVersion":1,"digest":"sha256:`+strings.Repeat("a", 64)+`"}`,
+	), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(context.Background(), migrateType, migrateVersion); !errors.Is(err, capabilityruntime.ErrManifestInvalid) {
+		t.Fatalf("Get with dangling active pointer = %v, want ErrManifestInvalid", err)
 	}
 }
 
