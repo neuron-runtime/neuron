@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
@@ -130,7 +131,7 @@ func installedDir(store, typ string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(store, path, "1.0.0", testDigest), nil
+	return filepath.Join(store, path, "1.0.0", strings.TrimPrefix(testDigest, "sha256:")), nil
 }
 
 func copyFile(src, dst string) error {
