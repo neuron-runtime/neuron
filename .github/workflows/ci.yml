@@ -58,6 +58,25 @@ jobs:
           GOWORK=off go test -race ./...
           GOWORK=off go build ./...
 
+  windows-capability-runtime-store:
+    name: Windows capability runtime store
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+
+      - name: Test portable capability runtime store paths and activation
+        working-directory: application
+        run: go test ./capabilityruntime/store
+
+      - name: Test N.O.R.E. portable runtime lookup
+        working-directory: nore
+        run: go test ./internal/plugin
+
   module-integrity:
     name: Module integrity (outside the workspace)
     runs-on: ubuntu-latest
