@@ -53,17 +53,9 @@ Capabilities are reached through contracts, not through integration code that mi
 
 ## Quick start
 
-```bash
-# Clone and run a minimal example
-git clone https://github.com/neuron-runtime/neuron.git
-cd neuron/examples/hello
+The recommended runnable project is the [release-pipeline flagship](./examples/release_pipeline/README.md). It demonstrates three TypeScript Assemblies, built-in capabilities, four locally packaged Go runtimes, offline registry resolution, a simulated detached publish, and an opt-in public REST request.
 
-# Build/register the assembly automatically and start the project runtime
-neuron
-
-# Run the assembly in another terminal
-neuron run --params '{"name":"World"}'
-```
+Start with the [Getting Started guide](./docs/GETTING_STARTED.md), which builds the CLI and runtime from this checkout, registers the example without a GitHub registry, and runs each Assembly. The full validation path is `./scripts/script.sh`.
 
 ## Documentation
 
