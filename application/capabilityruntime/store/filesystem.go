@@ -44,17 +44,18 @@ func (s *FileassemblyStore) InstalledDir(typ, version, digest string) (string, e
 }
 
 func (s *FileassemblyStore) Stage() (string, error) {
+	if err := s.ensureSafeDirectoryPath(s.root); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(s.root, 0o755); err != nil {
 		return "", fmt.Errorf("create capability runtime store root: %w", err)
 	}
 	return os.MkdirTemp(s.root, ".tmp-*")
 }
 
-// Commit atomically renames a fully-populated staging directory into its
-// final content-addressed location. The staging directory must already
-// contain a complete install.json with final paths; the committed directory
-// is never rewritten in place.
 // Commit installs a new version only when no different digest is active.
+// The immutable candidate directory is committed first, then active.json is
+// atomically switched to the new digest.
 func (s *FileassemblyStore) Commit(ctx context.Context, stage, typ, version, digest string) (*capabilityruntime.Installed, error) {
 	return s.commit(ctx, stage, typ, version, digest, false)
 }
@@ -78,6 +79,9 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 	}
 	var installed *capabilityruntime.Installed
 	err = s.withVersionLock(ctx, typ, version, func() error {
+		if err := s.ensureSafeDirectoryPath(filepath.Dir(final)); err != nil {
+			return err
+		}
 		current, currentErr := s.getActiveLocked(ctx, typ, version)
 		switch {
 		case currentErr == nil:
@@ -161,6 +165,9 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 func (s *FileassemblyStore) withVersionLock(ctx context.Context, typ, version string, fn func() error) error {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if err := s.ensureSafeDirectoryPath(s.root); err != nil {
+		return err
 	}
 	lockDir := filepath.Join(s.root, ".locks")
 	if err := os.MkdirAll(lockDir, 0o700); err != nil {
@@ -347,10 +354,6 @@ func (s *FileassemblyStore) walkInstallDirs(root string) []string {
 	return out
 }
 
-// Remove deletes every committed digest directory for an exact version,
-// making removal a cache/garbage-collection operation rather than an update.
-// Stale flat-layout files (pre-content-addressed installs) are deleted along
-// with the digest directories so removal always empties the version.
 // Remove deletes an installed version and all retained content-addressed
 // generations. Replacement switches active.json and deliberately retains old
 // generations for readers that already resolved them.
@@ -363,6 +366,9 @@ func (s *FileassemblyStore) Remove(ctx context.Context, typ, version string) err
 		return err
 	}
 	return s.withVersionLock(ctx, typ, version, func() error {
+		if err := s.ensureSafeDirectoryPath(versionDir); err != nil {
+			return err
+		}
 		if _, err := os.Stat(versionDir); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("%w: %s@%s", capabilityruntime.ErrNotFound, typ, version)
