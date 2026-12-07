@@ -96,6 +96,55 @@ func TestStoreRejectsSymlinkedVersionDirectory(t *testing.T) {
 	}
 }
 
+func TestGetRejectsSymlinkedDigestDirectoryAndInstallRecord(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	installed, err := s.Commit(ctx, stageTransactionCandidate(t, s, transactionDigestA), transactionType, transactionVersion, transactionDigestA)
+	if err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	digestBackup := installed.RootDir + ".backup"
+	if err := os.Rename(installed.RootDir, digestBackup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(digestBackup, installed.RootDir); err != nil {
+		if renameErr := os.Rename(digestBackup, installed.RootDir); renameErr != nil {
+			t.Fatalf("restore digest directory after unsupported symlink: %v", renameErr)
+		}
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+	if _, err := s.Get(ctx, transactionType, transactionVersion); err == nil || errors.Is(err, capabilityruntime.ErrNotFound) {
+		t.Fatalf("Get through symlinked digest directory = %v, want integrity error", err)
+	}
+	if err := os.Remove(installed.RootDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(digestBackup, installed.RootDir); err != nil {
+		t.Fatal(err)
+	}
+
+	recordPath := filepath.Join(installed.RootDir, capabilityrt.InstallFile)
+	recordBackup := recordPath + ".backup"
+	if err := os.Rename(recordPath, recordBackup); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(recordBackup, recordPath); err != nil {
+		if renameErr := os.Rename(recordBackup, recordPath); renameErr != nil {
+			t.Fatalf("restore install record after unsupported symlink: %v", renameErr)
+		}
+		t.Skipf("symlink creation is unavailable: %v", err)
+	}
+	if _, err := s.Get(ctx, transactionType, transactionVersion); err == nil || errors.Is(err, capabilityruntime.ErrNotFound) {
+		t.Fatalf("Get through symlinked install record = %v, want integrity error", err)
+	}
+	if err := os.Remove(recordPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(recordBackup, recordPath); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestGetRejectsSymlinkedActivePointer(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
