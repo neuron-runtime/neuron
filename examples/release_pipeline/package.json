@@ -1,5 +1,5 @@
 {
-  "name": "release_pipeline",
+  "name": "release-pipeline",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -7,10 +7,13 @@
     "@neuronruntime/sdk": "workspace:*"
   },
   "devDependencies": {
-    "typescript": "5.9.2",
-    "tsx": "^4.19.2"
+    "tsx": "^4.19.2",
+    "typescript": "5.9.2"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "build:runtimes": "bash runtimes/build.sh",
+    "build": "pnpm build:runtimes && neuron build"
   }
 }
