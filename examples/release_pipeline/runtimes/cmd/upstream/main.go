@@ -9,16 +9,17 @@ import (
 )
 
 func requestConfig() map[string]any {
-	return map[string]any{
-		"url":    "https://api.github.com/repos/neuron-runtime/neuron",
-		"method": "GET",
-		"headers": map[string]string{
-			"User-Agent": "neuron-release-pipeline/1.0",
-			"Accept":     "application/vnd.github+json",
-		},
-		"format":  "json",
-		"timeout": "15s",
-	}
+	headers := make(map[string]string, 2)
+	headers["User-Agent"] = "neuron-release-pipeline/1.0"
+	headers["Accept"] = "application/vnd.github+json"
+
+	config := make(map[string]any, 5)
+	config["url"] = "https://api.github.com/repos/neuron-runtime/neuron"
+	config["method"] = "GET"
+	config["headers"] = headers
+	config["format"] = "json"
+	config["timeout"] = "15s"
+	return config
 }
 
 func main() {
