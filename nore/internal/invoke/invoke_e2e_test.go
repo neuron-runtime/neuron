@@ -23,7 +23,7 @@ import (
 const (
 	echoSourceDir = "../../../examples/capability-runtimes/echo"
 	noreSourceDir = "../../cmd/nore"
-	testDigest    = "sha256:test"
+	testDigest    = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
 var e2e struct {
