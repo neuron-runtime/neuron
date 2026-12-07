@@ -244,10 +244,10 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 	return result, nil
 }
 
-// versionDirToTypVersion maps a version directory path relative to root to (typ, version).
-// The path should have at least 2 segments (e.g. "owner/type/version" → "owner:type", "version").
-// Returns empty strings when the path has fewer than 2 segments, which the caller
-// should use to skip the entry.
+// versionDirToTypVersion maps a local version directory path to its logical
+// (type, version) pair. A type must satisfy the capability-runtime type grammar,
+// and the version must be a safe single path segment. Invalid or unrelated
+// directories return empty strings so archive discovery can ignore them.
 func versionDirToTypVersion(relPath string) (typ, version string) {
 	segments := strings.Split(filepath.ToSlash(relPath), "/")
 	if len(segments) < 2 {
@@ -255,7 +255,13 @@ func versionDirToTypVersion(relPath string) (typ, version string) {
 	}
 	version = segments[len(segments)-1]
 	typ = strings.Join(segments[:len(segments)-1], ":")
-	return
+	if _, err := capabilityrt.TypePath(typ); err != nil {
+		return "", ""
+	}
+	if err := capabilityrt.ValidatePathSegment(version); err != nil {
+		return "", ""
+	}
+	return typ, version
 }
 
 // collectLocalJobs walks every local root for version directories and derives
@@ -337,11 +343,12 @@ func findLocalManifests(root string) []string {
 	return out
 }
 
-// findLocalArchiveDirs walks root and returns every version directory that ships
-// a canonical package archive (a file whose name ends with
-// PackageArchiveSuffix) but no runtime.json. These directories are discovered
-// after the manifest loop so that manifest-discovered entries take priority via
-// the existing `seen` dedup by typ@version.
+// findLocalArchiveDirs walks root and returns every valid version directory
+// that ships a canonical package archive (a file whose name ends with
+// PackageArchiveSuffix) but no runtime.json. Invalid parent directories are
+// not pruned: a valid nested version directory may still exist beneath them.
+// These directories are discovered after the manifest loop so that
+// manifest-discovered entries take priority via the existing seen dedup.
 func findLocalArchiveDirs(root string) []string {
 	var out []string
 	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
@@ -351,8 +358,16 @@ func findLocalArchiveDirs(root string) []string {
 		if !info.IsDir() {
 			return nil
 		}
-		// Skip the root itself
+		// Skip the root itself and directories whose relative layout cannot
+		// resolve to a valid capability runtime type/version pair.
 		if path == root {
+			return nil
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return nil
+		}
+		if typ, version := versionDirToTypVersion(rel); typ == "" || version == "" {
 			return nil
 		}
 		// Check if this dir has a runtime.json — if so, skip (already handled
