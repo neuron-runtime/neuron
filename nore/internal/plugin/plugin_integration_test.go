@@ -48,12 +48,16 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	nativeName := "echo"
+	if filepath.Separator == '\\' {
+		nativeName += ".exe"
+	}
 	steps := []struct {
 		src string
 		out string
 		env []string
 	}{
-		{echoSourceDir, filepath.Join(dir, "echo"), nil},
+		{echoSourceDir, filepath.Join(dir, nativeName), nil},
 		{echoSourceDir, filepath.Join(dir, "echo.wasm"), []string{"GOOS=wasip1", "GOARCH=wasm"}},
 		{spinSourceDir, filepath.Join(dir, "spin.wasm"), []string{"GOOS=wasip1", "GOARCH=wasm"}},
 	}
@@ -64,7 +68,7 @@ func TestMain(m *testing.M) {
 		}
 	}
 
-	fixtures.native = filepath.Join(dir, "echo")
+	fixtures.native = filepath.Join(dir, nativeName)
 	fixtures.wasm = filepath.Join(dir, "echo.wasm")
 	fixtures.spin = filepath.Join(dir, "spin.wasm")
 
@@ -78,7 +82,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := copyFile(fixtures.native, filepath.Join(processDir, "echo")); err != nil {
+	if err := copyFile(fixtures.native, filepath.Join(processDir, nativeName)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
