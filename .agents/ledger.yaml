@@ -237,7 +237,10 @@ tasks:
       owner: coder
     evidence:
       - "Brief: .agents/reports/T-204-brief.md. Dispatched to coder session ses_daf874765ffe6iiZWtVKIPqCHm."
-    reports: [".agents/reports/T-204-flagship.md"]
+      - "Coordinator static review: .agents/reports/R-113-flagship-review.md records JSON protocol envelope, Go entrypoint compile defects, missing runtime builder/catalog/tests/fixtures, detached result semantics, and the recommended flagship architecture."
+      - "Static corrections committed for runtime protocol framing, artifact result contract, detached publish configuration/result mapping, approval params, missing command-script reference, and invalid package script targets."
+      - "No example build, typecheck, Go test, or runtime execution was performed by explicit user instruction; T-204 remains in progress."
+    reports: [".agents/reports/T-204-brief.md", ".agents/reports/R-113-flagship-review.md"]
     open_risks:
       - "The /usr/bin/env command allowlist is platform-portable on Linux and macOS but is an absolute path; README must say so."
 
