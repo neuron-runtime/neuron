@@ -207,6 +207,40 @@ jobs:
           cat "$RUNNER_TEMP/flagship-publish-runtime.log" >&2
           exit 1
 
+      - name: Execute opt-in public REST Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-rest-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-rest-runtime.log"
+              exit 1
+            fi
+            if grep -q "Neuron project runtime started" "$RUNNER_TEMP/flagship-rest-runtime.log"; then
+              break
+            fi
+            sleep 1
+          done
+          timeout 45s "$RUNNER_TEMP/neuron" run upstream-status --format json > "$RUNNER_TEMP/upstream-status-result.json"
+          cat "$RUNNER_TEMP/upstream-status-result.json"
+          jq -e '.http_status == 200 and .repository == "neuron-runtime/neuron"' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
+
+      - name: Verify durable execution recovery after forced restart
+        run: |
+          set -euo pipefail
+          pnpm --dir examples/assembly_sdk_e2e typecheck
+          pnpm --dir examples/assembly_sdk_e2e build:local-runtime
+          cd examples/assembly_sdk_e2e
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+          bash test/durable-restart.sh "$RUNNER_TEMP/neuron" "$RUNNER_TEMP/nore"
+
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
 
