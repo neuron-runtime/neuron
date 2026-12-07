@@ -36,9 +36,9 @@
 
 ## Verification boundary
 
-CI has executed a substantial part of the validation sequence on the latest architecture before the N.O.R.E. bootstrap fix: SDK build, SDK tests (148 tests), SDK typecheck, flagship TypeScript typecheck, flagship manifest assertions, and packaging of all four local Go runtimes passed. `neuron build` installed all four runtimes from the local catalog, then failed because CI had not supplied a N.O.R.E. runtime binary. The workflow and full validation script now build N.O.R.E. and pass it through `--nore-path`; the rerun for that change is pending.
+CI has executed a substantial part of the validation sequence on the latest architecture before the N.O.R.E. bootstrap fix: SDK build, SDK tests (148 tests), SDK typecheck, flagship TypeScript typecheck, flagship manifest assertions, and packaging of all four local Go runtimes passed. `neuron build` installed all four runtimes from the local catalog, then failed because CI had not supplied a N.O.R.E. runtime binary. The workflow and full validation script now build N.O.R.E. and pass it through `--nore-path`. The next CI attempt also showed the SDK CLI is not placed on PATH by pnpm in this invocation; CI and the script now provide an explicit `neuron-sdk` shim that executes the built SDK CLI entrypoint.
 
-No complete current-commit pass is confirmed yet. Go vet/test, final CLI build/registration with the supplied N.O.R.E. binary, live Assembly execution, REST request, and durability restart verification remain unconfirmed.
+A subsequent Go vet run found a duplicate test helper and a manifest field passed as a struct pointer instead of JSON bytes; both test issues are fixed. The current workflow rerun after these fixes is pending. No complete current-commit pass is confirmed yet. Go vet/test, final CLI build/registration with the supplied N.O.R.E. binary and SDK shim, live Assembly execution, REST request, and durability restart verification remain unconfirmed.
 
 Before T-204 can be marked done, run at minimum:
 
