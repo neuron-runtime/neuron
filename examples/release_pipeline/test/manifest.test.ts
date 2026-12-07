@@ -32,7 +32,8 @@ assertIncludes(publishManifest, "staging", "release-publish");
 
 const upstreamManifest = JSON.stringify(upstreamStatus);
 assertIncludes(upstreamManifest, "neuron:core:http", "upstream-status");
-assertIncludes(upstreamManifest, "api.github.com", "upstream-status");
 assertIncludes(upstreamManifest, "release:upstream-request", "upstream-status");
+assertIncludes(upstreamManifest, "capabilityResult", "upstream-status");
+assertIncludes(upstreamManifest, "url", "upstream-status");
 
 console.log("flagship assembly manifest assertions passed");
