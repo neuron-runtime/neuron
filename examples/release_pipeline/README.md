@@ -56,7 +56,7 @@ The four domain-specific capabilities are external local runtimes:
 | `release:validate@1.0.0` | `release:validate` | SemVer 2.0.0, release identity, unique artifact identity, and SHA-256 declaration validation |
 | `release:artifacts@1.0.0` | `release:artifacts` | Canonical aggregate digest from caller-supplied artifact digests |
 | `release:deploy@1.0.0` | `release:deploy` | Deterministic deployment simulation receipt keyed by release, target, and manifest digest |
-| `release:project-config@1.0.0` | `release:project-config` | Fixed, read-only GitHub REST request contract consumed by the HTTP built-in |
+| `release:project-config@1.0.0` | `release:project-config` | Fixture read configuration and fixed public REST request configuration consumed by filesystem/HTTP built-ins |
 
 The fixture's artifact digests are illustrative inputs. The runtime validates their SHA-256 shape and hashes a canonical manifest of those declarations; it does **not** read artifact files or claim to verify their bytes. Replace them with digests computed by your artifact build/publishing process.
 
@@ -117,7 +117,7 @@ neuron
 In a second terminal, from the same project directory, run:
 
 ```bash
-neuron run release-gate --params '{"document_path":"fixtures/release.json"}'
+neuron run release-gate
 ```
 
 The output includes release ID/version, approval decision, validation checks, aggregate manifest digest, and bounded command result.
@@ -125,7 +125,7 @@ The output includes release ID/version, approval decision, validation checks, ag
 ## Dispatch the simulated publish
 
 ```bash
-neuron run release-publish --params '{"document_path":"fixtures/release.json"}'
+neuron run release-publish --params '{"target":"staging"}'
 ```
 
 The parent returns a dispatch acknowledgement. The detached child has a separate lifecycle/result; do not interpret the parent acknowledgement as a completed deployment. The stable deployment ID demonstrates idempotency for at-least-once retries. This runtime is a simulation only.
