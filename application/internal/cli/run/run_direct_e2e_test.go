@@ -23,7 +23,7 @@ const (
 	directEchoSourceDir   = "../../../../examples/capability-runtimes/echo"
 	directNoreSourceDir   = "../../../../nore/cmd/nore"
 	directNeuronSourceDir = "../../../cmd/neuron"
-	directTestDigest      = "sha256:" + strings.Repeat("e", 64)
+	directTestDigest      = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 )
 
 var directE2E struct {
