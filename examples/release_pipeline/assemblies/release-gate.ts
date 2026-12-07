@@ -4,7 +4,7 @@ import { Assembly, Capability, string, number, boolean, list } from "@neuronrunt
 const readFile = Capability("neuron:core:filesystem:read")
   .runtime({ name: "neuron:core:filesystem" })
   .paramsSchema({
-    document_path: string(),
+    path: string(),
     operation: string(),
     format: string(),
   })
@@ -58,7 +58,7 @@ const releaseGate = Assembly()
   .withParams((data) =>
     readFile
       .withParams({
-        document_path: data.document_path,
+        path: data.document_path,
         operation: "read",
         format: "text",
       })
