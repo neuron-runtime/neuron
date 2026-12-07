@@ -36,9 +36,9 @@
 
 ## Verification boundary
 
-CI has executed part of the validation sequence on an earlier implementation commit: SDK build, SDK tests (148 tests), SDK typecheck, and flagship TypeScript typecheck passed. The flagship manifest assertion then failed because a root capability's literal params were not represented in the SDK manifest. The architecture was revised to use a zero-input `release:project-config` source capability with explicit result bindings. A later CI attempt exposed formatting/YAML issues; the new runtime file was formatted and the workflow/script files were rewritten cleanly. The latest CI run for the current branch is pending.
+CI has executed a substantial part of the validation sequence on the latest architecture before the N.O.R.E. bootstrap fix: SDK build, SDK tests (148 tests), SDK typecheck, flagship TypeScript typecheck, flagship manifest assertions, and packaging of all four local Go runtimes passed. `neuron build` installed all four runtimes from the local catalog, then failed because CI had not supplied a N.O.R.E. runtime binary. The workflow and full validation script now build N.O.R.E. and pass it through `--nore-path`; the rerun for that change is pending.
 
-No complete current-commit pass is confirmed yet. Go vet/test, local runtime packaging, CLI build, `neuron build`, live Assembly execution, REST request, and durability restart verification remain unconfirmed. GitHub content reads and partial earlier CI successes do not substitute for a complete current-commit validation.
+No complete current-commit pass is confirmed yet. Go vet/test, final CLI build/registration with the supplied N.O.R.E. binary, live Assembly execution, REST request, and durability restart verification remain unconfirmed.
 
 Before T-204 can be marked done, run at minimum:
 
@@ -49,7 +49,7 @@ pnpm test
 GOWORK=off go -C runtimes vet ./...
 GOWORK=off go -C runtimes test ./...
 pnpm build:runtimes
-neuron build
+neuron --nore-path /path/to/nore build
 neuron run release-gate
 ```
 
@@ -57,7 +57,7 @@ Start the project runtime with `neuron` in one terminal before invoking `neuron 
 
 ## Open review items
 
-1. The latest architecture revision has not yet completed CI. Earlier TypeScript typecheck passed, but the new project-config bindings and manifest assertions need the current run to confirm compatibility.
+1. TypeScript typecheck and manifest assertions passed on the latest architecture. The current CI rerun must confirm Go tests, final local runtime registration with the supplied N.O.R.E. binary, and module integrity.
 2. The shell builder assumes Bash, `tar`, `install`, and either `sha256sum` or `shasum`; the command built-in additionally assumes `/usr/bin/env`.
 3. The four local runtimes currently implement the documented one-shot JSON protocol directly; they do not use the Go executor SDK or advertise gRPC/suspend support.
 4. The checked-in fixture digests are shape-valid illustrative values, not checksums verified against actual binary artifacts.
