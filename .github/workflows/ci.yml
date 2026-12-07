@@ -276,9 +276,6 @@ jobs:
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
 
-      - name: Typecheck ecommerce order TypeScript example
-        run: pnpm --filter ecommerce-order-ts typecheck
-
       - name: Run full development validation script
         run: ./scripts/script.sh
 
