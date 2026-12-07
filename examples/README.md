@@ -40,7 +40,7 @@ From a second terminal, run the default Assembly:
 
 ```bash
 cd examples/release_pipeline
-neuron run release-gate --params '{"document_path":"fixtures/release.json"}'
+neuron run release-gate
 ```
 
 Run `release-publish` separately to exercise detached deployment simulation. Run `upstream-status` only when network access is available; it calls the public GitHub REST API and is not part of the offline test path.
