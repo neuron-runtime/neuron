@@ -14,6 +14,7 @@ function assertIncludes(value: string, expected: string, label: string): void {
 
 const gateManifest = JSON.stringify(releaseGate);
 for (const capability of [
+  "release:project-config",
   "release:validate",
   "release:artifacts",
   "neuron:core:filesystem",
@@ -27,7 +28,8 @@ const publishManifest = JSON.stringify(releasePublish);
 assertIncludes(publishManifest, "release:deploy", "release-publish");
 assertIncludes(publishManifest, "detach", "release-publish");
 assertIncludes(publishManifest, "exponential", "release-publish");
-assertIncludes(publishManifest, "document_path", "release-publish");
+assertIncludes(publishManifest, "assemblyParams", "release-publish");
+assertIncludes(publishManifest, "target", "release-publish");
 assertIncludes(publishManifest, "staging", "release-publish");
 
 const upstreamManifest = JSON.stringify(upstreamStatus);
