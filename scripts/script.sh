@@ -114,7 +114,7 @@ nore_bin="$(mktemp)"
 ) || exit 1
 (
   cd examples/release_pipeline || exit 1
-  "$neuron_bin" --nore-path "$nore_bin" build
+  PATH="$PWD/node_modules/.bin:../../node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build
 ) || exit 1
 rm -f "$neuron_bin" "$nore_bin"
 
