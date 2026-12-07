@@ -1,13 +1,16 @@
-import { Assembly, Capability, string, list } from "@neuronruntime/sdk";
+import { Assembly, Capability, string, list, boolean } from "@neuronruntime/sdk";
 
-// Build artifacts capability
-const buildArtifacts = Capability("release:artifacts")
-  .runtime({ name: "release:artifacts" })
-  .paramsSchema({ release_id: string(), version: string() })
-  .resultSchema({ manifest_digest: string(), artifacts: list(string()) });
+const aggregateArtifacts = Capability("release:artifacts")
+  .runtime({ name: "release:artifacts", version: "1.0.0" })
+  .paramsSchema({ document: string() })
+  .resultSchema({
+    release_id: string(),
+    version: string(),
+    manifest_digest: string(),
+    artifacts: list(string()),
+  });
 
-// Deploy release capability (detached with retry)
-const deployRelease = Capability("release:deploy")
+const simulateDeployment = Capability("release:deploy")
   .runtime({
     name: "release:deploy",
     version: "1.0.0",
@@ -22,37 +25,37 @@ const deployRelease = Capability("release:deploy")
     },
   })
   .paramsSchema({ release_id: string(), artifact_digest: string(), target: string() })
-  .resultSchema({ deployment_id: string(), release_id: string(), target: string(), status: string(), steps: list(string()) });
-
-// Release-publish assembly definition
-const releasePublishAssembly = Assembly()
-  .paramsSchema({ release_id: string(), version: string() })
   .resultSchema({
+    deployment_id: string(),
     release_id: string(),
+    target: string(),
     status: string(),
-  })
-  .withParams((data) =>
-    buildArtifacts
-      .withParams({
-        release_id: data.release_id,
-        version: data.version,
-      })
+    steps: list(string()),
+    simulation: boolean(),
+  });
+
+const publish = Assembly()
+  .paramsSchema({ document: string(), target: string() })
+  .resultSchema({ release_id: string(), version: string(), status: string(), target: string() })
+  .withParams((params) =>
+    aggregateArtifacts
+      .withParams({ document: params.document })
       .bind(
-        deployRelease.withParams({
-          release_id: data.release_id,
-          artifact_digest: buildArtifacts.result.manifest_digest,
-          target: "staging",
-        })
-      )
+        simulateDeployment.withParams({
+          release_id: aggregateArtifacts.result.release_id,
+          artifact_digest: aggregateArtifacts.result.manifest_digest,
+          target: params.target,
+        }),
+      ),
   );
 
-// Detached work is tracked as a child execution; its result is not available
-// to this parent Assembly. Return a dispatch acknowledgement instead.
-const releasePublishManifest = releasePublishAssembly
+// Detached child execution has a separate lifecycle/result. The parent reports
+// only that dispatch was accepted; it does not fabricate the child's result.
+export default publish
   .result({
-    release_id: releasePublishAssembly.params.release_id,
+    release_id: aggregateArtifacts.result.release_id,
+    version: aggregateArtifacts.result.version,
     status: "deployment_dispatched",
+    target: publish.params.target,
   })
   .toManifest();
-
-export default releasePublishManifest;
