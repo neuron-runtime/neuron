@@ -29,8 +29,12 @@ jobs:
         run: |
           # These three unformatted files are unchanged baseline files. Keep
           # them out of this feature's gate rather than editing unrelated code.
-          files="$(gofmt -l nore application shared packages/executor-sdks/golang examples/release_pipeline/runtimes | grep -v -E '^(nore/internal/execution/scheduler/validation_test.go|application/capabilityruntime/source/local/registry_test.go|application/internal/cli/run/run_test.go)
-
+          files="$(gofmt -l nore application shared packages/executor-sdks/golang examples/release_pipeline/runtimes | grep -v -E '^(nore/internal/execution/scheduler/validation_test.go|application/capabilityruntime/source/local/registry_test.go|application/internal/cli/run/run_test.go)$' || true)"
+          if [ -n "$files" ]; then
+            echo "gofmt required on:"
+            echo "$files"
+            exit 1
+          fi
       - name: Vet
         run: go vet ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
 
