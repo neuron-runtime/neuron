@@ -132,7 +132,7 @@ func TestInstallerFailsOnRawPayloadChecksumMismatch(t *testing.T) {
 			Name:   "runtime-bin",
 			SHA256: wrongSHA256,
 		},
-		Manifest: manifest,
+		Manifest: installerManifestBytes(t, manifest),
 	}
 	_, err = installer.Install(context.Background(), pkg)
 	if err == nil {
