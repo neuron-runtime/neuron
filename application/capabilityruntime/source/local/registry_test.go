@@ -127,6 +127,99 @@ func TestNewMultiRejectsEmptyOrMissingRoots(t *testing.T) {
 }
 
 
+func TestPackageRawPlatformArtifactUsesManifestChecksum(t *testing.T) {
+	root := t.TempDir()
+	versionDir := writeVersionDir(t, root, "acme:raw", "1.0.0", "")
+	payload := []byte("raw platform runtime")
+	payloadDigest := sha256.Sum256(payload)
+	platformSHA256 := "sha256:" + hex.EncodeToString(payloadDigest[:])
+
+	manifest := &capabilityrt.Manifest{
+		APIVersion: capabilityrt.APIVersion,
+		Kind:       capabilityrt.Kind,
+		Metadata:   capabilityrt.ManifestMetadata{Name: "acme:raw", Version: "1.0.0"},
+		Runtime: capabilityrt.ManifestRuntime{
+			Type: capabilityrt.RuntimeKindProcess, Entrypoint: "run.sh", Protocol: capabilityrt.ProtocolJSONV1,
+		},
+		Capabilities: []string{"echo"},
+		Platforms: map[string]capabilityrt.Platform{
+			capabilityrt.HostPlatform(): {Artifact: "run.sh", SHA256: platformSHA256},
+		},
+	}
+	if err := os.WriteFile(filepath.Join(versionDir, capabilityrt.ManifestFile), mustMarshal(t, manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(versionDir, "run.sh"), payload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	registry, err := local.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := registry.Package(context.Background(), "acme:raw", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Artifact.Name != "run.sh" {
+		t.Fatalf("raw artifact name = %q, want run.sh", pkg.Artifact.Name)
+	}
+	if pkg.Artifact.SHA256 != platformSHA256 {
+		t.Fatalf("raw artifact checksum = %q, want manifest platform checksum %q", pkg.Artifact.SHA256, platformSHA256)
+	}
+}
+
+func TestPackageCorruptArchiveUsesArchiveBytesChecksum(t *testing.T) {
+	root := t.TempDir()
+	versionDir := writeVersionDir(t, root, "acme:corrupt", "1.0.0", "")
+	payload := []byte("raw platform runtime")
+	payloadDigest := sha256.Sum256(payload)
+	platformSHA256 := "sha256:" + hex.EncodeToString(payloadDigest[:])
+	manifest := &capabilityrt.Manifest{
+		APIVersion: capabilityrt.APIVersion,
+		Kind:       capabilityrt.Kind,
+		Metadata:   capabilityrt.ManifestMetadata{Name: "acme:corrupt", Version: "1.0.0"},
+		Runtime: capabilityrt.ManifestRuntime{
+			Type: capabilityrt.RuntimeKindProcess, Entrypoint: "run.sh", Protocol: capabilityrt.ProtocolJSONV1,
+		},
+		Capabilities: []string{"echo"},
+		Platforms: map[string]capabilityrt.Platform{
+			capabilityrt.HostPlatform(): {Artifact: "run.sh", SHA256: platformSHA256},
+		},
+	}
+	if err := os.WriteFile(filepath.Join(versionDir, capabilityrt.ManifestFile), mustMarshal(t, manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(versionDir, "run.sh"), payload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep the gzip magic bytes so the canonical archive is selected, but make
+	// the remaining stream invalid. Selection must still hash the archive bytes.
+	corruptArchive := []byte{0x1f, 0x8b, 0x00, 0x00, 0xff}
+	archivePath := filepath.Join(versionDir, capabilityrt.PackageArchiveName("acme:corrupt", "1.0.0"))
+	if err := os.WriteFile(archivePath, corruptArchive, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	archiveDigest := sha256.Sum256(corruptArchive)
+	wantArchiveSHA256 := "sha256:" + hex.EncodeToString(archiveDigest[:])
+
+	registry, err := local.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := registry.Package(context.Background(), "acme:corrupt", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Artifact.SHA256 != wantArchiveSHA256 {
+		t.Fatalf("corrupt archive checksum = %q, want archive-byte digest %q", pkg.Artifact.SHA256, wantArchiveSHA256)
+	}
+	if pkg.Artifact.SHA256 == platformSHA256 {
+		t.Fatalf("corrupt archive checksum reused platform digest %q", platformSHA256)
+	}
+}
+
 // TestPackageArchiveUsesArchiveChecksum verifies that a local canonical package
 // archive is pinned by the digest of the archive bytes, not the platform binary
 // digest embedded in runtime.json. The installer verifies the downloaded
