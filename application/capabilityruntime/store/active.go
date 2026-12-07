@@ -46,8 +46,21 @@ func readActiveInstall(versionDir, typ, version string) (*capabilityruntime.Inst
 		return nil, true, fmt.Errorf("%w: active pointer for %s@%s has unsupported schema or invalid digest", capabilityruntime.ErrManifestInvalid, typ, version)
 	}
 
-	digestDir := filepath.Join(versionDir, pointer.Digest)
+	digestName, err := digestDirectoryName(pointer.Digest)
+	if err != nil {
+		return nil, true, err
+	}
+	digestDir := filepath.Join(versionDir, digestName)
 	digestInfo, err := os.Lstat(digestDir)
+	if errors.Is(err, os.ErrNotExist) && filepath.Separator != '\\' {
+		// Unix stores created before portable digest-directory encoding used
+		// the literal sha256: prefix. Continue reading that legacy layout.
+		legacyDir := filepath.Join(versionDir, pointer.Digest)
+		digestInfo, err = os.Lstat(legacyDir)
+		if err == nil {
+			digestDir = legacyDir
+		}
+	}
 	if err != nil || !digestInfo.IsDir() || isPathSymlinkOrReparse(digestDir, digestInfo) {
 		return nil, true, fmt.Errorf("%w: active pointer for %s@%s references a missing or unsafe digest directory", capabilityruntime.ErrManifestInvalid, typ, version)
 	}
@@ -114,4 +127,31 @@ func validActiveDigest(digest string) bool {
 	}
 	decoded, err := hex.DecodeString(value)
 	return err == nil && len(decoded) == sha256.Size
+}
+
+// digestDirectoryName returns the platform-safe on-disk segment for a digest.
+// The exact sha256: digest remains in install.json and active.json; the colon
+// is omitted from the directory name so Windows does not interpret it as an
+// alternate data stream separator.
+func digestDirectoryName(digest string) (string, error) {
+	if !validActiveDigest(digest) {
+		return "", fmt.Errorf("%w: invalid capability runtime digest %q", capabilityruntime.ErrManifestInvalid, digest)
+	}
+	return strings.TrimPrefix(digest, "sha256:"), nil
+}
+
+// digestFromDirectoryName accepts both the portable hex-only directory name
+// and the legacy Unix sha256:-prefixed directory name.
+func digestFromDirectoryName(name string) (string, bool) {
+	if validActiveDigest(name) {
+		return name, true
+	}
+	if len(name) != sha256.Size*2 {
+		return "", false
+	}
+	decoded, err := hex.DecodeString(name)
+	if err != nil || len(decoded) != sha256.Size {
+		return "", false
+	}
+	return "sha256:" + name, true
 }
