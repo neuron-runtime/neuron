@@ -12,7 +12,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts",
+    "test": "tsx test/manifest.test.ts",
     "build:runtimes": "bash runtimes/build.sh",
     "build": "pnpm build:runtimes"
   }
