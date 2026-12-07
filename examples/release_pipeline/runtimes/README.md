@@ -1,12 +1,13 @@
 # Local release capability runtimes
 
-All three binaries are built from the shared `runtimes` Go module and speak the one-shot `neuron/capability-runtime-v1-json` protocol. Each reads one `{"params": ...}` request from stdin and writes one `{"result": ...}` or `{"error": ...}` response to stdout.
+All four binaries are built from the shared `runtimes` Go module and speak the one-shot `neuron/capability-runtime-v1-json` protocol. Each reads one `{"params": ...}` request from stdin and writes one `{"result": ...}` or `{"error": ...}` response to stdout.
 
 | Command | Capability | Input | Output |
 | --- | --- | --- | --- |
 | `checks` | `release:validate` | `document: string` containing a release descriptor | release identity, SemVer/artifact checks, pass/fail, failures |
 | `artifacts` | `release:artifacts` | same descriptor | release identity, canonical aggregate digest, artifact references |
 | `deploy` | `release:deploy` | release ID, manifest digest, target | stable deployment ID and simulated steps |
+| `upstream` | `release:upstream-request` | no params | fixed public GitHub REST GET contract (URL, headers, format, timeout) |
 
 The artifact runtime validates caller-supplied SHA-256 digest declarations and hashes a sorted canonical manifest. It does not read artifact bytes. The deployment runtime is deliberately side-effect-free and returns `simulation: true`.
 
