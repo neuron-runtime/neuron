@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"encoding/json"
-	"path/filepath"
+	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
@@ -22,10 +22,13 @@ func writeReleaseSource(t *testing.T, typ, version string) (string, *capabilityr
 	if err := os.WriteFile(filepath.Join(root, "runtime-bin"), []byte("#!/bin/sh\necho pack\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m := &capabilityrt.Manifest{
+
+	manifest := &capabilityrt.Manifest{
 		APIVersion: capabilityrt.APIVersion,
 		Kind:       capabilityrt.Kind,
-		Metadata:   capabilityrt.ManifestMetadata{Name: typ, Version: version, Description: "pack test"},
+		Metadata: capabilityrt.ManifestMetadata{
+			Name: typ, Version: version, Description: "pack test",
+		},
 		Runtime: capabilityrt.ManifestRuntime{
 			Type:       capabilityrt.RuntimeKindProcess,
 			Entrypoint: "runtime-bin",
@@ -33,20 +36,23 @@ func writeReleaseSource(t *testing.T, typ, version string) (string, *capabilityr
 		},
 		Capabilities: []string{"echo"},
 		Platforms: map[string]capabilityrt.Platform{
-			capabilityrt.HostPlatform(): {Artifact: "runtime-bin", SHA256: "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"},
+			capabilityrt.HostPlatform(): {
+				Artifact: "runtime-bin",
+				SHA256:   "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+			},
 		},
 	}
-	data, _ := json.Marshal(m)
+	data, _ := json.Marshal(manifest)
 	if err := os.WriteFile(filepath.Join(root, capabilityrt.ManifestFile), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return root, m
+	return root, manifest
 }
 
 func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
 	// Pack a known archive, then install it with a wrong SHA-256 so the
 	// materialization checksum verification rejects it.
-	root, m := writeReleaseSource(t, "example:echo", "1.0.0")
+	root, manifest := writeReleaseSource(t, "example:echo", "1.0.0")
 
 	result, err := capabilityruntime.Pack(capabilityruntime.PackOptions{
 		SourceDir: root,
@@ -78,7 +84,7 @@ func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
 			Name:   filepath.Base(result.ArchivePath),
 			SHA256: wrongSHA256,
 		},
-		Manifest: m,
+		Manifest: manifest,
 	}
 	_, err = installer.Install(context.Background(), pkg)
 	if err == nil {
@@ -90,7 +96,7 @@ func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
 }
 
 func TestInstallerFailsOnRawPayloadChecksumMismatch(t *testing.T) {
-	root, m := writeReleaseSource(t, "example:echo", "1.0.0")
+	root, manifest := writeReleaseSource(t, "example:echo", "1.0.0")
 
 	store, err := execstore.NewFileassemblyStore(filepath.Join(t.TempDir(), "store"))
 	if err != nil {
@@ -114,7 +120,7 @@ func TestInstallerFailsOnRawPayloadChecksumMismatch(t *testing.T) {
 			Name:   "runtime-bin",
 			SHA256: wrongSHA256,
 		},
-		Manifest: m,
+		Manifest: manifest,
 	}
 	_, err = installer.Install(context.Background(), pkg)
 	if err == nil {
