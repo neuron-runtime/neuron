@@ -63,7 +63,7 @@ The fixture's artifact digests are illustrative inputs. The runtime validates th
 
 ## Local-only runtime catalog
 
-No GitHub registry is configured or required. `neuron.config.yaml` points only at `catalog/` and sets `defaultRegistries: ["local"]`.
+No GitHub registry is configured or required. `neuron.config.yaml` points only at `catalog/` and sets `defaultRegistries: ["local"]`. The zero-input `release:project-config` runtime supplies the fixture path and fixed public REST request policy; filesystem and HTTP built-ins consume those values through explicit capability-result bindings.
 
 Install workspace dependencies once from the repository root:
 
