@@ -37,5 +37,7 @@ assertIncludes(upstreamManifest, "neuron:core:http", "upstream-status");
 assertIncludes(upstreamManifest, "release:project-config", "upstream-status");
 assertIncludes(upstreamManifest, "capabilityResult", "upstream-status");
 assertIncludes(upstreamManifest, "url", "upstream-status");
+assertIncludes(upstreamManifest, "descriptor", "upstream-status project config mapping");
+assertIncludes(upstreamManifest, "upstream", "upstream-status project config mapping");
 
 console.log("flagship assembly manifest assertions passed");
