@@ -241,11 +241,12 @@ tasks:
       - "Static corrections committed for runtime protocol framing, artifact result contract, detached publish configuration/result mapping, approval params, missing command-script reference, and invalid package script targets."
       - "R-114 implements three TypeScript Assemblies, local runtime packaging/catalog generation, fixture, tests, runtime docs, HTTP host allowlist, and project runbook; generated catalog is ignored."
       - "R-114 replaces synthetic artifact digests with required caller-supplied SHA-256 declarations and a canonical aggregate manifest digest; deploy runtime is explicitly simulation-only."
-      - "No TypeScript typecheck, pnpm test, Go vet/test, runtime packaging, neuron build, runtime execution, REST request, or durability restart test has yet been run; T-204 remains in progress."
+      - "Earlier CI run: SDK build/tests (148 tests), SDK typecheck, and flagship typecheck passed; flagship manifest test exposed unsupported root literal params. Architecture now uses a zero-input project-config runtime and explicit result bindings; latest CI rerun is pending."
+      - "Go vet/test, local runtime packaging, CLI build, neuron build, live Assembly execution, REST request, and durability restart test remain unconfirmed; T-204 remains in progress."
     reports: [".agents/reports/T-204-brief.md", ".agents/reports/R-113-flagship-review.md", ".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
       - "The build script assumes Bash, tar, install, and sha256sum or shasum; the command built-in allowlists the Unix absolute path /usr/bin/env."
-      - "Source-level implementation has not yet been typechecked, compiled, packaged, or executed; verify SDK API compatibility and runtime manifest acceptance before marking done."
+      - "Earlier TypeScript typecheck passed, but the latest project-config binding revision has not completed CI; verify current manifest serialization, Go runtime packaging, and local registry resolution before marking done."
       - "Fixture SHA-256 values are illustrative shape-valid declarations and are not verified against real artifact files."
 
   - id: T-205
@@ -319,7 +320,8 @@ tasks:
       - "No script or CI run has completed successfully yet; T-207 remains in progress pending workflow results."
     reports: [".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
-      - "The CI workflow changes are source-reviewed but not yet confirmed by a completed workflow run."
+      - "Earlier CI runs found and fixed a missing root-literal HTTP parameter mapping, malformed workflow YAML, and an unformatted new Go runtime file; the current clean workflow is pending."
+      - "Three unchanged baseline Go files remain unformatted and are explicitly excluded from this feature gate rather than modified."
 
   - id: T-208
     objective: Independent review of the full change set against acceptance criteria and boundaries.
