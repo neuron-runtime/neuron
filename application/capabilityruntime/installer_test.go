@@ -42,11 +42,23 @@ func writeInstallerReleaseSource(t *testing.T, typ, version string) (string, *ca
 			},
 		},
 	}
-	data, _ := json.Marshal(manifest)
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(root, capabilityrt.ManifestFile), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return root, manifest
+}
+
+func installerManifestBytes(t *testing.T, manifest *capabilityrt.Manifest) []byte {
+	t.Helper()
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
@@ -84,7 +96,7 @@ func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
 			Name:   filepath.Base(result.ArchivePath),
 			SHA256: wrongSHA256,
 		},
-		Manifest: manifest,
+		Manifest: installerManifestBytes(t, manifest),
 	}
 	_, err = installer.Install(context.Background(), pkg)
 	if err == nil {
