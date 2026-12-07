@@ -28,6 +28,17 @@ flowchart TD
   L[upstream-status Assembly] --> M[HTTP built-in: api.github.com]
 ```
 
+## TypeScript SDK patterns
+
+The three Assemblies are authored with the workspace TypeScript SDK and exercise:
+
+- Typed capability parameter/result contracts and runtime schema builders.
+- Assembly parameters mapped into built-in and local capability inputs.
+- Sibling fan-out in `release-gate`, followed by a guarded approval bind.
+- Typed `connect()` mapping from the artifact manifest result into deployment parameters.
+- Capability-level detached execution, timeout, and exponential retry.
+- Assembly-parameter, capability-result, and literal values in the final result mappings.
+
 ## Capability boundaries
 
 Built-ins execute in-process and require no registry installation:
@@ -104,7 +115,7 @@ The output includes release ID/version, approval decision, validation checks, ag
 
 ## Dispatch the simulated publish
 
- ```bash
+```bash
 neuron run release-publish --params '{"document_path":"fixtures/release.json"}'
 ```
 
