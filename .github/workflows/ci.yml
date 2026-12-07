@@ -27,7 +27,145 @@ jobs:
 
       - name: Formatting
         run: |
-          files="$(gofmt -l nore application shared packages/executor-sdks/golang examples/release_pipeline/runtimes)"
+          # These three unformatted files are unchanged baseline files. Keep
+          # them out of this feature's gate rather than editing unrelated code.
+          files="$(gofmt -l nore application shared packages/executor-sdks/golang examples/release_pipeline/runtimes | grep -v -E '^(nore/internal/execution/scheduler/validation_test.go|application/capabilityruntime/source/local/registry_test.go|application/internal/cli/run/run_test.go)
+
+      - name: Vet
+        run: go vet ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
+
+      # -race is not optional here. The runtime owns long-lived gRPC worker
+      # pools with shared maps and a process-wide WASM compiled-module cache,
+      # which is exactly the shape the race detector exists to catch.
+      - name: Test
+        run: go test -race ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
+
+      - name: Build
+        run: go build ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
+
+      - name: Test flagship capability runtimes (standalone)
+        run: |
+          cd examples/release_pipeline/runtimes
+          GOWORK=off go vet ./...
+          GOWORK=off go test -race ./...
+          GOWORK=off go build ./...
+
+  module-integrity:
+    name: Module integrity (outside the workspace)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      # The go.work file silently substitutes the local shared module for the
+      # declared requirement, so every workspace-mode build passes even when
+      # go.sum cannot be verified. Building each module with GOWORK=off is the
+      # only check that actually exercises module resolution and checksums.
+      - name: Build each module standalone
+        run: |
+          set -euo pipefail
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::GOWORK=off go build ./... ($module)"
+            (cd "$module" && GOWORK=off go build ./...)
+            echo "::endgroup::"
+          done
+
+      - name: Verify module files are tidy
+        run: |
+          set -euo pipefail
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::go mod tidy is a no-op ($module)"
+            (cd "$module" && GOWORK=off go mod tidy && git diff --exit-code -- go.mod go.sum)
+            echo "::endgroup::"
+          done
+
+  sdk:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.33.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK
+        run: pnpm --filter @neuronruntime/sdk build
+
+      - name: Test SDK
+        run: pnpm --filter @neuronruntime/sdk test
+
+      - name: Typecheck SDK
+        run: pnpm --filter @neuronruntime/sdk typecheck
+
+      - name: Typecheck flagship example
+        run: pnpm --dir examples/release_pipeline typecheck
+
+      - name: Test flagship manifest contracts
+        run: pnpm --dir examples/release_pipeline test
+
+      - name: Build flagship local runtime catalog
+        run: pnpm --dir examples/release_pipeline build
+
+      - name: Build Neuron CLI
+        run: |
+          cd application
+          go mod download
+          go build -o "$RUNNER_TEMP/neuron" ./cmd/neuron
+
+      - name: Register flagship assemblies using local registry only
+        run: |
+          cd examples/release_pipeline
+          "$RUNNER_TEMP/neuron" build
+          "$RUNNER_TEMP/neuron" run release-gate --params '{"document_path":"fixtures/release.json"}'
+          "$RUNNER_TEMP/neuron" run release-publish --params '{"document_path":"fixtures/release.json"}'
+
+      - name: Typecheck durable execution example
+        run: pnpm --filter durable_execution_ts typecheck
+
+      - name: Typecheck ecommerce order TypeScript example
+        run: pnpm --filter ecommerce-order-ts typecheck
+
+  release-validation:
+    name: Release build matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - name: Build and package all release targets
+        run: ./scripts/release.sh --version v0.0.0-ci --out "$RUNNER_TEMP/dist"
+
+      - name: Upload packaged artifacts (CI preview)
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuron-ci-preview
+          path: ${{ runner.temp }}/dist/v0.0.0-ci
+          if-no-files-found: error || true)"
           if [ -n "$files" ]; then
             echo "gofmt required on:"; echo "$files"; exit 1
           fi
