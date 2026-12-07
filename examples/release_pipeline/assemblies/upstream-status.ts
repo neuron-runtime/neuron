@@ -1,4 +1,4 @@
-import { Assembly, Capability, number, string } from "@neuronruntime/sdk";
+import { Assembly, Capability, number, string, boolean } from "@neuronruntime/sdk";
 
 type PublicRepository = {
   full_name: string;
@@ -30,10 +30,10 @@ const upstreamStatus = Assembly()
     http_status: number(),
     repository: string(),
     repository_url: string(),
-    description: string(),
+    description: string().nullable(),
     stars: number(),
     open_issues: number(),
-    archived: string(),
+    archived: boolean(),
   })
   .withParams(() =>
     fetchPublicRepository.withParams({
