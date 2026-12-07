@@ -137,6 +137,8 @@ The publish capability declares detached execution, a 60-second invocation timeo
 
 Durable execution is at-least-once. A real side-effecting deployer must make the downstream operation idempotent using a stable business key; the local simulation demonstrates key derivation but has no external side effect.
 
+For a scoped result lookup, the Neuron CLI accepts `neuron result <instance-id> <execution-id> --json`. Capture both identifiers from the detached child execution metadata/inspection surface before querying. The parent Assembly intentionally does not return the child's identifiers or completion result. Nested-child identifier discovery and forced-restart recovery have not yet been verified for this example, so treat this section as a manual verification procedure—not a claim that the example has passed a durability test.
+
 ## Platform and scope notes
 
 - Go runtimes use the one-shot `neuron/capability-runtime-v1-json` protocol and do not advertise suspend support.
