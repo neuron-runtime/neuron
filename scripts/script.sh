@@ -57,6 +57,22 @@ for mod in "${go_modules[@]}"; do
   ) || exit 1
 done
 
+# The flagship Go capability-runtime module is deliberately outside the
+# root Go workspace. Validate it independently so the replace/workspace graph
+# cannot mask missing module dependencies.
+echo "== Go: ./examples/release_pipeline/runtimes (standalone) =="
+(
+  cd examples/release_pipeline/runtimes || exit 1
+  GOWORK=off go mod tidy || exit 1
+  if ! git diff --exit-code -- go.mod go.sum >/dev/null; then
+    echo "FAILED: flagship runtime go.mod/go.sum not tidy" >&2
+    exit 1
+  fi
+  GOWORK=off go vet ./... &&
+    GOWORK=off go test ./... &&
+    GOWORK=off go build ./... || exit 1
+) || exit 1
+
 for pkg in ./packages/assembly-sdks/* ./packages/executor-sdks/* ./examples/*; do
   if [ ! -f "$pkg/package.json" ]; then
     echo "skip $pkg (not a pnpm package)"
