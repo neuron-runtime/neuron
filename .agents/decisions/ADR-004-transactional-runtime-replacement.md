@@ -9,7 +9,7 @@
 The installed store is content-addressed:
 
 ```text
-<store>/<type>/<version>/<digest>/
+<store>/<type>/<version>/<portable-digest>/
   runtime.json
   install.json
   <runtime payload>
@@ -26,11 +26,11 @@ Introduce a small version-level active-install record and make activation the fi
 ```text
 <store>/<type>/<version>/
   active.json                 # atomically replaced pointer to one digest
-  <digest-A>/                 # immutable committed install
-  <digest-B>/                 # immutable candidate/new install
+  <hex-digest-A>/             # immutable committed install
+  <hex-digest-B>/             # immutable candidate/new install
 ```
 
-The record contains a schema version and the exact digest string. It contains no executable paths or caller-controlled path fragments. The digest is validated as a single store path segment before it is used.
+The record contains a schema version and the exact `sha256:<hex>` digest string. It contains no executable paths or caller-controlled path fragments. The full digest is validated before use; the on-disk directory segment is the 64-character hex payload without the `sha256:` prefix. This avoids the colon being interpreted as an alternate data stream separator on Windows. Readers continue to recognize legacy Unix directories that included the prefix.
 
 ### Install transaction
 
@@ -63,7 +63,7 @@ If any operation before step 5 fails, the old active record and old install rema
 The active-record publication step must be implemented and tested on every supported OS; do not assume that Go's `os.Rename(temp, active.json)` replaces an existing destination atomically on Windows.
 
 - POSIX: create the temporary record in the same version directory, write all bytes, call `Sync`, close, rename over `active.json`, then sync the containing directory where supported.
-- Windows: use a same-volume `MoveFileExW` operation with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` for both first publication and replacement. Keep the platform-specific code isolated behind one store-private function and test both first install and replacement.
+- Windows: use a same-volume `MoveFileExW` operation with `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` for both first publication and replacement. Keep the platform-specific code isolated behind one store-private function and test both first install and replacement. Run the store and N.O.R.E. lookup package tests on a Windows runner, not just cross-compile them.
 - Never implement replacement as `Remove(active.json)` followed by `Rename`; that creates a visibility gap and can lose the last-known-good pointer on a crash.
 - Temporary pointer files must use a fixed, non-executable format, restrictive permissions where supported, and a unique name created with exclusive creation. Ignore and safely clean stale temporary files; never interpret them as active state.
 - A crash before pointer publication leaves the old pointer authoritative. A crash after successful pointer publication leaves the new immutable digest authoritative. A committed but unreferenced digest is an orphan, not an active install.
@@ -73,7 +73,7 @@ Cross-process serialization is a correctness requirement, not just an optimizati
 
 ## Compatibility and migration
 
-- Keep digest directories immutable and retain the current directory shape.
+- Keep digest directories immutable. New directory names use the portable hex-only encoding; existing Unix directories with the `sha256:` prefix remain readable during migration.
 - The new `active.json` is additive; existing installed records remain readable.
 - Migration must be idempotent and fail closed on ambiguous state.
 - Existing `Remove(type, version)` continues to remove the active record and all digest directories. Its semantics remain destructive and explicit.
