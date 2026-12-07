@@ -142,7 +142,7 @@ jobs:
       - name: Register flagship assemblies using local registry only
         run: |
           cd examples/release_pipeline
-          "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+          PATH="$PWD/node_modules/.bin:$GITHUB_WORKSPACE/node_modules/.bin:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
 
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
