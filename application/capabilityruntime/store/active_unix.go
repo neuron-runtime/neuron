@@ -8,9 +8,10 @@ import (
 	"path/filepath"
 )
 
-// publishActivePointer atomically replaces the active pointer on POSIX systems.
-// The temporary file is created in the same directory, so rename stays on the
-// same filesystem. Syncing the directory makes the name update durable.
+// publishActivePointer atomically replaces the active pointer on POSIX
+// systems. The temporary file is created in the same directory, so rename
+// stays on the same filesystem. Syncing the directory makes the name update
+// durable.
 func publishActivePointer(tempPath, activePath string) error {
 	if err := os.Rename(tempPath, activePath); err != nil {
 		return err
