@@ -8,9 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sync"
-	"path/filepath"
 	"testing"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
