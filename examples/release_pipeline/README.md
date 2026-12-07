@@ -25,7 +25,7 @@ flowchart TD
   F -->|no| H[guarded bind fails]
   I[release-publish Assembly] --> J[release:artifacts]
   J --> K[release:deploy detached + retry]
-  L[upstream-status Assembly] --> N[release:upstream-request local runtime]
+  L[upstream-status Assembly] --> N[release:project-config local runtime]
   N --> M[HTTP built-in: api.github.com]
 ```
 
@@ -56,7 +56,7 @@ The four domain-specific capabilities are external local runtimes:
 | `release:validate@1.0.0` | `release:validate` | SemVer 2.0.0, release identity, unique artifact identity, and SHA-256 declaration validation |
 | `release:artifacts@1.0.0` | `release:artifacts` | Canonical aggregate digest from caller-supplied artifact digests |
 | `release:deploy@1.0.0` | `release:deploy` | Deterministic deployment simulation receipt keyed by release, target, and manifest digest |
-| `release:upstream-request@1.0.0` | `release:upstream-request` | Fixed, read-only GitHub REST request contract consumed by the HTTP built-in |
+| `release:project-config@1.0.0` | `release:project-config` | Fixed, read-only GitHub REST request contract consumed by the HTTP built-in |
 
 The fixture's artifact digests are illustrative inputs. The runtime validates their SHA-256 shape and hashes a canonical manifest of those declarations; it does **not** read artifact files or claim to verify their bytes. Replace them with digests computed by your artifact build/publishing process.
 
@@ -86,7 +86,7 @@ catalog/
     validate/1.0.0/{runtime.json,release-validate,*.tar.gz}
     artifacts/1.0.0/{runtime.json,release-artifacts,*.tar.gz}
     deploy/1.0.0/{runtime.json,release-deploy,*.tar.gz}
-    upstream-request/1.0.0/{runtime.json,release-upstream-request,*.tar.gz}
+    project-config/1.0.0/{runtime.json,release-project-config,*.tar.gz}
 ```
 
 Register the Assemblies after runtime packaging:
