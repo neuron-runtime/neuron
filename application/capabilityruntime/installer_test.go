@@ -23,6 +23,13 @@ func writeInstallerReleaseSource(t *testing.T, typ, version string) (string, *ca
 		t.Fatal(err)
 	}
 
+	payload, err := os.ReadFile(filepath.Join(root, "runtime-bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payloadDigest := sha256.Sum256(payload)
+	payloadSHA256 := "sha256:" + hex.EncodeToString(payloadDigest[:])
+
 	manifest := &capabilityrt.Manifest{
 		APIVersion: capabilityrt.APIVersion,
 		Kind:       capabilityrt.Kind,
@@ -38,7 +45,7 @@ func writeInstallerReleaseSource(t *testing.T, typ, version string) (string, *ca
 		Platforms: map[string]capabilityrt.Platform{
 			capabilityrt.HostPlatform(): {
 				Artifact: "runtime-bin",
-				SHA256:   "sha256:abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+				SHA256:   payloadSHA256,
 			},
 		},
 	}
