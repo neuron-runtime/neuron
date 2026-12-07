@@ -87,6 +87,18 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 			return currentErr
 		}
 
+		// Validate the staged record before moving anything into the immutable
+		// content-addressed namespace. A malformed stage must never become a
+		// committed orphan or an activation candidate.
+		record, err := capabilityruntime.ReadInstallRecord(filepath.Join(stage, capabilityrt.InstallFile))
+		if err != nil {
+			return fmt.Errorf("read staged capability runtime record: %w", err)
+		}
+		candidate := record.Installed()
+		if candidate.Type != typ || candidate.Version != version || candidate.Digest != digest {
+			return fmt.Errorf("%w: staged install identity does not match %s@%s@%s", capabilityruntime.ErrManifestInvalid, typ, version, digest)
+		}
+
 		versionDir := filepath.Dir(final)
 		if err := os.MkdirAll(versionDir, 0o755); err != nil {
 			return fmt.Errorf("create capability runtime version directory: %w", err)
@@ -97,16 +109,20 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 			}
 		} else if err != nil {
 			return err
+		} else {
+			// A previous interrupted attempt may already have published this
+			// digest directory. Reuse it only when its record proves the exact
+			// requested identity.
+			existing, err := capabilityruntime.ReadInstallRecord(filepath.Join(final, capabilityrt.InstallFile))
+			if err != nil {
+				return fmt.Errorf("read existing committed capability runtime record: %w", err)
+			}
+			if existing.Type != typ || existing.Version != version || existing.Digest != digest {
+				return fmt.Errorf("%w: existing digest directory does not match %s@%s@%s", capabilityruntime.ErrManifestInvalid, typ, version, digest)
+			}
+			candidate = existing.Installed()
 		}
 
-		record, err := capabilityruntime.ReadInstallRecord(filepath.Join(final, capabilityrt.InstallFile))
-		if err != nil {
-			return fmt.Errorf("read committed capability runtime record: %w", err)
-		}
-		candidate := record.Installed()
-		if candidate.Type != typ || candidate.Version != version || candidate.Digest != digest {
-			return fmt.Errorf("%w: staged install identity does not match %s@%s@%s", capabilityruntime.ErrManifestInvalid, typ, version, digest)
-		}
 		if err := writeActiveInstall(versionDir, digest); err != nil {
 			if errors.Is(currentErr, capabilityruntime.ErrNotFound) {
 				_ = os.RemoveAll(final)
