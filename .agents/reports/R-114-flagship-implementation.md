@@ -27,6 +27,12 @@
 - `upstream-status` calls the fixed public GitHub repository endpoint with GET and a User-Agent header; it requires no token and is not invoked by the default test path.
 - Added fixture-driven manifest tests and a complete project runbook.
 
+## Validation and CI wiring
+
+- Extended `scripts/script.sh` to format/vet/test/build the standalone Go runtime module, run the example package typecheck/manifest tests/local runtime packaging, build the CLI from this checkout, and register the example against the generated local catalog.
+- Extended `.github/workflows/ci.yml` to run standalone Go runtime checks, module-integrity checks, TypeScript typecheck/manifest tests, local runtime packaging, and a local-only `neuron build`. The REST Assembly is never invoked in CI.
+- CI is currently pending for the latest branch commit; it has not yet provided a passing result.
+
 ## Verification boundary
 
 No TypeScript typecheck, pnpm test, Go vet/test, runtime packaging, `neuron build`, CLI execution, REST request, or durability restart test has been run in this task. GitHub content reads confirm the source files were committed to the feature branch; that is not equivalent to compiler or runtime validation.
@@ -52,6 +58,6 @@ Run `upstream-status` separately with network access. Verify detached child resu
 2. The shell builder assumes Bash, `tar`, `install`, and either `sha256sum` or `shasum`; the command built-in additionally assumes `/usr/bin/env`.
 3. The three local runtimes currently implement the documented one-shot JSON protocol directly; they do not use the Go executor SDK or advertise gRPC/suspend support.
 4. The checked-in fixture digests are shape-valid illustrative values, not checksums verified against actual binary artifacts.
-5. Documentation-wide consolidation/removal of obsolete example references and CI integration remain separate T-205/T-206/T-207 work.
+5. Documentation-wide consolidation/removal of obsolete example references and removal of legacy example directories remain separate T-205/T-206 work.
 
 T-204 remains in progress until the required commands have actually been run and any resulting failures fixed.
