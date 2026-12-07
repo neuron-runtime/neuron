@@ -14,7 +14,7 @@
 
 ### Runtime packaging and contracts
 - Added `runtimes/build.sh`, which compiles four Go stdio-JSON executables for the current host platform, generates per-runtime `runtime.json` manifests with artifact SHA-256 checksums, and creates canonical package archives in the local catalog.
-- The runtime package names and capabilities are `release:validate`, `release:artifacts`, `release:deploy`, and `release:upstream-request`.
+- The runtime package names and capabilities are `release:validate`, `release:artifacts`, `release:deploy`, and `release:project-config`.
 - Added runtime documentation and ignored generated catalog output.
 - Reworked validation to use a SemVer 2.0.0 pattern, reject duplicate name/platform identities, and require SHA-256 digest declarations.
 - Removed synthetic artifact digests. The artifact runtime now validates caller-supplied digest declarations and computes only a canonical aggregate manifest digest. It explicitly does not claim to hash artifact bytes.
