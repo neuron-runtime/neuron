@@ -184,9 +184,28 @@ jobs:
         run: |
           set -euo pipefail
           cd examples/release_pipeline
-          "$RUNNER_TEMP/neuron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json"
-          cat "$RUNNER_TEMP/release-publish-result.json"
-          grep -q 'deployment_dispatched' "$RUNNER_TEMP/release-publish-result.json"
+          "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-publish-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-publish-runtime.log"
+              exit 1
+            fi
+            if "$RUNNER_TEMP/neuron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json" 2> "$RUNNER_TEMP/release-publish-error.log"; then
+              cat "$RUNNER_TEMP/release-publish-result.json"
+              grep -q 'deployment_dispatched' "$RUNNER_TEMP/release-publish-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-publish-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-publish-runtime.log" >&2
+          exit 1
 
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
