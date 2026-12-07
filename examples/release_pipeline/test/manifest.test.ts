@@ -28,7 +28,7 @@ const publishManifest = JSON.stringify(releasePublish);
 assertIncludes(publishManifest, "release:deploy", "release-publish");
 assertIncludes(publishManifest, "detach", "release-publish");
 assertIncludes(publishManifest, "exponential", "release-publish");
-assertIncludes(publishManifest, "assemblyParams", "release-publish");
+assertIncludes(publishManifest, "assemblyParam", "release-publish");
 assertIncludes(publishManifest, "target", "release-publish");
 assertIncludes(publishManifest, "staging", "release-publish");
 
