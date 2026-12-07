@@ -125,7 +125,7 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 		} else if statErr != nil {
 			return statErr
 		} else {
-			if finalInfo.Mode()&os.ModeSymlink != 0 || !finalInfo.IsDir() {
+			if isPathSymlinkOrReparse(final, finalInfo) || !finalInfo.IsDir() {
 				return fmt.Errorf("%w: existing digest path is not a regular directory", capabilityruntime.ErrManifestInvalid)
 			}
 			// A previous interrupted attempt may already have published this
@@ -133,7 +133,7 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 			// requested identity.
 			recordPath := filepath.Join(final, capabilityrt.InstallFile)
 			recordInfo, err := os.Lstat(recordPath)
-			if err != nil || recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+			if err != nil || isPathSymlinkOrReparse(recordPath, recordInfo) || !recordInfo.Mode().IsRegular() {
 				_ = os.RemoveAll(final)
 				return fmt.Errorf("%w: existing digest directory has an unsafe install record", capabilityruntime.ErrManifestInvalid)
 			}
@@ -179,6 +179,14 @@ func (s *FileassemblyStore) withVersionLock(ctx context.Context, typ, version st
 	}
 	key := sha256.Sum256([]byte(typ + "\x00" + version))
 	lockPath := filepath.Join(lockDir, hex.EncodeToString(key[:])+".lock")
+	if err := s.ensureSafeDirectoryPath(lockDir); err != nil {
+		return err
+	}
+	if lockInfo, err := os.Lstat(lockPath); err == nil && isPathSymlinkOrReparse(lockPath, lockInfo) {
+		return fmt.Errorf("%w: capability runtime lock path is a reparse point", capabilityruntime.ErrManifestInvalid)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return fmt.Errorf("open capability runtime version lock: %w", err)
@@ -254,7 +262,7 @@ func (s *FileassemblyStore) getActiveLocked(ctx context.Context, typ, version st
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("%w: digest directory %q has no install record", capabilityruntime.ErrManifestInvalid, entry.Name())
 		}
-		if err != nil || recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+		if err != nil || isPathSymlinkOrReparse(recordPath, recordInfo) || !recordInfo.Mode().IsRegular() {
 			return nil, fmt.Errorf("%w: digest directory %q has an unsafe install record", capabilityruntime.ErrManifestInvalid, entry.Name())
 		}
 		record, err := capabilityruntime.ReadInstallRecord(recordPath)
@@ -405,12 +413,12 @@ func (s *FileassemblyStore) validateStageDirectory(stage string) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("inspect capability runtime staging directory: %w", err)
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+	if isPathSymlinkOrReparse(current, info) || !info.IsDir() {
 		return "", fmt.Errorf("%w: capability runtime staging path is not a regular directory", capabilityruntime.ErrManifestInvalid)
 	}
 	recordPath := filepath.Join(abs, capabilityrt.InstallFile)
 	recordInfo, err := os.Lstat(recordPath)
-	if err != nil || recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+	if err != nil || isPathSymlinkOrReparse(recordPath, recordInfo) || !recordInfo.Mode().IsRegular() {
 		return "", fmt.Errorf("%w: staging directory has no regular install record", capabilityruntime.ErrManifestInvalid)
 	}
 	return abs, nil
@@ -427,7 +435,7 @@ func (s *FileassemblyStore) ensureSafeDirectoryPath(path string) error {
 		}
 		return fmt.Errorf("inspect capability runtime store root: %w", err)
 	}
-	if rootInfo.Mode()&os.ModeSymlink != 0 || !rootInfo.IsDir() {
+	if isPathSymlinkOrReparse(s.root, rootInfo) || !rootInfo.IsDir() {
 		return fmt.Errorf("%w: capability runtime store root is not a regular directory", capabilityruntime.ErrManifestInvalid)
 	}
 	rel, err := filepath.Rel(s.root, path)
@@ -450,7 +458,7 @@ func (s *FileassemblyStore) ensureSafeDirectoryPath(path string) error {
 		if err != nil {
 			return fmt.Errorf("inspect capability runtime directory %s: %w", current, err)
 		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		if isPathSymlinkOrReparse(current, info) || !info.IsDir() {
 			return fmt.Errorf("%w: capability runtime path component %s is not a regular directory", capabilityruntime.ErrManifestInvalid, current)
 		}
 	}
