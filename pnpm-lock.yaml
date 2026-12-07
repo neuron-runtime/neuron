@@ -28,32 +28,6 @@ importers:
         specifier: ^5.9.2
         version: 5.9.2
 
-  examples/ecommerce_order_ts:
-    dependencies:
-      '@neuronruntime/sdk':
-        specifier: workspace:*
-        version: link:../../packages/assembly-sdks/typescript
-    devDependencies:
-      tsx:
-        specifier: ^4.19.2
-        version: 4.23.13
-      typescript:
-        specifier: 5.9.2
-        version: 5.9.2
-
-  examples/hello:
-    dependencies:
-      '@neuronruntime/sdk':
-        specifier: file:../../packages/assembly-sdks/typescript
-        version: link:../../packages/assembly-sdks/typescript
-    devDependencies:
-      tsx:
-        specifier: ^4.19.2
-        version: 4.23.13
-      typescript:
-        specifier: ^5.9.2
-        version: 5.9.2
-
   examples/release_pipeline:
     dependencies:
       '@neuronruntime/sdk':
