@@ -221,7 +221,7 @@ tasks:
     dependencies: [T-203]
     acceptance:
       - "Three named TypeScript Assemblies are registered in one TypeScript project: release-gate, release-publish, and opt-in upstream-status."
-      - "Three non-echo local Go capability runtimes implement the documented capability-runtime JSON protocol, are packaged with checksums/archives, and resolve from the local catalog only."
+      - "Four non-echo local Go capability runtimes implement the documented capability-runtime JSON protocol, are packaged with checksums/archives, and resolve from the local catalog only."
       - "Fan-out, guarded bind, typed connect() mapping, detached execution with retry, and assembly-param/capability-result/literal result sources are demonstrated."
       - "pnpm typecheck, manifest tests, local runtime build, and neuron build pass without a GitHub registry; REST smoke remains opt-in."
       - "README and per-assembly/per-runtime docs state only verified behaviour."
