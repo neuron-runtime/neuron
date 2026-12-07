@@ -309,11 +309,17 @@ tasks:
       - "Failure of the example test fails the script."
     verification:
       - "./scripts/script.sh"
-    status: not_started
-    lease: null
-    evidence: []
-    reports: []
-    open_risks: []
+    status: in_progress
+    lease:
+      paths: ["scripts/script.sh", ".github/workflows/ci.yml"]
+      owner: foundation
+    evidence:
+      - "scripts/script.sh now runs standalone gofmt/vet/test/build checks for examples/release_pipeline/runtimes, executes the example typecheck/test/build scripts, builds the CLI from this checkout, and runs neuron build against the generated local-only catalog."
+      - "CI now checks the standalone Go runtime module, typechecks/tests the flagship SDK manifests, builds the local catalog, builds the CLI, and registers all assemblies without configuring a GitHub registry."
+      - "No script or CI run has completed successfully yet; T-207 remains in progress pending workflow results."
+    reports: [".agents/reports/R-114-flagship-implementation.md"]
+    open_risks:
+      - "The CI workflow changes are source-reviewed but not yet confirmed by a completed workflow run."
 
   - id: T-208
     objective: Independent review of the full change set against acceptance criteria and boundaries.
