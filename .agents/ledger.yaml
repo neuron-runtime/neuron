@@ -241,7 +241,8 @@ tasks:
       - "Static corrections committed for runtime protocol framing, artifact result contract, detached publish configuration/result mapping, approval params, missing command-script reference, and invalid package script targets."
       - "R-114 implements three TypeScript Assemblies, local runtime packaging/catalog generation, fixture, tests, runtime docs, HTTP host allowlist, and project runbook; generated catalog is ignored."
       - "R-114 replaces synthetic artifact digests with required caller-supplied SHA-256 declarations and a canonical aggregate manifest digest; deploy runtime is explicitly simulation-only."
-      - "Earlier CI run: SDK build/tests (148 tests), SDK typecheck, and flagship typecheck passed; flagship manifest test exposed unsupported root literal params. Architecture now uses a zero-input project-config runtime and explicit result bindings; latest CI rerun is pending."
+      - "CI validated SDK build/tests (148 tests), SDK typecheck, flagship typecheck, manifest assertions, and packaging of all four local Go runtimes. neuron build installed all four from the local catalog, then failed because CI had not supplied the N.O.R.E. binary."
+      - "CI and scripts now build N.O.R.E. and pass --nore-path to neuron build; the rerun is pending."
       - "Go vet/test, local runtime packaging, CLI build, neuron build, live Assembly execution, REST request, and durability restart test remain unconfirmed; T-204 remains in progress."
     reports: [".agents/reports/T-204-brief.md", ".agents/reports/R-113-flagship-review.md", ".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
@@ -320,7 +321,7 @@ tasks:
       - "No script or CI run has completed successfully yet; T-207 remains in progress pending workflow results."
     reports: [".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
-      - "Earlier CI runs found and fixed a missing root-literal HTTP parameter mapping, malformed workflow YAML, and an unformatted new Go runtime file; the current clean workflow is pending."
+      - "CI exposed and drove fixes for root literal parameter omission, malformed workflow YAML, formatting, and missing N.O.R.E. bootstrap path. The latest rerun is pending."
       - "Three unchanged baseline Go files remain unformatted and are explicitly excluded from this feature gate rather than modified."
 
   - id: T-208
