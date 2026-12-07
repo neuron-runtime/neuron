@@ -23,20 +23,22 @@ const fetchPublicRepository = Capability("neuron:core:http:public-repository")
     content_type: string(),
   });
 
-type UpstreamConfig = {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-  format: string;
-  timeout: string;
+type ProjectConfig = {
+  upstream: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    format: string;
+    timeout: string;
+  };
 };
-type HttpParams = UpstreamConfig;
-const upstreamToHttp = connect<UpstreamConfig, HttpParams>((source) => ({
-  url: source.result.url,
-  method: source.result.method,
-  headers: source.result.headers,
-  format: source.result.format,
-  timeout: source.result.timeout,
+type HttpParams = ProjectConfig["upstream"];
+const upstreamToHttp = connect<ProjectConfig, HttpParams>((source) => ({
+  url: source.result.upstream.url,
+  method: source.result.upstream.method,
+  headers: source.result.upstream.headers,
+  format: source.result.upstream.format,
+  timeout: source.result.upstream.timeout,
 }));
 
 const upstreamStatus = Assembly()
