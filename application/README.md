@@ -750,7 +750,7 @@ Environment variables can also be used for any configuration value with the `NEU
 
 ### Project layout
 
-`neuron init <project>` scaffolds a **TypeScript** project by default: `neuron.config.json` (`name`, `version`, `lang: typescript`, `entry: assembly.ts`, `runtime.host` / `runtime.port`), `package.json`, `tsconfig.json`, `assembly.ts`, and `neuron/capabilityRuntimes/`. `neuron init <project> --lang yaml` scaffolds the canonical YAML layout instead (as shipped in `examples/ecommerce_order`):
+`neuron init <project>` scaffolds a **TypeScript** project by default: `neuron.config.json` (`name`, `version`, `lang: typescript`, `entry: assembly.ts`, `runtime.host` / `runtime.port`), `package.json`, `tsconfig.json`, `assembly.ts`, and `neuron/capabilityRuntimes/`. `neuron init <project> --lang yaml` scaffolds the canonical YAML layout instead: `neuron.config.yaml` for project identity and settings, `assembly.yaml` for the composition, and referenced capability files.
 
 ```text
 <project>
