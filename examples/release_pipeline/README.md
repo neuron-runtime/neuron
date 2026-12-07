@@ -90,10 +90,10 @@ catalog/
     project-config/1.0.0/{runtime.json,release-project-config,*.tar.gz}
 ```
 
-Register the Assemblies after runtime packaging:
+Register the Assemblies after runtime packaging. The CLI also needs a N.O.R.E. runtime binary; if it is not discoverable from your installation, pass its path explicitly:
 
 ```bash
-neuron build
+neuron --nore-path /path/to/nore build
 ```
 
 Only the local registry is configured. A missing local package should fail the build rather than silently resolving from a remote source.
