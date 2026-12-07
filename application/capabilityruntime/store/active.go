@@ -84,7 +84,7 @@ func writeActiveInstall(versionDir, digest string) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close active pointer temporary file: %w", err)
 	}
-	if err := os.Rename(tmpPath, filepath.Join(versionDir, activeInstallFile)); err != nil {
+	if err := publishActivePointer(tmpPath, filepath.Join(versionDir, activeInstallFile)); err != nil {
 		return fmt.Errorf("activate capability runtime digest %s: %w", digest, err)
 	}
 	return nil
