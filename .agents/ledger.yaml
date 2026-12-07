@@ -292,6 +292,7 @@ tasks:
       - "ADR-004 defines an additive active.json pointer per (type, version), immutable digest directories, validation-before-activation, atomic pointer replacement, legacy migration, explicit replacement semantics, per-version cross-process serialization, and separate garbage collection."
       - "The design explicitly avoids eagerly deleting old digest directories during activation so already-started runtimes are not invalidated."
       - "ADR-004 now specifies platform-specific atomic pointer replacement (including Windows), durable publication, symlink/reparse-point defenses, crash states, and conservative cross-process lock recovery; remove-then-rename is explicitly forbidden."
+      - "Branch now contains OS-specific cancellable lock primitives in application/capabilityruntime/store/lock_unix.go (flock) and lock_windows.go (LockFileEx). They are not yet called by Commit/Get/Installer and have no demonstrated integration coverage; do not treat locking as complete."
       - "Implementation and tests remain outstanding; no transactional behaviour is claimed yet."
     reports: [".agents/reports/T-208-review.md", ".agents/decisions/ADR-004-transactional-runtime-replacement.md"]
     open_risks:
