@@ -30,7 +30,7 @@ assertIncludes(publishManifest, "detach", "release-publish");
 assertIncludes(publishManifest, "exponential", "release-publish");
 assertIncludes(publishManifest, "assemblyParam", "release-publish");
 assertIncludes(publishManifest, "target", "release-publish");
-assertIncludes(publishManifest, "staging", "release-publish");
+assertIncludes(publishManifest, "deployment_dispatched", "release-publish");
 
 const upstreamManifest = JSON.stringify(upstreamStatus);
 assertIncludes(upstreamManifest, "neuron:core:http", "upstream-status");
