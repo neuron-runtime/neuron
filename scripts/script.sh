@@ -42,7 +42,17 @@ for mod in "${go_modules[@]}"; do
     # this feature's formatting gate until their owning workstream addresses them.
     case "$mod" in
       ./nore)
-        unformatted="$(printf '%s\n' "$unformatted" | grep -v '^internal/execution/scheduler/validation_test.go
+        unformatted="$(printf '%s\n' "$unformatted" | grep -v '^internal/execution/scheduler/validation_test.go$' || true)"
+        ;;
+      ./application)
+        unformatted="$(printf '%s\n' "$unformatted" | grep -v -E '^(capabilityruntime/source/local/registry_test.go|internal/cli/run/run_test.go)$' || true)"
+        ;;
+    esac
+    if [ -n "$unformatted" ]; then
+      echo "FAILED: $mod contains unformatted Go files; run gofmt -w:" >&2
+      printf '%s\n' "$unformatted" >&2
+      exit 1
+    fi
     scratch="$(mktemp -d)"
     go vet ./... \
       && go test ./... \
