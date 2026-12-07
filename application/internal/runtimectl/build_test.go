@@ -588,13 +588,47 @@ func TestVersionDirToTypVersion(t *testing.T) {
 		t.Errorf("versionDirToTypVersion(%q) = (%q, %q), want (%q, %q)", "echo", typ, version, "", "")
 	}
 
-	// Two segments: owner/type → typ="owner:type", version="type"
+	// A logical type can be stored as one path segment before the version.
 	typ, version = versionDirToTypVersion("github:read/1.0.0")
 	if typ != "github:read" {
 		t.Errorf("versionDirToTypVersion(%q).typ = %q, want %q", "github:read/1.0.0", typ, "github:read")
 	}
 	if version != "1.0.0" {
 		t.Errorf("versionDirToTypVersion(%q).version = %q, want %q", "github:read/1.0.0", version, "1.0.0")
+	}
+
+	// An unrelated directory must not be interpreted as a runtime type.
+	typ, version = versionDirToTypVersion("tmp/misplaced")
+	if typ != "" || version != "" {
+		t.Errorf("versionDirToTypVersion(%q) = (%q, %q), want empty pair", "tmp/misplaced", typ, version)
+	}
+}
+
+// TestFindLocalArchiveDirsSkipsInvalidParentAndDiscoversNestedVersion ensures
+// an unrelated archive-like file cannot make a parent directory a bogus runtime
+// or hide a valid archive-only runtime nested below it.
+func TestFindLocalArchiveDirsSkipsInvalidParentAndDiscoversNestedVersion(t *testing.T) {
+	root := t.TempDir()
+	parentDir := filepath.Join(root, "owner", "pkg")
+	if err := os.MkdirAll(parentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parentDir, "unrelated"+capabilityrt.PackageArchiveSuffix), []byte("not a runtime"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	nestedDir := filepath.Join(root, "owner", "pkg", "sub", "1.0.0")
+	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nestedArchive := filepath.Join(nestedDir, capabilityrt.PackageArchiveName("owner:pkg:sub", "1.0.0"))
+	if err := os.WriteFile(nestedArchive, []byte("archive placeholder"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := findLocalArchiveDirs(root)
+	if len(got) != 1 || got[0] != nestedDir {
+		t.Fatalf("findLocalArchiveDirs = %v, want only %q", got, nestedDir)
 	}
 }
 
