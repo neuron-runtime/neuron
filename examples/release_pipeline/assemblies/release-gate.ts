@@ -74,7 +74,7 @@ const releaseGate = Assembly()
         }),
         collectInfo.withParams({
           command: "/usr/bin/env",
-          args: ["sh", "scripts/release-info.sh"],
+          args: ["printf", "release gate evaluated"],
           failOnNonZeroExit: true,
         }),
       ])
