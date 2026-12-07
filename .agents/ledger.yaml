@@ -229,31 +229,22 @@ tasks:
       - "cd examples/release_pipeline && pnpm typecheck && pnpm test && pnpm build"
       - "cd examples/release_pipeline/runtimes && GOWORK=off go vet ./... && GOWORK=off go test ./..."
       - "README runbook executed with a CLI built from this tree"
-    status: in_progress
-    lease:
-      paths:
-        - "examples/release_pipeline/**"
-        - ".gitignore"
-      owner: coder
+      - "CI run 47878158533: offline release gate, simulated publish, opt-in public REST request, local-only registration, and forced-restart durability harness passed."
+    status: done
+    lease: null
     evidence:
-      - "Brief: .agents/reports/T-204-brief.md. Dispatched to coder session ses_daf874765ffe6iiZWtVKIPqCHm."
-      - "Coordinator static review: .agents/reports/R-113-flagship-review.md records JSON protocol envelope, Go entrypoint compile defects, missing runtime builder/catalog/tests/fixtures, detached result semantics, and the recommended flagship architecture."
-      - "Static corrections committed for runtime protocol framing, artifact result contract, detached publish configuration/result mapping, approval params, missing command-script reference, and invalid package script targets."
-      - "R-114 implements three TypeScript Assemblies, local runtime packaging/catalog generation, fixture, tests, runtime docs, HTTP host allowlist, and project runbook; generated catalog is ignored."
-      - "R-114 replaces synthetic artifact digests with required caller-supplied SHA-256 declarations and a canonical aggregate manifest digest; deploy runtime is explicitly simulation-only."
-      - "CI validated SDK build/tests (148 tests), SDK typecheck, flagship typecheck, manifest assertions, and packaging of all four local Go runtimes. neuron build installed all four from the local catalog, then failed because CI had not supplied the N.O.R.E. binary."
-      - "CI and scripts now build N.O.R.E. and pass --nore-path to neuron build; the rerun has not yet executed the jobs."
-      - "Go vet found duplicate helper and incorrect manifest byte type in installer tests; both are corrected."
-      - "Go vet and module integrity passed in the latest CI attempt; Go test/build was canceled after the SDK registration job failed at provider resolution."
-      - "The local registration job found neuron-sdk absent from PATH; CI/script now provide an explicit shim that invokes packages/assembly-sdks/typescript/dist/cli/command.js with Node."
-      - "The process provider must be bootstrapped locally; CI/script now run neuron provider build before neuron build, without registry access."
-      - "The installer test helper/type issues and SDK CLI PATH issue are fixed in the branch; the next CI run must confirm full Go and registration jobs."
-      - "The zero-input release:project-config local runtime supplies both the fixture path and fixed public REST request policy, avoiding unsupported root literal capability params."
-      - "Go vet/test, local runtime packaging, CLI build, neuron build, live Assembly execution, REST request, and durability restart test remain unconfirmed; T-204 remains in progress."
+      - "Brief and architecture review: .agents/reports/T-204-brief.md and .agents/reports/R-113-flagship-review.md."
+      - "R-114 implements three TypeScript Assemblies, four local Go runtimes, checksum/archive packaging, local-only catalog registration, fixture, tests, docs, HTTP host allowlist, and project runbook."
+      - "Artifact SHA-256 declarations are validated for shape and aggregated canonically; the implementation explicitly does not claim to hash artifact bytes. Deploy runtime is simulation-only and returns a stable idempotency key."
+      - "CI run 47878158533 completed successfully: SDK tests (148), typechecks, manifest tests, local runtime packaging, local-only registration, Go vet/tests, module integrity, and release build matrix passed."
+      - "Live release-gate returned approved=true, release ID neuron-2026.12.07, three passing validation checks, aggregate digest, and workspace exit code 0."
+      - "Live release-publish returned deployment_dispatched for staging; the parent result is correctly documented as a dispatch acknowledgement rather than child completion."
+      - "Live upstream-status request returned HTTP 200 and repository identity neuron-runtime/neuron."
+      - "The separate SDK durable-work harness recovered a detached execution after forcibly terminating and restarting Neuron/N.O.R.E. against the same store; the result was completed with output recovered-once, success=true, and exitCode=0."
+      - "Live execution exposed unsupported approval fan-in; the approval capability now depends on the validation branch only, while the aggregate artifact digest remains in the Assembly result."
     reports: [".agents/reports/T-204-brief.md", ".agents/reports/R-113-flagship-review.md", ".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
       - "The build script assumes Bash, tar, install, and sha256sum or shasum; the command built-in allowlists the Unix absolute path /usr/bin/env."
-      - "Earlier TypeScript typecheck passed, but the latest project-config binding revision has not completed CI; verify current manifest serialization, Go runtime packaging, and local registry resolution before marking done."
       - "Fixture SHA-256 values are illustrative shape-valid declarations and are not verified against real artifact files."
 
   - id: T-205
@@ -322,12 +313,14 @@ tasks:
       paths: ["scripts/script.sh", ".github/workflows/ci.yml"]
       owner: foundation
     evidence:
-      - "scripts/script.sh now runs standalone gofmt/vet/test/build checks for examples/release_pipeline/runtimes, executes the example typecheck/test/build scripts, builds the CLI from this checkout, and runs neuron build against the generated local-only catalog."
-      - "CI now checks the standalone Go runtime module, typechecks/tests the flagship SDK manifests, builds the local catalog, builds the CLI, and registers all assemblies without configuring a GitHub registry; live Assembly execution remains a documented manual step."
-      - "No script or CI run has completed successfully yet; T-207 remains in progress pending workflow results."
+      - "scripts/script.sh now checks standalone Go formatting/vet/test/build, iterates pnpm packages, builds the CLI and N.O.R.E. from this checkout, registers the flagship project using only the generated local catalog, and exercises the SDK durable restart harness."
+      - "The script defers assembly_sdk_e2e registration until after CLI/N.O.R.E. compilation; it builds that example's local runtime catalog, stops the build daemon to release the execution lease, then runs the forced-restart harness."
+      - "CI runs live offline gate, simulated publish, public REST, and forced-restart recovery checks. The full development validation script is now a CI step."
+      - "The preceding CI run 47878158533 passed all existing Go workspace, module integrity, release build matrix, and TypeScript SDK/live execution checks. The run containing the new full script step is pending."
+      - "A flaky result-handler test was fixed by polling asynchronous execution to terminal state with a five-second deadline; the subsequent Go workspace job passed."
     reports: [".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
-      - "CI exposed and drove fixes for root literal parameter omission, malformed workflow YAML, formatting, and missing N.O.R.E. bootstrap path. The latest rerun is pending."
+      - "Full ./scripts/script.sh validation has not yet completed successfully on this branch; keep T-207 in progress until the new CI step passes."
       - "Three unchanged baseline Go files remain unformatted and are explicitly excluded from this feature gate rather than modified."
 
   - id: T-208
