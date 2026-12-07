@@ -1,49 +1,37 @@
 # Examples
 
-Neuron examples demonstrate assembly authoring, composition, built-in capabilities, and external capability-runtime packaging.
+The examples directory is organized around one maintained end-to-end project and a small set of focused runtime test harnesses.
 
 ## Recommended starting point
 
-- **[release_pipeline](./release_pipeline/README.md)** — the flagship multi-Assembly TypeScript project. It combines the current Assembly SDK, filesystem/command/set/http built-ins, four local Go capability runtimes, local-only registry resolution, guarded/fan-out composition, typed `connect()`, detached retry configuration, and an opt-in public REST API. The deploy operation is explicitly a simulation.
+- **[release_pipeline](./release_pipeline/README.md)** — the flagship multi-Assembly TypeScript project. It combines the Assembly SDK, filesystem/command/set/http built-ins, four local Go capability runtimes, local-only registry resolution, guarded/fan-out composition, typed `connect()`, detached retry configuration, and an opt-in public REST API. The deploy operation is explicitly a simulation.
 
-## Focused examples
+Follow the [Getting Started guide](../docs/GETTING_STARTED.md) to build the CLI and runtime from this checkout, register the project from its local catalog, and run all three Assemblies.
 
-- `hello` — minimal TypeScript assembly.
-- `durable_execution_ts` — detached execution, durable recovery configuration, and instance-scoped result lookup.
-- `ecommerce_order_ts` — order-processing assembly authored in TypeScript.
-- `ecommerce_order` — the same order-processing assembly authored in YAML.
-- `capability-runtimes` — reference Go capability runtime and local registry packaging.
+## Focused runtime examples
 
-The focused examples remain in the tree while the consolidation work is in progress. They are not required by the flagship project.
+- **[assembly_sdk_e2e](./assembly_sdk_e2e/README.md)** — SDK execution tests, including a forced-restart durability harness. This is a validation project, not the primary user tutorial.
+- **[capability-runtimes](./capability-runtimes/README.md)** — reference Go capability runtime implementations and local package generation.
+- **[durable_execution_ts](./durable_execution_ts/README.md)** — TypeScript example focused on detached execution and durable execution configuration.
 
-## Running the flagship
+## Run the flagship
 
 From the repository root:
 
 ```bash
 pnpm install --frozen-lockfile
-cd examples/release_pipeline
-pnpm typecheck
-pnpm test
-pnpm build:runtimes
-neuron provider build
-neuron --nore-path /path/to/nore build
+pnpm --filter @neuronruntime/sdk build
+pnpm --dir examples/release_pipeline typecheck
+pnpm --dir examples/release_pipeline test
+pnpm --dir examples/release_pipeline build:runtimes
 ```
 
-Start the project runtime in one terminal:
+Build the CLI/runtime binaries as shown in the [Getting Started guide](../docs/GETTING_STARTED.md), then register and run the project from `examples/release_pipeline`.
+
+## Validate the workspace
 
 ```bash
-cd examples/release_pipeline
-neuron --nore-path /path/to/nore
+./scripts/script.sh
 ```
 
-From a second terminal, run the default Assembly:
-
-```bash
-cd examples/release_pipeline
-neuron run release-gate
-```
-
-Run `release-publish` separately to exercise detached deployment simulation. Run `upstream-status` only when network access is available; it calls the public GitHub REST API and is not part of the offline test path.
-
-See [Getting started](../docs/GETTING_STARTED.md) for the repository walkthrough.
+The full validation script builds and tests the Go modules and pnpm packages, registers the flagship project using the generated local catalog, and executes the durable restart harness. CI runs this same script.
