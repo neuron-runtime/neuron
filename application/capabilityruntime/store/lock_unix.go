@@ -26,9 +26,7 @@ func acquireVersionFileLock(ctx context.Context, file *os.File) (func(), error) 
 		timer := time.NewTimer(25 * time.Millisecond)
 		select {
 		case <-ctx.Done():
-			if !timer.Stop() {
-				<-timer.C
-			}
+			timer.Stop()
 			return nil, ctx.Err()
 		case <-timer.C:
 		}
