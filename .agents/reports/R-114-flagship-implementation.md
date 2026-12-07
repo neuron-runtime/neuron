@@ -13,8 +13,8 @@
 - The public HTTP Assembly is separately registered and constrained by `builtins.http.allowedHosts: ["api.github.com"]`; the HTTP response limit is narrowed to 256 KiB.
 
 ### Runtime packaging and contracts
-- Added `runtimes/build.sh`, which compiles three Go stdio-JSON executables for the current host platform, generates per-runtime `runtime.json` manifests with artifact SHA-256 checksums, and creates canonical package archives in the local catalog.
-- The runtime package names and capabilities are `release:validate`, `release:artifacts`, and `release:deploy`.
+- Added `runtimes/build.sh`, which compiles four Go stdio-JSON executables for the current host platform, generates per-runtime `runtime.json` manifests with artifact SHA-256 checksums, and creates canonical package archives in the local catalog.
+- The runtime package names and capabilities are `release:validate`, `release:artifacts`, `release:deploy`, and `release:upstream-request`.
 - Added runtime documentation and ignored generated catalog output.
 - Reworked validation to use a SemVer 2.0.0 pattern, reject duplicate name/platform identities, and require SHA-256 digest declarations.
 - Removed synthetic artifact digests. The artifact runtime now validates caller-supplied digest declarations and computes only a canonical aggregate manifest digest. It explicitly does not claim to hash artifact bytes.
@@ -24,7 +24,8 @@
 - `release-gate` demonstrates filesystem, command, and set built-ins; local validation/artifact runtimes; fan-out; and a guarded approval bind.
 - `release-publish` reads the fixture, aggregates its artifact manifest, uses a typed `connect()` mapping into the deploy runtime, and declares detached execution with exponential retry.
 - Parent publish result is deliberately a dispatch acknowledgement. Detached child completion/result is not represented as a synchronous parent result.
-- `upstream-status` calls the fixed public GitHub repository endpoint with GET and a User-Agent header; it requires no token and is not invoked by the default test path.
+- `upstream-status` binds a no-input local request-policy runtime into the HTTP built-in. The local runtime supplies a fixed public GitHub repository GET with a User-Agent header; it requires no token and is not invoked by the default test path.
+- A root capability's literal `.withParams()` values are not represented as dependency bindings by the current SDK manifest. The REST design therefore uses a zero-input local source capability and explicit result-to-HTTP bindings rather than relying on unsupported root literal inputs.
 - Added fixture-driven manifest tests and a complete project runbook.
 
 ## Validation and CI wiring
@@ -56,7 +57,7 @@ Run `upstream-status` separately with network access. Verify detached child resu
 
 1. The project has not been compiled, so TypeScript SDK type compatibility, manifest serialization assertions, Go regexp behavior, and packaging/runtime manifest acceptance remain unverified.
 2. The shell builder assumes Bash, `tar`, `install`, and either `sha256sum` or `shasum`; the command built-in additionally assumes `/usr/bin/env`.
-3. The three local runtimes currently implement the documented one-shot JSON protocol directly; they do not use the Go executor SDK or advertise gRPC/suspend support.
+3. The four local runtimes currently implement the documented one-shot JSON protocol directly; they do not use the Go executor SDK or advertise gRPC/suspend support.
 4. The checked-in fixture digests are shape-valid illustrative values, not checksums verified against actual binary artifacts.
 5. Documentation-wide consolidation/removal of obsolete example references and removal of legacy example directories remain separate T-205/T-206 work.
 
