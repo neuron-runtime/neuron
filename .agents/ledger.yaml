@@ -210,7 +210,7 @@ tasks:
       - "findLocalArchiveDirs treats any directory holding a *-capability-runtime.neuron.tar.gz as a version dir and derives (typ,version) from its path; a misplaced archive elsewhere under a local root produces a bogus requirement. Recorded, not fixed."
 
   - id: T-204
-    objective: Build the flagship example project (multi-assembly, built-ins, local runtimes, detached publish, YAML surface) with tests and docs.
+    objective: Build the flagship release-pipeline project (multi-assembly TypeScript SDK, built-ins, local Go runtimes, detached publish, opt-in REST API) with tests and docs.
     scope:
       - "examples/release_pipeline/**"
       - ".gitignore"
@@ -220,10 +220,10 @@ tasks:
     signoff: [architect, security, documenter]
     dependencies: [T-203]
     acceptance:
-      - "Two TypeScript assemblies plus one YAML-authored assembly in the nested yaml/ project."
-      - "Three non-echo local capability runtimes built with the Go executor SDK and installed from the local catalog."
-      - "Fan-out, fan-in, a guarded bind, connect(), detach mode with retry, and all three result source kinds are demonstrated."
-      - "pnpm typecheck, test and build pass; build is hermetic and network-free."
+      - "Three named TypeScript Assemblies are registered in one TypeScript project: release-gate, release-publish, and opt-in upstream-status."
+      - "Three non-echo local Go capability runtimes implement the documented capability-runtime JSON protocol, are packaged with checksums/archives, and resolve from the local catalog only."
+      - "Fan-out, guarded bind, typed connect() mapping, detached execution with retry, and assembly-param/capability-result/literal result sources are demonstrated."
+      - "pnpm typecheck, manifest tests, local runtime build, and neuron build pass without a GitHub registry; REST smoke remains opt-in."
       - "README and per-assembly/per-runtime docs state only verified behaviour."
     verification:
       - "cd examples/release_pipeline && pnpm typecheck && pnpm test && pnpm build"
@@ -239,10 +239,14 @@ tasks:
       - "Brief: .agents/reports/T-204-brief.md. Dispatched to coder session ses_daf874765ffe6iiZWtVKIPqCHm."
       - "Coordinator static review: .agents/reports/R-113-flagship-review.md records JSON protocol envelope, Go entrypoint compile defects, missing runtime builder/catalog/tests/fixtures, detached result semantics, and the recommended flagship architecture."
       - "Static corrections committed for runtime protocol framing, artifact result contract, detached publish configuration/result mapping, approval params, missing command-script reference, and invalid package script targets."
-      - "No example build, typecheck, Go test, or runtime execution was performed by explicit user instruction; T-204 remains in progress."
-    reports: [".agents/reports/T-204-brief.md", ".agents/reports/R-113-flagship-review.md"]
+      - "R-114 implements three TypeScript Assemblies, local runtime packaging/catalog generation, fixture, tests, runtime docs, HTTP host allowlist, and project runbook; generated catalog is ignored."
+      - "R-114 replaces synthetic artifact digests with required caller-supplied SHA-256 declarations and a canonical aggregate manifest digest; deploy runtime is explicitly simulation-only."
+      - "No TypeScript typecheck, pnpm test, Go vet/test, runtime packaging, neuron build, runtime execution, REST request, or durability restart test has yet been run; T-204 remains in progress."
+    reports: [".agents/reports/T-204-brief.md", ".agents/reports/R-113-flagship-review.md", ".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
-      - "The /usr/bin/env command allowlist is platform-portable on Linux and macOS but is an absolute path; README must say so."
+      - "The build script assumes Bash, tar, install, and sha256sum or shasum; the command built-in allowlists the Unix absolute path /usr/bin/env."
+      - "Source-level implementation has not yet been typechecked, compiled, packaged, or executed; verify SDK API compatibility and runtime manifest acceptance before marking done."
+      - "Fixture SHA-256 values are illustrative shape-valid declarations and are not verified against real artifact files."
 
   - id: T-205
     objective: Rewrite docs and references around the flagship example and remove stale tutorial steps.
