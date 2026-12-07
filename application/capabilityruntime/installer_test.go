@@ -116,7 +116,7 @@ func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
 
 func TestInstallerRejectsCorruptArchiveAfterChecksumVerification(t *testing.T) {
 	root, manifest := writeInstallerReleaseSource(t, "example:echo", "1.0.0")
-	archivePath := filepath.Join(t.TempDir(), capabilityrt.PackageArchiveName("example:echo", "1.0.0"))
+	archivePath := filepath.Join(root, capabilityrt.PackageArchiveName("example:echo", "1.0.0"))
 	corruptArchive := []byte{0x1f, 0x8b, 0x00, 0x00, 0xff}
 	if err := os.WriteFile(archivePath, corruptArchive, 0o644); err != nil {
 		t.Fatal(err)
@@ -151,7 +151,6 @@ func TestInstallerRejectsCorruptArchiveAfterChecksumVerification(t *testing.T) {
 	if errors.Is(err, artifact.ErrChecksumMismatch) {
 		t.Fatalf("archive checksum matched the supplied bytes, so failure must come from archive validation, got %v", err)
 	}
-	_ = root // The manifest's platform payload is intentionally not the archive.
 }
 
 func TestInstallerFailsOnRawPayloadChecksumMismatch(t *testing.T) {
