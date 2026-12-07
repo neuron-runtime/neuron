@@ -44,6 +44,13 @@ jobs:
       - name: Build
         run: go build ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
 
+      - name: Test flagship capability runtimes (standalone)
+        run: |
+          cd examples/release_pipeline/runtimes
+          GOWORK=off go vet ./...
+          GOWORK=off go test -race ./...
+          GOWORK=off go build ./...
+
   module-integrity:
     name: Module integrity (outside the workspace)
     runs-on: ubuntu-latest
@@ -63,7 +70,7 @@ jobs:
       - name: Build each module standalone
         run: |
           set -euo pipefail
-          for module in shared application nore packages/executor-sdks/golang; do
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
             echo "::group::GOWORK=off go build ./... ($module)"
             (cd "$module" && GOWORK=off go build ./...)
             echo "::endgroup::"
@@ -85,6 +92,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
       - uses: pnpm/action-setup@v4
         with:
           version: "10.33.0"
@@ -105,6 +117,26 @@ jobs:
 
       - name: Typecheck SDK
         run: pnpm --filter @neuronruntime/sdk typecheck
+
+      - name: Typecheck flagship example
+        run: pnpm --dir examples/release_pipeline typecheck
+
+      - name: Test flagship manifest contracts
+        run: pnpm --dir examples/release_pipeline test
+
+      - name: Build flagship local runtime catalog
+        run: pnpm --dir examples/release_pipeline build
+
+      - name: Build Neuron CLI
+        run: |
+          cd application
+          go mod download
+          go build -o "$RUNNER_TEMP/neuron" ./cmd/neuron
+
+      - name: Register flagship assemblies using local registry only
+        run: |
+          cd examples/release_pipeline
+          "$RUNNER_TEMP/neuron" build
 
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
