@@ -617,7 +617,11 @@ func TestBuildLocalFailedRebuildPreservesLastKnownGood(t *testing.T) {
 		t.Fatalf("Get initial install: %v", err)
 	}
 
-	buildScript := filepath.Join(root, "example", "echo", "1.0.0", "build.sh")
+	versionDir := filepath.Join(root, "example", "echo", "1.0.0")
+	if err := os.Remove(filepath.Join(versionDir, "run.sh")); err != nil {
+		t.Fatalf("remove local payload to force rebuild: %v", err)
+	}
+	buildScript := filepath.Join(versionDir, "build.sh")
 	if err := os.WriteFile(buildScript, []byte("exit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
