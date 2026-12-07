@@ -1,4 +1,5 @@
-// Command deploy schedules an idempotent release deployment request.
+// Command deploy returns a deterministic deployment simulation receipt. It
+// does not contact or mutate an external deployment provider.
 package main
 
 import (
@@ -12,50 +13,33 @@ import (
 
 type requestEnvelope struct {
 	Params struct {
-		ReleaseID     string `json:"release_id"`
+		ReleaseID string `json:"release_id"`
 		ArtifactDigest string `json:"artifact_digest"`
-		Target        string `json:"target"`
+		Target string `json:"target"`
 	} `json:"params"`
 }
-
-type responseEnvelope struct {
-	Result map[string]any `json:"result,omitempty"`
-	Error  string         `json:"error,omitempty"`
-}
+type responseEnvelope struct { Result map[string]any `json:"result,omitempty"`; Error string `json:"error,omitempty"` }
 
 func main() {
-	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
+	if err := run(); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
 }
-
 func run() error {
 	data, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		return fmt.Errorf("read request: %w", err)
-	}
+	if err != nil { return fmt.Errorf("read request: %w", err) }
 	var req requestEnvelope
-	if err := json.Unmarshal(data, &req); err != nil {
-		return fmt.Errorf("decode request: %w", err)
+	if err := json.Unmarshal(data, &req); err != nil { return fmt.Errorf("decode request: %w", err) }
+	p := req.Params
+	if p.ReleaseID == "" || p.Target == "" || !release.ValidDigest(p.ArtifactDigest) {
+		return writeError("params.release_id, params.target, and a valid params.artifact_digest are required")
 	}
-	if req.Params.ReleaseID == "" || req.Params.ArtifactDigest == "" || req.Params.Target == "" {
-		return writeError("params.release_id, params.artifact_digest, and params.target are required")
-	}
-	deploymentID := release.DeploymentID(req.Params.ReleaseID, req.Params.Target, req.Params.ArtifactDigest)
 	return writeResult(map[string]any{
-		"deployment_id": deploymentID,
-		"release_id": req.Params.ReleaseID,
-		"target": req.Params.Target,
-		"status": "scheduled",
-		"steps": []string{"validating", "processing", "notifying"},
+		"deployment_id": release.DeploymentID(p.ReleaseID, p.Target, p.ArtifactDigest),
+		"release_id": p.ReleaseID,
+		"target": p.Target,
+		"status": "simulated",
+		"steps": []string{"validated", "deployment_recorded", "notification_queued"},
+		"simulation": true,
 	})
 }
-
-func writeResult(result map[string]any) error {
-	return json.NewEncoder(os.Stdout).Encode(responseEnvelope{Result: result})
-}
-
-func writeError(message string) error {
-	return json.NewEncoder(os.Stdout).Encode(responseEnvelope{Error: message})
-}
+func writeResult(result map[string]any) error { return json.NewEncoder(os.Stdout).Encode(responseEnvelope{Result:result}) }
+func writeError(message string) error { return json.NewEncoder(os.Stdout).Encode(responseEnvelope{Error:message}) }
