@@ -10,10 +10,14 @@ package plugin
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
@@ -129,7 +133,37 @@ func resolveInstalledDir(resolved capabilityrt.ResolvedCapabilityRuntime) string
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(storeRoot, path, resolved.ResolvedVersion, resolved.Digest)
+	digest, ok := strings.CutPrefix(resolved.Digest, "sha256:")
+	if !ok || len(digest) != 64 {
+		return ""
+	}
+	if decoded, err := hex.DecodeString(digest); err != nil || len(decoded) != 32 {
+		return ""
+	}
+
+	versionDir := filepath.Join(storeRoot, path, resolved.ResolvedVersion)
+	portableDir := filepath.Join(versionDir, digest)
+	if info, err := os.Lstat(portableDir); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return ""
+		}
+		return portableDir
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+
+	// Read old Unix installations whose directory name included the colon
+	// prefix. New installations always use the portable hex-only segment.
+	if filepath.Separator != '\\' {
+		legacyDir := filepath.Join(versionDir, resolved.Digest)
+		if info, err := os.Lstat(legacyDir); err == nil {
+			if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+				return ""
+			}
+			return legacyDir
+		}
+	}
+	return portableDir
 }
 
 // NewAdapter builds the runtime adapter matching a frozen capability runtime's
