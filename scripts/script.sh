@@ -131,6 +131,7 @@ chmod +x "$neuron_sdk_bin/neuron-sdk"
   cd examples/release_pipeline || exit 1
   "$neuron_bin" provider build
   PATH="$neuron_sdk_bin:$repo_root/node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build
+  "$neuron_bin" daemon stop
 ) || exit 1
 
 # Run the dedicated SDK E2E project through the CLI built from this checkout.
