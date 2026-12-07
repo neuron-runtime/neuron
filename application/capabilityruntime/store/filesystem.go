@@ -217,7 +217,8 @@ func (s *FileassemblyStore) withVersionLock(ctx context.Context, typ, version st
 
 // Get returns the active installed capability runtime for an exact version.
 // A present active pointer is authoritative and is never bypassed by scanning
-// another digest directory. Legacy stores are migrated under the version lock.
+// another digest directory. Reads share the per-version OS lock with activation
+// so Windows can replace active.json without racing open reader handles.
 func (s *FileassemblyStore) Get(ctx context.Context, typ, version string) (*capabilityruntime.Installed, error) {
 	versionDir, err := s.versionDir(typ, version)
 	if err != nil {
@@ -225,11 +226,6 @@ func (s *FileassemblyStore) Get(ctx context.Context, typ, version string) (*capa
 	}
 	if err := s.ensureSafeDirectoryPath(versionDir); err != nil {
 		return nil, err
-	}
-	if installed, found, err := readActiveInstall(versionDir, typ, version); err != nil {
-		return nil, err
-	} else if found {
-		return installed, nil
 	}
 	var installed *capabilityruntime.Installed
 	err = s.withVersionLock(ctx, typ, version, func() error {
