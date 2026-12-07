@@ -223,6 +223,9 @@ func (s *FileassemblyStore) getActiveLocked(ctx context.Context, typ, version st
 	if err != nil {
 		return nil, err
 	}
+	if err := s.ensureSafeDirectoryPath(versionDir); err != nil {
+		return nil, err
+	}
 	if installed, found, err := readActiveInstall(versionDir, typ, version); err != nil {
 		return nil, err
 	} else if found {
