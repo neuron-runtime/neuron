@@ -409,9 +409,8 @@ func TestBuildLocalStalePrebuiltArtifactForcesReinstall(t *testing.T) {
 	}
 }
 
-// TestBuildEnvironmentAllowlist proves build commands and fingerprints see only
-// the explicit allowlist. Token-bearing variables must never be forwarded or
-// hashed into a record persisted under .neuron.
+// TestBuildLocalFailedReplacementPreservesLastKnownGoodRuntime verifies that
+// a failed candidate validation leaves the active generation unchanged.
 func TestBuildLocalFailedReplacementPreservesLastKnownGoodRuntime(t *testing.T) {
 	root := t.TempDir()
 	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
@@ -458,6 +457,9 @@ func TestBuildLocalFailedReplacementPreservesLastKnownGoodRuntime(t *testing.T) 
 	}
 }
 
+// TestBuildEnvironmentAllowlist proves build commands and fingerprints see only
+// the explicit allowlist. Token-bearing variables must never be forwarded or
+// hashed into a record persisted under .neuron.
 func TestBuildEnvironmentAllowlist(t *testing.T) {
 	root := t.TempDir()
 	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
