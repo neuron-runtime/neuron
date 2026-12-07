@@ -5,6 +5,7 @@
 # Go modules are tested and built with go test ./... / go build ./....
 # npm packages are typechecked, tested, and built with pnpm.
 set -u
+repo_root="$(pwd)"
 
 go_modules=(
   "./nore"
@@ -104,6 +105,12 @@ done
 # generated local-only catalog, and smoke-run both offline Assemblies.
 neuron_bin="$(mktemp)"
 nore_bin="$(mktemp)"
+neuron_sdk_bin="$(mktemp -d)"
+cat > "$neuron_sdk_bin/neuron-sdk" <<EOF
+#!/usr/bin/env bash
+exec node "$repo_root/packages/assembly-sdks/typescript/dist/cli/command.js" "\$@"
+EOF
+chmod +x "$neuron_sdk_bin/neuron-sdk"
 (
   cd nore || exit 1
   go build -o "$nore_bin" ./cmd/nore
@@ -114,8 +121,9 @@ nore_bin="$(mktemp)"
 ) || exit 1
 (
   cd examples/release_pipeline || exit 1
-  PATH="$PWD/node_modules/.bin:../../node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build
+  PATH="$neuron_sdk_bin:$PWD/node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build
 ) || exit 1
 rm -f "$neuron_bin" "$nore_bin"
+rm -rf "$neuron_sdk_bin"
 
 echo "All modules built and tested successfully."
