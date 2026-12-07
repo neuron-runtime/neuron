@@ -311,3 +311,37 @@ func TestSetupInstanceClientStaleRecordDoesNotLeakToken(t *testing.T) {
 		t.Fatalf("error leaked the discovery token: %v", err)
 	}
 }
+
+func TestSelectRuntimeRecordPrefersExecutionOwner(t *testing.T) {
+	root := t.TempDir()
+	owner := true
+	readOnly := false
+	olderOwner := projectruntime.New("127.0.0.1", "41010", root, os.Getpid(), "owner-token")
+	olderOwner.StartedAt = "2026-01-01T00:00:00Z"
+	olderOwner.ExecutionOwner = &owner
+	newerReadOnly := projectruntime.New("127.0.0.1", "41011", root, os.Getpid(), "readonly-token")
+	newerReadOnly.StartedAt = "2026-01-02T00:00:00Z"
+	newerReadOnly.ExecutionOwner = &readOnly
+	writeRecord(t, root, olderOwner)
+	writeRecord(t, root, newerReadOnly)
+
+	got, err := selectRuntimeRecord(root)
+	if err != nil {
+		t.Fatalf("select runtime: %v", err)
+	}
+	if got == nil || got.SessionID != olderOwner.SessionID {
+		t.Fatalf("selected session = %#v, want owner session %q", got, olderOwner.SessionID)
+	}
+}
+
+func TestSelectRuntimeRecordRejectsOnlyReadOnlySessions(t *testing.T) {
+	root := t.TempDir()
+	readOnly := false
+	record := projectruntime.New("127.0.0.1", "41012", root, os.Getpid(), "readonly-token")
+	record.ExecutionOwner = &readOnly
+	writeRecord(t, root, record)
+
+	if _, err := selectRuntimeRecord(root); err == nil || !strings.Contains(err.Error(), "no live project runtime currently owns") {
+		t.Fatalf("select read-only session error = %v, want no-owner error", err)
+	}
+}

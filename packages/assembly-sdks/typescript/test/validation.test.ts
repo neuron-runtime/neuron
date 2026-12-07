@@ -29,11 +29,28 @@ describe("string()", () => {
     expect(string().uuid().__rules).toEqual({ type: "string", format: "uuid" });
   });
 
-  it("marks required", () => {
-    expect(string().required().__rules).toEqual({
-      type: "string",
-      required: true,
-    });
+  it("is required and non-nullable by default", () => {
+    const field = string();
+    expect(field.__required).toBe(true);
+    expect(field.__nullable).toBe(false);
+    expect(field.__rules).toEqual({ type: "string" });
+  });
+
+  it("keeps presence and nullability independent", () => {
+    expect(string().optional().__required).toBe(false);
+    expect(string().optional().__nullable).toBe(false);
+    expect(string().nullable().__required).toBe(true);
+    expect(string().nullable().__nullable).toBe(true);
+    expect(string().optional().nullable().__required).toBe(false);
+    expect(string().optional().nullable().__nullable).toBe(true);
+  });
+
+  it("composes optional and nullable in either order", () => {
+    const forward = string().optional().nullable();
+    const reverse = string().nullable().optional();
+    expect([forward.__required, forward.__nullable]).toEqual([false, true]);
+    expect([reverse.__required, reverse.__nullable]).toEqual([false, true]);
+    expect(forward.__rules).toEqual(reverse.__rules);
   });
 });
 

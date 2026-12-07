@@ -76,11 +76,14 @@ type Capability struct {
 	Config  map[string]any `json:"config,omitempty"`
 }
 
-// Port is a typed parameter or result slot.
+// Port is a typed parameter or result slot. Required and Nullable are
+// independent port contract states, not validation rules: an omitted key and a
+// present null must remain distinguishable through compilation and execution.
 type Port struct {
 	Name     string         `json:"name"`
 	Type     string         `json:"type"`
 	Required bool           `json:"required"`
+	Nullable bool           `json:"nullable,omitempty"`
 	Rules    map[string]any `json:"rules,omitempty"`
 }
 

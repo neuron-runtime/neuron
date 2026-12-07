@@ -48,6 +48,29 @@ func (ms *metadataStore) Save(ctx context.Context, rec metadata) error {
 	return ms.store.Put(ctx, key, data)
 }
 
+// SaveFenced persists metadata only while the caller still owns the store.
+// The lease check and metadata write share one transaction, preventing a
+// stale manager from writing after a higher-preference owner takes over.
+func (ms *metadataStore) SaveFenced(ctx context.Context, rec metadata, ownerID string, revision uint64) error {
+	if ownerID == "" || revision == 0 {
+		return storage.ErrOwnerConflict
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return fmt.Errorf("marshal instance metadata: %w", err)
+	}
+	key, err := ms.key(rec.ID)
+	if err != nil {
+		return err
+	}
+	return ms.store.WithTx(ctx, func(tx storage.Tx) error {
+		if err := storage.ClaimFencingTx(ctx, tx, ownerID, revision); err != nil {
+			return err
+		}
+		return tx.Put(ctx, key, data)
+	})
+}
+
 // Get reports storage.ErrNotFound for absence. A backend or decode failure is
 // returned and must not be interpreted as a missing instance.
 func (ms *metadataStore) Get(ctx context.Context, id string) (metadata, error) {
@@ -100,6 +123,24 @@ func (ms *metadataStore) Delete(ctx context.Context, id string) error {
 		return err
 	}
 	return ms.store.Delete(ctx, key)
+}
+
+// DeleteFenced removes metadata only while the caller still owns the store.
+// The owner check and delete are committed atomically.
+func (ms *metadataStore) DeleteFenced(ctx context.Context, id, ownerID string, revision uint64) error {
+	if ownerID == "" || revision == 0 {
+		return storage.ErrOwnerConflict
+	}
+	key, err := ms.key(id)
+	if err != nil {
+		return err
+	}
+	return ms.store.WithTx(ctx, func(tx storage.Tx) error {
+		if err := storage.ClaimFencingTx(ctx, tx, ownerID, revision); err != nil {
+			return err
+		}
+		return tx.Delete(ctx, key)
+	})
 }
 
 func (ms *metadataStore) key(id string) (string, error) {

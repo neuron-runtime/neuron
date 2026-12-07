@@ -55,7 +55,7 @@ describe("built-in capability runtimes", () => {
 
     expect(node.bindings).toEqual({
       command: { kind: "literal", value: "git" },
-      args: { kind: "literal", value: ["status"] },
+      args: { kind: "array", items: [{ kind: "literal", value: "status" }] },
     });
   });
 

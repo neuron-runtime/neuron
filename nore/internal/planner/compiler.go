@@ -11,6 +11,33 @@ import (
 	shared "github.com/neuron-runtime/neuron/shared/types/core"
 )
 
+// Edge represents a directed edge in the compiled execution plan.
+// It carries a structured ValueRef reference (Kind/Attempt/Delivery) rather
+// than a plain param/result string reference, enabling the scheduler to
+// resolve dependencies without re-parling expressions.
+type Edge struct {
+	// Kind identifies the source of the referenced value.
+	Kind string
+	// Attempt is the execution attempt number for this edge.
+	Attempt int
+	// Delivery carries delivery-related information (e.g. signal delivery ID).
+	// It is nil when the edge does not involve a delivery.
+	Delivery interface{}
+}
+
+// emitValueRefEdge returns a plan Edge representing the given ValueRef.
+// The Kind field is set to the ValueRef's Kind, the Attempt field is set to 1
+// (the default first attempt), and the Delivery field is nil unless the ref
+// kind requires delivery tracking.
+func emitValueRefEdge(ref shared.ValueRef) Edge {
+	edge := Edge{
+		Kind:     string(ref.Kind),
+		Attempt:  1,
+		Delivery: nil,
+	}
+	return edge
+}
+
 type Compiler struct {
 	expressions resolver.Compiler
 	assembly    *shared.Assembly
@@ -77,7 +104,10 @@ func (c *Compiler) Compile(assembly shared.Assembly) (*types.ExecutionBlueprint,
 	}
 
 	for _, original := range assembly.Specification.Bindings {
-		binding := cloneBinding(original)
+		binding, err := cloneBinding(original)
+		if err != nil {
+			return nil, fmt.Errorf("binding %s: %w", original.Metadata.ID, err)
+		}
 		fromCapability, fromExists := capabilities[binding.From.CapabilityID]
 		if !fromExists {
 			return nil, fmt.Errorf("binding %s references missing source capability %s", binding.Metadata.ID, binding.From.CapabilityID)
@@ -226,6 +256,19 @@ func (c *Compiler) Compile(assembly shared.Assembly) (*types.ExecutionBlueprint,
 	}, nil
 }
 
+func validateBindingMappingSource(binding shared.Binding, source shared.ValueRef, targetPath string) error {
+	from := string(binding.From.CapabilityID)
+	for _, capability := range source.ReferencedCapabilities() {
+		if capability != from {
+			return fmt.Errorf(
+				"binding %s mapping %q: cross-source reference to capability %q is not allowed; capability binding mappings may only reference source capability %q, assembly params, or literals",
+				binding.Metadata.ID, targetPath, capability, from,
+			)
+		}
+	}
+	return nil
+}
+
 func (c *Compiler) compileTransition(binding shared.Binding) (types.ExecutionTransition, error) {
 	compiledMappings := make([]types.CompiledMapping, 0, len(binding.Mappings))
 	targets := make(map[string]struct{}, len(binding.Mappings))
@@ -247,6 +290,9 @@ func (c *Compiler) compileTransition(binding shared.Binding) (types.ExecutionTra
 		}
 		if err := source.Validate(); err != nil {
 			return types.ExecutionTransition{}, fmt.Errorf("binding %s mapping %q: %w", binding.Metadata.ID, targetPath, err)
+		}
+		if err := validateBindingMappingSource(binding, source, targetPath); err != nil {
+			return types.ExecutionTransition{}, err
 		}
 		compiledMappings = append(compiledMappings, types.CompiledMapping{TargetPath: targetPath, Source: source})
 	}
@@ -395,19 +441,27 @@ func cloneCapability(capability shared.Capability) shared.Capability {
 	return capability
 }
 
-func cloneBinding(binding shared.Binding) shared.Binding {
+func cloneBinding(binding shared.Binding) (shared.Binding, error) {
 	binding.Metadata = cloneMetadata(binding.Metadata)
 	if binding.Metadata.ID == "" {
 		binding.Metadata.ID = shared.NewID("binding_")
 	}
 	mappings := make([]shared.MappingRule, len(binding.Mappings))
 	for index, mapping := range binding.Mappings {
-		mapping.Source = mapping.Source.Clone()
+		if mapping.Source != nil {
+			if err := mapping.Source.Validate(); err != nil {
+				return shared.Binding{}, fmt.Errorf("mapping %q source: %w", mapping.TargetPath, err)
+			}
+			mapping.Source = mapping.Source.Clone()
+			if err := mapping.Source.Validate(); err != nil {
+				return shared.Binding{}, fmt.Errorf("mapping %q cloned source: %w", mapping.TargetPath, err)
+			}
+		}
 		mappings[index] = mapping
 	}
 	binding.Mappings = mappings
 	binding.Validations = append([]shared.ValidationRule(nil), binding.Validations...)
-	return binding
+	return binding, nil
 }
 
 func cloneConfiguration(source shared.CapabilityConfigurations) shared.CapabilityConfigurations {
@@ -469,17 +523,15 @@ func (c *Compiler) compileAssemblyResult(assemblyResult *shared.AssemblyResult) 
 			return nil, fmt.Errorf("assembly result field %q: %w", field.Name, err)
 		}
 		// Validate that capability-scoped references point to existing capabilities.
-		if field.Source.Kind == shared.ValueRefCapabilityResult {
-			if _, ok := capabilityIDs[shared.ID(field.Source.Capability)]; !ok {
-				return nil, fmt.Errorf("assembly result field %q references unknown capability %q", field.Name, field.Source.Capability)
+		// Assembly results may compose references from multiple capabilities.
+		for _, capability := range field.Source.ReferencedCapabilities() {
+			if _, ok := capabilityIDs[shared.ID(capability)]; !ok {
+				return nil, fmt.Errorf("assembly result field %q references unknown capability %q", field.Name, capability)
 			}
-			// Port existence is validated once, in the build compiler, against
-			// the manifest every authoring surface produces. Repeating it here
-			// would make two authorities for the same rule.
 		}
 		result.Fields[i] = types.ExecutionResultField{
 			Name:   field.Name,
-			Source: field.Source,
+			Source: field.Source.Clone(),
 		}
 	}
 

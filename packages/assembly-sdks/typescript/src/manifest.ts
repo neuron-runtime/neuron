@@ -78,7 +78,10 @@ export interface CapabilityRuntimeManifest {
 export interface PortManifest {
   name: string;
   type: "any" | "string" | "number" | "boolean" | "object" | "array";
+  /** False only when the field was declared with `.optional()`. */
   required: boolean;
+  /** True only when the field was declared with `.nullable()`. */
+  nullable: boolean;
   rules?: Record<string, unknown>;
 }
 
@@ -93,23 +96,34 @@ export interface BindingManifest {
  * ValueRefManifest is the structured reference a mapping reads from, mirroring
  * the canonical ValueRef contract: `kind` discriminates the source, `capability`
  * names the Capability for capability-scoped references, `path` selects a field
- * inside that source, and `value` carries an inline literal. A capability-scoped
- * reference may be emitted without `capability` when it originates from a
- * generic source context; the assembly qualifies it with the binding's source
- * capability before emitting the manifest.
+ * inside that source, and `value` carries an inline scalar literal. A
+ * capability-scoped reference may be emitted without `capability` when it
+ * originates from a generic source context; the assembly qualifies it with the
+ * binding's source capability before emitting the manifest.
+ *
+ * Arrays and objects are recursive references, never literal containers:
+ * `array` carries `items` and `object` carries `fields`. This mirrors the Go
+ * canonical shape so a nested reference never has to be flattened into an
+ * opaque literal that would lose its dependency edge.
  */
 export type ValueRefKind =
   | "capabilityResult"
   | "capabilityParams"
   | "assemblyParams"
   | "variable"
-  | "literal";
+  | "literal"
+  | "array"
+  | "object";
 
 export interface ValueRefManifest {
   kind: ValueRefKind;
   capability?: string;
   path?: string[];
   value?: unknown;
+  /** Recursive items for `array` references. */
+  items?: ValueRefManifest[];
+  /** Recursive named fields for `object` references. */
+  fields?: Record<string, ValueRefManifest>;
 }
 
 export interface BindingMappingManifest {

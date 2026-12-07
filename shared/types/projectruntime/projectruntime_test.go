@@ -9,6 +9,8 @@ import (
 func TestWriteReadRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	want := New("127.0.0.1", "41234", root, os.Getpid(), "secret-token")
+	owner := true
+	want.ExecutionOwner = &owner
 
 	if err := Write(root, want); err != nil {
 		t.Fatalf("write: %v", err)
@@ -21,8 +23,15 @@ func TestWriteReadRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatal("record not found after write")
 	}
+	gotOwner := got.ExecutionOwner != nil && *got.ExecutionOwner
+	wantOwner := want.ExecutionOwner != nil && *want.ExecutionOwner
+	got.ExecutionOwner = nil
+	want.ExecutionOwner = nil
 	if got != want {
 		t.Errorf("round trip = %+v, want %+v", got, want)
+	}
+	if gotOwner != wantOwner {
+		t.Errorf("round-trip execution owner = %v, want %v", gotOwner, wantOwner)
 	}
 }
 
@@ -151,6 +160,8 @@ func TestReadReturnsNewestSession(t *testing.T) {
 	}
 }
 
+func boolPointer(value bool) *bool { return &value }
+
 func TestEndpointDefaultsToLoopback(t *testing.T) {
 	got := Record{Port: "8080"}.Endpoint()
 	if want := "http://127.0.0.1:8080"; got != want {
@@ -162,12 +173,13 @@ func TestEndpointDefaultsToLoopback(t *testing.T) {
 // them means a renamed struct tag cannot silently break discovery.
 func TestJSONFieldNames(t *testing.T) {
 	data, err := json.Marshal(Record{
-		Port:        "1",
-		Host:        "127.0.0.1",
-		PID:         7,
-		ProjectRoot: "/p",
-		StartedAt:   "t",
-		Token:       "x",
+		Port:           "1",
+		Host:           "127.0.0.1",
+		PID:            7,
+		ProjectRoot:    "/p",
+		StartedAt:      "t",
+		Token:          "x",
+		ExecutionOwner: boolPointer(true),
 	})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -177,7 +189,7 @@ func TestJSONFieldNames(t *testing.T) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	for _, field := range []string{"port", "host", "pid", "projectRoot", "startedAt", "token"} {
+	for _, field := range []string{"port", "host", "pid", "projectRoot", "startedAt", "token", "executionOwner"} {
 		if _, ok := raw[field]; !ok {
 			t.Errorf("record missing wire field %q (got %v)", field, data)
 		}

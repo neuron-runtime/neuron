@@ -34,6 +34,26 @@ importers:
         specifier: ^5.9.2
         version: 5.9.2
 
+  examples/durable_execution_ts:
+    dependencies:
+      '@neuronruntime/sdk':
+        specifier: file:../../packages/assembly-sdks/typescript
+        version: link:../../packages/assembly-sdks/typescript
+    devDependencies:
+      typescript:
+        specifier: ^5.9.2
+        version: 5.9.2
+
+  examples/assembly_sdk_e2e:
+    dependencies:
+      '@neuronruntime/sdk':
+        specifier: workspace:*
+        version: link:../../packages/assembly-sdks/typescript
+    devDependencies:
+      typescript:
+        specifier: 5.9.2
+        version: 5.9.2
+
   packages/assembly-sdks/typescript:
     dependencies:
       jiti:

@@ -218,6 +218,31 @@ func (c *Client) StreamExecutionEvents(ctx context.Context, instanceID string, e
 	})
 }
 
+// Result retrieves the resolved Assembly result for an execution within the
+// specified instance. Both IDs are required: execution IDs are identifiers,
+// not authorization capabilities. It calls the endpoint once and does not poll
+// events or depend on a live execution stream.
+//
+// A non-terminal execution returns HTTP 409. Unknown executions and
+// cross-instance mismatches both return HTTP 404.
+func (c *Client) Result(ctx context.Context, instanceID, executionID string) (protocol.ExecutionResultResponse, error) {
+	if instanceID == "" {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("instance ID is required")
+	}
+	if executionID == "" {
+		return protocol.ExecutionResultResponse{}, fmt.Errorf("execution ID is required")
+	}
+
+	var response struct {
+		Data protocol.ExecutionResultResponse `json:"data"`
+	}
+	endPoint := protocol.ExecutionResultURL(instanceID, executionID)
+	if err := c.conn.Do(ctx, http.MethodGet, endPoint, nil, &response); err != nil {
+		return protocol.ExecutionResultResponse{}, err
+	}
+	return response.Data, nil
+}
+
 // StreamExecutionEventsWS connects to the WebSocket stream for an execution and
 // calls the emit callback for each StreamEvent received. It subscribes to the
 // execution's room and blocks until the stream ends or the context is

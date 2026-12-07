@@ -308,6 +308,9 @@ func TestRestoreInstanceDrainsExecutionsLeftRunning(t *testing.T) {
 		execution.NewExecutionStore(store),
 		event.NewStore(store),
 		false,
+		false,
+		"",
+		0,
 	)
 	if err != nil {
 		t.Fatalf("restore instance: %v", err)
@@ -446,6 +449,9 @@ func TestSweepLeavesDetachedExecutionsForRestore(t *testing.T) {
 		execution.NewExecutionStore(store),
 		event.NewStore(store),
 		false,
+		false,
+		"",
+		0,
 	)
 	if err != nil {
 		t.Fatalf("restore instance: %v", err)

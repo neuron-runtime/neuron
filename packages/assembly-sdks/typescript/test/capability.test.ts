@@ -153,8 +153,8 @@ describe("Capability.runtime()", () => {
 describe("Capability schemas", () => {
   it("declares input schema with runtime validation rules", () => {
     const svc = Capability("my-capability").paramsSchema({
-      email: string().email().required(),
-      age: number().min(18).max(120),
+      email: string().email(),
+      age: number().min(18).max(120).optional(),
     });
 
     const manifest = svc.toManifest();
@@ -163,12 +163,14 @@ describe("Capability schemas", () => {
         name: "email",
         type: "string",
         required: true,
-        rules: { type: "string", format: "email", required: true },
+        nullable: false,
+        rules: { type: "string", format: "email" },
       },
       {
         name: "age",
         type: "number",
         required: false,
+        nullable: false,
         rules: { type: "number", minimum: 18, maximum: 120 },
       },
     ]);
@@ -220,13 +222,20 @@ describe("CapabilityDefinition manifest snapshots", () => {
   it("detaches literal binding values from caller-owned objects", () => {
     const payload = { nested: { value: 1 } };
     const node = Capability("write")
-      .paramsSchema({ payload: record().required() })
+      .paramsSchema({ payload: record() })
       .withParams({ payload });
 
     payload.nested.value = 99;
     expect(node.bindings.payload).toEqual({
-      kind: "literal",
-      value: { nested: { value: 1 } },
+      kind: "object",
+      fields: {
+        nested: {
+          kind: "object",
+          fields: {
+            value: { kind: "literal", value: 1 },
+          },
+        },
+      },
     });
   });
 });
@@ -235,8 +244,8 @@ describe("Capability.withParams()", () => {
   it("returns an immutable composition node with bindings", () => {
     const svc = Capability("github.read")
       .paramsSchema({
-        owner: string().required(),
-        repository: string().required(),
+        owner: string(),
+        repository: string(),
       })
       .resultSchema({
         content: string(),
@@ -258,8 +267,8 @@ describe("Capability.withParams()", () => {
 
   it("records structured reference sources", () => {
     const svc = Capability("a").paramsSchema({
-      customerId: string().required(),
-      email: string().required(),
+      customerId: string(),
+      email: string(),
     });
     const exec = createExecutionContext<{ id: string }>();
     const source = createSourceContext<{ email: string }>();
@@ -288,7 +297,7 @@ describe("Capability.withParams()", () => {
 
   it("rejects a computed expression operator result as a binding value", () => {
     const source = createSourceContext<{ active: boolean }>();
-    const target = Capability("b").paramsSchema({ active: boolean().required() });
+    const target = Capability("b").paramsSchema({ active: boolean() });
 
     expect(() =>
       target.withParams({ active: source.result.active.equals(true) } as never)
@@ -321,7 +330,7 @@ describe("Capability.bind()", () => {
 
   it("derives the source from a result reference instead of the positional anchor", () => {
     const a = Capability("a").resultSchema({ data: string() });
-    const b = Capability("b").paramsSchema({ data: string().required() });
+    const b = Capability("b").paramsSchema({ data: string() });
 
     const composition = a.bind(b.withParams({ data: a.result.data }));
     expect(composition._nodes[1]!.sources).toEqual(["a"]);
@@ -349,9 +358,9 @@ describe("installable capability package pattern", () => {
   it("exports a reusable typed capability definition", () => {
     const githubRead = Capability("github.read")
       .paramsSchema({
-        owner: string().required(),
-        repository: string().required(),
-        path: string().required(),
+        owner: string(),
+        repository: string(),
+        path: string(),
       })
       .resultSchema({
         content: string(),

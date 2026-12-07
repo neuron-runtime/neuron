@@ -203,7 +203,10 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 		}
 	}
 
-	pkg := local.PackageFromSpec(spec)
+	pkg, err := local.PackageFromSpec(spec)
+	if err != nil {
+		return result, fmt.Errorf("resolve local capability runtime package %s@%s: %w", spec.Type, spec.Version, err)
+	}
 	installResult, err := c.Installer.Install(ctx, pkg)
 	if err != nil {
 		return result, fmt.Errorf("install capability runtime %s@%s: %w", spec.Type, spec.Version, err)

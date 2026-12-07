@@ -195,8 +195,10 @@ func (s *Scheduler) EnterWait(ctx context.Context, req WaitEntryRequest) error {
 			return err
 		}
 		if _, err := s.waitStore.SaveWaitTransition(ctx, executionmodel.WaitTransitionRequest{
-			Execution: req.Execution,
-			Effects:   effects,
+			Execution:     req.Execution,
+			Effects:       effects,
+			OwnerID:       s.owner,
+			OwnerRevision: s.leaseRevision,
 		}); err != nil {
 			if isDurableRace(err) {
 				if reloadErr := s.reloadInto(ctx, req.Execution); reloadErr != nil {
@@ -278,8 +280,10 @@ func (s *Scheduler) BeginRetryWait(ctx context.Context, req RetryWaitRequest) er
 			return err
 		}
 		if _, err := s.waitStore.SaveWaitTransition(ctx, executionmodel.WaitTransitionRequest{
-			Execution: req.Execution,
-			Effects:   effects,
+			Execution:     req.Execution,
+			Effects:       effects,
+			OwnerID:       s.owner,
+			OwnerRevision: s.leaseRevision,
 		}); err != nil {
 			if isDurableRace(err) {
 				if reloadErr := s.reloadInto(ctx, req.Execution); reloadErr != nil {
@@ -375,8 +379,10 @@ func (s *Scheduler) ResolveSignal(ctx context.Context, req SignalResolutionReque
 		effects.Intents = append(effects.Intents, executionmodel.NewDispatchIntent(req.Execution.ID, req.CapabilityID, req.Execution.AttemptID))
 
 		result, commitErr := s.waitStore.SaveWaitTransition(ctx, executionmodel.WaitTransitionRequest{
-			Execution: req.Execution,
-			Effects:   effects,
+			Execution:     req.Execution,
+			Effects:       effects,
+			OwnerID:       s.owner,
+			OwnerRevision: s.leaseRevision,
 		})
 		if commitErr != nil {
 			if isDurableRace(commitErr) {

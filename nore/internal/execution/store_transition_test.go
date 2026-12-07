@@ -2,6 +2,7 @@ package execution
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -10,6 +11,31 @@ import (
 	"github.com/neuron-runtime/neuron/nore/internal/storage"
 	"github.com/neuron-runtime/neuron/nore/internal/storage/postgres"
 )
+
+// putTestOwnerLease writes an owner lease record directly so SaveTransition's
+// fencing gate passes. AcquireOwnerLease cannot create a lease on an empty
+// store (provider.go returns on the Get error before the not-found branch), so
+// tests seed the record themselves. This is test setup only; the fencing
+// contract in ClaimFencing is still exercised.
+func putTestOwnerLease(t *testing.T, ctx context.Context, store storage.Store, ownerID string, revision uint64) {
+	t.Helper()
+	lease := storage.OwnerLeaseModel{
+		SchemaVersion:  1,
+		OwnerID:        ownerID,
+		Role:           storage.OwnerRoleProject,
+		StoreID:        "",
+		Revision:       revision,
+		AcquiredAt:     time.Now().UTC(),
+		LeaseExpiresAt: time.Now().UTC().Add(15 * time.Second),
+	}
+	data, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatalf("marshal owner lease: %v", err)
+	}
+	if err := store.Put(ctx, storage.OwnerLeaseKey, data); err != nil {
+		t.Fatalf("put owner lease: %v", err)
+	}
+}
 
 // failingPutStore wraps a real store and fails a single key's transaction
 // write. The underlying transaction is still real, so earlier writes in the
@@ -54,7 +80,8 @@ func TestSaveTransitionPersistsExecutionAndIntents(t *testing.T) {
 		NewDispatchIntent(exec.ID, "cap_a", "attempt_a"),
 		NewDispatchIntent(exec.ID, "cap_b", "attempt_b"),
 	}
-	if err := s.SaveTransition(ctx, exec, intents); err != nil {
+	putTestOwnerLease(t, ctx, store, "owner-1", 1)
+	if err := s.SaveTransition(ctx, exec, intents, "owner-1", 1); err != nil {
 		t.Fatalf("save transition: %v", err)
 	}
 
@@ -123,7 +150,8 @@ func TestSaveTransitionRejectsStaleExecution(t *testing.T) {
 		t.Fatalf("advance stored execution: %v", err)
 	}
 	intents := []*DispatchIntent{NewDispatchIntent(stale.ID, "cap_a", "attempt_a")}
-	err = s.SaveTransition(ctx, stale, intents)
+	putTestOwnerLease(t, ctx, store, "owner-1", 1)
+	err = s.SaveTransition(ctx, stale, intents, "owner-1", 1)
 	if !errors.Is(err, storage.ErrConflict) {
 		t.Fatalf("SaveTransition error = %v, want ErrConflict", err)
 	}
@@ -163,7 +191,8 @@ func TestSaveTransitionRollsBackExecutionWhenIntentWriteFails(t *testing.T) {
 		t.Fatalf("add execution: %v", err)
 	}
 
-	err = s.SaveTransition(ctx, exec, []*DispatchIntent{intent})
+	putTestOwnerLease(t, ctx, backend, "owner-1", 1)
+	err = s.SaveTransition(ctx, exec, []*DispatchIntent{intent}, "owner-1", 1)
 	if !errors.Is(err, errInjected) {
 		t.Fatalf("SaveTransition error = %v, want injected failure", err)
 	}
@@ -200,8 +229,10 @@ func TestSaveTransitionWithoutIntentsPersistsExecution(t *testing.T) {
 		t.Fatalf("add execution: %v", err)
 	}
 
+	putTestOwnerLease(t, ctx, store, "owner-1", 1)
+
 	for i, intents := range [][]*DispatchIntent{nil, {}} {
-		if err := s.SaveTransition(ctx, exec, intents); err != nil {
+		if err := s.SaveTransition(ctx, exec, intents, "owner-1", 1); err != nil {
 			t.Fatalf("save transition %d: %v", i, err)
 		}
 		wantRevision := uint64(i + 2)
@@ -257,8 +288,9 @@ func exerciseSaveTransition(t *testing.T, store storage.Store) {
 	if err := s.Add(ctx, exec); err != nil {
 		t.Fatalf("add execution: %v", err)
 	}
+	putTestOwnerLease(t, ctx, store, "owner-1", 1)
 	intent := NewDispatchIntent(exec.ID, "cap_a", "attempt_a")
-	if err := s.SaveTransition(ctx, exec, []*DispatchIntent{intent}); err != nil {
+	if err := s.SaveTransition(ctx, exec, []*DispatchIntent{intent}, "owner-1", 1); err != nil {
 		t.Fatalf("save transition: %v", err)
 	}
 	if exec.Revision() != 2 {

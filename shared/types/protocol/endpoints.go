@@ -36,6 +36,11 @@ const (
 	// SignalExecutionPath above remains as a compatibility surface.
 	ExecutionSignalPath = "/v1/executions/{id}/signals/{name}"
 
+	// ExecutionResultPath scopes result retrieval to the owning instance. The
+	// execution ID alone is not an authorization capability; requiring both IDs
+	// lets the handler reject cross-instance lookups without disclosing results.
+	ExecutionResultPath = "/v1/instances/{id}/executions/{execID}/result"
+
 	// RunPath is the simple synchronous execution facade: one request in, one
 	// Assembly result out. The advanced per-instance execution resources above
 	// remain the way to start, observe, stream, or cancel execution.
@@ -109,6 +114,12 @@ func SignalExecution(instanceID, executionID, signalName string) string {
 	return fillRoute(SignalExecutionPath, instanceID, executionID, signalName)
 }
 
+// ExecutionResultURL returns the instance-scoped path addressing one execution result.
+// Both identifiers are required because an execution ID is not an authorization capability.
+func ExecutionResultURL(instanceID, executionID string) string {
+	return fillRoute(ExecutionResultPath, instanceID, executionID)
+}
+
 // ExecutionSignal returns the path addressing the signaling of an execution
 // directly. No instance is named: ownership is resolved from the execution.
 func ExecutionSignal(executionID, signalName string) string {
@@ -117,8 +128,10 @@ func ExecutionSignal(executionID, signalName string) string {
 
 // routePlaceholder matches a named wildcard in a route template. It is
 // restricted to identifier-shaped names so that a literal brace in a future
-// constant is not silently treated as a placeholder.
-var routePlaceholder = regexp.MustCompile(`\{[a-zA-Z][a-zA-Z0-9]*\}`)
+// constant is not silently treated as a placeholder. Underscores are included
+// because Go wildcard names are identifiers and the result route names its
+// parameter {execution_id}.
+var routePlaceholder = regexp.MustCompile(`\{[a-zA-Z][a-zA-Z0-9_]*\}`)
 
 // fillRoute renders a route template by substituting its named placeholders, in
 // order, with the given values escaped as single URL path segments.

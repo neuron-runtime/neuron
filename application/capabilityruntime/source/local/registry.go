@@ -17,12 +17,14 @@ package local
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
+	"github.com/neuron-runtime/neuron/application/internal/artifact"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
@@ -230,22 +232,25 @@ func (r *Registry) Package(ctx context.Context, typ, version string) (*capabilit
 // PackageFromSpec builds the wire Package a spec describes. The artifact URL
 // is file-backed against the resolved payload; when the payload is absent the
 // Package carries no artifact and materialization fails later.
-func PackageFromSpec(spec *VersionSpec) *capabilityruntime.Package {
+func PackageFromSpec(spec *VersionSpec) (*capabilityruntime.Package, error) {
 	if spec == nil {
-		return nil
+		return nil, nil
+	}
+	resolvedArtifact, err := artifactOf(spec)
+	if err != nil {
+		return nil, err
 	}
 	pkg := &capabilityruntime.Package{
 		Type:     spec.Type,
 		Version:  spec.Version,
 		Registry: "local",
-		Artifact: artifactOf(spec),
+		Artifact: resolvedArtifact,
 	}
 	if spec.Manifest == nil {
-		return pkg
+		return pkg, nil
 	}
 	pkg.Manifest = spec.ManifestData
 	pkg.Description = spec.Manifest.Metadata.Description
-	pkg.Capabilities = spec.Manifest.Capabilities
 	pkg.Capabilities = spec.Manifest.Capabilities
 	pkg.Platforms = spec.Manifest.Platforms
 	pkg.Runtime = capabilityruntime.RuntimeSpec{
@@ -254,7 +259,7 @@ func PackageFromSpec(spec *VersionSpec) *capabilityruntime.Package {
 		Protocol:   spec.Manifest.Runtime.Protocol,
 		MaxWorkers: spec.Manifest.Runtime.MaxWorkers,
 	}
-	return pkg
+	return pkg, nil
 }
 
 // packageFromVersionDir builds the Package for typ@version stored under root.
@@ -266,24 +271,36 @@ func packageFromVersionDir(root, typ, version string) (*capabilityruntime.Packag
 	if spec.Manifest == nil && spec.Artifact == "" {
 		return nil, capabilityruntime.ErrNotFound
 	}
-	return PackageFromSpec(spec), nil
+	return PackageFromSpec(spec)
 }
 
 // artifactOf builds the wire Artifact for a spec's resolved payload.
-func artifactOf(spec *VersionSpec) capabilityruntime.Artifact {
-	if spec.Artifact == "" {
-		return capabilityruntime.Artifact{}
+func artifactOf(spec *VersionSpec) (capabilityruntime.Artifact, error) {
+	if spec == nil || spec.Artifact == "" {
+		return capabilityruntime.Artifact{}, nil
 	}
 	a := capabilityruntime.Artifact{
 		URL:  "file://" + filepath.ToSlash(spec.Artifact),
 		Name: filepath.Base(spec.Artifact),
 	}
+	// The installer verifies the bytes it downloads. For a canonical package
+	// archive the digest must cover the archive itself, not the binary inside it.
+	if capabilityruntime.IsArchive(spec.Artifact) {
+		digest, err := artifact.DigestFile(spec.Artifact)
+		if err != nil {
+			return capabilityruntime.Artifact{}, fmt.Errorf("digest local capability runtime archive: %w", err)
+		}
+		a.SHA256 = digest
+		return a, nil
+	}
+	// A raw platform artifact is downloaded directly, so its manifest digest
+	// remains the correct checksum.
 	if spec.Manifest != nil {
 		if platform, ok := spec.Manifest.Platforms[capabilityruntime.PlatformForRuntime(spec.Manifest.Runtime.Type)]; ok {
 			a.SHA256 = platform.SHA256
 		}
 	}
-	return a
+	return a, nil
 }
 
 // archivePayload finds the canonical capability runtime package archive in dir,

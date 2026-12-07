@@ -106,6 +106,20 @@ func (f *faultStore) DueTimers(context.Context, time.Time, int) ([]storage.Timer
 func (f *faultStore) Ping(context.Context) error { return nil }
 func (f *faultStore) Close() error               { return nil }
 
+func (f *faultStore) AcquireOwnerLease(context.Context, string, storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return nil, nil
+}
+
+func (f *faultStore) RenewOwnerLease(context.Context, string, storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return nil, nil
+}
+
+func (f *faultStore) ReleaseOwnerLease(context.Context, string, uint64) error { return nil }
+
+func (f *faultStore) ClaimFencing(context.Context, string, uint64) error { return nil }
+
+func (f *faultStore) ClaimFencingByOwner(context.Context, string) error { return nil }
+
 // dispatchClaimFaultStore wraps a real store so a test can fail one claim and,
 // independently, fail the release that follows a partial claim failure. It is
 // armed only after test setup so enqueue writes keep their real behavior.

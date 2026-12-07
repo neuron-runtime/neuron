@@ -1,13 +1,18 @@
 package cli
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neuron-runtime/neuron/application/internal/cli/build"
 	"github.com/spf13/cobra"
@@ -413,4 +418,68 @@ func TestProjectRuntimeReceivesOperationalPolicy(t *testing.T) {
 			t.Errorf("the runtime was not started with %s %s: %v", want[0], want[1], args)
 		}
 	}
+}
+
+// TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown exercises the
+// signal path in a subprocess so the test process itself never receives the
+// interrupt. The child handles SIGINT and exits normally; the parent helper
+// must wait for that exit instead of returning as soon as its context is done.
+func TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown(t *testing.T) {
+	const helperEnv = "NEURON_CLI_SIGNAL_HELPER"
+	if os.Getenv(helperEnv) == "1" {
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt)
+		defer signal.Stop(interrupts)
+		_, _ = io.WriteString(os.Stdout, "ready\n")
+		<-interrupts
+		return
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	child := exec.Command(os.Args[0], "-test.run=^TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown$")
+	child.Env = append(os.Environ(), helperEnv+"=1")
+	reader, writer := io.Pipe()
+	child.Stdout = writer
+	result := make(chan error, 1)
+	go func() {
+		result <- runProjectRuntimeProcess(ctx, child)
+		_ = writer.Close()
+	}()
+
+	// Keep draining stdout after the readiness line. os/exec.Wait waits for its
+	// stdout-copy goroutine, so stopping the reader after "ready" deadlocks the
+	// child as soon as the Go test harness writes its final PASS line.
+	ready := make(chan bool, 1)
+	go func() {
+		scanner := bufio.NewScanner(reader)
+		if !scanner.Scan() {
+			ready <- false
+			return
+		}
+		ready <- scanner.Text() == "ready"
+		for scanner.Scan() {
+			// Drain the remaining child output until the process exits.
+		}
+	}()
+
+	select {
+	case ok := <-ready:
+		if !ok {
+			t.Fatal("child did not report readiness")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("child did not become ready")
+	}
+	cancel()
+
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("child shutdown: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("foreground runtime helper returned before child shutdown completed")
+	}
+	_ = reader.Close()
 }

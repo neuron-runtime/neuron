@@ -14,8 +14,9 @@
 // same project therefore cannot corrupt each other's metadata.
 //
 // The record carries the API token for the loopback endpoint, so the files are
-// written owner-only. Loopback is not a security boundary on a machine with
-// other users: any local process can connect to the port.
+// written owner-only. Owner metadata lets clients choose the session authorized
+// to mutate the shared execution store instead of assuming newest means owner.
+// Loopback is not a security boundary on a machine with other users.
 package projectruntime
 
 import (
@@ -77,6 +78,11 @@ type Record struct {
 
 	// Token is the bearer credential for the runtime's API.
 	Token string `json:"token"`
+
+	// ExecutionOwner reports whether this session currently holds the shared
+	// execution lease. A nil value denotes a legacy record without ownership
+	// metadata; a non-nil false value identifies a read-only frontend.
+	ExecutionOwner *bool `json:"executionOwner,omitempty"`
 }
 
 // Dir returns the .neuron directory for a project root.

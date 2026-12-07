@@ -36,6 +36,10 @@ go build -C "$SRC" -o "$echo_dir/echo" .
 # Portability-proven WASI module for the wasm runtime.
 GOOS=wasip1 GOARCH=wasm go build -C "$SRC" -o "$wasm_dir/echo.wasm" .
 
+# Every platform payload is checksum-pinned by the manifest verifier.
+process_sha256="sha256:$(sha256sum "$echo_dir/echo" | awk '{print $1}')"
+wasm_sha256="sha256:$(sha256sum "$wasm_dir/echo.wasm" | awk '{print $1}')"
+
 # The echo example speaks the stdin/stdout JSON protocol (one JSON request on
 # stdin, one JSON response on stdout). Under the canonical
 # neuron/capability-runtime-v1 (gRPC) meaning, stdout is transport not payload,
@@ -54,7 +58,7 @@ cat > "$echo_dir/runtime.json" <<EOF
   "runtime": { "type": "process", "entrypoint": "echo", "protocol": "$JSON_PROTOCOL" },
   "capabilities": ["example:echo"],
   "features": [],
-  "platforms": { "$GOOS-$GOARCH": { "artifact": "echo" } }
+  "platforms": { "$GOOS-$GOARCH": { "artifact": "echo", "sha256": "$process_sha256" } }
 }
 EOF
 
@@ -70,7 +74,7 @@ cat > "$wasm_dir/runtime.json" <<EOF
   "runtime": { "type": "wasm", "entrypoint": "echo.wasm", "protocol": "$JSON_PROTOCOL" },
   "capabilities": ["example:echo-wasm"],
   "features": [],
-  "platforms": { "wasm32-wasi": { "artifact": "echo.wasm" } }
+  "platforms": { "wasm32-wasi": { "artifact": "echo.wasm", "sha256": "$wasm_sha256" } }
 }
 EOF
 
@@ -79,11 +83,14 @@ EOF
 # resolve these as the preferred single-asset distribution. The archive is
 # staged outside the scanned directory so tar never reads a dir it mutates.
 stage="$(mktemp -d)"
+# Never include a previous package archive inside the next archive.
+rm -f "$echo_dir/example-echo-1.0.0-capability-runtime.neuron.tar.gz" \
+      "$wasm_dir/example-echo-wasm-1.0.0-capability-runtime.neuron.tar.gz"
 trap 'rm -rf "$stage"' EXIT
 
-tar -C "$echo_dir" -czf "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" .
+tar -C "$echo_dir" -czf "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" runtime.json echo
 mv "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" "$echo_dir/"
-tar -C "$wasm_dir" -czf "$stage/example-echo-wasm-1.0.0-capability-runtime.neuron.tar.gz" .
+tar -C "$wasm_dir" -czf "$stage/example-echo-wasm-1.0.0-capability-runtime.neuron.tar.gz" runtime.json echo.wasm
 mv "$stage/example-echo-wasm-1.0.0-capability-runtime.neuron.tar.gz" "$wasm_dir/"
 
 echo "Built example capability runtimes into $CATALOG"

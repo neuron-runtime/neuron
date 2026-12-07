@@ -25,6 +25,17 @@ type Scheduler struct {
 	capabilityCompleted event.Subscription
 	capabilityFailed    event.Subscription
 	capabilityDetached  event.Subscription
+
+	// owner identifies this scheduler when it commits transitions. It is
+	// stable for the scheduler's lifetime so fencing can reject commits from
+	// any other process holding the store's lease.
+	owner string
+
+	// leaseRevision is the execution-owner lease revision the scheduler claims
+	// when committing transitions. SaveTransition fences against the store's
+	// lease using this revision, so it must match the store's current owner
+	// lease revision for the commit to pass fencing.
+	leaseRevision uint64
 }
 
 // Option configures a Scheduler at construction time.
@@ -50,6 +61,25 @@ func WithWaitStore(store WaitStore, cfg TimerPollConfig) Option {
 	return func(s *Scheduler) {
 		s.waitStore = store
 		s.pollConfig = cfg
+	}
+}
+
+// WithOwner sets the scheduler's execution-owner identity. Transition commits
+// are fenced against the store's owner lease using this identity, so it must
+// match the lease holder. When unset (non-durable or test use), the scheduler
+// generates a private identity.
+func WithOwner(id string) Option {
+	return func(s *Scheduler) {
+		s.owner = id
+	}
+}
+
+// WithLeaseRevision sets the execution-owner lease revision the scheduler
+// claims when committing transitions. It must match the store's current owner
+// lease revision for fencing to pass.
+func WithLeaseRevision(revision uint64) Option {
+	return func(s *Scheduler) {
+		s.leaseRevision = revision
 	}
 }
 
@@ -103,6 +133,11 @@ func New(bus contracts.EventBus, executions contracts.ExecutionRepository, scope
 	s.bus = bus
 	s.executions = executions
 	s.scopes = scopes
+	if s.owner == "" {
+		// Non-durable or test use: a private identity is sufficient because no
+		// transition committer fences against the store lease.
+		s.owner = string(core.NewID("sched_"))
+	}
 	s.executionStarted = started
 	s.capabilityCompleted = completed
 	s.capabilityFailed = failed
@@ -117,7 +152,7 @@ func (s *Scheduler) commit(ctx context.Context, execution *executionmodel.Execut
 	if s.committer == nil {
 		return nil
 	}
-	return s.committer.SaveTransition(ctx, execution, intents)
+	return s.committer.SaveTransition(ctx, execution, intents, s.owner, s.leaseRevision)
 }
 
 // pendingEvents collects the events a guarded transition must publish after its
@@ -201,8 +236,20 @@ func (s *Scheduler) RecoverExecution(ctx context.Context, execution *executionmo
 		intents := make([]*executionmodel.DispatchIntent, 0, len(dispatch))
 		if s.committer != nil {
 			if resetter, ok := s.committer.(dispatchIntentResetter); ok {
-				if err := resetter.ClearDispatchIntents(ctx, execution.ID); err != nil {
-					return fmt.Errorf("clear dispatch intents for execution %s: %w", execution.ID, err)
+				var resetErr error
+				if s.leaseRevision != 0 {
+					if fenced, ok := s.committer.(interface {
+						ClearDispatchIntentsFenced(context.Context, core.ID, string, uint64) error
+					}); ok {
+						resetErr = fenced.ClearDispatchIntentsFenced(ctx, execution.ID, s.owner, s.leaseRevision)
+					} else {
+						return fmt.Errorf("durable committer does not support fenced dispatch reset")
+					}
+				} else {
+					resetErr = resetter.ClearDispatchIntents(ctx, execution.ID)
+				}
+				if resetErr != nil {
+					return fmt.Errorf("clear dispatch intents for execution %s: %w", execution.ID, resetErr)
 				}
 			}
 			for _, capabilityID := range dispatch {
@@ -414,8 +461,10 @@ func (s *Scheduler) CancelExecution(ctx context.Context, executionID core.ID, re
 		var commitErr error
 		if durable {
 			_, commitErr = s.waitStore.SaveWaitTransition(ctx, executionmodel.WaitTransitionRequest{
-				Execution: execution,
-				Effects:   effects,
+				Execution:     execution,
+				Effects:       effects,
+				OwnerID:       s.owner,
+				OwnerRevision: s.leaseRevision,
 			})
 		} else {
 			commitErr = s.commit(ctx, execution, nil)

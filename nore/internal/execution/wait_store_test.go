@@ -467,3 +467,182 @@ func TestSignalDeliveryPayloadHashIsCanonical(t *testing.T) {
 		t.Fatal("delivery without an ID was accepted")
 	}
 }
+
+func TestSaveTransitionRejectsExpiredOwnerInsideCommitTransaction(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	lease, err := raw.AcquireOwnerLease(ctx, "owner-a", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewExecutionStore(raw)
+	exec := newWaitExecution(t, shared.ID("cap_fenced"))
+	if err := store.Add(ctx, exec); err != nil {
+		t.Fatal(err)
+	}
+
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveTransition(ctx, exec, nil, "owner-a", lease.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("SaveTransition error = %v, want owner conflict", err)
+	}
+	if got := durableRevision(t, store, exec.ID); got != 1 {
+		t.Fatalf("durable revision after stale owner transition = %d, want 1", got)
+	}
+}
+
+func TestSaveWaitTransitionRejectsExpiredOwnerInsideCommitTransaction(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	lease, err := raw.AcquireOwnerLease(ctx, "owner-a", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewExecutionStore(raw)
+	exec := newWaitExecution(t, shared.ID("cap_wait_fenced"))
+	if err := store.Add(ctx, exec); err != nil {
+		t.Fatal(err)
+	}
+
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.SaveWaitTransition(ctx, WaitTransitionRequest{
+		Execution:     exec,
+		OwnerID:       "owner-a",
+		OwnerRevision: lease.Revision,
+	})
+	if !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("SaveWaitTransition error = %v, want owner conflict", err)
+	}
+	if got := durableRevision(t, store, exec.ID); got != 1 {
+		t.Fatalf("durable revision after stale wait transition = %d, want 1", got)
+	}
+}
+
+func TestFencedDispatchClaimRejectsExpiredRuntimeOwner(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	lease, err := raw.AcquireOwnerLease(ctx, "runtime-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewExecutionStore(raw)
+	intent := NewDispatchIntent("exec_fenced", "cap_fenced", "attempt_fenced")
+	if err := store.EnqueueDispatchIntent(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+	_, won, err := store.ClaimDispatchIntentFenced(ctx, intent, "dispatch-owner", time.Minute, "runtime-owner", lease.Revision)
+	if !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("fenced claim error = %v, want owner conflict", err)
+	}
+	if won {
+		t.Fatal("expired runtime owner claimed dispatch intent")
+	}
+	key, err := dispatchIntentKey(intent.ExecutionID, intent.CapabilityID, intent.AttemptID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := raw.Get(ctx, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored DispatchIntent
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Owner != "" {
+		t.Fatalf("failed claim mutated intent owner to %q", stored.Owner)
+	}
+}
+
+func TestFencedDispatchCompletionRejectsExpiredRuntimeOwner(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	lease, err := raw.AcquireOwnerLease(ctx, "runtime-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewExecutionStore(raw)
+	intent := NewDispatchIntent("exec_complete_fenced", "cap_fenced", "attempt_fenced")
+	if err := store.EnqueueDispatchIntent(ctx, intent); err != nil {
+		t.Fatal(err)
+	}
+	if _, won, err := store.ClaimDispatchIntent(ctx, intent, "dispatch-owner", time.Minute); err != nil || !won {
+		t.Fatalf("initial dispatch claim won=%v err=%v", won, err)
+	}
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CompleteDispatchIntentFenced(ctx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, "dispatch-owner", "runtime-owner", lease.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("fenced completion error = %v, want owner conflict", err)
+	}
+	key, err := dispatchIntentKey(intent.ExecutionID, intent.CapabilityID, intent.AttemptID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Get(ctx, key); err != nil {
+		t.Fatalf("stale owner deleted dispatch intent: %v", err)
+	}
+}
+
+func TestWaitTimerOperationsRejectPreemptedRuntimeOwner(t *testing.T) {
+	ctx := context.Background()
+	raw := openTestStore(t)
+	store := NewExecutionStore(raw)
+	daemon, err := raw.AcquireOwnerLease(ctx, "daemon-timer-owner", storage.OwnerRoleDaemon)
+	if err != nil {
+		t.Fatalf("acquire daemon lease: %v", err)
+	}
+	key := "wait_timers/exec_timer/cap_timer/attempt_timer"
+	if err := raw.PutTimer(ctx, key, time.Now().UTC().Add(-time.Second), []byte("{}")); err != nil {
+		t.Fatalf("put wait timer: %v", err)
+	}
+	claimed, err := store.ClaimWaitTimerFenced(ctx, key, "daemon-timer-claim", time.Minute, daemon.OwnerID, daemon.Revision)
+	if err != nil || !claimed {
+		t.Fatalf("daemon timer claim = %v, %v; want true, nil", claimed, err)
+	}
+
+	project, err := raw.AcquireOwnerLease(ctx, "project-timer-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("preempt daemon lease: %v", err)
+	}
+	if project.Revision <= daemon.Revision {
+		t.Fatalf("project revision = %d, want greater than daemon revision %d", project.Revision, daemon.Revision)
+	}
+
+	if err := store.RenewWaitTimerFenced(ctx, key, "daemon-timer-claim", time.Minute, daemon.OwnerID, daemon.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("stale timer renewal error = %v, want owner conflict", err)
+	}
+	deleted, err := store.DeleteWaitTimerOwnedFenced(ctx, key, "daemon-timer-claim", daemon.OwnerID, daemon.Revision)
+	if !errors.Is(err, storage.ErrOwnerConflict) || deleted {
+		t.Fatalf("stale timer delete = %v, %v; want false and owner conflict", deleted, err)
+	}
+	if _, err := raw.GetTimer(ctx, key); err != nil {
+		t.Fatalf("stale owner removed the wait timer: %v", err)
+	}
+}

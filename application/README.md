@@ -188,14 +188,16 @@ Usage:
 
 Flags:
   -c, --capability-runtime string   run a Capability Runtime directly: a built-in core runtime (neuron:core:set) or an installed one (name[@version])
+      --detach                     Return immediately with execution and instance IDs
       --format string              Output format for the result (json, text) (default "json")
+      --json                       Render output as JSON (cannot be combined with --format)
       --params string              JSON params payload for execution (e.g., '{"key":"value"}')
       --params-file string         Path to JSON file with params payload
       --port string                Override local runtime port (default: auto-discover from project)
       --remote string              Remote Neuron runtime endpoint (e.g., http://host:port)
 ```
 
-`neuron run` is a client of the project runtime. It discovers the project's runtime endpoint (from `.neuron/` state or the project config), sends one synchronous execution request, and prints the Assembly result to stdout. It does not stream events or return execution handles; to inspect, signal, or cancel an execution, use the [`neuron instance`](#neuron-instance) commands.
+`neuron run` is a client of the project runtime. It discovers the project's runtime endpoint (from `.neuron/` state or the project config), sends one execution request, and prints the Assembly result to stdout. By default it waits for a terminal result. With `--detach`, it returns immediately with stable execution and instance IDs; retrieve the terminal result later with `neuron result <execution-id>`. The detached mode does not poll events or wait for completion.
 
 The Assembly is addressed by the `assembly` selector on the request URL, never inside the params payload, so the same command works whether the runtime hosts one Assembly or many. Without an argument, `neuron run` uses the key of the current project build — the one `neuron build` recorded in `.neuron/current.json`. With a target argument it addresses that Assembly instead:
 
@@ -223,9 +225,15 @@ neuron run order-processing
 
 # Emit the Assembly result as text instead of JSON
 neuron run --format text
+
+# Start an execution and return its IDs without waiting for completion
+neuron run --detach
+
+# Return the detached execution handle as JSON
+neuron run --detach --json
 ```
 
-stdout contains only the Assembly result in the selected `--format`; logs, diagnostics, and execution errors go to stderr, and a failed or cancelled execution exits non-zero. The result comes from one synchronous request — the command does not stream events, expose execution handles, or list execution history.
+In synchronous mode, stdout contains only the Assembly result in the selected `--format`; logs, diagnostics, and execution errors go to stderr, and a failed or cancelled execution exits non-zero. `--json` selects JSON output and cannot be combined with an explicitly supplied `--format`. In detached mode, stdout contains the execution ID, instance ID, and current status (or their JSON representation with `--json`); it does not contain the Assembly result.
 
 #### Direct Capability Runtime invocation
 
@@ -246,6 +254,29 @@ neuron run -c example:echo@1.0.0 --params '{"message":"hi"}'
 Core runtimes (`set`, `ai`, `command`, `delay`, `http`, `log` under `neuron:core:`) are compiled into N.O.R.E. and are never installed, so they take no version — `neuron:core:set@1.0.0` is rejected — and resolve without touching the store. Installed artifacts resolve from the machine-global store only and are never fetched or installed implicitly. `--capability-runtime` cannot be combined with a target argument, `--remote`, or `--port`; the result prints to stdout in `--format` exactly as Assembly mode does.
 
 Starting an execution (optionally detached) and streaming its events remain advanced API operations. Cancelling a specific execution is also available from the CLI with `neuron instance cancel`, and waiting executions can be inspected with `neuron instance list --status waiting`; see [`neuron instance`](#neuron-instance).
+
+### `neuron result`
+
+Retrieve the resolved Assembly result for a terminal execution within its owning instance. Both IDs are required: an execution ID alone is not an access capability. The command makes one result request; it does not poll or subscribe to execution events. If the execution is still running or waiting, the runtime returns HTTP 409 and the command exits non-zero. Unknown executions and instance mismatches both return 404.
+
+```
+Usage:
+  neuron result <instance-id> <execution-id> [flags]
+
+Flags:
+      --json   Render the complete result response as JSON
+```
+
+```bash
+# Start detached, then retrieve the result using the returned instance/execution IDs
+neuron run --detach --json
+neuron result inst_123 exec_123
+
+# Retrieve the complete response as JSON
+neuron result inst_123 exec_123 --json
+```
+
+Text output prints the terminal status followed by result fields in deterministic key order. A terminal execution failure is printed to stderr and exits non-zero; JSON output includes the complete result response, including its error when present.
 
 ### `neuron add`
 

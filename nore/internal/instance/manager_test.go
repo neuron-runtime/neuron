@@ -7,9 +7,89 @@ import (
 	"time"
 
 	"github.com/neuron-runtime/neuron/nore/internal/assembly"
+	"github.com/neuron-runtime/neuron/nore/internal/execution"
 	"github.com/neuron-runtime/neuron/nore/internal/runtimeconfig"
+	"github.com/neuron-runtime/neuron/nore/internal/storage"
 	"github.com/neuron-runtime/neuron/shared/types/protocol"
 )
+
+func TestNonOwnerManagerStartsReadOnly(t *testing.T) {
+	store := newTestStore(t)
+	key := protocol.InstanceKey{AssemblyID: "sys_read_only", Version: "1.0.0", Hash: "read_only_hash"}
+	registerRecoveryAssembly(t, store, key, "cap_read_only")
+	persistRecoveryMetadata(t, store, "inst_read_only", key)
+
+	ownerCtx, cancelOwner := context.WithCancel(context.Background())
+	defer cancelOwner()
+	owner, err := NewManager(ownerCtx, 1, 0, store, assembly.NewRepository(store), WithDurability(DurabilityDurable))
+	if err != nil {
+		t.Fatalf("create owner manager: %v", err)
+	}
+	ownerLease := owner.ownerLeaseSnapshot()
+	if ownerLease == nil || ownerLease.Revision == 0 {
+		t.Fatal("first manager did not acquire the store owner lease")
+	}
+
+	frontendCtx, cancelFrontend := context.WithCancel(context.Background())
+	defer cancelFrontend()
+	frontend, err := NewManager(frontendCtx, 1, 0, store, assembly.NewRepository(store), WithDurability(DurabilityDurable))
+	if err != nil {
+		t.Fatalf("create non-owner frontend: %v", err)
+	}
+	if frontendLease := frontend.ownerLeaseSnapshot(); frontendLease != nil && frontendLease.Revision != 0 {
+		t.Fatal("second manager unexpectedly acquired the live owner lease")
+	}
+	if _, ok := frontend.GetByID("inst_read_only"); !ok {
+		t.Fatal("non-owner frontend did not restore instance metadata for reads")
+	}
+	if _, _, err := frontend.GetOrCreate(frontendCtx, key); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner GetOrCreate error = %v, want owner conflict", err)
+	}
+}
+
+func TestNonOwnerHistoryManagerDoesNotSweepExecutions(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	key := protocol.InstanceKey{AssemblyID: "sys_read_only_history", Version: "1.0.0", Hash: "read_only_history_hash"}
+	registerRecoveryAssembly(t, store, key, "cap_read_only_history")
+	persistRecoveryMetadata(t, store, "inst_read_only_history", key)
+	exec := persistRecoveryExecution(t, store, "inst_read_only_history", key, "cap_read_only_history", true, map[string]any{"value": "preserve"})
+
+	if _, err := store.AcquireOwnerLease(ctx, "live-project-owner", storage.OwnerRoleProject); err != nil {
+		t.Fatalf("acquire live owner lease: %v", err)
+	}
+
+	frontend, err := NewManager(ctx, 1, 0, store, assembly.NewRepository(store), WithDurability(DurabilityHistory))
+	if err != nil {
+		t.Fatalf("create non-owner history frontend: %v", err)
+	}
+	if _, ok := frontend.GetByID("inst_read_only_history"); !ok {
+		t.Fatal("non-owner frontend did not restore instance metadata")
+	}
+	reloaded, err := execution.NewExecutionStore(store).Get(ctx, exec.ID)
+	if err != nil {
+		t.Fatalf("reload execution: %v", err)
+	}
+	if reloaded.Status() != execution.StatusRunning {
+		t.Fatalf("non-owner history frontend changed execution status to %s; want %s", reloaded.Status(), execution.StatusRunning)
+	}
+	restored, ok := frontend.GetByID("inst_read_only_history")
+	if !ok {
+		t.Fatal("restored read-only instance disappeared")
+	}
+	if _, err := restored.Execute(ctx, map[string]any{"value": "must-not-run"}); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner Execute error = %v, want owner conflict", err)
+	}
+	if err := restored.CancelExecution(ctx, exec.ID, errors.New("must-not-cancel")); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner CancelExecution error = %v, want owner conflict", err)
+	}
+	if err := restored.Stop(); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner Stop error = %v, want owner conflict", err)
+	}
+	if _, err := restored.DeliverSignal(ctx, SignalDeliveryRequest{ExecutionID: exec.ID, DeliveryID: "d1", SignalName: "approve"}); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("non-owner DeliverSignal error = %v, want owner conflict", err)
+	}
+}
 
 func TestWithCapabilityRuntimesInvalidPayloadReturnsError(t *testing.T) {
 	_, err := withCapabilityRuntimes(assembly.RegisteredAssembly{
@@ -95,5 +175,172 @@ func TestManagerPassesExecutionPolicyToCreatedInstance(t *testing.T) {
 
 	if inst.executionPolicy != policy {
 		t.Fatalf("instance policy = %+v, want %+v", inst.executionPolicy, policy)
+	}
+
+	exec, err := inst.Execute(ctx, map[string]any{"value": "manager-none-mode"})
+	if err != nil {
+		t.Fatalf("execute through none-mode manager instance: %v", err)
+	}
+	waitFor(t, 10*time.Second, exec.IsTerminal, "none-mode manager execution did not finish")
+	if exec.Status() != execution.StatusCompleted {
+		t.Fatalf("none-mode manager execution status = %s, want completed: %s", exec.Status(), exec.Error())
+	}
+	if _, err := store.Get(ctx, "executions/"+string(exec.ID)); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("none-mode manager persisted execution snapshot: %v", err)
+	}
+}
+
+func TestManagerCloseReleasesOwnerLease(t *testing.T) {
+	store := newTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	manager, err := NewManager(ctx, 1, 0, store, assembly.NewRepository(store), WithDurability(DurabilityDurable))
+	if err != nil {
+		t.Fatalf("create owner manager: %v", err)
+	}
+	lease := manager.ownerLeaseSnapshot()
+	if lease == nil || lease.Revision == 0 {
+		t.Fatal("manager did not acquire owner lease")
+	}
+
+	closeCtx, closeCancel := context.WithTimeout(context.Background(), time.Second)
+	defer closeCancel()
+	if err := manager.Close(closeCtx); err != nil {
+		t.Fatalf("close manager: %v", err)
+	}
+
+	next, err := store.AcquireOwnerLease(context.Background(), "next-project-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("acquire lease after graceful close: %v", err)
+	}
+	if next.Revision <= lease.Revision {
+		t.Fatalf("successor lease revision = %d, want > %d", next.Revision, lease.Revision)
+	}
+}
+
+func TestManagerOwnerStateChangeHandlerTracksRelease(t *testing.T) {
+	store := newTestStore(t)
+	changes := make(chan bool, 2)
+	manager, err := NewManager(context.Background(), 1, 0, store, assembly.NewRepository(store),
+		WithOwnerStateChangeHandler(func(owner bool) { changes <- owner }))
+	if err != nil {
+		t.Fatalf("create manager: %v", err)
+	}
+	if !manager.IsExecutionOwner() {
+		t.Fatal("new manager did not acquire ownership")
+	}
+	select {
+	case owner := <-changes:
+		if !owner {
+			t.Fatal("initial ownership callback reported false")
+		}
+	default:
+		t.Fatal("initial ownership transition was not reported")
+	}
+	if err := manager.Close(context.Background()); err != nil {
+		t.Fatalf("close manager: %v", err)
+	}
+	select {
+	case owner := <-changes:
+		if owner {
+			t.Fatal("release callback reported continued ownership")
+		}
+	default:
+		t.Fatal("lease release did not publish ownership loss")
+	}
+}
+
+func TestManagerHeartbeatRenewsLeaseWithoutChangingFencingRevision(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	manager, err := NewManager(ctx, 1, 0, store, assembly.NewRepository(store),
+		WithDurability(DurabilityDurable))
+	if err != nil {
+		t.Fatalf("create durable manager: %v", err)
+	}
+	t.Cleanup(func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := manager.Close(closeCtx); err != nil {
+			t.Errorf("close manager: %v", err)
+		}
+	})
+
+	before := manager.ownerLeaseSnapshot()
+	if before == nil || before.Revision == 0 {
+		t.Fatal("manager did not acquire an owner lease")
+	}
+	if !manager.renewOwnerLease(ctx) {
+		t.Fatal("heartbeat reported ownership loss for the current owner")
+	}
+	after := manager.ownerLeaseSnapshot()
+	if after == nil {
+		t.Fatal("manager discarded the lease after a successful heartbeat")
+	}
+	if after.Revision != before.Revision {
+		t.Fatalf("heartbeat changed fencing revision from %d to %d", before.Revision, after.Revision)
+	}
+	if !after.LeaseExpiresAt.After(before.LeaseExpiresAt) {
+		t.Fatalf("heartbeat expiry = %s, want later than %s", after.LeaseExpiresAt, before.LeaseExpiresAt)
+	}
+}
+
+func TestManagerHeartbeatMakesPreemptedDaemonReadOnly(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	changes := make(chan bool, 2)
+	manager, err := NewManager(ctx, 1, 0, store, assembly.NewRepository(store),
+		WithDurability(DurabilityDurable),
+		WithOwnerRole(storage.OwnerRoleDaemon),
+		WithOwnerStateChangeHandler(func(owner bool) { changes <- owner }))
+	if err != nil {
+		t.Fatalf("create daemon manager: %v", err)
+	}
+	t.Cleanup(func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := manager.Close(closeCtx); err != nil {
+			t.Errorf("close manager: %v", err)
+		}
+	})
+
+	daemonLease := manager.ownerLeaseSnapshot()
+	if daemonLease == nil || daemonLease.Revision == 0 {
+		t.Fatal("daemon manager did not acquire its frontend lease")
+	}
+	select {
+	case owner := <-changes:
+		if !owner {
+			t.Fatal("initial daemon ownership callback reported false")
+		}
+	default:
+		t.Fatal("initial daemon ownership transition was not reported")
+	}
+
+	projectLease, err := store.AcquireOwnerLease(ctx, "higher-preference-project", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("project preemption: %v", err)
+	}
+	if projectLease.Revision <= daemonLease.Revision {
+		t.Fatalf("project fencing revision = %d, want greater than daemon revision %d", projectLease.Revision, daemonLease.Revision)
+	}
+
+	if manager.renewOwnerLease(ctx) {
+		t.Fatal("preempted daemon heartbeat reported continued ownership")
+	}
+	if got := manager.ownerLeaseSnapshot(); got != nil {
+		t.Fatalf("preempted manager retained owner lease: %+v", got)
+	}
+	if err := manager.enforceOwner(); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("preempted manager enforceOwner() = %v, want owner conflict", err)
+	}
+	select {
+	case owner := <-changes:
+		if owner {
+			t.Fatal("ownership-loss callback reported that the daemon remained owner")
+		}
+	default:
+		t.Fatal("ownership loss was not published to the manager callback")
 	}
 }

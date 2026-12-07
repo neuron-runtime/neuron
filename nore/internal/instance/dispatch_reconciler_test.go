@@ -38,10 +38,17 @@ func newReconcileInstance(
 	key protocol.InstanceKey,
 	durability string,
 	policy runtimeconfig.ExecutionPolicy,
+	ownerID string,
+	ownerRevision uint64,
 ) *Instance {
 	t.Helper()
 	assembly := recoveryAssembly(key, reconcileCapabilityID)
-	inst, err := New(ctx, id, key, &assembly, 1, store, WithDurability(durability), WithExecutionPolicy(policy))
+	inst, err := New(ctx, id, key, &assembly, 1, store,
+		WithDurability(durability),
+		WithExecutionPolicy(policy),
+		WithOwner(ownerID),
+		WithLeaseRevision(ownerRevision),
+	)
 	if err != nil {
 		t.Fatalf("create %s instance %s: %v", durability, id, err)
 	}
@@ -132,12 +139,16 @@ func assertReconcileIntentDiscoverable(t *testing.T, store storage.Store, want *
 func TestDurableInstancesReconcileOnlyTheirOwnReadyIntents(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
+	ownerLease, err := store.AcquireOwnerLease(ctx, "reconcile-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("acquire reconciler owner lease: %v", err)
+	}
 	policy := reconcilePolicy(t, "1s", 8)
 	keyA := protocol.InstanceKey{AssemblyID: "sys_reconcile_a", Version: "1.0.0", Hash: "hash_a"}
 	keyB := protocol.InstanceKey{AssemblyID: "sys_reconcile_b", Version: "1.0.0", Hash: "hash_b"}
 
-	instA := newReconcileInstance(t, ctx, store, "inst_reconcile_a", keyA, DurabilityDurable, policy)
-	instB := newReconcileInstance(t, ctx, store, "inst_reconcile_b", keyB, DurabilityDurable, policy)
+	instA := newReconcileInstance(t, ctx, store, "inst_reconcile_a", keyA, DurabilityDurable, policy, ownerLease.OwnerID, ownerLease.Revision)
+	instB := newReconcileInstance(t, ctx, store, "inst_reconcile_b", keyB, DurabilityDurable, policy, ownerLease.OwnerID, ownerLease.Revision)
 	if instA.dispatchReconciler == nil || instB.dispatchReconciler == nil {
 		t.Fatal("durable instances must own a dispatch reconciler")
 	}
@@ -203,10 +214,14 @@ func TestDurableInstancesReconcileOnlyTheirOwnReadyIntents(t *testing.T) {
 func TestDispatchReconcilerWiringFollowsDurabilityAndPolicy(t *testing.T) {
 	ctx := context.Background()
 	store := newTestStore(t)
+	ownerLease, err := store.AcquireOwnerLease(ctx, "reconcile-policy-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("acquire reconciler policy owner lease: %v", err)
+	}
 	key := protocol.InstanceKey{AssemblyID: "sys_reconcile_policy", Version: "1.0.0"}
 	policy := reconcilePolicy(t, "250ms", 9)
 
-	durable := newReconcileInstance(t, ctx, store, "inst_reconcile_policy", key, DurabilityDurable, policy)
+	durable := newReconcileInstance(t, ctx, store, "inst_reconcile_policy", key, DurabilityDurable, policy, ownerLease.OwnerID, ownerLease.Revision)
 	if durable.dispatchReconciler == nil {
 		t.Fatal("durable instance has no dispatch reconciler")
 	}
@@ -223,7 +238,7 @@ func TestDispatchReconcilerWiringFollowsDurabilityAndPolicy(t *testing.T) {
 
 	for _, mode := range []string{DurabilityNone, DurabilityHistory} {
 		t.Run(mode, func(t *testing.T) {
-			inst := newReconcileInstance(t, ctx, store, "inst_reconcile_"+mode, key, mode, policy)
+			inst := newReconcileInstance(t, ctx, store, "inst_reconcile_"+mode, key, mode, policy, ownerLease.OwnerID, ownerLease.Revision)
 			if inst.dispatchReconciler != nil {
 				t.Fatalf("%s instance created a dispatch reconciler", mode)
 			}
@@ -231,7 +246,7 @@ func TestDispatchReconcilerWiringFollowsDurabilityAndPolicy(t *testing.T) {
 	}
 
 	t.Run("unset policy fields use the canonical defaults", func(t *testing.T) {
-		inst := newReconcileInstance(t, ctx, store, "inst_reconcile_defaults", key, DurabilityDurable, runtimeconfig.ExecutionPolicy{})
+		inst := newReconcileInstance(t, ctx, store, "inst_reconcile_defaults", key, DurabilityDurable, runtimeconfig.ExecutionPolicy{}, ownerLease.OwnerID, ownerLease.Revision)
 		if inst.dispatchReconciler == nil {
 			t.Fatal("durable instance has no dispatch reconciler")
 		}
@@ -289,7 +304,11 @@ func TestDurableInstanceReconcilerLifetimeIsSingleAndStopsCleanly(t *testing.T) 
 	store := &gatedReadyListStore{Store: base, readyPrefix: readyPrefix, gate: gate, entered: entered}
 	policy := reconcilePolicy(t, "100ms", 4)
 	key := protocol.InstanceKey{AssemblyID: "sys_reconcile_lifetime", Version: "1.0.0"}
-	inst := newReconcileInstance(t, ctx, store, "inst_reconcile_lifetime", key, DurabilityDurable, policy)
+	ownerLease, err := base.AcquireOwnerLease(ctx, "reconcile-lifetime-owner", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatalf("acquire reconciler lifetime owner lease: %v", err)
+	}
+	inst := newReconcileInstance(t, ctx, store, "inst_reconcile_lifetime", key, DurabilityDurable, policy, ownerLease.OwnerID, ownerLease.Revision)
 	if inst.dispatchReconciler == nil {
 		t.Fatal("durable instance has no dispatch reconciler")
 	}

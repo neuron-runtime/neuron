@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -73,6 +74,76 @@ func (f *metadataFaultStore) DueTimers(context.Context, time.Time, int) ([]stora
 
 func (f *metadataFaultStore) Ping(context.Context) error { return nil }
 func (f *metadataFaultStore) Close() error               { return nil }
+
+func (f *metadataFaultStore) AcquireOwnerLease(context.Context, string, storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return nil, nil
+}
+
+func (f *metadataFaultStore) RenewOwnerLease(context.Context, string, storage.OwnerRole) (*storage.OwnerLeaseModel, error) {
+	return nil, nil
+}
+
+func (f *metadataFaultStore) ReleaseOwnerLease(context.Context, string, uint64) error { return nil }
+
+func (f *metadataFaultStore) ClaimFencing(context.Context, string, uint64) error { return nil }
+
+func (f *metadataFaultStore) ClaimFencingByOwner(context.Context, string) error { return nil }
+
+func TestMetadataSaveFencedRejectsExpiredOwner(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	lease, err := raw.AcquireOwnerLease(ctx, "owner-save", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms := newMetadataStore(raw)
+
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := metadata{ID: "inst_stale_save", Status: StatusRunning}
+	if err := ms.SaveFenced(ctx, rec, "owner-save", lease.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("SaveFenced error = %v, want owner conflict", err)
+	}
+	if _, err := ms.Get(ctx, rec.ID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("stale owner wrote metadata: Get error = %v", err)
+	}
+}
+
+func TestMetadataDeleteFencedRejectsExpiredOwner(t *testing.T) {
+	ctx := context.Background()
+	raw := storage.NewMemoryStore()
+	ms := newMetadataStore(raw)
+	rec := metadata{ID: "inst_stale_delete", Status: StatusRunning}
+	if err := ms.Save(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	lease, err := raw.AcquireOwnerLease(ctx, "owner-delete", storage.OwnerRoleProject)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lease.LeaseExpiresAt = time.Now().UTC().Add(-time.Second)
+	encoded, err := json.Marshal(lease)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Put(ctx, storage.OwnerLeaseKey, encoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := ms.DeleteFenced(ctx, rec.ID, "owner-delete", lease.Revision); !errors.Is(err, storage.ErrOwnerConflict) {
+		t.Fatalf("DeleteFenced error = %v, want owner conflict", err)
+	}
+	if _, err := ms.Get(ctx, rec.ID); err != nil {
+		t.Fatalf("stale owner deleted metadata: Get error = %v", err)
+	}
+}
 
 func TestMetadataGetSurfacesBackendFailure(t *testing.T) {
 	ms := newMetadataStore(&metadataFaultStore{get: func(string) ([]byte, error) { return nil, errMetadata }})

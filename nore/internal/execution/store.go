@@ -54,6 +54,16 @@ func NewExecutionStore(store storage.Store) *ExecutionStore {
 // insert-only: an existing durable record makes Add fail with
 // storage.ErrAlreadyExists rather than overwriting a previous execution.
 func (s *ExecutionStore) Add(ctx context.Context, execution *Execution) error {
+	return s.AddFenced(ctx, execution, "", 0)
+}
+
+// AddFenced persists a new execution only while the runtime owner still holds
+// the supplied fencing revision. The lease check and snapshot/index writes
+// share one transaction.
+func (s *ExecutionStore) AddFenced(ctx context.Context, execution *Execution, ownerID string, revision uint64) error {
+	if (ownerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	if execution == nil {
 		return fmt.Errorf("execution is required")
 	}
@@ -74,6 +84,11 @@ func (s *ExecutionStore) Add(ctx context.Context, execution *Execution) error {
 	}
 
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, ownerID, revision); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Get(ctx, key); err == nil {
 			return fmt.Errorf("%w: execution %s", storage.ErrAlreadyExists, execution.ID)
 		} else if !errors.Is(err, storage.ErrNotFound) {
@@ -176,7 +191,9 @@ func (s *ExecutionStore) Save(ctx context.Context, execution *Execution) error {
 //
 // The revision contract matches Save: a stale execution reports
 // storage.ErrConflict and leaves both durable and in-memory state untouched.
-func (s *ExecutionStore) SaveTransition(ctx context.Context, execution *Execution, intents []*DispatchIntent) error {
+// The fencing contract: the execution's owner revision must match the current
+// lease owner; otherwise ErrOwnerConflict is returned.
+func (s *ExecutionStore) SaveTransition(ctx context.Context, execution *Execution, intents []*DispatchIntent, ownerID string, expectedRevision uint64) error {
 	if execution == nil {
 		return fmt.Errorf("execution is required")
 	}
@@ -199,7 +216,14 @@ func (s *ExecutionStore) SaveTransition(ctx context.Context, execution *Executio
 
 	var nextRevision uint64
 	createdAt := time.Now().UTC()
+
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		// Fence inside the same transaction as the execution snapshot and
+		// dispatch intents. A separate preflight check would leave a takeover
+		// race between ClaimFencing and this transaction.
+		if err := storage.ClaimFencingTx(ctx, tx, ownerID, expectedRevision); err != nil {
+			return fmt.Errorf("persist execution %s transition: %w", execution.ID, err)
+		}
 		next, err := writeExecutionRevision(ctx, tx, key, execution)
 		if err != nil {
 			return err
@@ -236,6 +260,15 @@ func (s *ExecutionStore) SaveTransition(ctx context.Context, execution *Executio
 // the durable state the caller just read, so the next transition compares
 // against that revision exactly as it would after a normal load.
 func (s *ExecutionStore) Adopt(ctx context.Context, execution *Execution) error {
+	return s.AdoptFenced(ctx, execution, "", 0)
+}
+
+// AdoptFenced attaches a recovered execution and reconciles its deadline index
+// only while the runtime owner still holds the supplied fencing revision.
+func (s *ExecutionStore) AdoptFenced(ctx context.Context, execution *Execution, ownerID string, revision uint64) error {
+	if (ownerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	if execution == nil {
 		return fmt.Errorf("execution is required")
 	}
@@ -251,6 +284,11 @@ func (s *ExecutionStore) Adopt(ctx context.Context, execution *Execution) error 
 	// to reconcile all of this execution's entries in one transaction.
 	var oldData []byte
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, ownerID, revision); err != nil {
+				return err
+			}
+		}
 		data, err := tx.Get(ctx, key)
 		if err == nil {
 			oldData = data
@@ -276,7 +314,21 @@ func (s *ExecutionStore) Adopt(ctx context.Context, execution *Execution) error 
 // expired, or an intent for a capability that has since completed; neither is
 // valid work, and the lease would otherwise delay or duplicate dispatch.
 func (s *ExecutionStore) ClearDispatchIntents(ctx context.Context, executionID shared.ID) error {
+	return s.ClearDispatchIntentsFenced(ctx, executionID, "", 0)
+}
+
+// ClearDispatchIntentsFenced removes an execution's intents only while the
+// runtime owner still holds its current fencing revision.
+func (s *ExecutionStore) ClearDispatchIntentsFenced(ctx context.Context, executionID shared.ID, ownerID string, revision uint64) error {
+	if (ownerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	return s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, ownerID, revision); err != nil {
+				return err
+			}
+		}
 		return clearDispatchIntentsInTx(ctx, tx, executionID)
 	})
 }
@@ -1044,6 +1096,12 @@ func (s *ExecutionStore) EnqueueDispatchIntent(ctx context.Context, intent *Disp
 // It returns (nil, false, nil) when the intent is missing, unready, held under a
 // live lease, or lost the compare-and-swap to another owner.
 func (s *ExecutionStore) ClaimDispatchIntent(ctx context.Context, intent *DispatchIntent, owner string, lease time.Duration) (*DispatchIntent, bool, error) {
+	return s.ClaimDispatchIntentFenced(ctx, intent, owner, lease, "", 0)
+}
+
+// ClaimDispatchIntentFenced claims an intent only while the runtime owner lease
+// and fencing revision are valid in the same transaction as the claim write.
+func (s *ExecutionStore) ClaimDispatchIntentFenced(ctx context.Context, intent *DispatchIntent, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) (*DispatchIntent, bool, error) {
 	if intent == nil {
 		return nil, false, fmt.Errorf("dispatch intent is required")
 	}
@@ -1053,16 +1111,28 @@ func (s *ExecutionStore) ClaimDispatchIntent(ctx context.Context, intent *Dispat
 	if lease <= 0 {
 		return nil, false, fmt.Errorf("dispatch intent lease must be positive")
 	}
+	if (runtimeOwnerID == "") != (revision == 0) {
+		return nil, false, fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	key, err := dispatchIntentKey(intent.ExecutionID, intent.CapabilityID, intent.AttemptID)
 	if err != nil {
 		return nil, false, err
 	}
-	return s.claimDispatchIntent(ctx, key, owner, lease)
+	return s.claimDispatchIntentFenced(ctx, key, owner, lease, runtimeOwnerID, revision)
 }
 
 func (s *ExecutionStore) claimDispatchIntent(ctx context.Context, key, owner string, lease time.Duration) (*DispatchIntent, bool, error) {
+	return s.claimDispatchIntentFenced(ctx, key, owner, lease, "", 0)
+}
+
+func (s *ExecutionStore) claimDispatchIntentFenced(ctx context.Context, key, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) (*DispatchIntent, bool, error) {
 	var claimed *DispatchIntent
 	err := s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
 		data, err := tx.Get(ctx, key)
 		if errors.Is(err, storage.ErrNotFound) {
 			return nil
@@ -1070,7 +1140,6 @@ func (s *ExecutionStore) claimDispatchIntent(ctx context.Context, key, owner str
 		if err != nil {
 			return fmt.Errorf("read dispatch intent %s: %w", key, err)
 		}
-
 		var intent DispatchIntent
 		if err := json.Unmarshal(data, &intent); err != nil {
 			return fmt.Errorf("decode dispatch intent %s: %w", key, err)
@@ -1079,7 +1148,6 @@ func (s *ExecutionStore) claimDispatchIntent(ctx context.Context, key, owner str
 		if !dispatchIntentClaimable(&intent, now) {
 			return nil
 		}
-
 		expires := now.Add(lease)
 		intent.Owner = owner
 		intent.LeaseExpiresAt = &expires
@@ -1087,10 +1155,6 @@ func (s *ExecutionStore) claimDispatchIntent(ctx context.Context, key, owner str
 		if err != nil {
 			return fmt.Errorf("marshal dispatch intent %s: %w", key, err)
 		}
-		// The eligibility check above used the value read in this transaction.
-		// CompareAndSwap makes the claim atomic: if another owner wrote after
-		// that read, the conditional update loses and this caller reports no
-		// claim instead of overwriting the winner.
 		if err := tx.CompareAndSwap(ctx, key, data, encoded); err != nil {
 			if errors.Is(err, storage.ErrConflict) || errors.Is(err, storage.ErrNotFound) {
 				return nil
@@ -1123,6 +1187,15 @@ func dispatchIntentClaimable(intent *DispatchIntent, now time.Time) bool {
 // no-op for a missing intent or a different owner, so a stale worker cannot
 // release work that has since been re-claimed.
 func (s *ExecutionStore) ReleaseDispatchIntent(ctx context.Context, executionID, capabilityID, attemptID shared.ID, owner string) error {
+	return s.ReleaseDispatchIntentFenced(ctx, executionID, capabilityID, attemptID, owner, "", 0)
+}
+
+// ReleaseDispatchIntentFenced clears a claim only while both the per-intent
+// claim owner and the store-wide runtime owner fence remain valid.
+func (s *ExecutionStore) ReleaseDispatchIntentFenced(ctx context.Context, executionID, capabilityID, attemptID shared.ID, owner, runtimeOwnerID string, revision uint64) error {
+	if (runtimeOwnerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	if owner == "" {
 		return fmt.Errorf("dispatch intent owner is required")
 	}
@@ -1132,6 +1205,11 @@ func (s *ExecutionStore) ReleaseDispatchIntent(ctx context.Context, executionID,
 	}
 
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
 		data, err := tx.Get(ctx, key)
 		if errors.Is(err, storage.ErrNotFound) {
 			return nil
@@ -1166,15 +1244,28 @@ func (s *ExecutionStore) ReleaseDispatchIntent(ctx context.Context, executionID,
 // is idempotent: a missing intent or a different owner is a no-op, so a late
 // completion cannot delete a newer claim.
 func (s *ExecutionStore) CompleteDispatchIntent(ctx context.Context, executionID, capabilityID, attemptID shared.ID, owner string) error {
+	return s.CompleteDispatchIntentFenced(ctx, executionID, capabilityID, attemptID, owner, "", 0)
+}
+
+// CompleteDispatchIntentFenced removes an intent only while both the dispatch
+// claim and the runtime-owner lease are still valid in the same transaction.
+func (s *ExecutionStore) CompleteDispatchIntentFenced(ctx context.Context, executionID, capabilityID, attemptID shared.ID, owner, runtimeOwnerID string, revision uint64) error {
 	if owner == "" {
 		return fmt.Errorf("dispatch intent owner is required")
+	}
+	if (runtimeOwnerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
 	}
 	key, err := dispatchIntentKey(executionID, capabilityID, attemptID)
 	if err != nil {
 		return err
 	}
-
 	err = s.store.WithTx(ctx, func(tx storage.Tx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
 		data, err := tx.Get(ctx, key)
 		if errors.Is(err, storage.ErrNotFound) {
 			return nil
@@ -1182,7 +1273,6 @@ func (s *ExecutionStore) CompleteDispatchIntent(ctx context.Context, executionID
 		if err != nil {
 			return fmt.Errorf("read dispatch intent %s: %w", key, err)
 		}
-
 		var intent DispatchIntent
 		if err := json.Unmarshal(data, &intent); err != nil {
 			return fmt.Errorf("decode dispatch intent %s: %w", key, err)
@@ -1203,6 +1293,13 @@ func (s *ExecutionStore) CompleteDispatchIntent(ctx context.Context, executionID
 		return fmt.Errorf("complete dispatch intent %s: %w", key, err)
 	}
 	return nil
+}
+
+// ClaimFencingByOwner checks that the caller is the current lease owner,
+// without checking the revision. It delegates to the storage layer so the
+// same fence guards transitions and dispatch claims.
+func (s *ExecutionStore) ClaimFencingByOwner(ctx context.Context, ownerID string) error {
+	return storage.ClaimFencingByOwner(s.store, ctx, ownerID)
 }
 
 // dispatchClaimReleaseTimeout bounds the detached cleanup that releases a
@@ -1237,6 +1334,15 @@ const dispatchClaimReleaseTimeout = 5 * time.Second
 // those claims remain lease-bounded and become claimable again when their
 // leases expire.
 func (s *ExecutionStore) ClaimReadyDispatchIntents(ctx context.Context, instanceID shared.ID, owner string, lease time.Duration, limit int) ([]*DispatchIntent, error) {
+	return s.ClaimReadyDispatchIntentsFenced(ctx, instanceID, owner, lease, limit, "", 0)
+}
+
+// ClaimReadyDispatchIntentsFenced atomically checks the runtime owner fence
+// with every individual intent claim and any rollback release.
+func (s *ExecutionStore) ClaimReadyDispatchIntentsFenced(ctx context.Context, instanceID shared.ID, owner string, lease time.Duration, limit int, runtimeOwnerID string, revision uint64) ([]*DispatchIntent, error) {
+	if (runtimeOwnerID == "") != (revision == 0) {
+		return nil, fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
 	if instanceID == "" {
 		return nil, fmt.Errorf("instance ID is required")
 	}
@@ -1277,7 +1383,7 @@ func (s *ExecutionStore) ClaimReadyDispatchIntents(ctx context.Context, instance
 			continue
 		}
 
-		intent, won, err := s.claimDispatchIntent(ctx, intentKey, owner, lease)
+		intent, won, err := s.claimDispatchIntentFenced(ctx, intentKey, owner, lease, runtimeOwnerID, revision)
 		if err != nil {
 			batchErr = fmt.Errorf("claim dispatch intents: %w", err)
 			break
@@ -1287,7 +1393,7 @@ func (s *ExecutionStore) ClaimReadyDispatchIntents(ctx context.Context, instance
 		}
 	}
 	if batchErr != nil {
-		if releaseErr := s.releaseClaimedDispatchIntents(ctx, claimed, owner); releaseErr != nil {
+		if releaseErr := s.releaseClaimedDispatchIntents(ctx, claimed, owner, runtimeOwnerID, revision); releaseErr != nil {
 			return nil, fmt.Errorf("%w; release cleanup failed for %d claimed intents, which remain leased until expiry: %w",
 				batchErr, len(claimed), releaseErr)
 		}
@@ -1331,13 +1437,13 @@ func (s *ExecutionStore) dispatchIntentBelongsToInstance(ctx context.Context, in
 // fence. It detaches from ctx and bounds the work so a failed claim cannot leave
 // owned intents behind when the caller's context is cancelled. Every release is
 // attempted so one failure cannot hide another leaked claim.
-func (s *ExecutionStore) releaseClaimedDispatchIntents(ctx context.Context, claimed []*DispatchIntent, owner string) error {
+func (s *ExecutionStore) releaseClaimedDispatchIntents(ctx context.Context, claimed []*DispatchIntent, owner, runtimeOwnerID string, revision uint64) error {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dispatchClaimReleaseTimeout)
 	defer cancel()
 
 	var releaseErrs []error
 	for _, intent := range claimed {
-		if err := s.ReleaseDispatchIntent(cleanupCtx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, owner); err != nil {
+		if err := s.ReleaseDispatchIntentFenced(cleanupCtx, intent.ExecutionID, intent.CapabilityID, intent.AttemptID, owner, runtimeOwnerID, revision); err != nil {
 			releaseErrs = append(releaseErrs, err)
 		}
 	}
@@ -1494,8 +1600,10 @@ type WaitEffects struct {
 // carry the new state; the store persists its next revision together with
 // Effects in a single WithTimer transaction.
 type WaitTransitionRequest struct {
-	Execution *Execution
-	Effects   WaitEffects
+	Execution     *Execution
+	Effects       WaitEffects
+	OwnerID       string
+	OwnerRevision uint64
 }
 
 // WaitTransitionResult reports what a wait transition committed.
@@ -1570,6 +1678,17 @@ func (s *ExecutionStore) SaveWaitTransition(ctx context.Context, req WaitTransit
 	result := &WaitTransitionResult{}
 	createdAt := time.Now().UTC()
 	err = s.store.WithTimer(ctx, func(tx storage.TimerTx) error {
+		// Durable scheduler calls supply an owner and fencing epoch. Keep
+		// ownerless requests only for isolated storage-level tests and legacy
+		// non-runtime fixtures; every production Scheduler call is fenced.
+		if req.OwnerRevision != 0 {
+			if req.OwnerID == "" {
+				return fmt.Errorf("wait transition owner ID is required when a fencing revision is set")
+			}
+			if err := storage.ClaimFencingTx(ctx, tx, req.OwnerID, req.OwnerRevision); err != nil {
+				return fmt.Errorf("persist wait transition %s: %w", execution.ID, err)
+			}
+		}
 		if delivery != nil {
 			data, err := tx.Get(ctx, deliveryKey)
 			switch {
@@ -1682,11 +1801,18 @@ func (s *ExecutionStore) SaveWaitTransition(ctx context.Context, req WaitTransit
 	return result, nil
 }
 
-// ClaimWaitTimer claims a due timer under a fresh owner token. Owner must be a
-// non-empty, opaque per-claim value; reusing one across claims breaks fencing.
-// It returns false when the timer is missing, not yet due, or under a live
-// lease.
+// ClaimWaitTimer claims a due timer for non-durable and storage-level callers.
+// Durable schedulers use ClaimWaitTimerFenced.
 func (s *ExecutionStore) ClaimWaitTimer(ctx context.Context, key, owner string, lease time.Duration) (bool, error) {
+	return s.ClaimWaitTimerFenced(ctx, key, owner, lease, "", 0)
+}
+
+// ClaimWaitTimerFenced checks the runtime owner fence in the same timer
+// transaction that claims the due timer.
+func (s *ExecutionStore) ClaimWaitTimerFenced(ctx context.Context, key, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) (bool, error) {
+	if err := validateRuntimeFence(runtimeOwnerID, revision); err != nil {
+		return false, err
+	}
 	if key == "" {
 		return false, fmt.Errorf("wait timer key is required")
 	}
@@ -1696,13 +1822,32 @@ func (s *ExecutionStore) ClaimWaitTimer(ctx context.Context, key, owner string, 
 	if lease <= 0 {
 		return false, fmt.Errorf("wait timer lease must be positive")
 	}
-	return s.store.ClaimTimer(ctx, key, owner, lease)
+	claimed := false
+	err := s.store.WithTimer(ctx, func(tx storage.TimerTx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
+		var err error
+		claimed, err = tx.ClaimTimer(ctx, key, owner, lease)
+		return err
+	})
+	return claimed, err
 }
 
-// RenewWaitTimer extends a live lease held by owner. Lease loss is reported as
-// ErrWaitTimerLeaseLost instead of an ambiguous false so callers stop work
-// before attempting a fenced commit.
+// RenewWaitTimer extends a live timer claim for non-durable and storage-level
+// callers. Durable schedulers use RenewWaitTimerFenced.
 func (s *ExecutionStore) RenewWaitTimer(ctx context.Context, key, owner string, lease time.Duration) error {
+	return s.RenewWaitTimerFenced(ctx, key, owner, lease, "", 0)
+}
+
+// RenewWaitTimerFenced checks the runtime owner fence in the same timer
+// transaction that renews the per-timer claim.
+func (s *ExecutionStore) RenewWaitTimerFenced(ctx context.Context, key, owner string, lease time.Duration, runtimeOwnerID string, revision uint64) error {
+	if err := validateRuntimeFence(runtimeOwnerID, revision); err != nil {
+		return err
+	}
 	if key == "" {
 		return fmt.Errorf("wait timer key is required")
 	}
@@ -1712,20 +1857,38 @@ func (s *ExecutionStore) RenewWaitTimer(ctx context.Context, key, owner string, 
 	if lease <= 0 {
 		return fmt.Errorf("wait timer lease must be positive")
 	}
-	ok, err := s.store.RenewTimer(ctx, key, owner, lease)
+	renewed := false
+	err := s.store.WithTimer(ctx, func(tx storage.TimerTx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
+		var err error
+		renewed, err = tx.RenewTimer(ctx, key, owner, lease)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	if !ok {
+	if !renewed {
 		return ErrWaitTimerLeaseLost
 	}
 	return nil
 }
 
 // DeleteWaitTimerOwned removes a timer only while owner still holds the claim.
-// Lease loss is reported explicitly; a timer already removed by the owner's
-// own committed transition returns false because it is no longer owned.
+// Durable schedulers use DeleteWaitTimerOwnedFenced.
 func (s *ExecutionStore) DeleteWaitTimerOwned(ctx context.Context, key, owner string) (bool, error) {
+	return s.DeleteWaitTimerOwnedFenced(ctx, key, owner, "", 0)
+}
+
+// DeleteWaitTimerOwnedFenced checks the runtime owner fence in the same timer
+// transaction that deletes the claimed timer and its due-index entry.
+func (s *ExecutionStore) DeleteWaitTimerOwnedFenced(ctx context.Context, key, owner, runtimeOwnerID string, revision uint64) (bool, error) {
+	if err := validateRuntimeFence(runtimeOwnerID, revision); err != nil {
+		return false, err
+	}
 	if key == "" {
 		return false, fmt.Errorf("wait timer key is required")
 	}
@@ -1734,6 +1897,11 @@ func (s *ExecutionStore) DeleteWaitTimerOwned(ctx context.Context, key, owner st
 	}
 	deleted := false
 	err := s.store.WithTimer(ctx, func(tx storage.TimerTx) error {
+		if revision != 0 {
+			if err := storage.ClaimFencingTx(ctx, tx, runtimeOwnerID, revision); err != nil {
+				return err
+			}
+		}
 		ok, err := tx.DeleteTimerOwned(ctx, key, owner)
 		if err != nil || !ok {
 			deleted = ok
@@ -1746,4 +1914,13 @@ func (s *ExecutionStore) DeleteWaitTimerOwned(ctx context.Context, key, owner st
 		return nil
 	})
 	return deleted, err
+}
+
+// validateRuntimeFence rejects partial fencing identities while preserving
+// explicit ownerless calls used by non-durable and isolated storage tests.
+func validateRuntimeFence(ownerID string, revision uint64) error {
+	if (ownerID == "") != (revision == 0) {
+		return fmt.Errorf("runtime owner ID and fencing revision must be supplied together")
+	}
+	return nil
 }

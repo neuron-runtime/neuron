@@ -219,3 +219,97 @@ describe("validateManifestShape", () => {
     expect(() => validateManifestShape(invalid)).toThrow(/manifest\.capabilities\[0\]\.params\[0\]\.type/);
   });
 });
+
+
+describe("recursive ValueRef manifest validation", () => {
+  const nestedReference = {
+    kind: "object",
+    fields: {
+      ids: {
+        kind: "array",
+        items: [
+          { kind: "capabilityResult", capability: "a", path: ["id"] },
+          { kind: "literal", value: "fallback" },
+        ],
+      },
+      metadata: {
+        kind: "object",
+        fields: {
+          valid: { kind: "capabilityResult", capability: "a", path: ["valid"] },
+        },
+      },
+    },
+  };
+
+  it("accepts nested arrays and objects emitted by the SDK converter", () => {
+    const manifest = {
+      ...sampleManifest(),
+      bindings: [{
+        from: "a",
+        to: "a",
+        mappings: [{ target: "payload", source: nestedReference }],
+        validations: [],
+      }],
+    };
+    expect(validateManifestShape(manifest).bindings[0]?.mappings[0]?.source).toEqual(nestedReference);
+  });
+
+  it("rejects malformed recursive variants and non-scalar literals", () => {
+    const cases = [
+      { kind: "array", fields: {}, items: [] },
+      { kind: "array", items: "not-an-array" },
+      { kind: "object", items: [] },
+      { kind: "object", fields: { "": { kind: "literal", value: 1 } } },
+      { kind: "object", fields: { "   ": { kind: "literal", value: 1 } } },
+      { kind: "literal", value: ["not", "scalar"] },
+      { kind: "literal", value: Number.POSITIVE_INFINITY },
+      { kind: "capabilityResult", capability: "", path: ["id"] },
+    ];
+    for (const source of cases) {
+      const manifest = {
+        ...sampleManifest(),
+        bindings: [{ from: "a", to: "a", mappings: [{ target: "payload", source }], validations: [] }],
+      };
+      expect(() => validateManifestShape(manifest)).toThrow(SdkError);
+    }
+  });
+
+  it("rejects a recursive reference whose node budget is exceeded", () => {
+    const manifest = {
+      ...sampleManifest(),
+      bindings: [{
+        from: "a",
+        to: "a",
+        mappings: [{
+          target: "payload",
+          source: {
+            kind: "array",
+            items: Array.from({ length: 4096 }, () => ({ kind: "literal", value: 1 })),
+          },
+        }],
+        validations: [],
+      }],
+    };
+    expect(() => validateManifestShape(manifest)).toThrow(/maximum node count/);
+  });
+});
+
+
+it("validates recursive ValueRefs with '__proto__' fields without prototype mutation", () => {
+  const fields = JSON.parse(
+    '{"__proto__":{"kind":"literal","value":"data"}}'
+  ) as Record<string, unknown>;
+  const manifest = {
+    ...sampleManifest(),
+    bindings: [{
+      from: "a",
+      to: "a",
+      mappings: [{ target: "payload", source: { kind: "object", fields } }],
+      validations: [],
+    }],
+  };
+  const validated = validateManifestShape(manifest);
+  const source = validated.bindings[0]!.mappings[0]!.source;
+  expect(Object.keys(source.fields ?? {})).toEqual(["__proto__"]);
+  expect(source.fields?.["__proto__"]).toEqual({ kind: "literal", value: "data" });
+});

@@ -35,10 +35,40 @@ func main() {
 			return
 		}
 
-		if marker, ok := req.Params["marker"].(string); ok && marker != "" {
-			if err := os.WriteFile(marker, []byte("started"), 0o644); err != nil {
+		stage, _ := req.Params["stage"].(string)
+		if stage == "" {
+			stage = "started"
+		}
+		marker, _ := req.Params["marker"].(string)
+		if marker != "" {
+			file, err := os.OpenFile(marker, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+			if err != nil {
 				_ = encoder.Encode(response{Error: err.Error()})
 				return
+			}
+			_, writeErr := file.WriteString(stage + "\n")
+			closeErr := file.Close()
+			if writeErr != nil {
+				_ = encoder.Encode(response{Error: writeErr.Error()})
+				return
+			}
+			if closeErr != nil {
+				_ = encoder.Encode(response{Error: closeErr.Error()})
+				return
+			}
+		}
+
+		if waitFor, ok := req.Params["wait_for"].(string); ok && waitFor != "" {
+			for {
+				_, err := os.Stat(waitFor)
+				if err == nil {
+					break
+				}
+				if !os.IsNotExist(err) {
+					_ = encoder.Encode(response{Error: err.Error()})
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
 			}
 		}
 
@@ -46,7 +76,9 @@ func main() {
 			time.Sleep(time.Duration(ms) * time.Millisecond)
 		}
 
-		_ = encoder.Encode(response{Result: map[string]any{"done": true}})
+		_ = encoder.Encode(response{Result: map[string]any{
+			"done": true, "stage": stage, "marker": marker,
+		}})
 		return
 	}
 }

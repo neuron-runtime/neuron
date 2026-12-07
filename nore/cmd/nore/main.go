@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -240,7 +241,8 @@ func main() {
 	inst, err := instance.NewManager(ctx, workers, detachedDrainTimeout, store, assemblies,
 		instance.WithBuiltinPolicy(builtinPolicy),
 		instance.WithDurability(durability),
-		instance.WithExecutionPolicy(executionPolicy))
+		instance.WithExecutionPolicy(executionPolicy),
+		instance.WithOwnerRole(storage.OwnerRoleDaemon))
 	if err != nil {
 		log.Fatalf("init instance manager: %v", err)
 	}
@@ -339,6 +341,9 @@ func shutdownRuntimes(srv *api.Server) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), capabilityRuntimeShutdownTimeout)
 	defer cancel()
+	if err := srv.Close(ctx); err != nil {
+		slog.Warn("release execution owner lease", slog.String("error", err.Error()))
+	}
 	if err := plugin.CloseSharedRuntimes(ctx); err != nil {
 		slog.Warn("close capability runtime backends", slog.String("error", err.Error()))
 	}
@@ -600,19 +605,23 @@ func runProjectMode(ctx context.Context, host, port, projectRoot string, workers
 	}
 	defer store.Close()
 
-	// Publish the discovery record so `neuron run` can find this runtime. The
-	// record is owner-only: it carries the API token. Each session writes its
-	// own record file, so concurrent sessions for the same project do not
-	// overwrite one another.
+	// Each session publishes its own owner-only discovery record. The
+	// execution-owner bit is updated when the store lease is acquired, lost, or
+	// released, so clients can distinguish the owner from read-only frontends.
 	session := projectruntime.New(host, portStr, absRoot, os.Getpid(), token)
-	if err := projectruntime.Write(absRoot, session); err != nil {
-		log.Fatalf("write discovery record: %v", err)
+	var sessionMu sync.Mutex
+	published := false
+	ownerStateChanged := func(isOwner bool) {
+		sessionMu.Lock()
+		defer sessionMu.Unlock()
+		owner := isOwner
+		session.ExecutionOwner = &owner
+		if published {
+			if err := projectruntime.Write(absRoot, session); err != nil {
+				slog.Warn("update project runtime ownership record", slog.String("error", err.Error()))
+			}
+		}
 	}
-
-	// Print the canonical URL for the user
-	fmt.Printf("Neuron project runtime started on http://%s:%s\n", host, portStr)
-	fmt.Printf("Project root: %s\n", absRoot)
-	fmt.Printf("Press Ctrl-C to stop\n")
 
 	plugin.SetStoreRoot(capabilityStore)
 
@@ -633,11 +642,33 @@ func runProjectMode(ctx context.Context, host, port, projectRoot string, workers
 	inst, err := instance.NewManager(ctx, workers, detachedDrainTimeout, store, assemblies,
 		instance.WithBuiltinPolicy(builtinPolicy),
 		instance.WithDurability(durability),
-		instance.WithExecutionPolicy(executionPolicy))
+		instance.WithExecutionPolicy(executionPolicy),
+		instance.WithOwnerRole(storage.OwnerRoleProject),
+		instance.WithOwnerStateChangeHandler(ownerStateChanged))
 	if err != nil {
 		log.Fatalf("init instance manager: %v", err)
 	}
 	srv := api.NewServer(inst, assemblies, compiler, token)
+
+	// Publish only after the manager has resolved its initial lease state. A
+	// failed publication must not leave a running runtime that clients cannot
+	// discover or safely route to.
+	isOwner := inst.IsExecutionOwner()
+	sessionMu.Lock()
+	session.ExecutionOwner = &isOwner
+	if err := projectruntime.Write(absRoot, session); err != nil {
+		sessionMu.Unlock()
+		shutdownRuntimes(srv)
+		log.Fatalf("write discovery record: %v", err)
+	}
+	published = true
+	sessionMu.Unlock()
+
+	// Print the canonical URL only after storage ownership and discovery are
+	// ready for clients.
+	fmt.Printf("Neuron project runtime started on http://%s:%s\n", host, portStr)
+	fmt.Printf("Project root: %s\n", absRoot)
+	fmt.Printf("Press Ctrl-C to stop\n")
 
 	// Serve on the listener
 	errCh := make(chan error, 1)

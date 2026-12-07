@@ -80,6 +80,47 @@ Nothing downstream of the **canonical manifest** knows how an assembly was autho
 
 ---
 
+## Canonical value contracts
+
+The TypeScript SDK, manifest compiler, planner, and runtime share one value
+contract. The canonical boolean type spelling is `boolean`; `bool` is not an
+alias. The compiler parses and validates port types at the boundary instead of
+casting arbitrary manifest strings into runtime types.
+
+A port's presence and nullability are independent properties. New schema
+builders are required and non-null by default; `.optional()` changes whether
+the key must be present, and `.nullable()` changes whether a present key may
+contain `null`.
+
+| Port contract | Key absent | Present `null` | Present value |
+| --- | --- | --- | --- |
+| Required, non-nullable | Reject | Reject | Type-check |
+| Required, nullable | Reject | Accept | Type-check |
+| Optional, non-nullable | Accept | Reject | Type-check |
+| Optional, nullable | Accept | Accept | Type-check |
+
+The runtime checks presence first, nullability second, and value type third.
+It does not coerce values such as the string `"true"` into booleans. Legacy
+manifests that encoded structural flags in schema rules are normalized at the
+canonicalization boundary; runtime validation consumes the canonical port
+contract rather than consulting rules.
+
+### Composite value references
+
+Bindings and Assembly results use structured `ValueRef` values, not evaluated
+expression strings. Leaf references identify capability results, capability
+params, Assembly params, variables, or literals. Arrays and objects are
+recursive reference nodes, so a composite may contain both literals and
+references without losing dependency information.
+
+The canonical validator enforces exact kind-specific payloads, rejects cycles
+and malformed unions, and bounds recursive trees to depth 64 and 4096 nodes.
+The TypeScript SDK and Go runtime apply matching limits. The planner walks
+nested references to derive dependency edges; the scheduler resolves them to
+native arrays and objects while preserving missing-versus-null semantics.
+Capability binding mappings remain scoped to their declared source, while an
+Assembly result may compose references from multiple capabilities.
+
 ## What lives where
 
 The repository is a monorepo organized into strictly separated Go modules:
@@ -1016,6 +1057,62 @@ The policy surface names three modes, configured at `runtime.execution.durabilit
 All three modes are wired through the CLI, daemon, and project launch paths. Instance CLI commands prefer a discovered live project runtime over the build daemon when no explicit remote endpoint is configured, so a command addresses the runtime that owns a recovered execution. Recovery restores pending and running root executions, recorded joins, detached tasks, durable retry waits, and suspended waits against the execution's immutable artifact; snapshots carry wait state and the execution deadline. A resumed or retried invocation carries a fresh attempt ID while the logical operation ID is stable across restarts; capability runtimes must deduplicate on the logical operation ID together with the delivery ID, never on the attempt ID. The capability-level suspend/resume contract and the state machine that resumes restored waits are implemented and tested at their boundaries.
 
 The store (`nore/internal/execution/store.go`) exposes a bounded, owner-fenced, instance-filtered claim over a `dispatch_ready/` ready index, and durable instances run an instance-scoped poll loop over bounded due-wait and deadline indexes. A consumer-local reconciler (`nore/internal/execution/reconciler`) claims bounded per-instance batches with a fresh fencing token per pass, releases each claim before publishing `CapabilityReady` on its own instance bus, and never completes intents; failed publishes leave intents discoverable. End-to-end restart, duplicate-delivery, authorization, worker-occupancy, and deadline-policy acceptance tests pass, and the final Phase 5 validation gate (T-032) passed after T-081 (`./scripts/script.sh` printed `All modules built and tested successfully.`). PostgreSQL parity remains unverified without a test DSN.
+
+### Store ownership and fencing
+
+A durable storage root has one execution owner at a time. The project runtime has
+priority over the daemon; when a project runtime takes ownership, the daemon
+continues as a read-only API frontend. A second project runtime does not preempt
+a live project owner. This prevents two processes sharing the same store from
+independently recovering or dispatching the same execution.
+
+The owner lease is stored with the execution data and carries a monotonically
+increasing fencing revision. The owner renews the lease while it is running.
+Every durable mutation must be fenced against the current owner and revision in
+the same storage transaction as the mutation; a separate ownership preflight is
+not sufficient because ownership could change between the check and the write.
+A stale process therefore cannot commit an execution transition, claim or
+complete a dispatch intent, or overwrite owner-protected metadata after takeover.
+A non-owner may serve authenticated reads but must reject execution mutations.
+
+The lease is a local single-store coordination mechanism, not distributed
+consensus. It assumes the storage backend provides the transaction/CAS
+semantics required by durable mode. A process crash may leave a lease until
+ownership can be safely transferred; fencing, rather than a process-local mutex,
+is what prevents the old owner from writing after that transfer.
+
+Durable execution snapshots, dispatch intents, wait/timer transitions, instance metadata,
+and event-history appends are committed under the store-owner fencing identity. Event
+persistence, dispatch-reconciler claim/release, and due-timer claim/renew/delete operations
+check the owner ID and fencing revision in the same transaction as each write; a process
+that has lost ownership cannot append late history, claim/release dispatch work, or mutate
+timer leases after takeover.
+
+### Detached execution and result retrieval
+
+A caller can start an assembly execution without waiting for it to finish:
+
+```bash
+neuron run --detach --json --params '{"jobId":"job-42"}'
+```
+
+The response includes a stable `execution_id` and `instance_id`. Retrieve the
+terminal Assembly result using the instance ID and execution ID:
+
+```bash
+neuron result <instance-id> <execution-id>
+neuron result <instance-id> <execution-id> --json
+```
+
+The corresponding authenticated API is
+`GET /v1/instances/{instance_id}/executions/{execution_id}/result`. It returns HTTP 200 with the
+terminal result (or terminal execution error), HTTP 409 while the execution is
+not terminal, HTTP 404 for an unknown execution or an instance/execution mismatch, and HTTP 413 when the serialized result exceeds the 1 MiB response budget (`execution_result_too_large`). A global API token does not make an execution ID an authorization capability. The manager
+checks the persisted execution's owning instance before compiling its pinned immutable
+assembly artifact, so a cross-instance ID probe cannot trigger result-resolution work.
+The endpoint then resolves the declared result contract; it does not re-run capabilities or depend
+on the original client connection. All routes except the health probe require
+the runtime API token.
 
 ### Execution policy
 

@@ -200,8 +200,9 @@ func TestDispatchReadyIndexRemovedOnTerminalTransition(t *testing.T) {
 	if err := s.Add(ctx, exec); err != nil {
 		t.Fatalf("add execution: %v", err)
 	}
+	putTestOwnerLease(t, ctx, store, "owner-1", 1)
 	intent := NewDispatchIntent(exec.ID, shared.NewID("cap_"), shared.NewID("att_"))
-	if err := s.SaveTransition(ctx, exec, []*DispatchIntent{intent}); err != nil {
+	if err := s.SaveTransition(ctx, exec, []*DispatchIntent{intent}, "owner-1", 1); err != nil {
 		t.Fatalf("save transition: %v", err)
 	}
 	if got := readyIndexKeys(t, store); len(got) != 1 {
@@ -211,7 +212,7 @@ func TestDispatchReadyIndexRemovedOnTerminalTransition(t *testing.T) {
 	if !exec.MarkFailed(errors.New("terminal")) {
 		t.Fatal("MarkFailed returned false")
 	}
-	if err := s.SaveTransition(ctx, exec, nil); err != nil {
+	if err := s.SaveTransition(ctx, exec, nil, "owner-1", 1); err != nil {
 		t.Fatalf("save terminal transition: %v", err)
 	}
 	if got := readyIndexKeys(t, store); len(got) != 0 {
@@ -231,8 +232,9 @@ func TestDispatchReadyIndexRemovedOnCancelledWaitTransition(t *testing.T) {
 	if err := s.Add(ctx, exec); err != nil {
 		t.Fatalf("add execution: %v", err)
 	}
+	putTestOwnerLease(t, ctx, store, "owner-1", 1)
 	intent := NewDispatchIntent(exec.ID, shared.NewID("cap_"), shared.NewID("att_"))
-	if err := s.SaveTransition(ctx, exec, []*DispatchIntent{intent}); err != nil {
+	if err := s.SaveTransition(ctx, exec, []*DispatchIntent{intent}, "owner-1", 1); err != nil {
 		t.Fatalf("save transition: %v", err)
 	}
 	if !exec.MarkCancelled(errors.New("cancelled")) {

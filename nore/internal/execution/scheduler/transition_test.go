@@ -147,3 +147,62 @@ func TestApplyTransitionFailureMessageNamesReference(t *testing.T) {
 		t.Errorf("error should name the reference, got %q", err.Error())
 	}
 }
+
+func TestResolveReferenceNestedComposite(t *testing.T) {
+	environment := resolver.Environment{
+		Source: map[string]any{
+			"id": "source",
+			"result": map[string]any{
+				"id":    "item-1",
+				"valid": true,
+			},
+		},
+		Execution: map[string]any{"params": map[string]any{"region": "eu"}},
+	}
+	ref := core.ValueRef{
+		Kind: core.ValueRefObject,
+		Fields: map[string]core.ValueRef{
+			"items": core.ValueRef{
+				Kind: core.ValueRefArray,
+				Items: []core.ValueRef{
+					{Kind: core.ValueRefCapabilityResult, Capability: "source", Path: []string{"id"}},
+					{Kind: core.ValueRefLiteral, Value: "fallback"},
+				},
+			},
+			"metadata": core.ValueRef{
+				Kind: core.ValueRefObject,
+				Fields: map[string]core.ValueRef{
+					"valid":  {Kind: core.ValueRefCapabilityResult, Capability: "source", Path: []string{"valid"}},
+					"region": {Kind: core.ValueRefAssemblyParams, Path: []string{"region"}},
+				},
+			},
+		},
+	}
+	got, err := resolveReference(environment, ref)
+	if err != nil {
+		t.Fatalf("resolveReference nested composite: %v", err)
+	}
+	want := map[string]any{
+		"items": []any{"item-1", "fallback"},
+		"metadata": map[string]any{
+			"valid":  true,
+			"region": "eu",
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("resolveReference = %#v, want %#v", got, want)
+	}
+}
+
+func TestResolveReferenceRejectsMalformedCompositeBeforeTraversal(t *testing.T) {
+	cyclic := core.ValueRef{Kind: core.ValueRefArray, Items: make([]core.ValueRef, 1)}
+	cyclic.Items[0] = cyclic
+	if _, err := resolveReference(resolver.Environment{}, cyclic); err == nil {
+		t.Fatal("cyclic mapping reference was traversed")
+	}
+
+	badLiteral := core.ValueRef{Kind: core.ValueRefLiteral, Value: "x", Path: []string{"unexpected"}}
+	if _, err := resolveReference(resolver.Environment{}, badLiteral); err == nil {
+		t.Fatal("malformed literal reference was resolved")
+	}
+}

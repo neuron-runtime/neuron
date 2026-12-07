@@ -30,6 +30,8 @@ var (
 	overridePort      string
 	format            string
 	capabilityRuntime string
+	detach            bool
+	renderJSON        bool
 )
 
 // New constructs and configures the Cobra command for executing Neuron assemblies.
@@ -49,6 +51,8 @@ func New() *cobra.Command {
 	cmd.Flags().StringVarP(&capabilityRuntime, "capability-runtime", "c", "", "run a Capability Runtime directly: a built-in core runtime (neuron:core:set) or an installed one (name[@version])")
 	cmd.Flags().StringVar(&overridePort, "port", "", "Override local runtime port (default: auto-discover from project)")
 	cmd.Flags().StringVar(&format, "format", "json", "Output format for the result (json, text)")
+	cmd.Flags().BoolVar(&detach, "detach", false, "Return immediately with execution and instance IDs")
+	cmd.Flags().BoolVar(&renderJSON, "json", false, "Render output as JSON (cannot be combined with --format)")
 
 	return cmd
 }
@@ -135,14 +139,35 @@ func runCmdHandler(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Run synchronously through the facade to get the Assembly result.
-	result, err := c.Run(ctx, selector, execParams)
-	if err != nil {
-		return err
+	// Run the execution.
+	outputFormat := format
+	if renderJSON {
+		if cmd.Flags().Changed("format") {
+			return fmt.Errorf("--json cannot be combined with --format")
+		}
+		outputFormat = "json"
+	}
+
+	var result protocol.ExecutionResult
+	var outputErr error
+
+	if detach {
+		// Detach mode: return immediately with execution/instance IDs
+		result, outputErr = c.ExecuteByKeyOrTarget(ctx, protocol.InstanceKey{}, selector, execParams, "detach")
+		if outputErr != nil {
+			return outputErr
+		}
+		return outputDetachedResult(cmd, result, outputFormat)
+	}
+
+	// Synchronous mode: wait for completion
+	result, outputErr = c.Run(ctx, selector, execParams)
+	if outputErr != nil {
+		return outputErr
 	}
 
 	// Output the Assembly result
-	return outputResult(cmd, result, format)
+	return outputResult(cmd, result, outputFormat)
 }
 
 // runDirect runs a single Capability Runtime without a project, a build, or a
@@ -375,6 +400,38 @@ func currentDefaultKey(root string, cfg config.Config) (string, error) {
 		}
 		return "", fmt.Errorf("multiple Assemblies built (%v); specify one as an argument", names)
 	}
+}
+
+// outputDetachedResult writes the stable execution handle returned by a
+// detached invocation. A detached execution has no Assembly result yet, so it
+// must not use outputResult (which would serialize its nil Result as JSON null).
+func outputDetachedResult(cmd *cobra.Command, result protocol.ExecutionResult, format string) error {
+	if result.ExecutionID == "" || result.InstanceID == "" {
+		return errors.New("detached execution response did not include execution_id and instance_id")
+	}
+	type executionHandle struct {
+		ExecutionID string `json:"execution_id"`
+		InstanceID  string `json:"instance_id"`
+		Status      string `json:"status"`
+	}
+	handle := executionHandle{
+		ExecutionID: string(result.ExecutionID),
+		InstanceID:  string(result.InstanceID),
+		Status:      result.Status,
+	}
+	switch format {
+	case "json":
+		data, err := json.MarshalIndent(handle, "", "  ")
+		if err != nil {
+			return fmt.Errorf("marshal detached execution handle: %w", err)
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), string(data))
+	case "text":
+		fmt.Fprintf(cmd.OutOrStdout(), "execution_id: %s\ninstance_id: %s\nstatus: %s\n", handle.ExecutionID, handle.InstanceID, handle.Status)
+	default:
+		return fmt.Errorf("unknown format: %s", format)
+	}
+	return nil
 }
 
 // outputResult writes the Assembly result to stdout in the specified format.

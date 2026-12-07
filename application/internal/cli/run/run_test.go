@@ -70,3 +70,38 @@ func TestRunUsesDiscoveredProjectRuntimeToken(t *testing.T) {
 		t.Errorf("output = %q, want the discovered runtime's result", out.String())
 	}
 }
+
+
+func TestOutputDetachedResultJSONIncludesExecutionHandle(t *testing.T) {
+	cmd := New()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	result := protocol.ExecutionResult{
+		ExecutionID: "exec_test",
+		InstanceID:  "inst_test",
+		Status:      "running",
+	}
+	if err := outputDetachedResult(cmd, result, "json"); err != nil {
+		t.Fatalf("outputDetachedResult: %v", err)
+	}
+	var got struct {
+		ExecutionID string `json:"execution_id"`
+		InstanceID  string `json:"instance_id"`
+		Status      string `json:"status"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("decode detached output %q: %v", out.String(), err)
+	}
+	if got.ExecutionID != string(result.ExecutionID) || got.InstanceID != string(result.InstanceID) || got.Status != result.Status {
+		t.Fatalf("detached handle = %+v, want %+v", got, result)
+	}
+}
+
+func TestOutputDetachedResultRejectsMissingIdentifiers(t *testing.T) {
+	cmd := New()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	if err := outputDetachedResult(cmd, protocol.ExecutionResult{Status: "running"}, "json"); err == nil {
+		t.Fatal("outputDetachedResult with missing IDs succeeded; want an error")
+	}
+}
