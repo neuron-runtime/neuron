@@ -44,15 +44,15 @@ const releasePublishAssembly = Assembly()
           target: "staging",
         })
       )
-  )
-  // Detached work is tracked as a child execution; its result is not available
-  // to this parent Assembly. Return a dispatch acknowledgement instead.
-  .result({
-    release_id: data.release_id,
-    status: "deployment_dispatched",
-  });
+  );
 
-// Manifest output
-const releasePublishManifest = releasePublishAssembly.toManifest();
+// Detached work is tracked as a child execution; its result is not available
+// to this parent Assembly. Return a dispatch acknowledgement instead.
+const releasePublishManifest = releasePublishAssembly
+  .result({
+    release_id: releasePublishAssembly.params.release_id,
+    status: "deployment_dispatched",
+  })
+  .toManifest();
 
 export default releasePublishManifest;
