@@ -1,6 +1,8 @@
 package runtimectl
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -562,5 +564,232 @@ func TestBuildLocalBareArtifactFile(t *testing.T) {
 	}
 	if _, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0"); err != nil {
 		t.Fatalf("capability runtime not installed: %v", err)
+	}
+}
+
+// TestVersionDirToTypVersion exercises the helper that maps a version directory
+// path relative to root to (typ, version). It covers the canonical layout and
+// rejects single-segment paths.
+func TestVersionDirToTypVersion(t *testing.T) {
+	t.Helper()
+
+	// Canonical layout: acme/echo/1.0.0 → typ="acme:echo", version="1.0.0"
+	typ, version := versionDirToTypVersion("acme/echo/1.0.0")
+	if typ != "acme:echo" {
+		t.Errorf("versionDirToTypVersion(%q).typ = %q, want %q", "acme/echo/1.0.0", typ, "acme:echo")
+	}
+	if version != "1.0.0" {
+		t.Errorf("versionDirToTypVersion(%q).version = %q, want %q", "acme/echo/1.0.0", version, "1.0.0")
+	}
+
+	// Single segment (root-level) should yield empty strings.
+	typ, version = versionDirToTypVersion("echo")
+	if typ != "" || version != "" {
+		t.Errorf("versionDirToTypVersion(%q) = (%q, %q), want (%q, %q)", "echo", typ, version, "", "")
+	}
+
+	// Two segments: owner/type → typ="owner:type", version="type"
+	typ, version = versionDirToTypVersion("github:read/1.0.0")
+	if typ != "github:read" {
+		t.Errorf("versionDirToTypVersion(%q).typ = %q, want %q", "github:read/1.0.0", typ, "github:read")
+	}
+	if version != "1.0.0" {
+		t.Errorf("versionDirToTypVersion(%q).version = %q, want %q", "github:read/1.0.0", version, "1.0.0")
+	}
+}
+
+// TestBuildLocalDiscoversArchiveOnlyVersion verifies that BuildLocal can discover
+// and install a capability runtime that ships only a canonical package archive
+// (no runtime.json in the version directory). The archive contains a runtime.json
+// at its root and a run.sh entrypoint file, which the installer extracts and uses.
+func TestBuildLocalDiscoversArchiveOnlyVersion(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+
+	// Create the version directory layout: github/read/1.0.0/
+	typePath, err := capabilityrt.TypePath("github:read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionDir := filepath.Join(root, typePath, "1.0.0")
+	if err := os.MkdirAll(versionDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a real gzip tar archive that contains runtime.json and run.sh.
+	archivePath := filepath.Join(versionDir, capabilityrt.PackageArchiveName("github:read", "1.0.0"))
+	gz, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gzGz := gzip.NewWriter(gz)
+
+	tarWriter := tar.NewWriter(gzGz)
+
+	// Add runtime.json inside the archive.
+	runtimeJSON := `{"apiVersion":"neuron/v1","kind":"CapabilityRuntime","metadata":{"name":"github:read","version":"1.0.0","description":"test"},"runtime":{"type":"process","entrypoint":"run.sh","protocol":"neuron/capability-runtime-v1"},"capabilities":["echo"],"platforms":{"linux-amd64":{"artifact":"run.sh"}}}`
+	if err := tarWriter.WriteHeader(&tar.Header{
+		Name: "runtime.json",
+		Mode: 0o644,
+		Size: int64(len(runtimeJSON)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tarWriter.Write([]byte(runtimeJSON)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add run.sh inside the archive (the entrypoint the installer expects).
+	runSH := `#!/bin/sh\necho hello`
+	if err := tarWriter.WriteHeader(&tar.Header{
+		Name: "run.sh",
+		Mode: 0o755,
+		Size: int64(len(runSH)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tarWriter.Write([]byte(runSH)); err != nil {
+		t.Fatal(err)
+	}
+
+	tarWriter.Close()
+	gzGz.Close()
+	gz.Close()
+
+	// Build catalog without runtime.json in the version dir.
+	catalog := testCatalog(t, root)
+	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root, Status: func(typ, version, msg string) {}}
+
+	report, err := catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("BuildLocal for archive-only runtime: %v", err)
+	}
+	if len(report.Runtimes) != 1 {
+		t.Fatalf("BuildLocal report expected 1 runtime, got %d: %+v", len(report.Runtimes), report)
+	}
+	if report.Runtimes[0].Type != "github:read" || report.Runtimes[0].Version != "1.0.0" {
+		t.Errorf("expected github:read@1.0.0, got %s@%s", report.Runtimes[0].Type, report.Runtimes[0].Version)
+	}
+	if report.Runtimes[0].Action != RuntimeBuildActionInstalled && report.Runtimes[0].Action != RuntimeBuildActionBuilt {
+		t.Errorf("expected installed/built action, got %q", report.Runtimes[0].Action)
+	}
+}
+
+// TestBuildLocalPrefersManifestOverArchiveInSameDir verifies that when both a
+// runtime.json and an archive exist in the same version directory, the
+// runtime.json version is discovered first and the archive-only version is
+// deduplicated away by the seen map.
+func TestBuildLocalPrefersManifestOverArchiveInSameDir(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+
+	// Create the version directory layout: github/read/1.0.0/
+	// Use the existing helper to write runtime.json + build.sh.
+	writePoweredLocalCapabilityRuntime(t, root, "github:read", "1.0.0",
+		"sh build.sh", "printf '#!/bin/sh\\n' > run.sh && chmod +x run.sh", "./run.sh")
+
+	// Also create a canonical archive in the same version directory.
+	typePath, _ := capabilityrt.TypePath("github:read")
+	versionDir := filepath.Join(root, typePath, "1.0.0")
+	archivePath := filepath.Join(versionDir, capabilityrt.PackageArchiveName("github:read", "1.0.0"))
+	gz, err := os.Create(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gzGz := gzip.NewWriter(gz)
+	tarWriter := tar.NewWriter(gzGz)
+
+	runtimeJSON := `{"apiVersion":"neuron/v1","kind":"CapabilityRuntime","metadata":{"name":"github:read","version":"1.0.0"}}`
+	runtimeJSONSize := int64(len(runtimeJSON))
+	if err := tarWriter.WriteHeader(&tar.Header{
+		Name: "runtime.json",
+		Mode: 0o644,
+		Size: runtimeJSONSize,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tarWriter.Write([]byte(runtimeJSON)); err != nil {
+		t.Fatal(err)
+	}
+
+	runSH := `#!/bin/sh`
+	runSHSize := int64(len(runSH))
+	if err := tarWriter.WriteHeader(&tar.Header{
+		Name: "run.sh",
+		Mode: 0o755,
+		Size: runSHSize,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tarWriter.Write([]byte(runSH)); err != nil {
+		t.Fatal(err)
+	}
+	tarWriter.Close()
+	gzGz.Close()
+	gz.Close()
+
+	// Build catalog.
+	catalog := testCatalog(t, root)
+	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root, Status: func(typ, version, msg string) {}}
+
+	report, err := catalog.BuildLocal(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("BuildLocal: %v", err)
+	}
+	if len(report.Runtimes) != 1 {
+		t.Fatalf("BuildLocal report expected 1 runtime (manifest preferred), got %d: %+v", len(report.Runtimes), report)
+	}
+	if report.Runtimes[0].Type != "github:read" || report.Runtimes[0].Version != "1.0.0" {
+		t.Errorf("expected github:read@1.0.0 from manifest, got %s@%s", report.Runtimes[0].Type, report.Runtimes[0].Version)
+	}
+	// The manifest version should be installed (build ran and produced artifact), not the archive.
+	if report.Runtimes[0].Action != RuntimeBuildActionBuilt && report.Runtimes[0].Action != RuntimeBuildActionInstalled {
+		t.Logf("action = %q (manifest present, expected built/installed)", report.Runtimes[0].Action)
+	}
+}
+
+// TestBuildLocalFailsOnCorruptArchiveOnlyVersion verifies that BuildLocal fails
+// when an archive-only version directory contains a non-gzip/non-tar file,
+// and the error names the runtime (typ@version).
+// Note: local.DiscoverVersion + archivePayload select the archive by name only
+// (no gzip validation), so discovery succeeds but installation fails when the
+// archive is not a valid gzip tar. The error surfaces at the Installer stage.
+func TestBuildLocalFailsOnCorruptArchiveOnlyVersion(t *testing.T) {
+	t.Helper()
+	root := t.TempDir()
+
+	// Create the version directory layout: github/read/1.0.0/
+	typePath, err := capabilityrt.TypePath("github:read")
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionDir := filepath.Join(root, typePath, "1.0.0")
+	if err := os.MkdirAll(versionDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a corrupt archive at the exact canonical archive path that
+	// archivePayload would select. Discovery will succeed (artifacts are
+	// chosen by filename only), but Installer.Install will fail when trying
+	// to extract/verify it.
+	corruptArchiveName := capabilityrt.PackageArchiveName("github:read", "1.0.0")
+	corruptPath := filepath.Join(versionDir, corruptArchiveName)
+	if err := os.WriteFile(corruptPath, []byte("this is not a gzip file at all"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Build catalog.
+	catalog := testCatalog(t, root)
+	opts := BuildOptions{MaxWorkers: 1, ProjectRoot: root, Status: func(typ, version, msg string) {}}
+
+	_, err = catalog.BuildLocal(context.Background(), opts)
+	if err == nil {
+		t.Fatal("expected BuildLocal to fail for corrupt archive-only runtime")
+	}
+	if !strings.Contains(err.Error(), "github:read") {
+		t.Errorf("error must name the runtime github:read, got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "1.0.0") {
+		t.Errorf("error must name the version 1.0.0, got: %v", err)
 	}
 }

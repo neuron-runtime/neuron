@@ -145,17 +145,6 @@ func ExtractTarGz(archivePath, dst string) error {
 		}
 	}
 
-	// Re-initialise the root for extraction (dst may already exist).
-	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(dst, 0o755); err != nil {
-			return err
-		}
-	}
-	root, err = os.OpenRoot(dst)
-	if err != nil {
-		return err
-	}
-
 	// Extract entries with the computed prefix stripping.
 	for _, ent := range entries {
 		rel := ent.name

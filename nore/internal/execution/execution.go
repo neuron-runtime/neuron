@@ -919,6 +919,12 @@ func resolveValueRefFromExecution(e *Execution, source core.ValueRef, depth int)
 // pathValue walks a ValueRef path into a payload map. A missing key or a
 // non-object intermediate reports an error with the reference rendered, so a
 // failed binding names the exact field that was absent.
+//
+// pathValue serves all three source kinds (capabilityResult, capabilityParams,
+// assemblyParams). The compiler canonicalizes ValueRef.Path segments to lower
+// snake_case, but payload maps keep author-provided keys. We therefore
+// normalize only the lookup (exact key first, then keys whose CamelToSnake
+// matches the segment) and never rewrite payload keys or returned subtrees.
 func pathValue(payload any, path []string, source core.ValueRef) (any, error) {
 	if len(path) == 0 {
 		return payload, nil
@@ -931,7 +937,21 @@ func pathValue(payload any, path []string, source core.ValueRef) (any, error) {
 		}
 		next, ok := m[segment]
 		if !ok {
-			return nil, fmt.Errorf("%s reference path %q: key %q not found", source.Kind, strings.Join(path[:i+1], "."), segment)
+			var matches []string
+			for k := range m {
+				if core.CamelToSnake(k) == segment {
+					matches = append(matches, k)
+				}
+			}
+			switch len(matches) {
+			case 0:
+				return nil, fmt.Errorf("%s reference path %q: key %q not found", source.Kind, strings.Join(path[:i+1], "."), segment)
+			case 1:
+				next = m[matches[0]]
+			default:
+				sort.Strings(matches)
+				return nil, fmt.Errorf("%s reference path %q: key %q is ambiguous; matching keys: %s", source.Kind, strings.Join(path[:i+1], "."), segment, strings.Join(matches, ", "))
+			}
 		}
 		if i == len(path)-1 {
 			return next, nil

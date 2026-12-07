@@ -244,6 +244,20 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 	return result, nil
 }
 
+// versionDirToTypVersion maps a version directory path relative to root to (typ, version).
+// The path should have at least 2 segments (e.g. "owner/type/version" → "owner:type", "version").
+// Returns empty strings when the path has fewer than 2 segments, which the caller
+// should use to skip the entry.
+func versionDirToTypVersion(relPath string) (typ, version string) {
+	segments := strings.Split(filepath.ToSlash(relPath), "/")
+	if len(segments) < 2 {
+		return "", ""
+	}
+	version = segments[len(segments)-1]
+	typ = strings.Join(segments[:len(segments)-1], ":")
+	return
+}
+
 // collectLocalJobs walks every local root for version directories and derives
 // their logical (type, version) from the directory layout. Duplicate
 // (type, version) pairs across roots collapse to the first root (implicit
@@ -260,12 +274,38 @@ func collectLocalJobs(roots []string) ([]localJob, error) {
 			if err != nil {
 				return nil, err
 			}
-			segments := strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/")
-			if len(segments) < 2 {
+			typ, version := versionDirToTypVersion(filepath.Dir(rel))
+			if typ == "" {
 				continue
 			}
-			version := segments[len(segments)-1]
-			typ := strings.Join(segments[:len(segments)-1], ":")
+
+			key := typ + "@" + version
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+
+			spec, err := local.DiscoverVersion(root, typ, version)
+			if err != nil {
+				return nil, fmt.Errorf("discover capability runtime %s@%s: %w", typ, version, err)
+			}
+			jobs = append(jobs, localJob{root: root, spec: spec})
+		}
+
+		// Also discover archive-only version directories — directories that
+		// ship a canonical package archive but no runtime.json. These are
+		// processed after the manifest loop so that manifest-discovered entries
+		// take priority via the existing `seen` dedup by typ@version.
+		archiveDirs := findLocalArchiveDirs(root)
+		for _, adir := range archiveDirs {
+			rel, err := filepath.Rel(root, adir)
+			if err != nil {
+				return nil, err
+			}
+			typ, version := versionDirToTypVersion(rel)
+			if typ == "" {
+				continue
+			}
 
 			key := typ + "@" + version
 			if seen[key] {
@@ -292,6 +332,58 @@ func findLocalManifests(root string) []string {
 			return nil
 		}
 		out = append(out, path)
+		return nil
+	})
+	return out
+}
+
+// findLocalArchiveDirs walks root and returns every version directory that ships
+// a canonical package archive (a file whose name ends with
+// PackageArchiveSuffix) but no runtime.json. These directories are discovered
+// after the manifest loop so that manifest-discovered entries take priority via
+// the existing `seen` dedup by typ@version.
+func findLocalArchiveDirs(root string) []string {
+	var out []string
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if !info.IsDir() {
+			return nil
+		}
+		// Skip the root itself
+		if path == root {
+			return nil
+		}
+		// Check if this dir has a runtime.json — if so, skip (already handled
+		// by findLocalManifests in the manifest loop).
+		hasManifest := false
+		entries, readErr := os.ReadDir(path)
+		if readErr == nil {
+			for _, e := range entries {
+				if e.Name() == capabilityrt.ManifestFile {
+					hasManifest = true
+					break
+				}
+			}
+		}
+		if hasManifest {
+			return nil // already handled by findLocalManifests
+		}
+		// Check if this dir has a canonical package archive.
+		hasArchive := false
+		if readErr == nil {
+			for _, e := range entries {
+				if strings.HasSuffix(e.Name(), capabilityrt.PackageArchiveSuffix) {
+					hasArchive = true
+					break
+				}
+			}
+		}
+		if hasArchive {
+			out = append(out, path)
+			return filepath.SkipDir // don't walk into this dir further
+		}
 		return nil
 	})
 	return out

@@ -1,0 +1,24 @@
+name: release-pipeline
+version: "1.0.0"
+lang: typescript
+assemblies:
+  - name: release-gate
+    entry: assemblies/release-gate.ts
+    default: true
+  - name: release-publish
+    entry: assemblies/release-publish.ts
+capabilityRuntimes:
+  localRoots: ["catalog"]
+  defaultRegistries: ["local"]
+runtime:
+  workers:
+    max: 4
+builtins:
+  filesystem:
+    roots: ["fixtures"]
+  command:
+    allowedExecutables: ["/usr/bin/env"]
+  limits:
+    maxFileReadBytes: 1048576
+    maxCommandOutputBytes: 65536
+    defaultTimeout: "20s"
