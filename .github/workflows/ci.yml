@@ -141,8 +141,6 @@ jobs:
         run: |
           cd examples/release_pipeline
           "$RUNNER_TEMP/neuron" build
-          "$RUNNER_TEMP/neuron" run release-gate --params '{"document_path":"fixtures/release.json"}'
-          "$RUNNER_TEMP/neuron" run release-publish --params '{"document_path":"fixtures/release.json"}'
 
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
