@@ -1,0 +1,163 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/neuron-runtime/neuron/application/capabilityruntime"
+	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+)
+
+const (
+	transactionType    = "example:transaction"
+	transactionVersion = "1.0.0"
+	transactionDigestA = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	transactionDigestB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
+func stageTransactionCandidate(t *testing.T, s *FileassemblyStore, digest string) string {
+	t.Helper()
+	stage, err := s.Stage()
+	if err != nil {
+		t.Fatalf("Stage: %v", err)
+	}
+	final, err := s.InstalledDir(transactionType, transactionVersion, digest)
+	if err != nil {
+		t.Fatalf("InstalledDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, capabilityrt.ManifestFile), []byte(`{"metadata":{"name":"example:transaction"}}`), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	record := capabilityruntime.InstallRecord{
+		Type:         transactionType,
+		Version:      transactionVersion,
+		Digest:       digest,
+		Registry:     "local",
+		RootDir:      final,
+		ManifestPath: filepath.Join(final, capabilityrt.ManifestFile),
+		ArtifactPath: final,
+		Runtime: capabilityruntime.RuntimeSpec{
+			Type:       capabilityrt.RuntimeKindProcess,
+			Entrypoint: "run",
+			Protocol:   capabilityrt.ProtocolJSONV1,
+		},
+	}
+	if err := capabilityruntime.WriteInstallRecord(filepath.Join(stage, capabilityrt.InstallFile), record); err != nil {
+		t.Fatalf("write install record: %v", err)
+	}
+	return stage
+}
+
+func TestReplaceActivatesNewDigestAndRetainsPreviousGeneration(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+
+	first, err := s.Commit(ctx, stageTransactionCandidate(t, s, transactionDigestA), transactionType, transactionVersion, transactionDigestA)
+	if err != nil {
+		t.Fatalf("initial Commit: %v", err)
+	}
+	second, err := s.Replace(ctx, stageTransactionCandidate(t, s, transactionDigestB), transactionType, transactionVersion, transactionDigestB)
+	if err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+	if second.Digest != transactionDigestB {
+		t.Fatalf("Replace digest = %q, want %q", second.Digest, transactionDigestB)
+	}
+
+	active, err := s.Get(ctx, transactionType, transactionVersion)
+	if err != nil {
+		t.Fatalf("Get after Replace: %v", err)
+	}
+	if active.Digest != transactionDigestB {
+		t.Fatalf("active digest = %q, want %q", active.Digest, transactionDigestB)
+	}
+	if _, err := os.Stat(first.RootDir); err != nil {
+		t.Fatalf("previous immutable generation was removed: %v", err)
+	}
+	listed, err := s.List(ctx, transactionType)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(listed) != 1 || listed[0].Digest != transactionDigestB {
+		t.Fatalf("List = %+v, want only active digest %q", listed, transactionDigestB)
+	}
+}
+
+func TestCommitRejectsDifferentActiveDigest(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if _, err := s.Commit(ctx, stageTransactionCandidate(t, s, transactionDigestA), transactionType, transactionVersion, transactionDigestA); err != nil {
+		t.Fatalf("initial Commit: %v", err)
+	}
+	_, err := s.Commit(ctx, stageTransactionCandidate(t, s, transactionDigestB), transactionType, transactionVersion, transactionDigestB)
+	if !errors.Is(err, capabilityruntime.ErrIntegrityConflict) {
+		t.Fatalf("second Commit error = %v, want ErrIntegrityConflict", err)
+	}
+	active, err := s.Get(ctx, transactionType, transactionVersion)
+	if err != nil {
+		t.Fatalf("Get after conflicting Commit: %v", err)
+	}
+	if active.Digest != transactionDigestA {
+		t.Fatalf("conflicting Commit changed active digest to %q", active.Digest)
+	}
+}
+
+func TestReplaceWithInvalidCandidatePreservesActiveDigest(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if _, err := s.Commit(ctx, stageTransactionCandidate(t, s, transactionDigestA), transactionType, transactionVersion, transactionDigestA); err != nil {
+		t.Fatalf("initial Commit: %v", err)
+	}
+
+	stage := stageTransactionCandidate(t, s, transactionDigestB)
+	recordPath := filepath.Join(stage, capabilityrt.InstallFile)
+	record, err := capabilityruntime.ReadInstallRecord(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Digest = transactionDigestA // Deliberately contradict the requested candidate.
+	if err := capabilityruntime.WriteInstallRecord(recordPath, *record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Replace(ctx, stage, transactionType, transactionVersion, transactionDigestB); err == nil {
+		t.Fatal("Replace accepted a candidate with mismatched install identity")
+	}
+	active, err := s.Get(ctx, transactionType, transactionVersion)
+	if err != nil {
+		t.Fatalf("Get after failed Replace: %v", err)
+	}
+	if active.Digest != transactionDigestA {
+		t.Fatalf("failed Replace changed active digest to %q", active.Digest)
+	}
+}
+
+func TestVersionLockAcquisitionHonorsCancellation(t *testing.T) {
+	s := newStore(t)
+	held := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.withVersionLock(context.Background(), transactionType, transactionVersion, func() error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := s.withVersionLock(ctx, transactionType, transactionVersion, func() error { return nil })
+	close(release)
+	if err == nil {
+		t.Fatal("lock acquisition succeeded with a canceled context")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("lock acquisition error = %v, want context.Canceled", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("release held lock: %v", err)
+	}
+}
