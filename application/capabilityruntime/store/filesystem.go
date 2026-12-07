@@ -264,6 +264,7 @@ func (s *FileassemblyStore) getActiveLocked(ctx context.Context, typ, version st
 		return nil, err
 	}
 	var candidates []*capabilityruntime.Installed
+	seenDigests := make(map[string]struct{})
 	for _, entry := range entries {
 		digestDir := filepath.Join(versionDir, entry.Name())
 		entryInfo, err := entry.Info()
@@ -276,6 +277,14 @@ func (s *FileassemblyStore) getActiveLocked(ctx context.Context, typ, version st
 		if !entryInfo.IsDir() {
 			continue
 		}
+		digest, ok := digestFromDirectoryName(entry.Name())
+		if !ok {
+			return nil, fmt.Errorf("%w: digest directory %q has an invalid portable name", capabilityruntime.ErrManifestInvalid, entry.Name())
+		}
+		if _, exists := seenDigests[digest]; exists {
+			return nil, fmt.Errorf("%w: digest %q has multiple on-disk directory encodings", capabilityruntime.ErrManifestInvalid, digest)
+		}
+		seenDigests[digest] = struct{}{}
 		recordPath := filepath.Join(digestDir, capabilityrt.InstallFile)
 		recordInfo, err := os.Lstat(recordPath)
 		if errors.Is(err, os.ErrNotExist) {
@@ -289,7 +298,7 @@ func (s *FileassemblyStore) getActiveLocked(ctx context.Context, typ, version st
 			return nil, fmt.Errorf("%w: digest directory %q has an unreadable install record: %v", capabilityruntime.ErrManifestInvalid, entry.Name(), err)
 		}
 		candidate := record.Installed()
-		if candidate.Type != typ || candidate.Version != version || candidate.Digest != entry.Name() || !validActiveDigest(candidate.Digest) {
+		if candidate.Type != typ || candidate.Version != version || candidate.Digest != digest {
 			return nil, fmt.Errorf("%w: digest directory %q has mismatched install identity", capabilityruntime.ErrManifestInvalid, entry.Name())
 		}
 		candidate.RootDir = digestDir
@@ -495,12 +504,11 @@ func (s *FileassemblyStore) installedDir(typ, version, digest string) (string, e
 	if err != nil {
 		return "", err
 	}
-	trimmedDigest := strings.TrimSpace(digest)
-	// The digest prefix is part of the digest format, not a path component.
-	if _, err := validateStoreSegment("digest", strings.TrimPrefix(trimmedDigest, "sha256:")); err != nil {
+	digestName, err := digestDirectoryName(strings.TrimSpace(digest))
+	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, versionPart, trimmedDigest), nil
+	return filepath.Join(base, versionPart, digestName), nil
 }
 
 // versionDir returns the store path for one exact version. The version is a
