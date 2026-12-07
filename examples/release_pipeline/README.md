@@ -112,7 +112,7 @@ These checks are intended to be deterministic and offline. Manifest tests inspec
 After `neuron build`, start the project runtime in one terminal from this directory:
 
 ```bash
-neuron
+neuron --nore-path /path/to/nore
 ```
 
 In a second terminal, from the same project directory, run:
