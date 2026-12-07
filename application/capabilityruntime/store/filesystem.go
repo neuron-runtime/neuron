@@ -425,7 +425,7 @@ func (s *FileassemblyStore) validateStageDirectory(stage string) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("inspect capability runtime staging directory: %w", err)
 	}
-	if isPathSymlinkOrReparse(current, info) || !info.IsDir() {
+	if isPathSymlinkOrReparse(abs, info) || !info.IsDir() {
 		return "", fmt.Errorf("%w: capability runtime staging path is not a regular directory", capabilityruntime.ErrManifestInvalid)
 	}
 	recordPath := filepath.Join(abs, capabilityrt.InstallFile)
