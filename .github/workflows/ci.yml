@@ -131,16 +131,18 @@ jobs:
       - name: Build flagship local runtime catalog
         run: pnpm --dir examples/release_pipeline build
 
-      - name: Build Neuron CLI
+      - name: Build Neuron and N.O.R.E. binaries
         run: |
-          cd application
+          cd nore
+          go build -o "$RUNNER_TEMP/nore" ./cmd/nore
+          cd ../application
           go mod download
           go build -o "$RUNNER_TEMP/neuron" ./cmd/neuron
 
       - name: Register flagship assemblies using local registry only
         run: |
           cd examples/release_pipeline
-          "$RUNNER_TEMP/neuron" build
+          "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
 
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
