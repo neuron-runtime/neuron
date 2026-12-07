@@ -70,6 +70,10 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 	if !validActiveDigest(digest) {
 		return nil, fmt.Errorf("%w: invalid capability runtime digest %q", capabilityruntime.ErrManifestInvalid, digest)
 	}
+	stage, err := s.validateStageDirectory(stage)
+	if err != nil {
+		return nil, err
+	}
 	final, err := s.installedDir(typ, version, digest)
 	if err != nil {
 		return nil, err
@@ -383,6 +387,33 @@ func (s *FileassemblyStore) Remove(ctx context.Context, typ, version string) err
 		}
 		return nil
 	})
+}
+
+// validateStageDirectory accepts only a real staging directory directly beneath
+// the configured store root. Commit must never follow a caller-supplied symlink
+// or rename content from outside the store into the immutable namespace.
+func (s *FileassemblyStore) validateStageDirectory(stage string) (string, error) {
+	abs, err := filepath.Abs(stage)
+	if err != nil {
+		return "", fmt.Errorf("resolve capability runtime staging directory: %w", err)
+	}
+	abs = filepath.Clean(abs)
+	if filepath.Dir(abs) != s.root {
+		return "", fmt.Errorf("%w: staging directory must be a direct child of the capability runtime store root", capabilityruntime.ErrManifestInvalid)
+	}
+	info, err := os.Lstat(abs)
+	if err != nil {
+		return "", fmt.Errorf("inspect capability runtime staging directory: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return "", fmt.Errorf("%w: capability runtime staging path is not a regular directory", capabilityruntime.ErrManifestInvalid)
+	}
+	recordPath := filepath.Join(abs, capabilityrt.InstallFile)
+	recordInfo, err := os.Lstat(recordPath)
+	if err != nil || recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: staging directory has no regular install record", capabilityruntime.ErrManifestInvalid)
+	}
+	return abs, nil
 }
 
 // ensureSafeDirectoryPath rejects existing symlink or non-directory components
