@@ -1,28 +1,37 @@
-import assert from "node:assert/strict";
-import test from "node:test";
-
 import releaseGate from "../assemblies/release-gate.js";
 import releasePublish from "../assemblies/release-publish.js";
 import upstreamStatus from "../assemblies/upstream-status.js";
 
-test("release gate composes local runtimes and built-ins", () => {
-  const manifest = JSON.stringify(releaseGate);
-  for (const name of ["release:validate", "release:artifacts", "neuron:core:filesystem", "neuron:core:command", "neuron:core:set"]) {
-    assert.ok(manifest.includes(name), `missing capability runtime ${name}`);
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) {
+    throw new Error(message);
   }
-});
+}
 
-test("publish declares a detached retrying local deployment simulation", () => {
-  const manifest = JSON.stringify(releasePublish);
-  assert.match(manifest, /release:deploy/);
-  assert.match(manifest, /detach/);
-  assert.match(manifest, /exponential/);
-  assert.ok(manifest.includes("document_path"));
-  assert.ok(manifest.includes("staging"));
-});
+function assertIncludes(value: string, expected: string, label: string): void {
+  assert(value.includes(expected), `${label}: expected manifest to include ${expected}`);
+}
 
-test("public upstream REST assembly is separate and fixed to api.github.com", () => {
-  const manifest = JSON.stringify(upstreamStatus);
-  assert.match(manifest, /neuron:core:http/);
-  assert.ok(manifest.includes("api.github.com"));
-});
+const gateManifest = JSON.stringify(releaseGate);
+for (const capability of [
+  "release:validate",
+  "release:artifacts",
+  "neuron:core:filesystem",
+  "neuron:core:command",
+  "neuron:core:set",
+]) {
+  assertIncludes(gateManifest, capability, "release-gate");
+}
+
+const publishManifest = JSON.stringify(releasePublish);
+assertIncludes(publishManifest, "release:deploy", "release-publish");
+assertIncludes(publishManifest, "detach", "release-publish");
+assertIncludes(publishManifest, "exponential", "release-publish");
+assertIncludes(publishManifest, "document_path", "release-publish");
+assertIncludes(publishManifest, "staging", "release-publish");
+
+const upstreamManifest = JSON.stringify(upstreamStatus);
+assertIncludes(upstreamManifest, "neuron:core:http", "upstream-status");
+assertIncludes(upstreamManifest, "api.github.com", "upstream-status");
+
+console.log("flagship assembly manifest assertions passed");
