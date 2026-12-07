@@ -206,10 +206,12 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 	if err != nil {
 		return result, fmt.Errorf("install capability runtime %s@%s: %w", spec.Type, spec.Version, err)
 	}
-	if installResult.AlreadyPresent {
+	if installResult.AlreadyPresent && !replaceInstalled {
 		notifyStatus(opts.Status, spec.Type, spec.Version, "using cached version")
 		result.Action = RuntimeBuildActionCached
 	} else {
+		// An identical digest does not make a forced or stale-source build a
+		// cache hit: the build action still ran and must be reported accurately.
 		notifyStatus(opts.Status, spec.Type, spec.Version, "installed")
 		switch {
 		case built && payloadPresent:
