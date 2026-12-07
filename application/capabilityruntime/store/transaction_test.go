@@ -134,6 +134,19 @@ func TestReplaceWithInvalidCandidatePreservesActiveDigest(t *testing.T) {
 	}
 }
 
+func TestVersionLockAcquisitionRejectsAlreadyCanceledContext(t *testing.T) {
+	s := newStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := s.withVersionLock(ctx, transactionType, transactionVersion, func() error {
+		t.Fatal("lock callback ran with an already-canceled context")
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("lock acquisition error = %v, want context.Canceled", err)
+	}
+}
+
 func TestVersionLockAcquisitionHonorsCancellation(t *testing.T) {
 	s := newStore(t)
 	held := make(chan struct{})
