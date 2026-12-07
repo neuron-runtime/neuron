@@ -68,10 +68,11 @@ func TestMain(m *testing.M) {
 
 	// Create a mock capability runtime store layout for tests.
 	// Layout: <storeRoot>/<type-path>/<version>/<digest>/<entrypoint>
-	const testDigest = "sha256:test"
+	const testDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	testDigestDir := strings.TrimPrefix(testDigest, "sha256:")
 	storeRoot := filepath.Join(dir, "store")
 	// Process runtime: example:echo -> example/echo
-	processDir := filepath.Join(storeRoot, "example", "echo", "1.0.0", testDigest)
+	processDir := filepath.Join(storeRoot, "example", "echo", "1.0.0", testDigestDir)
 	if err := os.MkdirAll(processDir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -81,7 +82,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	// WASM runtime: example:echo-wasm -> example/echo-wasm
-	wasmDir := filepath.Join(storeRoot, "example", "echo-wasm", "1.0.0", testDigest)
+	wasmDir := filepath.Join(storeRoot, "example", "echo-wasm", "1.0.0", testDigestDir)
 	if err := os.MkdirAll(wasmDir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
