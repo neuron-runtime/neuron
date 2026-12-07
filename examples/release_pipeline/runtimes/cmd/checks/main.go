@@ -57,14 +57,14 @@ func run() error {
 		checks = append(checks, fmt.Sprintf("%s:%s:%s", check.Name, status, check.Detail))
 	}
 
-	return writeResult(map[string]any{
-		"release_id":  validation.ReleaseID,
-		"version":    validation.Version,
-		"passed":      validation.Passed,
-		"check_count": len(validation.Checks),
-		"checks":      checks,
-		"failures":    validation.Failures,
-	})
+	result := make(map[string]any, 6)
+	result["release_id"] = validation.ReleaseID
+	result["version"] = validation.Version
+	result["passed"] = validation.Passed
+	result["check_count"] = len(validation.Checks)
+	result["checks"] = checks
+	result["failures"] = validation.Failures
+	return writeResult(result)
 }
 
 func writeResult(result map[string]any) error {
