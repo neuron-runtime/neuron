@@ -1,0 +1,97 @@
+version: 1
+# Path-to-owner map derived from repository layout (AGENTS.md "Repository map").
+# Resolution rule: the longest matching path prefix wins. Ties are resolved by the
+# coordinator before dispatch; never dispatch overlapping write leases.
+owners:
+  application/**:
+    owner: coder
+    signoff: [reviewer, security, architect]
+  nore/**:
+    owner: coder
+    signoff: [reviewer, security, architect]
+  shared/**:
+    owner: coder
+    signoff: [reviewer, security, architect]
+  packages/assembly-sdks/typescript/**:
+    owner: coder
+    signoff: [reviewer, architect]
+  packages/executor-sdks/**:
+    owner: coder
+    signoff: [reviewer, security]
+  examples/capability-runtimes/**:
+    owner: coder
+    signoff: [reviewer, security]
+  examples/assembly_sdk_e2e/**:
+    owner: coder
+    signoff: [reviewer]
+  examples/README.md:
+    owner: documenter
+    signoff: [reviewer]
+  docs/**:
+    owner: documenter
+    signoff: [reviewer]
+  README.md:
+    owner: documenter
+    signoff: [reviewer]
+  application/README.md:
+    owner: documenter
+    signoff: [reviewer]
+  scripts/**:
+    owner: foundation
+    signoff: [reviewer, security]
+  .github/**:
+    owner: foundation
+    signoff: [reviewer, security]
+  todos/**:
+    owner: documenter
+    signoff: [reviewer]
+  .agents/**:
+    owner: coordinator
+    signoff: []
+
+# A flagship example owns its whole subtree, including its own README/runbook, so a single
+# writer produces coherent prose and code. The examples/README.md index stays with documenter.
+exclusive_scopes:
+  - scope: "examples/release_pipeline/**"
+    owner: coder
+    note: "T-204 flagship. The nested yaml/ project is part of the same scope. examples/README.md stays with documenter."
+
+# Active leases. Keep this list consistent with .agents/ledger.yaml; release an entry when its
+# task reaches needs_review or done.
+leases:
+  - task: T-202
+    owner: coder
+    paths:
+      - "nore/internal/execution/execution.go"
+      - "nore/internal/execution/execution_result_test.go"
+      - "nore/internal/execution/scheduler/transition_test.go"
+      - "shared/types/core/case_test.go"
+      - "nore/internal/data/snake_test.go"
+      - "application/compiler/manifest/canonical_test.go"
+  - task: T-203
+    owner: bugfixer
+    paths:
+      - "application/capabilityruntime/installer_test.go"
+      - "application/capabilityruntime/source/local/registry_test.go"
+      - "application/internal/artifact/archive_test.go"
+  - task: T-204
+    owner: coder
+    paths:
+      - "examples/release_pipeline/**"
+      - ".gitignore"
+  - task: T-212
+    owner: coder
+    paths:
+      - "application/internal/runtimectl/**"
+
+signoff_triggers:
+  - trigger: "non-trivial change"
+    required: [reviewer]
+  - trigger: "module boundary, dependency direction, public contract, persistence, concurrency, isolation"
+    required: [architect]
+  - trigger: "runtime, registry, resolver, installer, artifact, storage, auth, secrets, dependencies, CI, scripts, executor protocol"
+    required: [security]
+  - trigger: "user-facing behavior, CLI, configuration, public API, docs"
+    required: [documenter]
+  - trigger: "measurable performance or resource impact"
+    required: [performance]

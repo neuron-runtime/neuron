@@ -7,6 +7,7 @@ import (
 	"errors"
 	"encoding/json"
 	"path/filepath"
+	"os"
 	"testing"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"

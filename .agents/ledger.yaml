@@ -1,0 +1,369 @@
+version: 1
+objective: >
+  Consolidate the example surface into one flagship, fully documented multi-assembly
+  TypeScript project that exercises the Assembly SDK, project configuration, built-in
+  capabilities, local capability runtimes, durability, and the public REST API; remove the
+  obsolete hello/ecommerce_order/ecommerce_order_ts examples; and close the actionable
+  PRIORITY.md follow-ups (#3 deeper casing tests, #5 archive/raw checksum tests), while
+  fixing defects surfaced by the R-105/R-106 research.
+branch: feature/flagship-example-and-runtime-hardening
+base_commit: 707b937
+constraints:
+  - Preserve architectural boundaries from AGENTS.md.
+  - No GitHub registry dependency; local registry only.
+  - Durability claims remain at-least-once.
+  - One mutating owner per task; disjoint leases only for parallel mutating work.
+  - Full ./scripts/script.sh validation before completion.
+  - The flagship example's tests must pass in ./scripts/script.sh and in CI.
+  - No push to a remote.
+out_of_scope:
+  - GitHub registry verification (no credentials/network assumption).
+  - Changing public SDK contracts without explicit approval.
+  - SDK package version bump/release tagging (PRIORITY.md #6 is a release task).
+  - WASI end-to-end execution (PRIORITY.md #2); artifact verification only.
+tasks:
+  - id: T-201
+    objective: Decide and record the assembly-result casing contract (R-105 gap 1) so tests pin a deliberate behavior.
+    scope: [".agents/decisions/**", ".agents/reports/**"]
+    owner: architect
+    reviewer: coordinator
+    signoff: []
+    dependencies: []
+    acceptance:
+      - "Decision record states whether assembly result lookup normalizes declared port names, and why."
+      - "Decision record lists the exact code paths and tests that must change."
+    verification:
+      - "Read .agents/decisions/ADR-001-assembly-result-casing.md"
+    status: done
+    lease: null
+    evidence:
+      - "ADR-001 Review 2 decides lookup-level normalization (exact match first, then CamelToSnake match, payload never rewritten)."
+      - "Coordinator Review 3 amendment replaces nondeterministic first-match on ambiguous keys with an explicit ambiguity error and adds TestPathValue_AmbiguousSnakeCaseKeys."
+    reports: [".agents/decisions/ADR-001-assembly-result-casing.md"]
+    open_risks: []
+
+  - id: T-202
+    objective: Fix assembly-result casing lookup and extend casing coverage to acronyms, digits, deep objects/arrays, and mapping paths.
+    scope:
+      - "nore/internal/execution/execution.go"
+      - "nore/internal/execution/execution_result_test.go"
+      - "nore/internal/execution/scheduler/transition_test.go"
+      - "shared/types/core/case_test.go"
+      - "nore/internal/data/snake_test.go"
+      - "application/compiler/manifest/canonical_test.go"
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect]
+    dependencies: [T-201]
+    acceptance:
+      - "pathValue resolves snake_case source paths against camelCase result/param keys with exact-key precedence."
+      - "Ambiguous normalized keys return a deterministic error naming the keys; no map-iteration-dependent pick."
+      - "Payload keys are never rewritten."
+      - "New tests cover acronym, digit, nested object, nested array, ambiguous-key and mapping-path casing cases."
+      - "No production behavior changes outside ADR-001."
+    verification:
+      - "cd shared && go test -count=1 ./types/core/..."
+      - "cd nore && go test -count=1 ./internal/data/... ./internal/execution/..."
+      - "cd application && go test -count=1 ./compiler/manifest/..."
+    status: in_progress
+    lease:
+      paths:
+        - "nore/internal/execution/execution.go"
+        - "nore/internal/execution/execution_result_test.go"
+        - "nore/internal/execution/scheduler/transition_test.go"
+        - "shared/types/core/case_test.go"
+        - "nore/internal/data/snake_test.go"
+        - "application/compiler/manifest/canonical_test.go"
+      owner: coder
+    evidence:
+      - "Verified defect site: nore/internal/execution/execution.go:922-942 raw m[segment] lookup; compiler canonicalizes to snake_case at application/compiler/manifest/canonical.go:121."
+      - "Verified bindings are unaffected: nore/internal/execution/scheduler/transition.go:21,29 normalizes the environment with data.SnakeMap first."
+      - "Brief: .agents/reports/T-202-brief.md."
+      - "Round 1 produced pathValue (exact key first, then all normalized matches, sorted ambiguity error) plus the required unit/integration tests; it ran out of steps with one new test not compiling (unused reflect import) and int-vs-float64 assertions against canonicalized payloads."
+      - "Coordinator verified data.CanonicalValue maps every JSON number to float64 (nore/internal/data/value.go:26-40), so the scheduler test must read e.Results() and compare float64."
+    reports: [".agents/reports/T-202-casing.md"]
+    open_risks:
+      - "data.SnakeMap is last-wins for colliding keys under randomized map iteration; scheduler-side limitation recorded, not fixed here."
+
+  - id: T-203
+    objective: Pin archive vs raw checksum semantics with tests and keep the ExtractTarGz handle-leak fix (R-106).
+    scope:
+      - "application/capabilityruntime/source/local/registry_test.go"
+      - "application/capabilityruntime/installer_test.go"
+      - "application/internal/artifact/archive.go"
+      - "application/internal/artifact/archive_test.go"
+    owner: bugfixer
+    reviewer: reviewer
+    signoff: [security]
+    dependencies: []
+    acceptance:
+      - "Raw platform artifact selection uses the manifest platform digest; test proves it."
+      - "Archive selection uses the archive bytes digest; a corrupt gzip archive still yields the byte digest and installation rejects it."
+      - "Installer rejects corrupted archive and wrong raw checksum in tests."
+      - "Extractor accepts a canonical flat archive and rejects `.`/`..` traversal entries, including `./`-prefixed names."
+      - "Repeated build replaces the stale archive and the digest tracks the new bytes."
+      - "No test is weakened or deleted to pass; tests assert the real contract."
+    verification:
+      - "cd application && go test -count=1 ./capabilityruntime/... ./internal/artifact/..."
+      - "cd application && go vet ./capabilityruntime/... ./internal/artifact/..."
+    status: in_progress
+    lease:
+      paths:
+        - "application/capabilityruntime/installer_test.go"
+        - "application/capabilityruntime/source/local/registry_test.go"
+        - "application/internal/artifact/archive_test.go"
+      owner: bugfixer
+    evidence:
+      - "User pre-applied the ExtractTarGz simplification in application/internal/artifact/archive.go; internal/artifact tests passed on 2026-12-07."
+      - "Added tests did not compile at dispatch: pkg.Artifact compared to string, Package.Manifest is []byte, unaddressable sha256 slice, unused encoding/json/os imports."
+      - "Coordinator verified IsArchive (application/internal/artifact/archive.go:22) checks gzip magic, so plain-text fixtures at the canonical archive name fall through to the platform digest."
+      - "Coordinator verified the chmod-0000 unreadable-archive premise is unattainable: os.Open fails first, and 0o000 does not apply under root. Replaced with a corrupt-gzip-bytes contract."
+      - "Coordinator corrected the acceptance criterion: checkArchiveName rejects `.` components by design, so the extractor must reject `./`-prefixed entries, not accept them."
+    reports: [".agents/reports/T-010-checksum-tests.md"]
+    open_risks:
+      - "The chmod-0000 'unreadable archive' test can behave differently under root; prefer a non-permission-based unreadable payload."
+
+  - id: T-209
+    objective: Decide the assembly-result casing contract implementation shape and record it in ADR-001 (Review 2).
+    scope: [".agents/decisions/**"]
+    owner: architect
+    reviewer: coordinator
+    signoff: []
+    dependencies: []
+    acceptance:
+      - "ADR-001 states the exact lookup contract, collision semantics, and whether payloads are rewritten."
+      - "ADR-001 lists exact tests with file names and assertions."
+    verification:
+      - "Read .agents/decisions/ADR-001-assembly-result-casing.md"
+    status: done
+    lease: null
+    evidence:
+      - "Architect session ses_daf91806cffePZvSRZ13UKPVBq produced ADR-001 Review 2 (lookup-level normalization), ADR-002, ADR-003."
+      - "Coordinator amended ADR-001: ambiguous normalized keys must produce a deterministic error, not a map-iteration-dependent pick."
+    reports: [".agents/decisions/ADR-001-assembly-result-casing.md"]
+    open_risks: []
+
+  - id: T-210
+    objective: Record and implement archive-only version-directory discovery in BuildLocal (ADR-002).
+    scope: [".agents/decisions/**"]
+    owner: architect
+    reviewer: coordinator
+    signoff: []
+    dependencies: []
+    acceptance:
+      - "ADR-002 states current control flow with file:line, the minimal change, caller effects, and failure behaviour."
+      - "ADR-002 lists tests including one archive-only build-to-install path."
+    verification:
+      - "Read .agents/decisions/ADR-002-buildlocal-archive-discovery.md"
+    status: done
+    lease: null
+    evidence:
+      - "ADR-002 records the defect with file:line; coordinator amendment fixes an undefined identifier and a wrong typ/version derivation in the ADR's code sketch."
+      - "Verified defect: application/internal/runtimectl/build.go:251-298 discovers only runtime.json, so archive-only version dirs are invisible to neuron build."
+    reports: [".agents/decisions/ADR-002-buildlocal-archive-discovery.md"]
+    open_risks: []
+
+  - id: T-211
+    objective: Record the flagship example layout and claim boundaries (ADR-003) before any example code is written.
+    scope: [".agents/decisions/**"]
+    owner: architect
+    reviewer: coordinator
+    signoff: []
+    dependencies: []
+    acceptance:
+      - "ADR-003 ratifies module boundary, assembly split, script ordering, and claim boundaries."
+      - "ADR-003 lists every claim the example may not make (inert config, no signal/timer SDK API)."
+    verification:
+      - "Read .agents/decisions/ADR-003-flagship-example.md"
+    status: done
+    lease: null
+    evidence:
+      - "ADR-003 accepted one Go module with three cmd/ binaries and a separate opt-in network assembly."
+      - "Coordinator amendment corrected: one authoring language per project (YAML becomes a nested project), the false cross-example catalog-sharing rationale, and the detached-capability result rule."
+    reports: [".agents/decisions/ADR-003-flagship-example.md"]
+    open_risks: []
+
+  - id: T-212
+    objective: Implement the ADR-002 BuildLocal archive-only discovery change with tests.
+    scope:
+      - "application/internal/runtimectl/**"
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-210]
+    acceptance:
+      - "A version directory that ships only a canonical package archive is discovered, installed, and reported by neuron build."
+      - "A version directory with both runtime.json and an archive keeps current behaviour."
+      - "Discovery failure modes from ADR-002 are enforced and tested."
+      - "Exactly one implementation derives (type, version) from a version directory."
+    verification:
+      - "cd application && go test -count=1 ./internal/runtimectl/..."
+      - "cd application && go vet ./internal/runtimectl/..."
+    status: needs_review
+    lease: null
+    evidence:
+      - "Dispatched to coder session ses_daf874761ffe22H28K3dV6YRKb with the ADR-002 coordinator amendment."
+      - "Coordinator verified: application/internal/runtimectl/build.go adds versionDirToTypVersion (single derivation used by both loops) plus findLocalArchiveDirs; build_test.go adds TestVersionDirToTypVersion, TestBuildLocalDiscoversArchiveOnlyVersion, TestBuildLocalPrefersManifestOverArchiveInSameDir, TestBuildLocalFailsOnCorruptArchiveOnlyVersion."
+      - "Coordinator ran: cd application && go test -count=1 ./internal/runtimectl/... => ok 0.131s; go vet ./internal/runtimectl/... => clean; gofmt -l internal/runtimectl => empty."
+    reports: [".agents/reports/T-212-buildlocal.md"]
+    open_risks:
+      - "findLocalArchiveDirs treats any directory holding a *-capability-runtime.neuron.tar.gz as a version dir and derives (typ,version) from its path; a misplaced archive elsewhere under a local root produces a bogus requirement. Recorded, not fixed."
+
+  - id: T-204
+    objective: Build the flagship example project (multi-assembly, built-ins, local runtimes, detached publish, YAML surface) with tests and docs.
+    scope:
+      - "examples/release_pipeline/**"
+      - ".gitignore"
+      - "pnpm-lock.yaml"
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security, documenter]
+    dependencies: [T-203]
+    acceptance:
+      - "Two TypeScript assemblies plus one YAML-authored assembly in the nested yaml/ project."
+      - "Three non-echo local capability runtimes built with the Go executor SDK and installed from the local catalog."
+      - "Fan-out, fan-in, a guarded bind, connect(), detach mode with retry, and all three result source kinds are demonstrated."
+      - "pnpm typecheck, test and build pass; build is hermetic and network-free."
+      - "README and per-assembly/per-runtime docs state only verified behaviour."
+    verification:
+      - "cd examples/release_pipeline && pnpm typecheck && pnpm test && pnpm build"
+      - "cd examples/release_pipeline/runtimes && GOWORK=off go vet ./... && GOWORK=off go test ./..."
+      - "README runbook executed with a CLI built from this tree"
+    status: in_progress
+    lease:
+      paths:
+        - "examples/release_pipeline/**"
+        - ".gitignore"
+      owner: coder
+    evidence:
+      - "Brief: .agents/reports/T-204-brief.md. Dispatched to coder session ses_daf874765ffe6iiZWtVKIPqCHm."
+    reports: [".agents/reports/T-204-flagship.md"]
+    open_risks:
+      - "The /usr/bin/env command allowlist is platform-portable on Linux and macOS but is an absolute path; README must say so."
+
+  - id: T-205
+    objective: Rewrite docs and references around the flagship example and remove stale tutorial steps.
+    scope:
+      - "docs/**"
+      - "README.md"
+      - "application/README.md"
+      - "examples/README.md"
+      - "todos/**"
+    owner: documenter
+    reviewer: reviewer
+    signoff: []
+    dependencies: [T-204]
+    acceptance:
+      - "No documentation references examples/hello, examples/ecommerce_order, or examples/ecommerce_order_ts."
+      - "Getting Started walks through the flagship example end to end."
+      - "Every documented command was executed and its result recorded."
+    verification:
+      - "grep -rn 'examples/hello\\|ecommerce_order' docs README.md application/README.md examples/README.md"
+    status: not_started
+    lease: null
+    evidence: []
+    reports: []
+    open_risks: []
+
+  - id: T-206
+    objective: Remove the three obsolete example directories and regenerate workspace lockfile importers.
+    scope:
+      - "examples/hello/**"
+      - "examples/ecommerce_order/**"
+      - "examples/ecommerce_order_ts/**"
+      - "pnpm-lock.yaml"
+    owner: coder
+    reviewer: reviewer
+    signoff: []
+    dependencies: [T-205]
+    acceptance:
+      - "Directories are gone and no code or config imports them."
+      - "Lockfile regenerated by pnpm, not hand-edited."
+      - "pnpm install --frozen-lockfile succeeds."
+    verification:
+      - "grep -rn 'ecommerce_order\\|examples/hello' --include='*.json' --include='*.yaml' --include='*.ts' --include='*.md' ."
+      - "pnpm install --frozen-lockfile"
+    status: not_started
+    lease: null
+    evidence: []
+    reports: []
+    open_risks: []
+
+  - id: T-207
+    objective: Wire the flagship example's build and tests into scripts/script.sh and CI.
+    scope: ["scripts/script.sh", ".github/workflows/**"]
+    owner: foundation
+    reviewer: reviewer
+    signoff: [security]
+    dependencies: [T-204]
+    acceptance:
+      - "scripts/script.sh builds and tests the example in an environment without a GitHub registry."
+      - "CI runs the same example validation."
+      - "Failure of the example test fails the script."
+    verification:
+      - "./scripts/script.sh"
+    status: not_started
+    lease: null
+    evidence: []
+    reports: []
+    open_risks: []
+
+  - id: T-208
+    objective: Independent review of the full change set against acceptance criteria and boundaries.
+    scope: []
+    owner: reviewer
+    reviewer: coordinator
+    signoff: []
+    dependencies: [T-202, T-203, T-204, T-205, T-206, T-207]
+    acceptance:
+      - "Findings are recorded with file:line evidence and either fixed in scope or added to todos/."
+    verification:
+      - ".agents/reports/T-208-review.md"
+    status: not_started
+    lease: null
+    evidence: []
+    reports: []
+    open_risks: []
+research:
+  - id: R-101
+    scope: "TypeScript Assembly SDK surface"
+    report: .agents/reports/R-101-typescript-sdk.md
+  - id: R-102
+    scope: "neuron.config / project configuration surface"
+    report: .agents/reports/R-102-project-config.md
+  - id: R-103
+    scope: "examples, docs references, local capability-runtime packaging"
+    report: .agents/reports/R-103-examples-runtimes.md
+  - id: R-104
+    scope: "public runtime API and built-in capability runtimes"
+    report: .agents/reports/R-104-public-api-builtins.md
+  - id: R-105
+    scope: "casing normalization pipeline and gaps"
+    report: .agents/reports/R-105-casing.md
+  - id: R-106
+    scope: "local registry archive/raw checksum semantics and gaps"
+    report: .agents/reports/R-106-archive-checksum.md
+  - id: R-107
+    scope: "validation and CI surface"
+    report: .agents/reports/R-107-validation-ci.md
+    status: complete
+  - id: R-108
+    scope: "capability-runtime authoring paths and built-in contracts"
+    report: .agents/reports/R-108-runtimes-builtins.md
+    status: complete
+  - id: R-109
+    scope: "TypeScript SDK API map and existing example inventory"
+    report: .agents/reports/R-109-sdk-examples.md
+    status: complete
+  - id: R-110
+    scope: "YAML authoring schema captured before examples/ecommerce_order deletion"
+    report: .agents/reports/R-110-yaml-schema.md
+    status: complete
+  - id: R-111
+    scope: "example/workspace/CI/validation wiring"
+    report: .agents/reports/R-111-example-wiring.md
+    status: complete
+  - id: R-112
+    scope: "built-in http/command/filesystem policy and configuration surface"
+    report: .agents/reports/R-112-builtin-policy.md
+    status: complete
