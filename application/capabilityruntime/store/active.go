@@ -30,7 +30,7 @@ func readActiveInstall(versionDir, typ, version string) (*capabilityruntime.Inst
 	if err != nil {
 		return nil, false, fmt.Errorf("inspect active capability runtime pointer: %w", err)
 	}
-	if pointerInfo.Mode()&os.ModeSymlink != 0 || !pointerInfo.Mode().IsRegular() {
+	if isPathSymlinkOrReparse(pointerPath, pointerInfo) || !pointerInfo.Mode().IsRegular() {
 		return nil, true, fmt.Errorf("%w: active pointer for %s@%s is not a regular file", capabilityruntime.ErrManifestInvalid, typ, version)
 	}
 	data, err := os.ReadFile(pointerPath)
@@ -48,12 +48,12 @@ func readActiveInstall(versionDir, typ, version string) (*capabilityruntime.Inst
 
 	digestDir := filepath.Join(versionDir, pointer.Digest)
 	digestInfo, err := os.Lstat(digestDir)
-	if err != nil || !digestInfo.IsDir() || digestInfo.Mode()&os.ModeSymlink != 0 {
+	if err != nil || !digestInfo.IsDir() || isPathSymlinkOrReparse(digestDir, digestInfo) {
 		return nil, true, fmt.Errorf("%w: active pointer for %s@%s references a missing or unsafe digest directory", capabilityruntime.ErrManifestInvalid, typ, version)
 	}
 	recordPath := filepath.Join(digestDir, capabilityrt.InstallFile)
 	recordInfo, err := os.Lstat(recordPath)
-	if err != nil || recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+	if err != nil || isPathSymlinkOrReparse(recordPath, recordInfo) || !recordInfo.Mode().IsRegular() {
 		return nil, true, fmt.Errorf("%w: active pointer for %s@%s references an unsafe install record", capabilityruntime.ErrManifestInvalid, typ, version)
 	}
 	record, err := capabilityruntime.ReadInstallRecord(recordPath)
