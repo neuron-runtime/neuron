@@ -70,7 +70,7 @@ Install workspace dependencies once from the repository root:
 pnpm install --frozen-lockfile
 ```
 
-Then, from this directory, build the three local runtime packages:
+Then, from this directory, build the four local runtime packages:
 
 ```bash
 pnpm build:runtimes
