@@ -1,5 +1,10 @@
 import { Assembly, Capability, string, list, boolean, connect } from "@neuronruntime/sdk";
 
+const readDescriptor = Capability("release:read-descriptor")
+  .runtime({ name: "neuron:core:filesystem" })
+  .paramsSchema({ path: string(), operation: string(), format: string() })
+  .resultSchema({ content: string() });
+
 const aggregateArtifacts = Capability("release:artifacts")
   .runtime({ name: "release:artifacts", version: "1.0.0" })
   .paramsSchema({ document: string() })
@@ -43,11 +48,14 @@ const manifestToDeploy = connect<ArtifactManifest, DeployParams>((source) => ({
 }));
 
 const publish = Assembly()
-  .paramsSchema({ document: string() })
+  .paramsSchema({ document_path: string() })
   .resultSchema({ release_id: string(), version: string(), status: string(), target: string() })
   .withParams((params) =>
-    aggregateArtifacts
-      .withParams({ document: params.document })
+    readDescriptor
+      .withParams({ path: params.document_path, operation: "read", format: "text" })
+      .bind(
+        aggregateArtifacts.withParams({ document: readDescriptor.result.content }),
+      )
       .bind(
         simulateDeployment.withParams(manifestToDeploy),
       ),
