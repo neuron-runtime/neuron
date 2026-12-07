@@ -7,7 +7,7 @@ All four binaries are built from the shared `runtimes` Go module and speak the o
 | `checks` | `release:validate` | `document: string` containing a release descriptor | release identity, SemVer/artifact checks, pass/fail, failures |
 | `artifacts` | `release:artifacts` | same descriptor | release identity, canonical aggregate digest, artifact references |
 | `deploy` | `release:deploy` | release ID, manifest digest, target | stable deployment ID and simulated steps |
-| `upstream` | `release:upstream-request` | no params | fixed public GitHub REST GET contract (URL, headers, format, timeout) |
+| `upstream` | `release:project-config` | no params | fixed descriptor path plus public GitHub REST GET contract (URL, headers, format, timeout) |
 
 The artifact runtime validates caller-supplied SHA-256 digest declarations and hashes a sorted canonical manifest. It does not read artifact bytes. The deployment runtime is deliberately side-effect-free and returns `simulation: true`.
 
