@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIMES="$ROOT/runtimes"
 CATALOG="$ROOT/catalog"
+command -v go >/dev/null 2>&1 || { echo "Go is required to build local capability runtimes" >&2; exit 1; }
 VERSION="${RUNTIME_VERSION:-1.0.0}"
 if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
   echo "RUNTIME_VERSION must be a SemVer version" >&2
@@ -15,7 +16,6 @@ PLATFORM="${GOOS_VALUE}-${GOARCH_VALUE}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-command -v go >/dev/null 2>&1 || { echo "Go is required to build local capability runtimes" >&2; exit 1; }
 export GOWORK=off
 
 build_one() {
