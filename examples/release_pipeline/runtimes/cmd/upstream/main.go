@@ -8,6 +8,10 @@ import (
 	"os"
 )
 
+type requestEnvelope struct {
+	Params map[string]any `json:"params"`
+}
+
 func projectConfig() map[string]any {
 	headers := make(map[string]string, 2)
 	headers["User-Agent"] = "neuron-release-pipeline/1.0"
@@ -32,6 +36,16 @@ func projectConfig() map[string]any {
 }
 
 func main() {
+	var request requestEnvelope
+	if err := json.NewDecoder(os.Stdin).Decode(&request); err != nil {
+		response := map[string]any{"error": fmt.Sprintf("decode request: %v", err)}
+		if encodeErr := json.NewEncoder(os.Stdout).Encode(response); encodeErr != nil {
+			fmt.Fprintln(os.Stderr, encodeErr)
+			os.Exit(1)
+		}
+		return
+	}
+
 	response := map[string]any{"result": projectConfig()}
 	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
 		fmt.Fprintln(os.Stderr, err)
