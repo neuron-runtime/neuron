@@ -26,6 +26,7 @@ cd examples/release_pipeline
 pnpm typecheck
 pnpm test
 pnpm build:runtimes
+neuron provider build
 neuron --nore-path /path/to/nore build
 ```
 
