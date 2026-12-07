@@ -123,6 +123,27 @@ func TestExtractTarGzAcceptsCanonicalFlatArchive(t *testing.T) {
 	}
 }
 
+func TestExtractTarGzStreamsLargeFile(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "large.tar.gz")
+	body := bytes.Repeat([]byte("neuron-runtime-payload-"), 1<<18)
+	writeArchiveEntries(t, archive, []archiveEntry{
+		{header: tar.Header{Name: "package/bin/runtime", Mode: 0o755}, body: string(body)},
+	})
+
+	dst := filepath.Join(dir, "out")
+	if err := ExtractTarGz(archive, dst); err != nil {
+		t.Fatalf("ExtractTarGz large file: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dst, "bin", "runtime"))
+	if err != nil {
+		t.Fatalf("read extracted file: %v", err)
+	}
+	if !bytes.Equal(got, body) {
+		t.Fatalf("extracted payload differs: got %d bytes, want %d", len(got), len(body))
+	}
+}
+
 func TestExtractTarGzRejectsTraversal(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "evil.tar.gz")
