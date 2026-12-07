@@ -36,7 +36,9 @@
 
 ## Verification boundary
 
-No TypeScript typecheck, pnpm test, Go vet/test, runtime packaging, `neuron build`, CLI execution, REST request, or durability restart test has been run in this task. GitHub content reads confirm the source files were committed to the feature branch; that is not equivalent to compiler or runtime validation.
+CI has executed part of the validation sequence on an earlier implementation commit: SDK build, SDK tests (148 tests), SDK typecheck, and flagship TypeScript typecheck passed. The flagship manifest assertion then failed because a root capability's literal params were not represented in the SDK manifest. The architecture was revised to use a zero-input `release:project-config` source capability with explicit result bindings. A later CI attempt exposed formatting/YAML issues; the new runtime file was formatted and the workflow/script files were rewritten cleanly. The latest CI run for the current branch is pending.
+
+No complete current-commit pass is confirmed yet. Go vet/test, local runtime packaging, CLI build, `neuron build`, live Assembly execution, REST request, and durability restart verification remain unconfirmed. GitHub content reads and partial earlier CI successes do not substitute for a complete current-commit validation.
 
 Before T-204 can be marked done, run at minimum:
 
@@ -48,14 +50,14 @@ GOWORK=off go -C runtimes vet ./...
 GOWORK=off go -C runtimes test ./...
 pnpm build:runtimes
 neuron build
-neuron run release-gate --params '{"document_path":"fixtures/release.json"}'
+neuron run release-gate
 ```
 
-Run `upstream-status` separately with network access. Verify detached child result lookup and forced-restart recovery in a durable runtime deployment; do not infer those from the Assembly declaration alone.
+Start the project runtime with `neuron` in one terminal before invoking `neuron run release-gate` or `neuron run release-publish` in another. Run `upstream-status` separately with network access. Verify detached child result lookup and forced-restart recovery in a durable runtime deployment; do not infer those from the Assembly declaration alone.
 
 ## Open review items
 
-1. The project has not been compiled, so TypeScript SDK type compatibility, manifest serialization assertions, Go regexp behavior, and packaging/runtime manifest acceptance remain unverified.
+1. The latest architecture revision has not yet completed CI. Earlier TypeScript typecheck passed, but the new project-config bindings and manifest assertions need the current run to confirm compatibility.
 2. The shell builder assumes Bash, `tar`, `install`, and either `sha256sum` or `shasum`; the command built-in additionally assumes `/usr/bin/env`.
 3. The four local runtimes currently implement the documented one-shot JSON protocol directly; they do not use the Go executor SDK or advertise gRPC/suspend support.
 4. The checked-in fixture digests are shape-valid illustrative values, not checksums verified against actual binary artifacts.
