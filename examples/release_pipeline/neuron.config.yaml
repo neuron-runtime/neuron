@@ -7,6 +7,8 @@ assemblies:
     default: true
   - name: release-publish
     entry: assemblies/release-publish.ts
+  - name: upstream-status
+    entry: assemblies/upstream-status.ts
 capabilityRuntimes:
   localRoots: ["catalog"]
   defaultRegistries: ["local"]
@@ -18,7 +20,10 @@ builtins:
     roots: ["fixtures"]
   command:
     allowedExecutables: ["/usr/bin/env"]
+  http:
+    allowedHosts: ["api.github.com"]
   limits:
     maxFileReadBytes: 1048576
     maxCommandOutputBytes: 65536
+    maxHTTPResponseBytes: 262144
     defaultTimeout: "20s"
