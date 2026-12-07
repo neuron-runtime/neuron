@@ -26,7 +26,7 @@ cd examples/release_pipeline
 pnpm typecheck
 pnpm test
 pnpm build:runtimes
-neuron build
+neuron --nore-path /path/to/nore build
 ```
 
 Start the project runtime in one terminal:
