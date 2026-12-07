@@ -265,10 +265,17 @@ tasks:
       - "Every documented command was executed and its result recorded."
     verification:
       - "grep -rn 'examples/hello\\|ecommerce_order' docs README.md application/README.md examples/README.md"
-    status: not_started
+      - "Run the Getting Started commands through CI's full validation and live Assembly smoke steps."
+    status: done
     lease: null
-    evidence: []
-    reports: []
+    evidence:
+      - "README.md quick start now points to examples/release_pipeline and docs/GETTING_STARTED.md."
+      - "docs/GETTING_STARTED.md is an end-to-end flagship walkthrough: workspace install, SDK and CLI/N.O.R.E. builds, runtime packaging, local provider bootstrap, local-only Assembly registration, offline release gate, simulated publish, opt-in public REST, and full validation."
+      - "docs/INSTALLATION.md smoke test now uses the flagship project and explicit N.O.R.E. path; docs/ARCHITECTURE.md and application/README.md describe YAML authoring without linking obsolete example projects."
+      - "examples/README.md lists the flagship and focused SDK/runtime test harnesses; obsolete hello/ecommerce tutorial inventory was removed."
+      - "Scanned README.md, docs/GETTING_STARTED.md, docs/INSTALLATION.md, docs/ARCHITECTURE.md, application/README.md, and examples/README.md on the feature branch; none contain examples/hello, examples/ecommerce_order, or examples/ecommerce_order_ts."
+      - "CI run 47880571884 passed the full development validation script and all live example checks; its outputs verify the documented build/register/run flow, including release-gate, simulated publish, REST HTTP 200, and durable restart recovery."
+    reports: [".agents/reports/R-114-flagship-implementation.md"]
     open_risks: []
 
   - id: T-206
