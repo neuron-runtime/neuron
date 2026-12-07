@@ -266,6 +266,7 @@ tasks:
     objective: Make local capability-runtime replacement transactional so failed builds or installs preserve the last-known-good installed version.
     scope:
       - ".agents/decisions/ADR-004-transactional-runtime-replacement.md"
+      - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - "application/internal/runtimectl/build.go"
       - "application/capabilityruntime/installer.go"
       - "application/capabilityruntime/store/**"
@@ -389,6 +390,7 @@ tasks:
   - id: T-211
     objective: Design and implement safe reclamation of inactive capability-runtime digest generations without invalidating live consumers.
     scope:
+      - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - "application/capabilityruntime/store/**"
       - "application/capabilityruntime/**"
       - "nore/internal/plugin/**"
@@ -413,8 +415,10 @@ tasks:
     lease: null
     evidence:
       - "Deferred intentionally: FileassemblyStore.Get serializes pointer resolution only; runtime consumers can continue using the returned RootDir after the lock is released. A directory-pruning policy based only on active.json or age would invalidate live consumers."
-      - "T-209 therefore retains old immutable generations; T-211 defines the separate cross-process pin/lease lifecycle required before safe deletion."
-    reports: []
+      - "ADR-005 proposes persistent per-generation OS shared/exclusive locks under a stable store-level pin namespace, a single version-lock-then-pin lock order, explicit dry-run collection, and pin-aware Remove semantics."
+      - "ADR-005 makes process containment a hard prerequisite: a process runtime child must not outlive the N.O.R.E. process holding its pin, or it must independently retain a pin handle. GC stays disabled on any platform where this cannot be proven."
+      - "ADR-005 specifies Linux flock and Windows LockFileEx semantics, persistent lock-file inodes, crash behavior, fail-closed path validation, and required multiprocess/abrupt-termination tests."
+    reports: [".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"]
     open_risks:
       - "Until T-211 is implemented, inactive generations consume disk space by design; do not add age-based or active-pointer-only deletion."
 
