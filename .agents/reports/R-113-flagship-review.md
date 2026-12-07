@@ -56,7 +56,13 @@ The default Assembly attempted to execute `scripts/release-info.sh`, but that sc
 
 This remains Unix-path-specific because the project policy allowlists `/usr/bin/env`; the eventual README must state supported host assumptions.
 
-### 2.5 Package scripts referenced files that did not exist
+### 2.5 Filesystem built-in input did not match its runtime contract
+
+The draft declared `document_path` as the input to `neuron:core:filesystem`, but the built-in requires `path`. The Assembly input may remain named `document_path`; the mapping into the built-in must target `path`.
+
+**Change made:** the capability schema and mapping now use the built-in's actual `path` parameter.
+
+### 2.6 Package scripts referenced files that did not exist
 
 The draft package declared:
 
