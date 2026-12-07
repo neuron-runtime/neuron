@@ -103,14 +103,19 @@ done
 # Build the CLI from this checkout, register the flagship project against its
 # generated local-only catalog, and smoke-run both offline Assemblies.
 neuron_bin="$(mktemp)"
+nore_bin="$(mktemp)"
+(
+  cd nore || exit 1
+  go build -o "$nore_bin" ./cmd/nore
+) || exit 1
 (
   cd application || exit 1
   go build -o "$neuron_bin" ./cmd/neuron
 ) || exit 1
 (
   cd examples/release_pipeline || exit 1
-  "$neuron_bin" build
+  "$neuron_bin" --nore-path "$nore_bin" build
 ) || exit 1
-rm -f "$neuron_bin"
+rm -f "$neuron_bin" "$nore_bin"
 
 echo "All modules built and tested successfully."
