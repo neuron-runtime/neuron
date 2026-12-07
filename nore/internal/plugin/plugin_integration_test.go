@@ -23,7 +23,7 @@ const (
 
 // fixtures are compiled exactly once per test binary (see TestMain) so the
 // suite spends most of its time executing, not rebuilding modules.
-const pluginTestDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const pluginTestDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 var fixtures struct {
 	native, wasm, spin string
