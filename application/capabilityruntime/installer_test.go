@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"runtime"
+	"sync"
 	"path/filepath"
 	"testing"
 
@@ -159,6 +161,143 @@ func TestInstallerReplaceActivatesOnlyValidatedCandidate(t *testing.T) {
 	}
 	if len(listed) != 1 || listed[0].Digest != active.Digest {
 		t.Fatalf("List returned %+v, want only active digest %s", listed, active.Digest)
+	}
+}
+
+func TestInstallerConcurrentReplacementReadersNeverSeeMissingActive(t *testing.T) {
+	rootA, manifestA := writeInstallerReleaseSource(t, "example:echo", "1.0.0")
+	rootB, manifestB := writeInstallerReleaseSource(t, "example:echo", "1.0.0")
+	makePackage := func(root string, manifest *capabilityrt.Manifest) *capabilityruntime.Package {
+		return &capabilityruntime.Package{
+			Type:     "example:echo",
+			Version:  "1.0.0",
+			Registry: "local",
+			Artifact: capabilityruntime.Artifact{
+				URL:    "file://" + filepath.Join(root, "runtime-bin"),
+				Name:   "runtime-bin",
+				SHA256: manifest.Platforms[capabilityruntime.HostPlatform()].SHA256,
+			},
+			Manifest: installerManifestBytes(t, manifest),
+		}
+	}
+	pkgA := makePackage(rootA, manifestA)
+	pkgB := makePackage(rootB, manifestB)
+	if err := os.WriteFile(filepath.Join(rootB, "runtime-bin"), []byte("#!/bin/sh\necho concurrent replacement\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payloadB, err := os.ReadFile(filepath.Join(rootB, "runtime-bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestB.Platforms = map[string]capabilityrt.Platform{
+		capabilityruntime.HostPlatform(): {
+			Artifact: "runtime-bin",
+			SHA256:   artifact.DigestBytes(payloadB),
+		},
+	}
+	pkgB = makePackage(rootB, manifestB)
+
+	storeRoot := filepath.Join(t.TempDir(), "store")
+	storeA, err := execstore.NewFileassemblyStore(storeRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storeB, err := execstore.NewFileassemblyStore(storeRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installerA := &capabilityruntime.Installer{Store: storeA, Downloader: capabilityruntime.NewHTTPDownloader()}
+	installerB := &capabilityruntime.Installer{Store: storeB, Downloader: capabilityruntime.NewHTTPDownloader()}
+	if _, err := installerA.Install(context.Background(), pkgA); err != nil {
+		t.Fatalf("initial install: %v", err)
+	}
+
+	start := make(chan struct{})
+	stopReader := make(chan struct{})
+	readerDone := make(chan struct{})
+	readerErr := make(chan error, 1)
+	go func() {
+		defer close(readerDone)
+		<-start
+		for {
+			select {
+			case <-stopReader:
+				return
+			default:
+			}
+			installed, err := storeA.Get(context.Background(), pkgA.Type, pkgA.Version)
+			if err != nil {
+				select {
+				case readerErr <- err:
+				default:
+				}
+				return
+			}
+			if installed == nil || installed.Digest == "" {
+				select {
+				case readerErr <- errors.New("reader observed an empty active install"):
+				default:
+				}
+				return
+			}
+			runtime.Gosched()
+		}
+	}()
+
+	var writers sync.WaitGroup
+	writerErr := make(chan error, 2)
+	for _, item := range []struct {
+		installer *capabilityruntime.Installer
+		pkg       *capabilityruntime.Package
+	}{
+		{installerA, pkgA},
+		{installerB, pkgB},
+	} {
+		writers.Add(1)
+		go func(installer *capabilityruntime.Installer, pkg *capabilityruntime.Package) {
+			defer writers.Done()
+			<-start
+			for attempt := 0; attempt < 10; attempt++ {
+				if _, err := installer.Replace(context.Background(), pkg); err != nil {
+					select {
+					case writerErr <- err:
+					default:
+					}
+					return
+				}
+				runtime.Gosched()
+			}
+		}(item.installer, item.pkg)
+	}
+
+	close(start)
+	writers.Wait()
+	close(stopReader)
+	<-readerDone
+	select {
+	case err := <-readerErr:
+		t.Fatalf("concurrent reader observed an unavailable runtime: %v", err)
+	default:
+	}
+	select {
+	case err := <-writerErr:
+		t.Fatalf("concurrent replacement failed: %v", err)
+	default:
+	}
+
+	active, err := storeA.Get(context.Background(), pkgA.Type, pkgA.Version)
+	if err != nil {
+		t.Fatalf("get final active runtime: %v", err)
+	}
+	if active.Digest != pkgA.Digest && active.Digest != pkgB.Digest {
+		t.Fatalf("unexpected active digest %q", active.Digest)
+	}
+	listed, err := storeA.List(context.Background(), pkgA.Type)
+	if err != nil {
+		t.Fatalf("list active runtime: %v", err)
+	}
+	if len(listed) != 1 || listed[0].Digest != active.Digest {
+		t.Fatalf("List returned %+v, want one active generation %s", listed, active.Digest)
 	}
 }
 
