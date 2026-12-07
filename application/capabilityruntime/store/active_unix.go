@@ -25,4 +25,3 @@ func publishActivePointer(tempPath, activePath string) error {
 	}
 	return nil
 }
-
