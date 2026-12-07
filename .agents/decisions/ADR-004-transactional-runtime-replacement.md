@@ -1,0 +1,87 @@
+# ADR-004: Transactional replacement of installed capability runtimes
+
+- Status: Accepted for implementation
+- Date: 2026-12-07
+- Decision owners: architecture, runtime, security
+
+## Context
+
+The installed store is content-addressed:
+
+```text
+<store>/<type>/<version>/<digest>/
+  runtime.json
+  install.json
+  <runtime payload>
+```
+
+The installer correctly stages, validates, digests, and commits a candidate before exposing that candidate directory. However, local `BuildLocal` currently calls `Store.Remove(type, version)` before it asks the installer to validate the replacement. A failure after removal destroys the last-known-good install.
+
+Simply leaving both digest directories in place is not sufficient: `Store.Get` currently scans the version directory and returns the first valid record, so two digests make the active result dependent on directory enumeration order. A replacement must define one authoritative active digest.
+
+## Decision
+
+Introduce a small version-level active-install record and make activation the final atomic step.
+
+```text
+<store>/<type>/<version>/
+  active.json                 # atomically replaced pointer to one digest
+  <digest-A>/                 # immutable committed install
+  <digest-B>/                 # immutable candidate/new install
+```
+
+The record contains a schema version and the exact digest string. It contains no executable paths or caller-controlled path fragments. The digest is validated as a single store path segment before it is used.
+
+### Install transaction
+
+1. Materialize the package into a fresh staging directory.
+2. Validate the manifest, package identity, runtime/entrypoint consistency, and payload.
+3. Compute the staged tree digest and write the complete install record.
+4. Rename the stage into the immutable digest directory. This does not change the active install.
+5. Write a temporary active record in the same version directory, flush and close it, then atomically rename it over `active.json`.
+6. Only after activation succeeds may old digest directories be considered for garbage collection. Initial implementation should retain old digests until the activation/read semantics and process-lifetime guarantees are proven; do not eagerly delete a digest that an already-started runtime may still be using.
+
+If any operation before step 5 fails, the old active record and old install remain authoritative. If activation fails, the old active record remains authoritative and the newly committed digest is an inactive orphan that can be safely collected later.
+
+### Read semantics
+
+- `Get(type, version)` first reads and validates `active.json`, then loads exactly the referenced digest's install record.
+- A present but malformed active record or a pointer to a missing/invalid digest is an integrity error. Do not silently select another digest.
+- For stores created before this ADR, absence of `active.json` triggers the existing legacy scan/migration path. Once one valid legacy install is identified, write an active record atomically. If multiple legacy digest directories exist without an active record, choose deterministically only if their records prove identical identity; otherwise return an explicit ambiguity error and require repair. Never rely on filesystem enumeration order.
+- `List` reports the active install once per (type, version), not every retained historical digest. Existing API semantics describe installed versions, not every content-addressed generation.
+
+### API and concurrency
+
+- Preserve the existing default install conflict behaviour: an ordinary install of a different digest for an already-active version remains a conflict.
+- Add an explicit replacement path (for example, `Installer.Replace` or an explicit install option) used by local build/force flows. It may activate a new digest only after candidate validation and commit.
+- Put the conflict check, candidate commit, and active-record switch behind a per-(type, version) store lock. Lock acquisition must be context-aware, bounded, and released on every error path. In-process mutexes alone are insufficient because CLI processes can overlap.
+- Readers must either observe the old active record or the new active record, never an absent/partially-written record. Read the active record once per lookup and retain the selected immutable path for the lifetime of that operation.
+- Do not remove old digest directories as part of activation. Garbage collection is a separate operation and must account for running processes.
+
+## Compatibility and migration
+
+- Keep digest directories immutable and retain the current directory shape.
+- The new `active.json` is additive; existing installed records remain readable.
+- Migration must be idempotent and fail closed on ambiguous state.
+- Existing `Remove(type, version)` continues to remove the active record and all digest directories. Its semantics remain destructive and explicit.
+
+## Required tests
+
+- First install creates the digest directory and active record; `Get` resolves that exact digest.
+- Same-digest reinstall is idempotent.
+- Ordinary different-digest install remains `ErrIntegrityConflict`.
+- Explicit replacement activates the new digest only after validation and commit.
+- Inject failures in materialization, manifest validation, digesting, digest-directory rename, active-record write, and active-record rename; the previous install remains retrievable and its bytes remain unchanged.
+- A failed activation may leave an inactive candidate directory but must not change `Get`.
+- Corrupt active record and dangling active digest fail closed.
+- Legacy one-digest stores migrate automatically; ambiguous legacy multi-digest stores fail deterministically.
+- Concurrent replacement attempts are serialized or one is rejected; readers never see a missing/partial active record.
+- `List` returns one active entry per semantic version despite retained historical digests.
+- Run the relevant package tests under `-race`, then the complete `./scripts/script.sh` gate and CI.
+
+## Consequences
+
+- Replacement becomes rollback-safe at the store activation boundary.
+- Content-addressed installs remain immutable and can be retained for readers already using an old generation.
+- The store gains an explicit active-generation concept and migration responsibility.
+- Garbage collection is intentionally decoupled from replacement; disk reclamation is a separate follow-up, not a reason to risk availability.
