@@ -104,7 +104,19 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 		// Validate the staged record before moving anything into the immutable
 		// content-addressed namespace. A malformed stage must never become a
 		// committed orphan or an activation candidate.
-		record, err := capabilityruntime.ReadInstallRecord(filepath.Join(stage, capabilityrt.InstallFile))
+		if err := s.ensureSafeDirectoryPath(stage); err != nil {
+			return err
+		}
+		stageInfo, err := os.Lstat(stage)
+		if err != nil || isPathSymlinkOrReparse(stage, stageInfo) || !stageInfo.IsDir() {
+			return fmt.Errorf("%w: capability runtime stage is not a regular directory", capabilityruntime.ErrManifestInvalid)
+		}
+		stageRecordPath := filepath.Join(stage, capabilityrt.InstallFile)
+		stageRecordInfo, err := os.Lstat(stageRecordPath)
+		if err != nil || isPathSymlinkOrReparse(stageRecordPath, stageRecordInfo) || !stageRecordInfo.Mode().IsRegular() {
+			return fmt.Errorf("%w: staged capability runtime record is not a regular file", capabilityruntime.ErrManifestInvalid)
+		}
+		record, err := capabilityruntime.ReadInstallRecord(stageRecordPath)
 		if err != nil {
 			return fmt.Errorf("read staged capability runtime record: %w", err)
 		}
@@ -174,14 +186,14 @@ func (s *FileassemblyStore) withVersionLock(ctx context.Context, typ, version st
 		return err
 	}
 	lockDir := filepath.Join(s.root, ".locks")
+	if err := s.ensureSafeDirectoryPath(lockDir); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(lockDir, 0o700); err != nil {
 		return fmt.Errorf("create capability runtime lock directory: %w", err)
 	}
 	key := sha256.Sum256([]byte(typ + "\x00" + version))
 	lockPath := filepath.Join(lockDir, hex.EncodeToString(key[:])+".lock")
-	if err := s.ensureSafeDirectoryPath(lockDir); err != nil {
-		return err
-	}
 	if lockInfo, err := os.Lstat(lockPath); err == nil && isPathSymlinkOrReparse(lockPath, lockInfo) {
 		return fmt.Errorf("%w: capability runtime lock path is a reparse point", capabilityruntime.ErrManifestInvalid)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
