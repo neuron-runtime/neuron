@@ -80,7 +80,7 @@ const releaseGate = Assembly()
           version: validateRelease.result.version,
           check_count: validateRelease.result.check_count,
           artifact_digest: aggregateArtifacts.result.manifest_digest,
-          approved: recordApproval.result.approved,
+          approved: validateRelease.result.passed,
         }),
         { when: validateRelease.result.passed, message: "release descriptor validation failed" },
       ),
@@ -88,7 +88,7 @@ const releaseGate = Assembly()
   .result({
     release_id: validateRelease.result.release_id,
     version: validateRelease.result.version,
-    approved: validateRelease.result.passed,
+    approved: recordApproval.result.approved,
     artifact_digest: aggregateArtifacts.result.manifest_digest,
     check_count: validateRelease.result.check_count,
     validation_checks: validateRelease.result.checks,
