@@ -83,7 +83,7 @@ func migrateFlatInstall(dir string) (string, error) {
 		return "", fmt.Errorf("read %s: %w", dir, err)
 	}
 	for _, e := range entries {
-		if e.Name() == capabilityrt.InstallFile || e.Name() == digest {
+		if e.Name() == capabilityrt.InstallFile || e.Name() == digest || e.Name() == digestName {
 			continue
 		}
 		src := filepath.Join(dir, e.Name())
