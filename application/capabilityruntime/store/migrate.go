@@ -38,20 +38,29 @@ func migrateFlatInstall(dir string) (string, error) {
 	}
 
 	digest := strings.TrimSpace(rec.Digest)
-	if digest == "" {
-		return "", fmt.Errorf("stale capability runtime install %s@%s records no digest; reinstall it with `neuron add --force %s@%s`", rec.Type, rec.Version, rec.Type, rec.Version)
-	}
-	// The digest becomes a directory name, so it must be a single, ordinary
-	// path segment; anything else is a corrupt record, not a store layout.
-	if digest == "." || digest == ".." || digest != filepath.Base(digest) {
+	digestName, digestErr := digestDirectoryName(digest)
+	if digestErr != nil {
 		return "", fmt.Errorf("stale capability runtime install %s@%s records an unusable digest %q; reinstall it with `neuron add --force %s@%s`", rec.Type, rec.Version, digest, rec.Type, rec.Version)
 	}
 
-	if filepath.Base(dir) == digest {
-		return dir, nil // already content-addressed
+	if filepath.Base(dir) == digest || filepath.Base(dir) == digestName {
+		return dir, nil // already content-addressed (legacy or portable layout)
 	}
 
-	target := filepath.Join(dir, digest)
+	target := filepath.Join(dir, digestName)
+	// Older Unix stores used the literal sha256: prefix in directory names.
+	// Preserve a complete legacy generation rather than duplicating it.
+	if filepath.Separator != '\\' {
+		legacyTarget := filepath.Join(dir, digest)
+		if legacyTarget != target {
+			if _, err := os.Stat(filepath.Join(legacyTarget, capabilityrt.InstallFile)); err == nil {
+				removeFlatLeftovers(dir)
+				return legacyTarget, nil
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return "", fmt.Errorf("inspect legacy digest directory for %s@%s: %w", rec.Type, rec.Version, err)
+			}
+		}
+	}
 	if _, err := os.Stat(filepath.Join(target, capabilityrt.InstallFile)); err == nil {
 		// A complete content-addressed copy already exists (the artifact was
 		// reinstalled after the layout migration while the stale flat files
