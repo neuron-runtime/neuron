@@ -279,7 +279,7 @@ tasks:
     acceptance:
       - "Candidate package materialization, manifest validation, runtime consistency checks, and digest calculation complete before the previous installed version is removed or replaced."
       - "A failed candidate build, package resolution, install validation, or store commit leaves the prior installed runtime retrievable and executable."
-      - "A successful replacement makes the new digest the single unambiguous installed version for (type, version), then safely reclaims the old digest."
+      - "A successful replacement makes the new digest the single unambiguous installed version for (type, version); old immutable generations remain until a separate garbage-collection operation can prove they are no longer in use."
       - "Concurrent readers never observe a missing runtime during replacement; concurrent writers are serialized or rejected deterministically."
       - "Tests inject failures before and during commit and prove last-known-good preservation; existing idempotent install and content-addressed store tests remain intact."
     verification:
@@ -296,10 +296,16 @@ tasks:
       - "Installer.Install and Installer.Replace share the same staging, manifest identity checks, entrypoint/runtime consistency checks, and digest calculation; Replace selects the store activation path only after the candidate is complete."
       - "BuildLocal no longer removes the installed version before package materialization and validation; forced/rebuilt candidates use Installer.Replace while the current generation remains active until pointer publication."
       - "The store now validates staged install identity before moving it into the immutable digest namespace, publishes active.json through platform-specific primitives (POSIX rename+directory sync; Windows MoveFileExW replacement+write-through), retains old digest directories, and returns only the active generation from List."
-      - "Added store transaction tests for successful activation with retained previous generation, ordinary Commit conflict, invalid candidate preserving the active digest, and cancellable lock acquisition."
-      - "GitHub CI and Executor .NET workflows for the current implementation head are pending; package tests, race tests, full script, and Windows runtime execution must be confirmed before T-209 can be marked done."
+      - "Added store transaction tests for successful activation with retained previous generation, ordinary Commit conflict, invalid candidate preserving the active digest, cancellable lock acquisition, and symlinked version/active-pointer rejection."
+      - "Added Installer.Replace validation-failure coverage proving the prior digest and payload remain retrievable."
+      - "Added BuildLocal failed-rebuild coverage proving a failed local build leaves the last-known-good installed runtime active."
+      - "Vercel sandbox verification on Go 1.26.5: gofmt clean for the touched runtime packages, go test -count=1 ./capabilityruntime/... ./internal/runtimectl/... passed, go vet on those packages passed, go test -race passed, and Windows/amd64 cross-compilation of the store/runtime packages passed."
+      - "The full ./scripts/script.sh run progressed through N.O.R.E., shared, and most application packages but failed in the unrelated existing acceptance test TestR5_22_SuspendRestartDeliverSignalResumesWithPayload: the restarted process could not acquire the execution owner lease and reported no live project runtime owner. The isolated test reproduced this in the Vercel sandbox; no unrelated acceptance-test changes were made."
+      - "GitHub CI and Executor .NET workflows for the current implementation head are still pending; full CI must confirm the latest commits before T-209 can be marked done."
     reports: [".agents/reports/T-208-review.md", ".agents/decisions/ADR-004-transactional-runtime-replacement.md"]
     open_risks:
+      - "Old digest generations are intentionally retained; a separate safe garbage-collection policy is not yet implemented and must not be folded into activation."
+      - "The full development validation script remains blocked in the Vercel sandbox by the unrelated durable-suspend acceptance test's execution-owner lease conflict; confirm the latest GitHub CI run before closing this task."
       - "The Store interface and all implementations/fakes must be updated consistently; compatibility migration must fail closed for ambiguous legacy multi-digest versions."
 research:
   - id: R-101
