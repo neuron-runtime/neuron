@@ -315,7 +315,7 @@ tasks:
       owner: foundation
     evidence:
       - "scripts/script.sh now runs standalone gofmt/vet/test/build checks for examples/release_pipeline/runtimes, executes the example typecheck/test/build scripts, builds the CLI from this checkout, and runs neuron build against the generated local-only catalog."
-      - "CI now checks the standalone Go runtime module, typechecks/tests the flagship SDK manifests, builds the local catalog, builds the CLI, and registers all assemblies without configuring a GitHub registry."
+      - "CI now checks the standalone Go runtime module, typechecks/tests the flagship SDK manifests, builds the local catalog, builds the CLI, and registers all assemblies and smoke-runs release-gate/release-publish without configuring a GitHub registry."
       - "No script or CI run has completed successfully yet; T-207 remains in progress pending workflow results."
     reports: [".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
