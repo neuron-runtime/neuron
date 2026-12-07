@@ -308,19 +308,17 @@ tasks:
       - "Failure of the example test fails the script."
     verification:
       - "./scripts/script.sh"
-    status: in_progress
-    lease:
-      paths: ["scripts/script.sh", ".github/workflows/ci.yml"]
-      owner: foundation
+    status: done
+    lease: null
     evidence:
-      - "scripts/script.sh now checks standalone Go formatting/vet/test/build, iterates pnpm packages, builds the CLI and N.O.R.E. from this checkout, registers the flagship project using only the generated local catalog, and exercises the SDK durable restart harness."
-      - "The script defers assembly_sdk_e2e registration until after CLI/N.O.R.E. compilation; it builds that example's local runtime catalog, stops the build daemon to release the execution lease, then runs the forced-restart harness."
-      - "CI runs live offline gate, simulated publish, public REST, and forced-restart recovery checks. The full development validation script is now a CI step."
-      - "The preceding CI run 47878158533 passed all existing Go workspace, module integrity, release build matrix, and TypeScript SDK/live execution checks. The run containing the new full script step is pending."
+      - "scripts/script.sh checks standalone Go formatting/vet/test/build, iterates pnpm packages, builds the CLI and N.O.R.E. from this checkout, registers the flagship project using only the generated local catalog, and exercises the SDK durable restart harness."
+      - "The script defers assembly_sdk_e2e registration until after CLI/N.O.R.E. compilation; it builds that example's local runtime catalog, registers with the checkout-built CLI, stops the background build daemon after each project registration, and runs the forced-restart harness."
+      - "CI runs the live offline gate, simulated publish, public REST request, forced-restart recovery, and the full development validation script."
+      - "CI run 47880571884 passed all four jobs: TypeScript SDK (including ./scripts/script.sh), Go workspace, module integrity, and release build matrix. The full script printed: All modules built and tested successfully."
+      - "The durable restart inside the full script returned completed with output=recovered-once, success=true, and exitCode=0."
       - "A flaky result-handler test was fixed by polling asynchronous execution to terminal state with a five-second deadline; the subsequent Go workspace job passed."
     reports: [".agents/reports/R-114-flagship-implementation.md"]
     open_risks:
-      - "Full ./scripts/script.sh validation has not yet completed successfully on this branch; keep T-207 in progress until the new CI step passes."
       - "Three unchanged baseline Go files remain unformatted and are explicitly excluded from this feature gate rather than modified."
 
   - id: T-208
