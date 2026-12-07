@@ -114,6 +114,46 @@ func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
 	}
 }
 
+func TestInstallerRejectsCorruptArchiveAfterChecksumVerification(t *testing.T) {
+	root, manifest := writeInstallerReleaseSource(t, "example:echo", "1.0.0")
+	archivePath := filepath.Join(t.TempDir(), capabilityrt.PackageArchiveName("example:echo", "1.0.0"))
+	corruptArchive := []byte{0x1f, 0x8b, 0x00, 0x00, 0xff}
+	if err := os.WriteFile(archivePath, corruptArchive, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	archiveDigest := sha256.Sum256(corruptArchive)
+	archiveSHA256 := "sha256:" + hex.EncodeToString(archiveDigest[:])
+
+	store, err := execstore.NewFileassemblyStore(filepath.Join(t.TempDir(), "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installer := &capabilityruntime.Installer{
+		Store:      store,
+		Downloader: capabilityruntime.NewHTTPDownloader(),
+	}
+	pkg := &capabilityruntime.Package{
+		Type:     "example:echo",
+		Version:  "1.0.0",
+		Registry: "local",
+		Artifact: capabilityruntime.Artifact{
+			URL:    "file://" + archivePath,
+			Name:   filepath.Base(archivePath),
+			SHA256: archiveSHA256,
+		},
+		Manifest: installerManifestBytes(t, manifest),
+	}
+
+	_, err = installer.Install(context.Background(), pkg)
+	if err == nil {
+		t.Fatal("installation should reject the corrupt gzip archive")
+	}
+	if errors.Is(err, artifact.ErrChecksumMismatch) {
+		t.Fatalf("archive checksum matched the supplied bytes, so failure must come from archive validation, got %v", err)
+	}
+	_ = root // The manifest's platform payload is intentionally not the archive.
+}
+
 func TestInstallerFailsOnRawPayloadChecksumMismatch(t *testing.T) {
 	root, manifest := writeInstallerReleaseSource(t, "example:echo", "1.0.0")
 
