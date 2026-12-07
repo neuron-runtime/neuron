@@ -2,7 +2,6 @@ package artifact
 
 import (
 	"archive/tar"
-	"bytes"
 	"compress/gzip"
 	"errors"
 	"fmt"
@@ -52,12 +51,6 @@ func ExtractTarGz(archivePath, dst string) error {
 	}
 	defer f.Close()
 
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-
 	if _, err := os.Lstat(dst); errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(dst, 0o755); err != nil {
 			return err
@@ -79,75 +72,33 @@ func ExtractTarGz(archivePath, dst string) error {
 	}
 	defer root.Close()
 
-	// Read all entries into memory so we can analyse the common prefix
-	// before extracting. This prevents the heuristic from prematurely
-	// committing to a prefix based on the first entry only.
-	type entry struct {
-		name string
-		typ  byte
-		mode int64
-		body []byte
+	// Pass one validates every header and computes the common prefix without
+	// retaining file bodies. Keeping only metadata makes memory use proportional
+	// to the number of entries, not the total uncompressed archive size.
+	entries, prefix, err := inspectArchive(f)
+	if err != nil {
+		return err
 	}
 
-	var entries []entry
-	tr := tar.NewReader(gz)
-	for {
+	// Rewind the same open file descriptor and stream each body directly to its
+	// confined destination. Reopening by path here would introduce an avoidable
+	// path-replacement race between validation and extraction.
+	tr, gz, err := newTarReader(f)
+	if err != nil {
+		return err
+	}
+	defer gz.Close()
+
+	for index, expected := range entries {
 		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
 		if err != nil {
-			return err
+			return fmt.Errorf("read archive entry %d during extraction: %w", index+1, err)
+		}
+		if hdr.Name != expected.name || hdr.Typeflag != expected.typ || hdr.Mode != expected.mode || hdr.Size != expected.size {
+			return fmt.Errorf("%w: archive changed between validation and extraction at entry %d", ErrManifestInvalid, index+1)
 		}
 
-		if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
-			return fmt.Errorf("%w: archive entry %q has unsupported type %d", ErrManifestInvalid, hdr.Name, hdr.Typeflag)
-		}
-
-		clean := filepath.ToSlash(hdr.Name)
-		if err := checkArchiveName(clean); err != nil {
-			return err
-		}
-
-		var bod []byte
-		if hdr.Typeflag == tar.TypeReg || hdr.Typeflag == tar.TypeRegA {
-			bod, err = io.ReadAll(tr)
-			if err != nil {
-				return err
-			}
-		}
-
-		entries = append(entries, entry{
-			name: clean,
-			typ:  hdr.Typeflag,
-			mode: hdr.Mode,
-			body: bod,
-		})
-	}
-
-	// Determine the common top-level prefix.
-	// If ALL entries share the same top-level directory, strip it.
-	// Otherwise (flat archives) no prefix is stripped, preserving original paths.
-	prefix := ""
-	if len(entries) > 0 {
-		commonTop := topLevel(entries[0].name)
-		if commonTop != "" {
-			allShare := true
-			for _, e := range entries[1:] {
-				if topLevel(e.name) != commonTop {
-					allShare = false
-					break
-				}
-			}
-			if allShare {
-				prefix = commonTop + "/"
-			}
-		}
-	}
-
-	// Extract entries with the computed prefix stripping.
-	for _, ent := range entries {
-		rel := ent.name
+		rel := expected.name
 		if after, ok := strings.CutPrefix(rel, prefix); ok {
 			rel = after
 		}
@@ -159,7 +110,7 @@ func ExtractTarGz(archivePath, dst string) error {
 			return err
 		}
 
-		switch ent.typ {
+		switch expected.typ {
 		case tar.TypeDir:
 			if err := ensureArchiveDir(root, rel); err != nil {
 				return err
@@ -173,21 +124,99 @@ func ExtractTarGz(archivePath, dst string) error {
 			} else if !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-			out, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, os.FileMode(ent.mode)&0o777)
+			out, err := root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, os.FileMode(expected.mode)&0o777)
 			if err != nil {
 				return err
 			}
-			_, copyErr := io.Copy(out, bytes.NewReader(ent.body))
+			_, copyErr := io.CopyN(out, tr, expected.size)
 			closeErr := out.Close()
 			if copyErr != nil {
-				return copyErr
+				return fmt.Errorf("extract archive entry %q: %w", rel, copyErr)
 			}
 			if closeErr != nil {
-				return closeErr
+				return fmt.Errorf("close extracted archive entry %q: %w", rel, closeErr)
 			}
 		}
 	}
+
+	// Ensure the second pass has exactly the same number of entries as the
+	// preflight pass and that the gzip/tar stream terminates cleanly.
+	if _, err := tr.Next(); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("%w: archive gained entries between validation and extraction", ErrManifestInvalid)
+		}
+		return fmt.Errorf("finish archive extraction: %w", err)
+	}
 	return nil
+}
+
+type archiveEntryMetadata struct {
+	name string
+	typ  byte
+	mode int64
+	size int64
+}
+
+func newTarReader(f *os.File) (*tar.Reader, *gzip.Reader, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, nil, err
+	}
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, nil, err
+	}
+	return tar.NewReader(gz), gz, nil
+}
+
+func inspectArchive(f *os.File) ([]archiveEntryMetadata, string, error) {
+	tr, gz, err := newTarReader(f)
+	if err != nil {
+		return nil, "", err
+	}
+	defer gz.Close()
+
+	var entries []archiveEntryMetadata
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
+			return nil, "", fmt.Errorf("%w: archive entry %q has unsupported type %d", ErrManifestInvalid, hdr.Name, hdr.Typeflag)
+		}
+		clean := filepath.ToSlash(hdr.Name)
+		if err := checkArchiveName(clean); err != nil {
+			return nil, "", err
+		}
+		entries = append(entries, archiveEntryMetadata{
+			name: clean,
+			typ:  hdr.Typeflag,
+			mode: hdr.Mode,
+			size: hdr.Size,
+		})
+	}
+
+	// Determine the common top-level prefix only after seeing every header.
+	prefix := ""
+	if len(entries) > 0 {
+		commonTop := topLevel(entries[0].name)
+		if commonTop != "" {
+			allShare := true
+			for _, entry := range entries[1:] {
+				if topLevel(entry.name) != commonTop {
+					allShare = false
+					break
+				}
+			}
+			if allShare {
+				prefix = commonTop + "/"
+			}
+		}
+	}
+	return entries, prefix, nil
 }
 
 func topLevel(name string) string {
