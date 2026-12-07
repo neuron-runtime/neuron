@@ -1,6 +1,6 @@
 # Release pipeline — Neuron flagship example
 
-This project demonstrates a realistic release-engineering workflow using the current TypeScript Assembly SDK, in-process built-ins, three local Go capability runtimes, multi-Assembly registration, local-only runtime resolution, retry/detach configuration, and an opt-in public REST API.
+This project demonstrates a realistic release-engineering workflow using the current TypeScript Assembly SDK, in-process built-ins, four local Go capability runtimes, multi-Assembly registration, local-only runtime resolution, retry/detach configuration, and an opt-in public REST API.
 
 It is an educational **release validation and deployment simulation**. It does not publish artifacts or deploy to a real infrastructure provider.
 
@@ -25,7 +25,8 @@ flowchart TD
   F -->|no| H[guarded bind fails]
   I[release-publish Assembly] --> J[release:artifacts]
   J --> K[release:deploy detached + retry]
-  L[upstream-status Assembly] --> M[HTTP built-in: api.github.com]
+  L[upstream-status Assembly] --> N[release:upstream-request local runtime]
+  N --> M[HTTP built-in: api.github.com]
 ```
 
 ## TypeScript SDK patterns
@@ -48,13 +49,14 @@ Built-ins execute in-process and require no registry installation:
 - `neuron:core:set` materializes the approval value set.
 - `neuron:core:http` is used only by `upstream-status`, with `api.github.com` as its sole allowed host.
 
-The three domain-specific capabilities are external local runtimes:
+The four domain-specific capabilities are external local runtimes:
 
 | Runtime | Capability | Contract |
 | --- | --- | --- |
 | `release:validate@1.0.0` | `release:validate` | SemVer 2.0.0, release identity, unique artifact identity, and SHA-256 declaration validation |
 | `release:artifacts@1.0.0` | `release:artifacts` | Canonical aggregate digest from caller-supplied artifact digests |
 | `release:deploy@1.0.0` | `release:deploy` | Deterministic deployment simulation receipt keyed by release, target, and manifest digest |
+| `release:upstream-request@1.0.0` | `release:upstream-request` | Fixed, read-only GitHub REST request contract consumed by the HTTP built-in |
 
 The fixture's artifact digests are illustrative inputs. The runtime validates their SHA-256 shape and hashes a canonical manifest of those declarations; it does **not** read artifact files or claim to verify their bytes. Replace them with digests computed by your artifact build/publishing process.
 
@@ -84,6 +86,7 @@ catalog/
     validate/1.0.0/{runtime.json,release-validate,*.tar.gz}
     artifacts/1.0.0/{runtime.json,release-artifacts,*.tar.gz}
     deploy/1.0.0/{runtime.json,release-deploy,*.tar.gz}
+    upstream-request/1.0.0/{runtime.json,release-upstream-request,*.tar.gz}
 ```
 
 Register the Assemblies after runtime packaging:
