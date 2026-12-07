@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	semverPattern = regexp.MustCompile("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$")
-	digestPattern = regexp.MustCompile("^(?:sha256:)?[a-fA-F0-9]{64}$")
+	semverPattern = regexp.MustCompile("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$")
+	digestPattern = regexp.MustCompile("^(sha256:)?[a-fA-F0-9]{64}$")
 )
 
 func ComputeDigest(s string) string {
@@ -40,7 +40,7 @@ type Artifact struct {
 }
 
 func ValidateDocument(doc map[string]interface{}) *ValidationResult {
-	result := &ValidationResult{Passed: true}
+	result := &ValidationResult{Passed: true, Checks: []CheckResult{}, Failures: []string{}}
 	fail := func(message string) {
 		result.Failures = append(result.Failures, message)
 		result.Passed = false
