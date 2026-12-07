@@ -1,0 +1,34 @@
+name: Regenerate pnpm lockfile after example cleanup
+
+on:
+  push:
+    branches:
+      - feature/flagship-example-and-runtime-hardening
+    paths:
+      - "examples/hello/**"
+      - "examples/ecommerce_order/**"
+      - "examples/ecommerce_order_ts/**"
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    name: Generate lockfile with pnpm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Regenerate lockfile
+        run: pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
+      - name: Upload generated lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnpm-lockfile-regenerated
+          path: pnpm-lock.yaml
+          if-no-files-found: error
