@@ -50,12 +50,14 @@ const recordApproval = Capability("neuron:core:set:approval")
   })
   .resultSchema({ approved: boolean() });
 
-type DescriptorConfig = { path: string; operation: string; format: string };
+type ProjectConfig = {
+  descriptor: { path: string; operation: string; format: string };
+};
 type FilesystemParams = { path: string; operation: string; format: string };
-const descriptorToRead = connect<DescriptorConfig, FilesystemParams>((source) => ({
-  path: source.result.path,
-  operation: source.result.operation,
-  format: source.result.format,
+const descriptorToRead = connect<ProjectConfig, FilesystemParams>((source) => ({
+  path: source.result.descriptor.path,
+  operation: source.result.descriptor.operation,
+  format: source.result.descriptor.format,
 }));
 
 const releaseGate = Assembly()
