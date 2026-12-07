@@ -421,3 +421,64 @@ func TestInstallerFailsOnRawPayloadChecksumMismatch(t *testing.T) {
 		t.Fatalf("expected checksum mismatch error, got: %v", err)
 	}
 }
+
+func TestInstallerReplaceValidationFailurePreservesPreviousGeneration(t *testing.T) {
+	root, manifest := writeInstallerReleaseSource(t, "example:echo", "1.0.0")
+	packed, err := capabilityruntime.Pack(capabilityruntime.PackOptions{
+		SourceDir: root,
+		OutputDir: filepath.Join(t.TempDir(), "dist"),
+	})
+	if err != nil {
+		t.Fatalf("Pack: %v", err)
+	}
+	archiveBytes, err := os.ReadFile(packed.ArchivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archiveDigest := sha256.Sum256(archiveBytes)
+	archiveSHA256 := "sha256:" + hex.EncodeToString(archiveDigest[:])
+
+	store, err := execstore.NewFileassemblyStore(filepath.Join(t.TempDir(), "store"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installer := &capabilityruntime.Installer{
+		Store:      store,
+		Downloader: capabilityruntime.NewHTTPDownloader(),
+	}
+	pkg := &capabilityruntime.Package{
+		Type:     packed.Type,
+		Version:  packed.Version,
+		Registry: "local",
+		Artifact: capabilityruntime.Artifact{
+			URL:    "file://" + packed.ArchivePath,
+			Name:   filepath.Base(packed.ArchivePath),
+			SHA256: archiveSHA256,
+		},
+		Manifest: installerManifestBytes(t, manifest),
+	}
+	first, err := installer.Install(context.Background(), pkg)
+	if err != nil {
+		t.Fatalf("initial Install: %v", err)
+	}
+
+	invalidManifest := *manifest
+	invalidManifest.Metadata.Name = "example:other"
+	invalid := *pkg
+	invalid.Manifest = installerManifestBytes(t, &invalidManifest)
+	if _, err := installer.Replace(context.Background(), &invalid); err == nil {
+		t.Fatal("Replace accepted a package whose manifest identity does not match the resolved package")
+	}
+
+	active, err := store.Get(context.Background(), pkg.Type, pkg.Version)
+	if err != nil {
+		t.Fatalf("Get after rejected Replace: %v", err)
+	}
+	if active.Digest != first.Installed.Digest {
+		t.Fatalf("rejected Replace changed active digest from %q to %q", first.Installed.Digest, active.Digest)
+	}
+	if _, err := os.Stat(filepath.Join(active.RootDir, "runtime-bin")); err != nil {
+		t.Fatalf("last-known-good payload is missing after rejected Replace: %v", err)
+	}
+}
+
