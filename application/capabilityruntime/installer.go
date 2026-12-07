@@ -46,6 +46,17 @@ type InstallResult struct {
 // The exact version already being installed is not an error when the staged
 // tree reproduces the installed identity.
 func (i *Installer) Install(ctx context.Context, pkg *Package) (*InstallResult, error) {
+	return i.install(ctx, pkg, false)
+}
+
+// Replace performs the same complete staging and validation as Install, but
+// atomically activates the candidate digest after it has been committed. The
+// previous immutable generation remains available to existing readers.
+func (i *Installer) Replace(ctx context.Context, pkg *Package) (*InstallResult, error) {
+	return i.install(ctx, pkg, true)
+}
+
+func (i *Installer) install(ctx context.Context, pkg *Package, replace bool) (*InstallResult, error) {
 	if pkg == nil {
 		return nil, fmt.Errorf("package is nil")
 	}
@@ -135,8 +146,12 @@ func (i *Installer) Install(ctx context.Context, pkg *Package) (*InstallResult, 
 			})
 			return &InstallResult{Installed: existing, AlreadyPresent: true}, nil
 		}
-		return nil, fmt.Errorf("%w: %s@%s already installed with digest %s, refusing to replace with %s",
-			ErrIntegrityConflict, pkg.Type, pkg.Version, existing.Digest, digest)
+		if !replace {
+			return nil, fmt.Errorf("%w: %s@%s already installed with digest %s, refusing to replace with %s",
+				ErrIntegrityConflict, pkg.Type, pkg.Version, existing.Digest, digest)
+		}
+	} else if err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, fmt.Errorf("resolve currently active capability runtime %s@%s: %w", pkg.Type, pkg.Version, err)
 	}
 	pkg.Digest = digest
 
@@ -174,7 +189,24 @@ func (i *Installer) Install(ctx context.Context, pkg *Package) (*InstallResult, 
 	// 6. Atomic commit: rename the staging directory into its final
 	// content-addressed location. The install record already carries the
 	// final paths, so no post-rename rewrite is needed.
-	installed, err := i.Store.Commit(ctx, stage, pkg.Type, pkg.Version, pkg.Digest)
+	var installed *Installed
+	if replace {
+		installed, err = i.Store.Replace(ctx, stage, pkg.Type, pkg.Version, pkg.Digest)
+	} else {
+		installed, err = i.Store.Commit(ctx, stage, pkg.Type, pkg.Version, pkg.Digest)
+	}
+	if errors.Is(err, ErrAlreadyInstalled) {
+		// Another installer may have committed the same digest after our
+		// initial read. Treat that race as idempotent success, but never hide
+		// a different active digest.
+		current, getErr := i.Store.Get(ctx, pkg.Type, pkg.Version)
+		if getErr == nil && current.Digest == pkg.Digest {
+			notify(i.Observer, func(o Observer) {
+				o.Installed(InstallResult{Installed: current, AlreadyPresent: true})
+			})
+			return &InstallResult{Installed: current, AlreadyPresent: true}, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
