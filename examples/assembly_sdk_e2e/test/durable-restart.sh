@@ -53,7 +53,11 @@ start_runtime() {
 cd "$PROJECT_ROOT"
 start_runtime
 
-handle="$("$NEURON_BIN" run sdk-durable-work --detach --json --params '{"jobId":"job-durable-ci","nullableLabel":null}')"
+if ! handle="$("$NEURON_BIN" run sdk-durable-work --detach --json --params '{"jobId":"job-durable-ci","nullableLabel":null}' 2>"$ERROR_FILE")"; then
+  cat "$ERROR_FILE" >&2
+  cat "$RUNTIME_LOG" >&2
+  exit 1
+fi
 execution_id="$(jq -r '.execution_id // empty' <<<"$handle")"
 instance_id="$(jq -r '.instance_id // empty' <<<"$handle")"
 if [[ -z "$execution_id" || -z "$instance_id" ]]; then
