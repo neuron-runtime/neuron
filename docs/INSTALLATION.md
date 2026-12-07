@@ -156,28 +156,35 @@ The digest shown must match the published value exactly.
 
 ### Smoke-test the full flow
 
-The YAML example is the zero-tooling surface — no SDK build required. From a repository checkout:
+The maintained end-to-end smoke test is the TypeScript [release-pipeline flagship](../examples/release_pipeline/README.md). From a repository checkout:
 
 ```bash
-cd examples/ecommerce_order
-neuron build
-neuron run --params '{
-  "order": {
-    "id": "ord_1001",
-    "customerId": "cus_42",
-    "customerEmail": "ada@acme.io",
-    "currency": "USD",
-    "total": 4250,
-    "items": [{ "sku": "SKU-AG-1", "name": "Wireless Mouse", "qty": 1, "priceCents": 4250 }],
-    "shippingAddress": { "street": "1 Market St", "city": "San Francisco", "zip": "94105" }
-  }
-}'
+pnpm install --frozen-lockfile
+pnpm --filter @neuronruntime/sdk build
+pnpm --dir examples/release_pipeline typecheck
+pnpm --dir examples/release_pipeline test
+pnpm --dir examples/release_pipeline build:runtimes
+
+cd examples/release_pipeline
+neuron provider build
+PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" neuron --nore-path /path/to/nore build
 ```
 
-A working install streams the assembly's live execution events and finishes in a terminal state (`execution.completed`).
+Start the project runtime in one terminal:
 
-> [!TIP]
-> `neuron run` reads the execution params from `--params`; without it the capabilities have no order to work on. For the TypeScript walkthrough (which needs `pnpm install && pnpm build:sdk`) see [docs/GETTING_STARTED.md](./GETTING_STARTED.md).
+```bash
+PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" neuron --nore-path /path/to/nore
+```
+
+In a second terminal, from `examples/release_pipeline`, run the default offline gate:
+
+```bash
+neuron run release-gate --format json
+```
+
+A successful run returns `approved: true`, the fixture release ID, three validation checks, an aggregate manifest digest, and workspace exit code 0. The optional `release-publish` Assembly returns a simulation dispatch acknowledgement; `upstream-status` performs a public GitHub REST request and requires network access.
+
+These commands and outputs are exercised by CI. The full repository validation command is `./scripts/script.sh`; see [Getting Started](./GETTING_STARTED.md) for the complete walkthrough and the detached durability test.
 
 ---
 
