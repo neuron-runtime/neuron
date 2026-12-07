@@ -175,6 +175,9 @@ func (s *FileassemblyStore) withVersionLock(ctx context.Context, typ, version st
 		return fmt.Errorf("acquire capability runtime version lock: %w", err)
 	}
 	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	return fn()
 }
 
