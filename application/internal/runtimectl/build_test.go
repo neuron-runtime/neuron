@@ -601,7 +601,6 @@ func TestBuildLocalBuildFailingCommandIsFatal(t *testing.T) {
 	}
 }
 
-
 func TestBuildLocalFailedRebuildPreservesLastKnownGood(t *testing.T) {
 	root := t.TempDir()
 	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
