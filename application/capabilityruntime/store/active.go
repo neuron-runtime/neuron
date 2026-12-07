@@ -52,7 +52,18 @@ func readActiveInstall(versionDir, typ, version string) (*capabilityruntime.Inst
 	}
 	digestDir := filepath.Join(versionDir, digestName)
 	digestInfo, err := os.Lstat(digestDir)
-	if errors.Is(err, os.ErrNotExist) && filepath.Separator != '\\' {
+	if err == nil && filepath.Separator != '\\' {
+		// Two directory encodings for one digest are ambiguous and must not
+		// be silently resolved by preferring either generation.
+		legacyDir := filepath.Join(versionDir, pointer.Digest)
+		if legacyDir != digestDir {
+			if _, legacyErr := os.Lstat(legacyDir); legacyErr == nil {
+				return nil, true, fmt.Errorf("%w: digest %s has both portable and legacy directory names", capabilityruntime.ErrManifestInvalid, pointer.Digest)
+			} else if !errors.Is(legacyErr, os.ErrNotExist) {
+				return nil, true, fmt.Errorf("inspect legacy capability runtime digest directory: %w", legacyErr)
+			}
+		}
+	} else if errors.Is(err, os.ErrNotExist) && filepath.Separator != '\\' {
 		// Unix stores created before portable digest-directory encoding used
 		// the literal sha256: prefix. Continue reading that legacy layout.
 		legacyDir := filepath.Join(versionDir, pointer.Digest)
