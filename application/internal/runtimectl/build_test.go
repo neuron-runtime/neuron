@@ -601,6 +601,41 @@ func TestBuildLocalBuildFailingCommandIsFatal(t *testing.T) {
 	}
 }
 
+
+func TestBuildLocalFailedRebuildPreservesLastKnownGood(t *testing.T) {
+	root := t.TempDir()
+	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+		"sh build.sh", "printf '#!/bin/sh\\n' > run.sh && chmod +x run.sh", "./run.sh")
+
+	catalog := testCatalog(t, root)
+	if _, err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1}); err != nil {
+		t.Fatalf("initial BuildLocal: %v", err)
+	}
+	before, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatalf("Get initial install: %v", err)
+	}
+
+	buildScript := filepath.Join(root, "example", "echo", "1.0.0", "build.sh")
+	if err := os.WriteFile(buildScript, []byte("exit 1\\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1}); err == nil {
+		t.Fatal("BuildLocal succeeded after the rebuild command was changed to fail")
+	}
+
+	after, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatalf("Get after failed rebuild: %v", err)
+	}
+	if after.Digest != before.Digest {
+		t.Fatalf("failed rebuild changed active digest from %q to %q", before.Digest, after.Digest)
+	}
+	if _, err := os.Stat(filepath.Join(after.RootDir, "run.sh")); err != nil {
+		t.Fatalf("last-known-good runtime payload is missing: %v", err)
+	}
+}
+
 func TestBuildLocalBareArtifactFile(t *testing.T) {
 	root := t.TempDir()
 	// A build that emits a single file payload (artifact.path = ./run.sh).
