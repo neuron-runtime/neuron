@@ -1,91 +1,61 @@
-// +build ignore
-
-// Command deploy schedules a release deployment. It is a capability runtime
-// that computes a deterministic deployment_id from release_id, target, and
-// artifact_digest, and returns a scheduled status. This is pure and idempotent:
-// the same inputs always produce the same deployment_id, making at-least-once
-// redelivery safe.
-//
-// +nexgen
+// Command deploy schedules an idempotent release deployment request.
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+
+	"github.com/neuron-runtime/neuron/examples/release_pipeline/runtimes/internal/release"
 )
 
-// Request mirrors the protocol request for the deploy capability.
-type Request struct {
-	ReleaseID    string `json:"release_id"`
-	ArtifactDigest string `json:"artifact_digest"`
-	Target       string `json:"target"`
+type requestEnvelope struct {
+	Params struct {
+		ReleaseID     string `json:"release_id"`
+		ArtifactDigest string `json:"artifact_digest"`
+		Target        string `json:"target"`
+	} `json:"params"`
 }
 
-// Response mirrors the protocol response for the deploy capability.
-type Response struct {
-	DeploymentID string `json:"deployment_id"`
-	ReleaseID    string `json:"release_id"`
-	Target       string `json:"target"`
-	Status       string `json:"status"`
-	Steps        []string `json:"steps"`
+type responseEnvelope struct {
+	Result map[string]any `json:"result,omitempty"`
+	Error  string         `json:"error,omitempty"`
 }
 
 func main() {
-	req, err := readRequest()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "invalid request: %v\n", err)
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-
-	resp := deployRelease(req)
-	writeResponse(resp)
 }
 
-func readRequest() (Request, error) {
-	data, err := os.Stdin.ReadAll()
+func run() error {
+	data, err := io.ReadAll(os.Stdin)
 	if err != nil {
-		return Request{}, fmt.Errorf("failed to read stdin: %w", err)
+		return fmt.Errorf("read request: %w", err)
 	}
-
-	var req Request
+	var req requestEnvelope
 	if err := json.Unmarshal(data, &req); err != nil {
-		return Request{}, fmt.Errorf("failed to parse JSON: %w", err)
+		return fmt.Errorf("decode request: %w", err)
 	}
-
-	return req, nil
-}
-
-func writeResponse(resp Response) error {
-	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(resp); err != nil {
-		return fmt.Errorf("failed to write response: %w", err)
+	if req.Params.ReleaseID == "" || req.Params.ArtifactDigest == "" || req.Params.Target == "" {
+		return writeError("params.release_id, params.artifact_digest, and params.target are required")
 	}
-	return nil
+	deploymentID := release.DeploymentID(req.Params.ReleaseID, req.Params.Target, req.Params.ArtifactDigest)
+	return writeResult(map[string]any{
+		"deployment_id": deploymentID,
+		"release_id": req.Params.ReleaseID,
+		"target": req.Params.Target,
+		"status": "scheduled",
+		"steps": []string{"validating", "processing", "notifying"},
+	})
 }
 
-func deployRelease(req Request) Response {
-	deploymentID := DeploymentID(req.ReleaseID, req.Target, req.ArtifactDigest)
-	steps := []string{"validating", "processing", "notifying"}
-	return Response{
-		DeploymentID: deploymentID,
-		ReleaseID:    req.ReleaseID,
-		Target:       req.Target,
-		Status:       "scheduled",
-		Steps:        steps,
-	}
+func writeResult(result map[string]any) error {
+	return json.NewEncoder(os.Stdout).Encode(responseEnvelope{Result: result})
 }
 
-// DeploymentID returns the sha256 hex of "<release_id>/<target>/<artifact_digest>".
-func DeploymentID(releaseID, target, artifactDigest string) string {
-	input := fmt.Sprintf("%s/%s/%s", releaseID, target, artifactDigest)
-	return computeSHA256(input)
-}
-
-func computeSHA256(s string) string {
-	hash := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(hash[:])
+func writeError(message string) error {
+	return json.NewEncoder(os.Stdout).Encode(responseEnvelope{Error: message})
 }
