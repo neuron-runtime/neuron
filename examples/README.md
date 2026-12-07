@@ -1,38 +1,35 @@
 # Examples
 
-These examples show how Neuron assemblies and capability runtimes are defined and run.
+Neuron examples demonstrate assembly authoring, composition, built-in capabilities, and external capability-runtime packaging.
 
-## Authoring is language-neutral
+## Recommended starting point
 
-An assembly can be authored in any programming language that produces the **Neuron Assembly manifest** — the canonical representation that every authoring surface converges on. Neuron ships two first-class authoring surfaces today:
+- **[release_pipeline](./release_pipeline/README.md)** — the flagship multi-Assembly TypeScript project. It combines the current Assembly SDK, filesystem/command/set/http built-ins, three local Go capability runtimes, local-only registry resolution, guarded/fan-out composition, typed `connect()`, detached retry configuration, and an opt-in public REST API. The deploy operation is explicitly a simulation.
 
-- **TypeScript** using the [Assembly SDK](../packages/assembly-sdks/typescript/README.md).
-- **YAML**, a zero-tooling surface.
+## Focused examples
 
-The two examples below express the same composition in each surface. Adding another language is a matter of emitting the canonical manifest; the compiler and runtime do not change.
-
-## Examples
-
-- `hello` — the minimal TypeScript assembly. One capability, no bindings. Use this to verify an installation end to end.
-- `durable_execution_ts` — a TypeScript assembly plus runtime instructions for detached execution, durable recovery configuration, and result lookup scoped by instance and execution ID.
-- `ecommerce_order_ts` — an order-processing assembly authored in TypeScript.
+- `hello` — minimal TypeScript assembly.
+- `durable_execution_ts` — detached execution, durable recovery configuration, and instance-scoped result lookup.
+- `ecommerce_order_ts` — order-processing assembly authored in TypeScript.
 - `ecommerce_order` — the same order-processing assembly authored in YAML.
-- `capability-runtimes` — a reference capability runtime implemented in Go, together with a local registry catalog.
+- `capability-runtimes` — reference Go capability runtime and local registry packaging.
 
-The order examples are intentionally more involved than a starting point needs to be; they exist to exercise bindings, conditions, and assembly result mappings across a realistic multi-step composition.
+The focused examples remain in the tree while the consolidation work is in progress. They are not required by the flagship project.
 
-## Running an example
+## Running the flagship
 
-From an example directory:
+From the repository root:
 
 ```bash
-neuron build                       # compile the manifest and freeze dependencies
-neuron                             # start the project runtime (foreground)
-neuron run --params '{"name":"World"}'   # run the assembly in another terminal
+pnpm install --frozen-lockfile
+cd examples/release_pipeline
+pnpm typecheck
+pnpm test
+pnpm build:runtimes
+neuron build
+neuron run release-gate --params '{"document_path":"fixtures/release.json"}'
 ```
 
-Each example declares a result contract, so `neuron run` prints what the assembly produced instead of `null` — for `hello`, `{"message": "Hello, Neuron!", "name": "World"}`.
+Run `release-publish` separately to exercise detached deployment simulation. Run `upstream-status` only when network access is available; it calls the public GitHub REST API and is not part of the offline test path.
 
-See [Durable execution](./durable_execution_ts/README.md) for the detached execution and result-retrieval workflow.
-
-See [Getting started](../docs/GETTING_STARTED.md) for a full walkthrough.
+See [Getting started](../docs/GETTING_STARTED.md) for the repository walkthrough.
