@@ -53,7 +53,6 @@ func stageTransactionCandidate(t *testing.T, s *FileassemblyStore, digest string
 	return stage
 }
 
-
 func TestCommitRejectsSymlinkedStageDirectory(t *testing.T) {
 	s := newStore(t)
 	stage := stageTransactionCandidate(t, s, transactionDigestA)
