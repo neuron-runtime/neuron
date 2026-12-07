@@ -23,6 +23,8 @@ const (
 
 // fixtures are compiled exactly once per test binary (see TestMain) so the
 // suite spends most of its time executing, not rebuilding modules.
+const pluginTestDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 var fixtures struct {
 	native, wasm, spin string
 }
@@ -68,8 +70,7 @@ func TestMain(m *testing.M) {
 
 	// Create a mock capability runtime store layout for tests.
 	// Layout: <storeRoot>/<type-path>/<version>/<digest>/<entrypoint>
-	const testDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	testDigestDir := strings.TrimPrefix(testDigest, "sha256:")
+	testDigestDir := strings.TrimPrefix(pluginTestDigest, "sha256:")
 	storeRoot := filepath.Join(dir, "store")
 	// Process runtime: example:echo -> example/echo
 	processDir := filepath.Join(storeRoot, "example", "echo", "1.0.0", testDigestDir)
@@ -125,7 +126,7 @@ func resolvedCapabilityRuntime(t *testing.T, typ, entrypoint, runtimeKind string
 		RequestedVersion: "1.0.0",
 		ResolvedVersion:  "1.0.0",
 		Registry:         "local",
-		Digest:           "sha256:test",
+		Digest:           pluginTestDigest,
 		Runtime: capabilityrt.RuntimeInfo{
 			Type:       runtimeKind,
 			Protocol:   capabilityrt.ProtocolJSONV1,
