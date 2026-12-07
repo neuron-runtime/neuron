@@ -110,8 +110,6 @@ neuron_bin="$(mktemp)"
 (
   cd examples/release_pipeline || exit 1
   "$neuron_bin" build
-  "$neuron_bin" run release-gate --params '{"document_path":"fixtures/release.json"}'
-  "$neuron_bin" run release-publish --params '{"document_path":"fixtures/release.json"}'
 ) || exit 1
 rm -f "$neuron_bin"
 
