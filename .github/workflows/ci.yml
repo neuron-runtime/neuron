@@ -27,7 +27,7 @@ jobs:
 
       - name: Formatting
         run: |
-          files="$(gofmt -l nore application shared packages/executor-sdks/golang)"
+          files="$(gofmt -l nore application shared packages/executor-sdks/golang examples/release_pipeline/runtimes)"
           if [ -n "$files" ]; then
             echo "gofmt required on:"; echo "$files"; exit 1
           fi
@@ -54,7 +54,7 @@ jobs:
   module-integrity:
     name: Module integrity (outside the workspace)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -79,7 +79,7 @@ jobs:
       - name: Verify module files are tidy
         run: |
           set -euo pipefail
-          for module in shared application nore packages/executor-sdks/golang; do
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
             echo "::group::go mod tidy is a no-op ($module)"
             (cd "$module" && GOWORK=off go mod tidy && git diff --exit-code -- go.mod go.sum)
             echo "::endgroup::"
