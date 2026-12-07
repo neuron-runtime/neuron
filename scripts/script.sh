@@ -68,6 +68,11 @@ echo "== Go: ./examples/release_pipeline/runtimes (standalone) =="
     echo "FAILED: flagship runtime go.mod/go.sum not tidy" >&2
     exit 1
   fi
+  if [ -n "$(gofmt -l . 2>/dev/null)" ]; then
+    echo "FAILED: flagship runtimes contain unformatted Go files" >&2
+    gofmt -l . >&2
+    exit 1
+  fi
   GOWORK=off go vet ./... &&
     GOWORK=off go test ./... &&
     GOWORK=off go build ./... || exit 1
