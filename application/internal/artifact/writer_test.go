@@ -111,15 +111,23 @@ func TestWriteTarGzReplacesStaleArchiveAndDigestTracksNewBytes(t *testing.T) {
 	dir := t.TempDir()
 	oldPayload := filepath.Join(dir, "old.bin")
 	newPayload := filepath.Join(dir, "new.bin")
+	manifest := filepath.Join(dir, "runtime.json")
 	if err := os.WriteFile(oldPayload, []byte("old-runtime"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(newPayload, []byte("new-runtime-with-different-content"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(manifest, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	files := []ArchiveFile{
+		{Name: "runtime.json", Path: manifest},
+		{Name: "bin/runtime", Path: oldPayload},
+	}
 
 	dst := filepath.Join(dir, "catalog", "runtime.tar.gz")
-	if err := WriteTarGz(dst, []ArchiveFile{{Name: "bin/runtime", Path: oldPayload}}); err != nil {
+	if err := WriteTarGz(dst, files); err != nil {
 		t.Fatalf("first WriteTarGz: %v", err)
 	}
 	firstBytes, err := os.ReadFile(dst)
@@ -131,7 +139,8 @@ func TestWriteTarGzReplacesStaleArchiveAndDigestTracksNewBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := WriteTarGz(dst, []ArchiveFile{{Name: "bin/runtime", Path: newPayload}}); err != nil {
+	files[1].Path = newPayload
+	if err := WriteTarGz(dst, files); err != nil {
 		t.Fatalf("second WriteTarGz: %v", err)
 	}
 	secondBytes, err := os.ReadFile(dst)
