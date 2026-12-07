@@ -17,6 +17,8 @@ test("publish declares a detached retrying local deployment simulation", () => {
   assert.match(manifest, /release:deploy/);
   assert.match(manifest, /detach/);
   assert.match(manifest, /exponential/);
+  assert.ok(manifest.includes("document_path"));
+  assert.ok(manifest.includes("staging"));
 });
 
 test("public upstream REST assembly is separate and fixed to api.github.com", () => {
