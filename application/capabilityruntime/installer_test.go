@@ -481,4 +481,3 @@ func TestInstallerReplaceValidationFailurePreservesPreviousGeneration(t *testing
 		t.Fatalf("last-known-good payload is missing after rejected Replace: %v", err)
 	}
 }
-
