@@ -265,10 +265,17 @@ func (s *FileassemblyStore) getActiveLocked(ctx context.Context, typ, version st
 	}
 	var candidates []*capabilityruntime.Installed
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		digestDir := filepath.Join(versionDir, entry.Name())
+		entryInfo, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+		if isPathSymlinkOrReparse(digestDir, entryInfo) {
+			return nil, fmt.Errorf("%w: digest entry %q is a symlink or reparse point", capabilityruntime.ErrManifestInvalid, entry.Name())
+		}
+		if !entryInfo.IsDir() {
 			continue
 		}
-		digestDir := filepath.Join(versionDir, entry.Name())
 		recordPath := filepath.Join(digestDir, capabilityrt.InstallFile)
 		recordInfo, err := os.Lstat(recordPath)
 		if errors.Is(err, os.ErrNotExist) {
