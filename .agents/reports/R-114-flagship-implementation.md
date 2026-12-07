@@ -25,7 +25,7 @@
 - `release-publish` reads the fixture, aggregates its artifact manifest, uses a typed `connect()` mapping into the deploy runtime, and declares detached execution with exponential retry.
 - Parent publish result is deliberately a dispatch acknowledgement. Detached child completion/result is not represented as a synchronous parent result.
 - `upstream-status` binds a no-input local request-policy runtime into the HTTP built-in. The local runtime supplies a fixed public GitHub repository GET with a User-Agent header; it requires no token and is not invoked by the default test path.
-- A root capability's literal `.withParams()` values are not represented as dependency bindings by the current SDK manifest. The REST design therefore uses a zero-input local source capability and explicit result-to-HTTP bindings rather than relying on unsupported root literal inputs.
+- A root capability's literal `.withParams()` values are not represented as dependency bindings by the current SDK manifest. The design therefore uses a zero-input `release:project-config` local source capability and explicit result bindings into filesystem and HTTP built-ins rather than relying on unsupported root literal inputs.
 - Added fixture-driven manifest tests and a complete project runbook.
 
 ## Validation and CI wiring
