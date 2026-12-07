@@ -77,7 +77,7 @@ func writeFlatInstall(t *testing.T, root string, withDigest bool) string {
 // record paths rewritten, and no flat leftovers.
 func assertMigrated(t *testing.T, versionDir string) {
 	t.Helper()
-	digestDir := filepath.Join(versionDir, migrateDigest)
+	digestDir := filepath.Join(versionDir, strings.TrimPrefix(migrateDigest, "sha256:"))
 	rec, err := capabilityruntime.ReadInstallRecord(filepath.Join(digestDir, capabilityrt.InstallFile))
 	if err != nil {
 		t.Fatalf("read migrated record: %v", err)
@@ -106,7 +106,7 @@ func assertMigrated(t *testing.T, versionDir string) {
 			continue
 		}
 		if e.IsDir() {
-			if e.Name() != migrateDigest {
+			if e.Name() != strings.TrimPrefix(migrateDigest, "sha256:") {
 				t.Errorf("unexpected directory %q under version dir", e.Name())
 			}
 			continue
@@ -147,7 +147,7 @@ func TestGetRejectsAmbiguousLegacyDigests(t *testing.T) {
 	}
 
 	secondDigest := "sha256:" + strings.Repeat("f", 64)
-	secondDir := filepath.Join(versionDir, secondDigest)
+	secondDir := filepath.Join(versionDir, strings.TrimPrefix(secondDigest, "sha256:"))
 	if err := os.MkdirAll(secondDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestListAllMigratesFlatInstallAndDedupes(t *testing.T) {
 	// Simulate a reinstall performed after the content-addressed migration
 	// while the stale flat files were still present: a complete digest copy
 	// exists next to the flat files.
-	digestDir := filepath.Join(versionDir, migrateDigest)
+	digestDir := filepath.Join(versionDir, strings.TrimPrefix(migrateDigest, "sha256:"))
 	if err := os.MkdirAll(digestDir, 0o755); err != nil {
 		t.Fatalf("mkdir digest dir: %v", err)
 	}
@@ -318,7 +318,7 @@ func TestMigrateConvergesAfterInterruption(t *testing.T) {
 
 	// Interrupted state: files moved into the digest directory, but the flat
 	// record was never rewritten or removed.
-	digestDir := filepath.Join(versionDir, migrateDigest)
+	digestDir := filepath.Join(versionDir, strings.TrimPrefix(migrateDigest, "sha256:"))
 	if err := os.MkdirAll(digestDir, 0o755); err != nil {
 		t.Fatalf("mkdir digest dir: %v", err)
 	}
