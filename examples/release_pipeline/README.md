@@ -1,0 +1,135 @@
+# Release pipeline — Neuron flagship example
+
+This project demonstrates a realistic release-engineering workflow using the current TypeScript Assembly SDK, in-process built-ins, three local Go capability runtimes, multi-Assembly registration, local-only runtime resolution, retry/detach configuration, and an opt-in public REST API.
+
+It is an educational **release validation and deployment simulation**. It does not publish artifacts or deploy to a real infrastructure provider.
+
+## Architecture
+
+| Assembly | Default | Responsibility | Network |
+| --- | --- | --- | --- |
+| `release-gate` | Yes | Read the fixture, validate release metadata, validate declared artifact digests, aggregate a canonical manifest digest, inspect the workspace, and record approval | No |
+| `release-publish` | No | Recompute the manifest digest and dispatch an idempotent deployment simulation with detach + exponential retry | No |
+| `upstream-status` | No | Read public repository metadata from the GitHub REST API | Yes, opt-in |
+
+```mermaid
+flowchart TD
+  A[fixtures/release.json] --> B[filesystem built-in]
+  B --> C[release:validate local runtime]
+  B --> D[release:artifacts local runtime]
+  B --> E[command built-in]
+  C --> F{Validation passed?}
+  D --> F
+  E --> F
+  F -->|yes| G[set built-in: approval record]
+  F -->|no| H[guarded bind fails]
+  I[release-publish Assembly] --> J[release:artifacts]
+  J --> K[release:deploy detached + retry]
+  L[upstream-status Assembly] --> M[HTTP built-in: api.github.com]
+```
+
+## Capability boundaries
+
+Built-ins execute in-process and require no registry installation:
+
+- `neuron:core:filesystem` reads the descriptor from the fixture root.
+- `neuron:core:command` runs a fixed `/usr/bin/env printf` command. The executable allowlist is explicit; this assumes a Unix-like host with `/usr/bin/env`.
+- `neuron:core:set` materializes the approval value set.
+- `neuron:core:http` is used only by `upstream-status`, with `api.github.com` as its sole allowed host.
+
+The three domain-specific capabilities are external local runtimes:
+
+| Runtime | Capability | Contract |
+| --- | --- | --- |
+| `release:validate@1.0.0` | `release:validate` | SemVer 2.0.0, release identity, unique artifact identity, and SHA-256 declaration validation |
+| `release:artifacts@1.0.0` | `release:artifacts` | Canonical aggregate digest from caller-supplied artifact digests |
+| `release:deploy@1.0.0` | `release:deploy` | Deterministic deployment simulation receipt keyed by release, target, and manifest digest |
+
+The fixture's artifact digests are illustrative inputs. The runtime validates their SHA-256 shape and hashes a canonical manifest of those declarations; it does **not** read artifact files or claim to verify their bytes. Replace them with digests computed by your artifact build/publishing process.
+
+## Local-only runtime catalog
+
+No GitHub registry is configured or required. `neuron.config.yaml` points only at `catalog/` and sets `defaultRegistries: ["local"]`.
+
+Install workspace dependencies once from the repository root:
+
+```bash
+pnpm install --frozen-lockfile
+```
+
+Then, from this directory, build the three local runtime packages:
+
+```bash
+pnpm build:runtimes
+```
+
+The script builds for the current `GOOS/GOARCH`, writes a `runtime.json` manifest with a SHA-256 checksum, and creates a canonical archive at each package root. The catalog is generated build output and is not committed.
+
+Expected catalog shape:
+
+```text
+catalog/
+  release/
+    validate/1.0.0/{runtime.json,release-validate,*.tar.gz}
+    artifacts/1.0.0/{runtime.json,release-artifacts,*.tar.gz}
+    deploy/1.0.0/{runtime.json,release-deploy,*.tar.gz}
+```
+
+Register the Assemblies after runtime packaging:
+
+```bash
+neuron build
+```
+
+Only the local registry is configured. A missing local package should fail the build rather than silently resolving from a remote source.
+
+## Typecheck and manifest tests
+
+```bash
+pnpm typecheck
+pnpm test
+```
+
+These checks are intended to be deterministic and offline. Manifest tests inspect SDK output; they do not invoke Neuron's runtime engine.
+
+## Run the default release gate
+
+After `neuron build`:
+
+```bash
+neuron run release-gate --params '{"document_path":"fixtures/release.json"}'
+```
+
+The output includes release ID/version, approval decision, validation checks, aggregate manifest digest, and bounded command result.
+
+## Dispatch the simulated publish
+
+```bash
+neuron run release-publish --params '{"document":"{\"release_id\":\"neuron-2026.12.07\",\"version\":\"1.4.0-rc.1\",\"artifacts\":[{\"name\":\"neuron-linux-amd64\",\"platform\":\"linux-amd64\",\"digest\":\"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\"},{\"name\":\"neuron-darwin-arm64\",\"platform\":\"darwin-arm64\",\"digest\":\"486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7\"}]}"}'
+```
+
+The parent returns a dispatch acknowledgement. The detached child has a separate lifecycle/result; do not interpret the parent acknowledgement as a completed deployment. The stable deployment ID demonstrates idempotency for at-least-once retries. This runtime is a simulation only.
+
+## Optional public REST API
+
+This Assembly is excluded from default tests and the offline default path. Run it only when network access is available:
+
+```bash
+neuron run upstream-status
+```
+
+It performs a GET to the fixed public endpoint `https://api.github.com/repos/neuron-runtime/neuron`, sends the required User-Agent header, uses no token, and is constrained by `builtins.http.allowedHosts: ["api.github.com"]`. Rate limits, DNS/network failures, and service errors remain possible. No request is made by `pnpm test` or the default release gate.
+
+## Durability demonstration
+
+The publish capability declares detached execution, a 60-second invocation timeout, and exponential retry (three total attempts). For a restart-recovery demonstration, run with durable execution enabled (for example, set `NEURON_EXECUTION_DURABILITY=durable` for the runtime process), force a restart after dispatch, and inspect the child execution using the CLI's instance-scoped result lookup.
+
+Durable execution is at-least-once. A real side-effecting deployer must make the downstream operation idempotent using a stable business key; the local simulation demonstrates key derivation but has no external side effect.
+
+## Platform and scope notes
+
+- Go runtimes use the one-shot `neuron/capability-runtime-v1-json` protocol and do not advertise suspend support.
+- The generated local catalog targets the current host platform only.
+- The command built-in allowlists `/usr/bin/env`; Windows requires a platform-specific command policy.
+- The HTTP Assembly is opt-in and network-dependent.
+- The example makes no claim of TypeScript-authored signals/timers or variables.
