@@ -3,15 +3,14 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "dependencies": { "@neuronruntime/sdk": "workspace:*" },
+  "dependencies": {
+    "@neuronruntime/sdk": "workspace:*"
+  },
   "devDependencies": {
     "typescript": "5.9.2",
     "tsx": "^4.19.2"
   },
   "scripts": {
-    "build:runtimes": "bash runtimes/build.sh",
-    "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/*.test.ts",
-    "build": "bash runtimes/build.sh && neuron build && neuron build --root yaml"
+    "typecheck": "tsc --noEmit"
   }
 }
