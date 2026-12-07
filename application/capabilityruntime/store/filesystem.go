@@ -103,21 +103,33 @@ func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, dig
 		if err := os.MkdirAll(versionDir, 0o755); err != nil {
 			return fmt.Errorf("create capability runtime version directory: %w", err)
 		}
-		if _, err := os.Lstat(final); errors.Is(err, os.ErrNotExist) {
+		finalInfo, statErr := os.Lstat(final)
+		if errors.Is(statErr, os.ErrNotExist) {
 			if err := os.Rename(stage, final); err != nil {
 				return fmt.Errorf("commit capability runtime %s@%s@%s: %w", typ, version, digest, err)
 			}
-		} else if err != nil {
-			return err
+		} else if statErr != nil {
+			return statErr
 		} else {
+			if finalInfo.Mode()&os.ModeSymlink != 0 || !finalInfo.IsDir() {
+				return fmt.Errorf("%w: existing digest path is not a regular directory", capabilityruntime.ErrManifestInvalid)
+			}
 			// A previous interrupted attempt may already have published this
 			// digest directory. Reuse it only when its record proves the exact
 			// requested identity.
-			existing, err := capabilityruntime.ReadInstallRecord(filepath.Join(final, capabilityrt.InstallFile))
+			recordPath := filepath.Join(final, capabilityrt.InstallFile)
+			recordInfo, err := os.Lstat(recordPath)
+			if err != nil || recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+				_ = os.RemoveAll(final)
+				return fmt.Errorf("%w: existing digest directory has an unsafe install record", capabilityruntime.ErrManifestInvalid)
+			}
+			existing, err := capabilityruntime.ReadInstallRecord(recordPath)
 			if err != nil {
+				_ = os.RemoveAll(final)
 				return fmt.Errorf("read existing committed capability runtime record: %w", err)
 			}
 			if existing.Type != typ || existing.Version != version || existing.Digest != digest {
+				_ = os.RemoveAll(final)
 				return fmt.Errorf("%w: existing digest directory does not match %s@%s@%s", capabilityruntime.ErrManifestInvalid, typ, version, digest)
 			}
 			candidate = existing.Installed()
