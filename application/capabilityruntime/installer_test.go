@@ -16,7 +16,7 @@ import (
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
-func writeReleaseSource(t *testing.T, typ, version string) (string, *capabilityrt.Manifest) {
+func writeInstallerReleaseSource(t *testing.T, typ, version string) (string, *capabilityrt.Manifest) {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "runtime-bin"), []byte("#!/bin/sh\necho pack\n"), 0o755); err != nil {
@@ -52,7 +52,7 @@ func writeReleaseSource(t *testing.T, typ, version string) (string, *capabilityr
 func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
 	// Pack a known archive, then install it with a wrong SHA-256 so the
 	// materialization checksum verification rejects it.
-	root, manifest := writeReleaseSource(t, "example:echo", "1.0.0")
+	root, manifest := writeInstallerReleaseSource(t, "example:echo", "1.0.0")
 
 	result, err := capabilityruntime.Pack(capabilityruntime.PackOptions{
 		SourceDir: root,
@@ -96,7 +96,7 @@ func TestInstallerFailsOnArchiveChecksumMismatch(t *testing.T) {
 }
 
 func TestInstallerFailsOnRawPayloadChecksumMismatch(t *testing.T) {
-	root, manifest := writeReleaseSource(t, "example:echo", "1.0.0")
+	root, manifest := writeInstallerReleaseSource(t, "example:echo", "1.0.0")
 
 	store, err := execstore.NewFileassemblyStore(filepath.Join(t.TempDir(), "store"))
 	if err != nil {
