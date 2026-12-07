@@ -141,8 +141,13 @@ jobs:
 
       - name: Register flagship assemblies using local registry only
         run: |
+          cat > "$RUNNER_TEMP/neuron-sdk" <<'EOF'
+          #!/usr/bin/env bash
+          exec node "$GITHUB_WORKSPACE/packages/assembly-sdks/typescript/dist/cli/command.js" "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/neuron-sdk"
           cd examples/release_pipeline
-          PATH="$PWD/node_modules/.bin:$GITHUB_WORKSPACE/node_modules/.bin:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
 
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
