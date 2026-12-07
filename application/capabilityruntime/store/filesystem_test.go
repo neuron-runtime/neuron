@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
@@ -54,16 +55,17 @@ func TestGetAndRemoveRejectEscapingVersion(t *testing.T) {
 	}
 }
 
-// TestInstalledDirAcceptsPrefixedDigest guards against over-validation: a
-// sha256: prefix is part of the digest format, not an unsafe path separator.
-func TestInstalledDirAcceptsPrefixedDigest(t *testing.T) {
+// TestInstalledDirUsesPortableDigestSegment keeps the exact sha256 digest
+// in metadata while using a colon-free directory name on every platform.
+func TestInstalledDirUsesPortableDigestSegment(t *testing.T) {
 	s := newStore(t)
+	digest := "sha256:" + strings.Repeat("a", 64)
 
-	got, err := s.InstalledDir("example:echo", "1.0.0", "sha256:abc")
+	got, err := s.InstalledDir("example:echo", "1.0.0", digest)
 	if err != nil {
 		t.Fatalf("InstalledDir: %v", err)
 	}
-	want := filepath.Join(s.Root(), "example", "echo", "1.0.0", "sha256:abc")
+	want := filepath.Join(s.Root(), "example", "echo", "1.0.0", strings.TrimPrefix(digest, "sha256:"))
 	if got != want {
 		t.Errorf("InstalledDir = %q, want %q", got, want)
 	}
