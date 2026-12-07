@@ -102,7 +102,7 @@ for pkg in ./packages/assembly-sdks/* ./packages/executor-sdks/* ./examples/*; d
 done
 
 # Build the CLI from this checkout, register the flagship project against its
-# generated local-only catalog, and smoke-run both offline Assemblies.
+# generated local-only catalog without requiring a GitHub registry.
 neuron_bin="$(mktemp)"
 nore_bin="$(mktemp)"
 neuron_sdk_bin="$(mktemp -d)"
