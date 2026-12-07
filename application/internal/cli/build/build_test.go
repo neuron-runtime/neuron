@@ -133,7 +133,8 @@ func writeFrozenInstalledRuntime(t *testing.T, storeDir, typ, version, registry 
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(storeDir, filepath.FromSlash(typePath), version, "test-digest")
+	digest := "sha256:" + strings.Repeat("d", 64)
+	dir := filepath.Join(storeDir, filepath.FromSlash(typePath), version, strings.TrimPrefix(digest, "sha256:"))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +147,7 @@ func writeFrozenInstalledRuntime(t *testing.T, storeDir, typ, version, registry 
 	record := capabilityruntime.InstallRecord{
 		Type:         typ,
 		Version:      version,
-		Digest:       "test-digest",
+		Digest:       digest,
 		Registry:     registry,
 		RootDir:      dir,
 		ManifestPath: manifestPath,
