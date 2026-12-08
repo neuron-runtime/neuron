@@ -407,6 +407,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	processCtx, stopProcess := context.WithCancel(context.WithoutCancel(ctx))
 
 	cmd := exec.CommandContext(processCtx, p.entrypoint)
+	configureProcessCommand(cmd)
 	cmd.Env = append(p.workerEnv(),
 		capabilityrt.EnvProtocol+"="+p.protocol,
 		capabilityrt.EnvType+"="+p.type_,
@@ -429,7 +430,11 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	}
 
 	w := &worker{
-		process:    cmd.Process,
+		process: cmd.Process,
+		wait: func() (*os.ProcessState, error) {
+			err := cmd.Wait()
+			return cmd.ProcessState, err
+		},
 		cancelProc: stopProcess,
 		socketPath: socketPath,
 		socketDir:  socketDir,
@@ -514,6 +519,7 @@ func (p *workerPool) workerEnv() []string {
 // worker represents a single capability runtime process.
 type worker struct {
 	process    *os.Process
+	wait       func() (*os.ProcessState, error)
 	cancelProc context.CancelFunc
 	socketPath string
 	socketDir  string
@@ -704,7 +710,13 @@ func (w *worker) shutdown(ctx context.Context) error {
 			// killing a worker that ignored the graceful stop, so a wait error
 			// that skipped this close would hang shutdown forever.
 			defer close(done)
-			state, waitErr := w.process.Wait()
+			var state *os.ProcessState
+			var waitErr error
+			if w.wait != nil {
+				state, waitErr = w.wait()
+			} else {
+				state, waitErr = w.process.Wait()
+			}
 			if waitErr != nil {
 				w.logger.Debug("capability runtime worker wait failed", "error", waitErr)
 				return
@@ -717,7 +729,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 		select {
 		case <-done:
 		case <-time.After(defaultShutdownTimeout):
-			_ = w.process.Kill()
+			_ = killProcessTree(w.process)
 			<-done
 		}
 	}

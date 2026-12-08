@@ -351,6 +351,7 @@ tasks:
       - "application/capabilityruntime/store/**"
       - "application/capabilityruntime/**"
       - "nore/internal/plugin/**"
+      - "nore/internal/mechanism/process/**"
       - "application/internal/runtimectl/**"
       - ".agents/decisions/**"
       - "shared/runtimepin/**"
@@ -378,13 +379,18 @@ tasks:
       - "ADR-005 specifies Linux flock and Windows LockFileEx semantics, persistent lock-file inodes, crash behavior, fail-closed path validation, and required multiprocess/abrupt-termination tests."
       - "Added shared/runtimepin with stable SHA-256 identity-to-lock-path mapping, cancellable shared/exclusive OS locks, persistent lock files, Unix O_NOFOLLOW handling, Windows reparse-point checks, and idempotent release."
       - "Added FileassemblyStore.GenerationPinPath so store callers share the same validated store-level .pins namespace."
-      - "Linux subprocess contention tests and application store pin-path tests pass. Race and Windows cross-compilation are being rerun against the final tree."
-      - "Consumer wiring and GC remain intentionally disabled: N.O.R.E. can crash while an artifact child or its descendants continue using the generation; a host-owned pin alone is not crash-safe."
+      - "Linux subprocess contention tests and application store pin-path tests pass, including race tests and Windows cross-compilation for the shared pin package."
+      - "Unix process-provider launches now isolate runtime commands into process groups; cancellation and legacy JSON timeouts terminate descendants in the group."
+      - "Worker shutdown now calls exec.Cmd.Wait so the CommandContext watcher completes cleanup; bypassing Cmd.Wait with os.Process.Wait could strand its watcher goroutine."
+      - "Process-provider and plugin tests, race tests, go vet, and Windows amd64 cross-compilation pass after the lifecycle hardening."
+      - "Full ./scripts/script.sh passed after the lifecycle hardening; all modules built and tested, including durable restart recovery."
+      - "Windows runtime descendant termination remains direct-child-only; Job Object assignment must be made race-free before claiming containment."
+      - "Unix process groups improve ordinary shutdown but do not provide parent-death cleanup and can be escaped. Consumer pin wiring and GC therefore remain disabled until abrupt-host-crash containment is proven on every supported platform."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
     open_risks:
-      - "The process provider does not yet prove that runtime descendants stop using an artifact when N.O.R.E. exits. Do not connect pins to collection until process-tree containment or independently retained child pins are verified on Linux and Windows."
+      - "Ordinary Unix shutdown now kills process-group descendants, but abrupt N.O.R.E. termination can still leave them alive; Windows remains direct-child-only. Do not connect pins to collection until crash-safe containment or independently retained child pins are verified on Linux and Windows."
       - "Inactive generations consume disk space by design; do not add age-based or active-pointer-only deletion."
 
 research:

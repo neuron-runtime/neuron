@@ -98,3 +98,9 @@ Collection holds the version lock for the candidate decision, never considers th
 - Disk use can grow until explicit collection is run. This is intentional and preferable to invalidating a live runtime.
 - GC is a separate lifecycle feature, not a side effect of replacement.
 - T-211 remains planned until process containment and cross-platform pin semantics are implemented and tested.
+
+## Implementation note — process lifecycle hardening
+
+The process provider now terminates Unix process groups on ordinary cancellation and legacy execution timeout, and it reaps pooled workers through `exec.Cmd.Wait`. This is useful shutdown hardening but is not proof of process-tree containment after an abrupt N.O.R.E. crash: process groups have no parent-death semantics, and a descendant can escape its group. Windows remains direct-child-only pending safe Job Object assignment and lifecycle tests.
+
+Accordingly, this note does not relax the ADR's collection gate. Consumer pins and generation GC remain disabled until every supported platform has a proven crash-safe containment or independent child-held pin strategy.

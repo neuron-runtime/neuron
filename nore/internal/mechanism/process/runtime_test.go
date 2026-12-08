@@ -558,7 +558,9 @@ func TestShutdownIsBoundedWhenWorkerRefusesToExit(t *testing.T) {
 	socketDir := t.TempDir()
 	readyFile := filepath.Join(socketDir, "ready")
 
-	cmd := exec.Command(fixtures.stubborn)
+	processCtx, stopProcess := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(processCtx, fixtures.stubborn)
+	configureProcessCommand(cmd)
 	cmd.Env = append(pool.workerEnv(),
 		"NEURON_CAPABILITY_RUNTIME_READY="+readyFile,
 	)
@@ -580,9 +582,12 @@ func TestShutdownIsBoundedWhenWorkerRefusesToExit(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	_, stopProcess := context.WithCancel(context.Background())
 	w := &worker{
-		process:    cmd.Process,
+		process: cmd.Process,
+		wait: func() (*os.ProcessState, error) {
+			err := cmd.Wait()
+			return cmd.ProcessState, err
+		},
 		cancelProc: stopProcess,
 		socketDir:  socketDir,
 		readyFile:  readyFile,

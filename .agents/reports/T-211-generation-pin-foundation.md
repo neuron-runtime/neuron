@@ -39,3 +39,24 @@ A Linux parent-death signal would cover only the direct child, not arbitrary gra
 2. Wire runtime consumers to acquire the correct generation pin before resolving/starting an artifact and hold it through final worker shutdown.
 3. Serialize activation, pin acquisition, and collection with the ADR-005 lock order.
 4. Implement dry-run-first collection and pin-aware deletion only after the first three steps pass multiprocess crash tests on Linux and Windows.
+
+## Process lifecycle hardening follow-up
+
+The N.O.R.E. process provider previously used `exec.CommandContext` with the default cancellation behavior, which only terminates the direct child. A runtime that launched helper processes could therefore leave those descendants running after ordinary worker shutdown or a legacy execution timeout.
+
+The provider now configures Unix runtime commands into a dedicated process group and overrides command cancellation to SIGKILL the complete group. The same helper is used by the pooled gRPC worker and the legacy JSON one-shot transport. The worker now owns and calls `exec.Cmd.Wait` rather than bypassing it with `os.Process.Wait`; this allows the CommandContext watcher to complete its cleanup path instead of leaking a goroutine.
+
+Linux regression tests cover:
+- cancellation killing a shell-launched descendant;
+- the legacy JSON timeout killing its descendant;
+- idempotent cleanup after the process has already exited;
+- the stubborn worker shutdown fixture using the same process-group setup as production.
+
+Windows remains direct-child termination. A Job Object implementation is not considered safe until assignment is race-free with process startup and kill-on-close behavior is exercised on Windows. Unix process groups also do not automatically terminate when the N.O.R.E. parent crashes, and descendants can deliberately escape their process group. Thus this change improves normal shutdown and timeout behavior only; it does not satisfy the abrupt-host-crash containment requirement and does not authorize consumer pin wiring or generation GC.
+
+Verification on the updated process-provider code:
+- `cd nore && go test -count=1 ./internal/mechanism/process ./internal/plugin` — passed.
+- `cd nore && go test -race -count=1 ./internal/mechanism/process ./internal/plugin` — passed.
+- `cd nore && go vet ./internal/mechanism/process ./internal/plugin` — passed.
+- `GOOS=windows GOARCH=amd64 go test -c -o /tmp/neuron-process.test.exe ./internal/mechanism/process` — passed.
+- Full `./scripts/script.sh` — passed; ended with `All modules built and tested successfully`, including durable restart recovery (`recovered-once`).
