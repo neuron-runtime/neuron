@@ -386,6 +386,7 @@ tasks:
       - "Full ./scripts/script.sh passed after the lifecycle hardening; all modules built and tested, including durable restart recovery."
       - "Windows runtime descendant termination remains direct-child-only; Job Object assignment must be made race-free before claiming containment."
       - "Unix process groups improve ordinary shutdown but do not provide parent-death cleanup and can be escaped. Consumer pin wiring and GC therefore remain disabled until abrupt-host-crash containment is proven on every supported platform."
+      - "Added a Linux negative conformance test that SIGKILLs a N.O.R.E.-like parent and verifies its isolated worker and a shell-launched descendant survive; this pins the current process-group limitation in CI and does not relax the GC gate."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
