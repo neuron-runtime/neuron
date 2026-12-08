@@ -25,6 +25,8 @@ Use a passphrase only if your orchestration system can unlock the key non-intera
 
 Store the private key (`github-agent-ed25519`) in the orchestration platform's encrypted secret store as `GITHUB_SSH_PRIVATE_KEY`. Do not add it to this repository or a sandbox snapshot.
 
+For multiple Vercel projects, create `GITHUB_SSH_PRIVATE_KEY` as a **team-level Shared Environment Variable** in Team Settings → Environment Variables, select the required environments, choose the Secret/sensitive setting, and link it to each project that runs a sandbox orchestrator. A shared variable is not automatically attached to every future project: link each new orchestrator project when it is created. The orchestrator process reads it as `process.env.GITHUB_SSH_PRIVATE_KEY`; it passes the value only to the session bootstrap command. Do not set it as a persistent Vercel Sandbox `env` value.
+
 ## 2. Bootstrap a sandbox session
 
 The script at `scripts/sandbox/bootstrap-github-ssh.sh`:
