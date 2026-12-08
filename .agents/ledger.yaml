@@ -382,7 +382,7 @@ tasks:
       - "Linux subprocess contention tests and application store pin-path tests pass, including race tests and Windows cross-compilation for the shared pin package."
       - "Unix process-provider launches now isolate runtime commands into process groups; cancellation and legacy JSON timeouts terminate descendants in the group."
       - "Worker shutdown now calls exec.Cmd.Wait so the CommandContext watcher completes cleanup; bypassing Cmd.Wait with os.Process.Wait could strand its watcher goroutine."
-      - "Process-provider and plugin tests, race tests, go vet, and Windows amd64 cross-compilation pass after the lifecycle hardening."
+      - "Process-provider and plugin tests, race tests, go vet, and Windows amd64 plus macOS arm64 cross-compilation pass after the lifecycle hardening."
       - "Full ./scripts/script.sh passed after the lifecycle hardening; all modules built and tested, including durable restart recovery."
       - "Windows runtime descendant termination remains direct-child-only; Job Object assignment must be made race-free before claiming containment."
       - "Unix process groups improve ordinary shutdown but do not provide parent-death cleanup and can be escaped. Consumer pin wiring and GC therefore remain disabled until abrupt-host-crash containment is proven on every supported platform."

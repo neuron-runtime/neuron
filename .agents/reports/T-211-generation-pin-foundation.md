@@ -59,4 +59,5 @@ Verification on the updated process-provider code:
 - `cd nore && go test -race -count=1 ./internal/mechanism/process ./internal/plugin` — passed.
 - `cd nore && go vet ./internal/mechanism/process ./internal/plugin` — passed.
 - `GOOS=windows GOARCH=amd64 go test -c -o /tmp/neuron-process.test.exe ./internal/mechanism/process` — passed.
+- `GOOS=darwin GOARCH=arm64 go test -c -o /tmp/neuron-process-darwin.test ./internal/mechanism/process` — passed.
 - Full `./scripts/script.sh` — passed; ended with `All modules built and tested successfully`, including durable restart recovery (`recovered-once`).
