@@ -68,7 +68,7 @@ The Vercel Sandbox filesystem is snapshotted, but running processes are not. The
 Inside a trusted sandbox session:
 
 ```bash
-ssh-add -l
+SSH_AUTH_SOCK="/tmp/github-agent-$(id -u).sock" ssh-add -l
 git config --global --get core.sshCommand
 git remote get-url origin
 ssh -T git@github.com
