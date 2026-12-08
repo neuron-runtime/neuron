@@ -104,3 +104,10 @@ Collection holds the version lock for the candidate decision, never considers th
 The process provider now terminates Unix process groups on ordinary cancellation and legacy execution timeout, and it reaps pooled workers through `exec.Cmd.Wait`. This is useful shutdown hardening but is not proof of process-tree containment after an abrupt N.O.R.E. crash: process groups have no parent-death semantics, and a descendant can escape its group. Windows remains direct-child-only pending safe Job Object assignment and lifecycle tests.
 
 Accordingly, this note does not relax the ADR's collection gate. Consumer pins and generation GC remain disabled until every supported platform has a proven crash-safe containment or independent child-held pin strategy.
+
+
+## Verification evidence — abrupt parent termination
+
+The Linux process-provider suite includes a negative conformance test that kills the N.O.R.E.-like parent with SIGKILL after it launches a worker process group. The worker and a shell-launched descendant are expected to remain alive, demonstrating that process-group isolation alone does not provide parent-death cleanup. The test cleans up the orphaned group after asserting the behavior.
+
+This test documents the current boundary; it is not a containment mechanism. Generation pins must remain unwired and collection disabled until a design protects the generation across abrupt host termination and the lifetime of any process that can still access it.
