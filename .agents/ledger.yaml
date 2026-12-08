@@ -353,6 +353,7 @@ tasks:
       - "nore/internal/plugin/**"
       - "application/internal/runtimectl/**"
       - ".agents/decisions/**"
+      - "shared/runtimepin/**"
       - ".agents/ledger.yaml"
     owner: architect
     reviewer: security
@@ -368,16 +369,23 @@ tasks:
       - "Linux and Windows store/runtime tests, including race tests."
       - "A multi-process test holds an old digest while replacement activates a new digest and proves GC preserves the old generation until the consumer releases its pin."
       - "Full ./scripts/script.sh and CI."
-    status: planned
+    status: in_progress
     lease: null
     evidence:
       - "Deferred intentionally: FileassemblyStore.Get serializes pointer resolution only; runtime consumers can continue using the returned RootDir after the lock is released. A directory-pruning policy based only on active.json or age would invalidate live consumers."
       - "ADR-005 proposes persistent per-generation OS shared/exclusive locks under a stable store-level pin namespace, a single version-lock-then-pin lock order, explicit dry-run collection, and pin-aware Remove semantics."
       - "ADR-005 makes process containment a hard prerequisite: a process runtime child must not outlive the N.O.R.E. process holding its pin, or it must independently retain a pin handle. GC stays disabled on any platform where this cannot be proven."
       - "ADR-005 specifies Linux flock and Windows LockFileEx semantics, persistent lock-file inodes, crash behavior, fail-closed path validation, and required multiprocess/abrupt-termination tests."
-    reports: [".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"]
+      - "Added shared/runtimepin with stable SHA-256 identity-to-lock-path mapping, cancellable shared/exclusive OS locks, persistent lock files, Unix O_NOFOLLOW handling, Windows reparse-point checks, and idempotent release."
+      - "Added FileassemblyStore.GenerationPinPath so store callers share the same validated store-level .pins namespace."
+      - "Linux subprocess contention tests and application store pin-path tests pass. Race and Windows cross-compilation are being rerun against the final tree."
+      - "Consumer wiring and GC remain intentionally disabled: N.O.R.E. can crash while an artifact child or its descendants continue using the generation; a host-owned pin alone is not crash-safe."
+    reports:
+      - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
+      - ".agents/reports/T-211-generation-pin-foundation.md"
     open_risks:
-      - "Until T-211 is implemented, inactive generations consume disk space by design; do not add age-based or active-pointer-only deletion."
+      - "The process provider does not yet prove that runtime descendants stop using an artifact when N.O.R.E. exits. Do not connect pins to collection until process-tree containment or independently retained child pins are verified on Linux and Windows."
+      - "Inactive generations consume disk space by design; do not add age-based or active-pointer-only deletion."
 
 research:
   - id: R-101

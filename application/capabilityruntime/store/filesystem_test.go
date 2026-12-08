@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
@@ -167,5 +169,80 @@ func TestGetRejectsSymlinkedActivePointer(t *testing.T) {
 	}
 	if _, err := s.Get(ctx, transactionType, transactionVersion); err == nil || errors.Is(err, capabilityruntime.ErrNotFound) {
 		t.Fatalf("Get through symlinked active pointer = %v, want integrity error", err)
+	}
+}
+
+func TestGenerationPinPathIsStableAndOutsideVersionDirectory(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "capabilityRuntimes")
+	store, err := NewFileassemblyStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := "sha256:" + strings.Repeat("a", 64)
+	path, err := store.GenerationPinPath("example:echo", "1.2.3", digest)
+	if err != nil {
+		t.Fatalf("GenerationPinPath: %v", err)
+	}
+	repeated, err := store.GenerationPinPath("example:echo", "1.2.3", digest)
+	if err != nil {
+		t.Fatalf("GenerationPinPath repeat: %v", err)
+	}
+	if path != repeated {
+		t.Fatalf("generation pin path is unstable: %q != %q", path, repeated)
+	}
+	if filepath.Dir(path) != filepath.Join(root, ".pins") {
+		t.Fatalf("generation pin path %q is not under the store-level .pins directory", path)
+	}
+	installed, err := store.InstalledDir("example:echo", "1.2.3", digest)
+	if err != nil {
+		t.Fatalf("InstalledDir: %v", err)
+	}
+	if strings.HasPrefix(path, installed+string(filepath.Separator)) {
+		t.Fatalf("generation pin path %q is inside deletable version directory %q", path, installed)
+	}
+	other, err := store.GenerationPinPath("example:echo", "1.2.3", "sha256:"+strings.Repeat("b", 64))
+	if err != nil {
+		t.Fatalf("GenerationPinPath for different digest: %v", err)
+	}
+	if path == other {
+		t.Fatal("different digest generations share a pin path")
+	}
+}
+
+func TestAcquireGenerationPinCreatesPersistentStoreLevelLock(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "new-store")
+	store, err := NewFileassemblyStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := "sha256:" + strings.Repeat("c", 64)
+	pin, err := store.AcquireGenerationPin(context.Background(), "example:echo", "1.2.3", digest, runtimepin.Shared)
+	if err != nil {
+		t.Fatalf("AcquireGenerationPin: %v", err)
+	}
+	path, err := store.GenerationPinPath("example:echo", "1.2.3", digest)
+	if err != nil {
+		t.Fatalf("GenerationPinPath: %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("pin file not created: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+	if _, err := store.AcquireGenerationPin(ctx, "example:echo", "1.2.3", digest, runtimepin.Exclusive); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("exclusive pin error = %v, want deadline exceeded", err)
+	}
+	if err := pin.Close(); err != nil {
+		t.Fatalf("close pin: %v", err)
+	}
+	collector, err := store.AcquireGenerationPin(context.Background(), "example:echo", "1.2.3", digest, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("acquire exclusive pin after shared release: %v", err)
+	}
+	if err := collector.Close(); err != nil {
+		t.Fatalf("close exclusive pin: %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("pin file was removed after release: %v", err)
 	}
 }

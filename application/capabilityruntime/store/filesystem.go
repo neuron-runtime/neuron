@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
@@ -41,6 +42,38 @@ func (s *FileassemblyStore) Root() string {
 // (type, version, digest). The directory may not exist yet.
 func (s *FileassemblyStore) InstalledDir(typ, version, digest string) (string, error) {
 	return s.installedDir(typ, version, digest)
+}
+
+// GenerationPinPath returns the stable coordination file for an exact
+// (type, version, digest). The file is outside version directories so
+// reclamation cannot unlink a lock while another process is waiting on it.
+// Callers must use runtimepin.Acquire and must never remove the returned file.
+func (s *FileassemblyStore) GenerationPinPath(typ, version, digest string) (string, error) {
+	if _, err := s.installedDir(typ, version, digest); err != nil {
+		return "", err
+	}
+	return runtimepin.LockPath(s.root, typ, version, digest)
+}
+
+// AcquireGenerationPin creates the store-level pin directory safely and
+// acquires a shared or exclusive cross-process pin for an exact generation.
+// The persistent lock file is never removed by this method or by Lock.Close.
+func (s *FileassemblyStore) AcquireGenerationPin(ctx context.Context, typ, version, digest string, mode runtimepin.Mode) (*runtimepin.Lock, error) {
+	path, err := s.GenerationPinPath(typ, version, digest)
+	if err != nil {
+		return nil, err
+	}
+	pinDir := filepath.Dir(path)
+	if err := s.ensureSafeDirectoryPath(pinDir); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(pinDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create capability runtime pin directory: %w", err)
+	}
+	if err := s.ensureSafeDirectoryPath(pinDir); err != nil {
+		return nil, err
+	}
+	return runtimepin.Acquire(ctx, path, mode)
 }
 
 func (s *FileassemblyStore) Stage() (string, error) {
