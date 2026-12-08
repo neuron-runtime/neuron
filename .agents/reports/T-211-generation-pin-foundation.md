@@ -69,3 +69,10 @@ Verification on the updated process-provider code:
 - Reconfirmed the remaining T-211 blocker: process-group cancellation on Unix is useful for normal shutdown but does not establish crash-safe containment, and the Windows implementation currently terminates only the direct child. Therefore generation-pin acquisition is not wired into runtime consumers and generation collection remains disabled.
 - Do not weaken this gate by treating PID/mtime leases, process groups, or post-start Job Object assignment as proof of containment. A Windows solution must eliminate the child-execution-before-job-assignment race; Unix crash recovery must account for descendants that escape a process group.
 - The next implementation slice is a platform-specific containment design and adversarial acceptance tests, followed by consumer pin wiring only after the containment contract is proven.
+
+
+## Abrupt-parent-exit conformance test
+
+Added `TestAbruptParentExitDoesNotTerminateWorkerProcessGroup` to the Linux process-provider test suite. It launches a N.O.R.E.-like helper that starts a worker in its own process group, forcibly kills the helper, and verifies that both the worker and a shell-launched descendant remain alive. The test then kills the worker group during cleanup.
+
+This is deliberately a passing negative conformance test: it makes the current limitation executable and prevents ordinary process-group cancellation from being described as crash-safe containment. It does not solve the limitation and does not authorize generation-pin wiring or garbage collection. GitHub CI is the verification authority for this change; results are pending the commit's CI run.
