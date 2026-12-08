@@ -15,7 +15,7 @@ constraints:
   - One mutating owner per task; disjoint leases only for parallel mutating work.
   - Full ./scripts/script.sh validation before completion.
   - The flagship example's tests must pass in ./scripts/script.sh and in CI.
-  - No push to a remote.
+  - Commit completed work and push it to the current feature branch after verification; never push to main.
 out_of_scope:
   - GitHub registry verification (no credentials/network assumption).
   - Changing public SDK contracts without explicit approval.
@@ -436,3 +436,5 @@ research:
     scope: "built-in http/command/filesystem policy and configuration surface"
     report: .agents/reports/R-112-builtin-policy.md
     status: complete
+
+# Verification note: ./scripts/script.sh passed on the current feature branch.

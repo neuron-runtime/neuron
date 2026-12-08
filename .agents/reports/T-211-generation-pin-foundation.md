@@ -61,3 +61,11 @@ Verification on the updated process-provider code:
 - `GOOS=windows GOARCH=amd64 go test -c -o /tmp/neuron-process.test.exe ./internal/mechanism/process` — passed.
 - `GOOS=darwin GOARCH=arm64 go test -c -o /tmp/neuron-process-darwin.test ./internal/mechanism/process` — passed.
 - Full `./scripts/script.sh` — passed; ended with `All modules built and tested successfully`, including durable restart recovery (`recovered-once`).
+
+## Follow-up: branch publication and containment gate review
+
+- The project execution policy now requires completed, verified work to be committed and pushed to `feature/flagship-example-and-runtime-hardening`; `main` remains out of bounds.
+- Re-ran the focused generation-pin and process-provider package tests on the current branch before further changes; all passed.
+- Reconfirmed the remaining T-211 blocker: process-group cancellation on Unix is useful for normal shutdown but does not establish crash-safe containment, and the Windows implementation currently terminates only the direct child. Therefore generation-pin acquisition is not wired into runtime consumers and generation collection remains disabled.
+- Do not weaken this gate by treating PID/mtime leases, process groups, or post-start Job Object assignment as proof of containment. A Windows solution must eliminate the child-execution-before-job-assignment race; Unix crash recovery must account for descendants that escape a process group.
+- The next implementation slice is a platform-specific containment design and adversarial acceptance tests, followed by consumer pin wiring only after the containment contract is proven.
