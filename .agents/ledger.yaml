@@ -387,6 +387,7 @@ tasks:
       - "Windows runtime descendant termination remains direct-child-only; Job Object assignment must be made race-free before claiming containment."
       - "Unix process groups improve ordinary shutdown but do not provide parent-death cleanup and can be escaped. Consumer pin wiring and GC therefore remain disabled until abrupt-host-crash containment is proven on every supported platform."
       - "Added a Linux negative conformance test that SIGKILLs a N.O.R.E.-like parent and verifies its isolated worker and a shell-launched descendant survive; this pins the current process-group limitation in CI and does not relax the GC gate."
+      - "GitHub CI run 48148221881 exposed a test-harness PID publication failure: the shell printf format emitted a literal escaped newline. Replaced it with shell echo so the helper reliably publishes both PIDs; the failure was in the conformance harness, not in the process-group behavior. The Go workspace test and the SDK full-validation step both failed because they execute this same test."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
