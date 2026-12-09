@@ -26,8 +26,10 @@ import (
 	"github.com/neuron-runtime/neuron/nore/internal/mechanism/wasm"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	core "github.com/neuron-runtime/neuron/shared/types/core"
-	"github.com/neuron-runtime/neuron/shared/types/provider"
 	"github.com/neuron-runtime/neuron/shared/runtimepin"
+	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	core "github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/neuron-runtime/neuron/shared/types/provider"
 )
 
 // DecodeResolvedCapabilityRuntimes extracts the frozen capability runtime set
@@ -253,11 +255,11 @@ func CloseSharedRuntimes(ctx context.Context) error {
 // contracts.CapabilityRuntime interface consumed by N.O.R.E.'s execution engine.
 // It maps the engine's ExecutionContext to a capabilityruntime.Request and back.
 type instanceAdapter struct {
-	instance provider.Instance
-	typ      string
-	lease    *runtimepin.GenerationLease
+	instance  provider.Instance
+	typ       string
+	lease     *runtimepin.GenerationLease
 	closeOnce sync.Once
-	closeErr error
+	closeErr  error
 }
 
 // Execute runs one execution through the runtime-backed instance.

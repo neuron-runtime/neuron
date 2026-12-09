@@ -243,10 +243,16 @@ func AcquireGeneration(ctx context.Context, storeRoot, typ, version, digest stri
 	defer versionLock.Close()
 
 	generationDir := filepath.Join(root, typePath, version, value)
+	if _, err := os.Lstat(generationDir); errors.Is(err, os.ErrNotExist) && filepath.Separator != '\\\\' {
+		legacyDir := filepath.Join(root, typePath, version, strings.TrimSpace(digest))
+		if _, legacyErr := os.Lstat(legacyDir); legacyErr == nil {
+			generationDir = legacyDir
+		}
+	}
 	if err := ensureDirectoryPath(root, generationDir); err != nil {
 		return nil, err
 	}
-	recordPath := filepath.Join(generationDir, "install.json")
+	recordPath := filepath.Join(generationDir, capabilityrt.InstallFile)
 	recordInfo, err := os.Lstat(recordPath)
 	if err != nil {
 		return nil, fmt.Errorf("runtime pin: inspect install record: %w", err)

@@ -397,9 +397,10 @@ tasks:
       - "Added FileassemblyStore.Acquire and GenerationLease: active digest resolution and shared pin acquisition occur under the per-version lock, closing the activation-to-pin race for lease-aware consumers."
       - "FileassemblyStore.Remove now acquires exclusive pins for every retained generation before deletion and fails closed when a shared lease is held or the generation layout is malformed."
       - "Added a transaction test proving a leased old generation survives replacement, blocks Remove without partial deletion, and is removable after lease release."
+      - "The first consumer-integration attempt correctly exposed that nore and application are separate standalone Go modules; direct application imports from nore are prohibited. Replaced that dependency with a shared runtimepin generation-lease API that coordinates through the same .locks and .pins paths."
       - "Main CI run 48287162713 passed all five jobs on 95b84dc; .NET executor SDK also passed on that head."
-      - "Added AcquireGeneration for exact frozen digests, including retained non-active generations; validation and shared pin acquisition are serialized against Remove by the version lock."
-      - "N.O.R.E. plugin adapters now retain the exact generation lease across provider instance lifetime and release it after provider close; process and WASM adapters share this ownership boundary."
+      - "Added AcquireGeneration for exact frozen digests, including retained non-active generations; validation and shared pin acquisition are serialized against Remove by the shared per-version lock."
+      - "N.O.R.E. plugin adapters now retain the exact generation lease from shared/runtimepin across provider instance lifetime and release it after provider close; process and WASM adapters share this ownership boundary."
       - "Added integration coverage that proves an adapter-held lease blocks exclusive generation access until adapter close. Child-process inheritance and crash containment remain unresolved; collection stays disabled."
       - "CI run 48287005416 identified one formatting-only failure in the appended transaction test; removed the extra blank line and committed the correction for a fresh full CI run."
     reports:
