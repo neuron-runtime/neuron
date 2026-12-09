@@ -392,8 +392,6 @@ func TestPoolIsSharedAcrossInstancesAndSurvivesHolderRelease(t *testing.T) {
 	}
 }
 
-
-
 // TestStartReplacesPoolClosingBeforeDeregistration covers the window between a
 // pool marking itself closed and its owner removing it from the pool index. A
 // concurrent Start must create a fresh pool, and the old callback must not

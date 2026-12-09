@@ -432,6 +432,7 @@ tasks:
       - "Final-holder release marks a pool closed under its mutex before index deregistration. Provider.Start rejects/replaces a closed indexed pool, and pointer-identity cleanup prevents the old shutdown callback from evicting the replacement."
       - "Worker capacity reservations now track in-flight launches. Shutdown closes admission under the same mutex and waits for every previously reserved start to finish or clean up before returning."
       - "Added deterministic regressions for repeated close, Start racing the shutdown/index-removal window, and shutdown waiting for an outstanding worker-start reservation. The complete CI result for this implementation is pending."
+      - "CI run 48363372908 reported two extra blank lines before TestStartReplacesPoolClosingBeforeDeregistration; this was a formatting-only failure before compilation or tests. The spacing was corrected without changing behavior."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
