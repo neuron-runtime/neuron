@@ -168,7 +168,6 @@ func TestLockPathRejectsInvalidIdentity(t *testing.T) {
 	}
 }
 
-
 func TestVersionLockPathMatchesApplicationStoreIdentityEncoding(t *testing.T) {
 	root := t.TempDir()
 	got, err := VersionLockPath(root, "example:echo", "1.0.0")
