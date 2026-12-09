@@ -142,3 +142,8 @@ The former path-only resolver was removed so the exact leased-generation resolve
 A provider Close error means worker termination is unconfirmed. Merely leaving the lease field on the adapter is insufficient: if the adapter becomes unreachable, Go's `os.File` finalizer may eventually close the descriptor and release the OS lock. The plugin package now stores failed-close leases in a synchronized process-lifetime quarantine, retaining a strong reference until process exit. It also emits an error-level diagnostic identifying the affected capability runtime and shutdown error.
 
 The failure-path integration test now forces garbage collection after making the adapter unreachable and verifies that an exclusive generation pin remains blocked. The test removes and releases its quarantined lease explicitly during cleanup. This is a fail-closed process-lifetime retention policy, not a recovery mechanism; operators must treat provider shutdown errors as a degraded shutdown requiring process-level investigation.
+
+
+### Entrypoint confinement
+
+N.O.R.E. previously joined the frozen entrypoint to the leased generation root and called `os.Stat`. That followed symlinks and did not reject a relative path that escaped the generation directory. The shared runtime-pin module now exposes `ResolveEntrypoint`, which requires a relative path confined beneath the generation root, checks each parent directory for symlink/reparse points, and requires the final target to be a regular file. N.O.R.E. uses this resolver before starting either provider. Tests cover valid nested entrypoints, absolute/traversal paths, and symlinked parent components.

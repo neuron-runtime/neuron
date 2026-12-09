@@ -188,3 +188,45 @@ func TestVersionLockPathMatchesApplicationStoreIdentityEncoding(t *testing.T) {
 		t.Fatal("VersionLockPath normalized identity even though the application store hashes the original identity")
 	}
 }
+
+
+func TestResolveEntrypointRequiresRegularFileWithinGeneration(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entrypoint := filepath.Join(root, "bin", "worker")
+	if err := os.WriteFile(entrypoint, []byte("worker"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ResolveEntrypoint(root, "bin/worker")
+	if err != nil {
+		t.Fatalf("ResolveEntrypoint: %v", err)
+	}
+	if got != entrypoint {
+		t.Fatalf("ResolveEntrypoint = %q, want %q", got, entrypoint)
+	}
+
+	for _, candidate := range []string{"../outside", "../../etc/passwd", filepath.Join(root, "bin", "worker")} {
+		if _, err := ResolveEntrypoint(root, candidate); err == nil {
+			t.Errorf("ResolveEntrypoint(%q) unexpectedly succeeded", candidate)
+		}
+	}
+}
+
+func TestResolveEntrypointRejectsSymlinkComponents(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	outsideFile := filepath.Join(outside, "worker")
+	if err := os.WriteFile(outsideFile, []byte("worker"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "linked")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	if _, err := ResolveEntrypoint(root, "linked/worker"); err == nil {
+		t.Fatal("ResolveEntrypoint accepted a symlink directory component")
+	}
+}

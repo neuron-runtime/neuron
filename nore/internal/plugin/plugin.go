@@ -14,8 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -197,10 +195,10 @@ func NewAdapter(resolved capabilityrt.ResolvedCapabilityRuntime) (contracts.Capa
 		_ = lease.Close()
 		return nil, fmt.Errorf("capability runtime %s: frozen runtime has no entrypoint", resolved.Type)
 	}
-	entrypoint = filepath.Join(installedDir, filepath.FromSlash(entrypoint))
-	if _, err := os.Stat(entrypoint); err != nil {
+	entrypoint, err = runtimepin.ResolveEntrypoint(installedDir, entrypoint)
+	if err != nil {
 		_ = lease.Close()
-		return nil, fmt.Errorf("capability runtime %s: frozen entrypoint %s: %w", resolved.Type, entrypoint, err)
+		return nil, fmt.Errorf("capability runtime %s: frozen entrypoint %q: %w", resolved.Type, resolved.Runtime.Entrypoint, err)
 	}
 
 	spec := provider.Spec{

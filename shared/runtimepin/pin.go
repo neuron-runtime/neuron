@@ -321,3 +321,51 @@ func ensureDirectoryPath(root, target string) error {
 	}
 	return nil
 }
+
+
+// ResolveEntrypoint returns a regular file beneath a leased generation root.
+// It rejects absolute paths, traversal outside the generation, and symlink or
+// reparse-point components so a frozen entrypoint cannot escape the immutable
+// artifact directory.
+func ResolveEntrypoint(root, entrypoint string) (string, error) {
+	if strings.TrimSpace(root) == "" || entrypoint == "" || strings.ContainsRune(entrypoint, '\x00') {
+		return "", errors.New("runtime pin: generation root and entrypoint are required")
+	}
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return "", fmt.Errorf("runtime pin: resolve generation root: %w", err)
+	}
+	root = filepath.Clean(root)
+	rootInfo, err := os.Lstat(root)
+	if err != nil {
+		return "", fmt.Errorf("runtime pin: inspect generation root: %w", err)
+	}
+	if isSymlinkOrReparse(root, rootInfo) || !rootInfo.IsDir() {
+		return "", errors.New("runtime pin: generation root is not a regular directory")
+	}
+
+	relative := filepath.Clean(filepath.FromSlash(entrypoint))
+	if filepath.IsAbs(relative) || relative == "." {
+		return "", errors.New("runtime pin: entrypoint must be a relative file path")
+	}
+	target := filepath.Join(root, relative)
+	rel, err := filepath.Rel(root, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("runtime pin: entrypoint escapes generation root")
+	}
+
+	parent := filepath.Dir(target)
+	if parent != root {
+		if err := ensureDirectoryPath(root, parent); err != nil {
+			return "", fmt.Errorf("runtime pin: validate entrypoint parent: %w", err)
+		}
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		return "", fmt.Errorf("runtime pin: inspect entrypoint: %w", err)
+	}
+	if isSymlinkOrReparse(target, info) || !info.Mode().IsRegular() {
+		return "", errors.New("runtime pin: entrypoint is not a regular file")
+	}
+	return target, nil
+}
