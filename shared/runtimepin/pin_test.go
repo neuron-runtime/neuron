@@ -2,6 +2,8 @@ package runtimepin
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -163,5 +165,27 @@ func TestLockPathRejectsInvalidIdentity(t *testing.T) {
 	}
 	if _, err := LockPath("relative", "example:echo", "1.0.0", "sha256:aaaa"); !errors.Is(err, ErrInvalidPath) {
 		t.Fatalf("relative root error = %v, want ErrInvalidPath", err)
+	}
+}
+
+
+func TestVersionLockPathMatchesApplicationStoreIdentityEncoding(t *testing.T) {
+	root := t.TempDir()
+	got, err := VersionLockPath(root, "example:echo", "1.0.0")
+	if err != nil {
+		t.Fatalf("VersionLockPath: %v", err)
+	}
+	key := sha256.Sum256([]byte("example:echo\x00" + "1.0.0"))
+	want := filepath.Join(root, ".locks", hex.EncodeToString(key[:])+".lock")
+	if got != want {
+		t.Fatalf("VersionLockPath = %q, want %q", got, want)
+	}
+
+	spaced, err := VersionLockPath(root, " example:echo ", "1.0.0 ")
+	if err != nil {
+		t.Fatalf("VersionLockPath with padded identity: %v", err)
+	}
+	if spaced == got {
+		t.Fatal("VersionLockPath normalized identity even though the application store hashes the original identity")
 	}
 }

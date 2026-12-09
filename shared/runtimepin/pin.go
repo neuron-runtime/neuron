@@ -174,9 +174,7 @@ func VersionLockPath(storeRoot, typ, version string) (string, error) {
 	if strings.TrimSpace(storeRoot) == "" || !filepath.IsAbs(storeRoot) {
 		return "", ErrInvalidPath
 	}
-	typ = strings.TrimSpace(typ)
-	version = strings.TrimSpace(version)
-	if typ == "" || version == "" || strings.ContainsRune(typ, '\x00') || strings.ContainsRune(version, '\x00') {
+	if strings.TrimSpace(typ) == "" || strings.TrimSpace(version) == "" || strings.ContainsRune(typ, '\x00') || strings.ContainsRune(version, '\x00') {
 		return "", errors.New("runtime pin: type and version are required")
 	}
 	key := sha256.Sum256([]byte(typ + "\x00" + version))
@@ -206,6 +204,7 @@ func AcquireGeneration(ctx context.Context, storeRoot, typ, version, digest stri
 	if err != nil {
 		return nil, fmt.Errorf("runtime pin: invalid capability runtime type: %w", err)
 	}
+	versionForLock := version
 	version = strings.TrimSpace(version)
 	if err := capabilityrt.ValidatePathSegment(version); err != nil {
 		return nil, fmt.Errorf("runtime pin: invalid version: %w", err)
@@ -231,7 +230,7 @@ func AcquireGeneration(ctx context.Context, storeRoot, typ, version, digest stri
 	if err := ensureDirectory(locksDir); err != nil {
 		return nil, err
 	}
-	versionLockPath, err := VersionLockPath(root, typ, version)
+	versionLockPath, err := VersionLockPath(root, typ, versionForLock)
 	if err != nil {
 		return nil, err
 	}
