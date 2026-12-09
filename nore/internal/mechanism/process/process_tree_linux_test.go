@@ -124,7 +124,7 @@ func TestAbruptParentExitDoesNotTerminateWorkerProcessGroup(t *testing.T) {
 	const helperEnv = "NEURON_TEST_PROCESS_TREE_PARENT"
 	if os.Getenv(helperEnv) == "1" {
 		pidFile := os.Getenv("NEURON_TEST_PROCESS_TREE_PID_FILE")
-		cmd := exec.Command("/bin/sh", "-c", "sleep 60 & child=$!; printf '%s %s\\n' \"$$\" \"$child\" > \"$PID_FILE\"; wait")
+		cmd := exec.Command("/bin/sh", "-c", "sleep 60 & child=$!; echo \"$$ $child\" > \"$PID_FILE\"; wait")
 		cmd.Env = append(os.Environ(), "PID_FILE="+pidFile)
 		configureProcessCommand(cmd)
 		if err := cmd.Start(); err != nil {
