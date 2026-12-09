@@ -430,6 +430,9 @@ func (s *FileassemblyStore) walkInstallDirs(root string) []string {
 // generations. Replacement switches active.json and deliberately retains old
 // generations for readers that already resolved them.
 func (s *FileassemblyStore) Remove(ctx context.Context, typ, version string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	versionDir, err := s.versionDir(typ, version)
 	if err != nil {
 		return err
