@@ -10,9 +10,9 @@ package runtimepin
 
 import (
 	"context"
-	"encoding/json"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -177,10 +177,10 @@ func VersionLockPath(storeRoot, typ, version string) (string, error) {
 	}
 	typ = strings.TrimSpace(typ)
 	version = strings.TrimSpace(version)
-	if typ == "" || version == "" || strings.ContainsRune(typ, '\\x00') || strings.ContainsRune(version, '\\x00') {
+	if typ == "" || version == "" || strings.ContainsRune(typ, '\x00') || strings.ContainsRune(version, '\x00') {
 		return "", errors.New("runtime pin: type and version are required")
 	}
-	key := sha256.Sum256([]byte(typ + "\\x00" + version))
+	key := sha256.Sum256([]byte(typ + "\x00" + version))
 	return filepath.Join(filepath.Clean(storeRoot), ".locks", hex.EncodeToString(key[:])+".lock"), nil
 }
 
@@ -243,7 +243,7 @@ func AcquireGeneration(ctx context.Context, storeRoot, typ, version, digest stri
 	defer versionLock.Close()
 
 	generationDir := filepath.Join(root, typePath, version, value)
-	if _, err := os.Lstat(generationDir); errors.Is(err, os.ErrNotExist) && filepath.Separator != '\\\\' {
+	if _, err := os.Lstat(generationDir); errors.Is(err, os.ErrNotExist) && filepath.Separator != '\\' {
 		legacyDir := filepath.Join(root, typePath, version, strings.TrimSpace(digest))
 		if _, legacyErr := os.Lstat(legacyDir); legacyErr == nil {
 			generationDir = legacyDir

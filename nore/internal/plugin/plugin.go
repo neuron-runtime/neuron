@@ -24,8 +24,6 @@ import (
 	"github.com/neuron-runtime/neuron/nore/internal/mechanism"
 	"github.com/neuron-runtime/neuron/nore/internal/mechanism/process"
 	"github.com/neuron-runtime/neuron/nore/internal/mechanism/wasm"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	core "github.com/neuron-runtime/neuron/shared/types/core"
 	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	core "github.com/neuron-runtime/neuron/shared/types/core"
