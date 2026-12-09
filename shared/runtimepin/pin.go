@@ -322,7 +322,6 @@ func ensureDirectoryPath(root, target string) error {
 	return nil
 }
 
-
 // ResolveEntrypoint returns a regular file beneath a leased generation root.
 // It rejects absolute paths, traversal outside the generation, and symlink or
 // reparse-point components so a frozen entrypoint cannot escape the immutable

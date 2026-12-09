@@ -189,7 +189,6 @@ func TestVersionLockPathMatchesApplicationStoreIdentityEncoding(t *testing.T) {
 	}
 }
 
-
 func TestResolveEntrypointRequiresRegularFileWithinGeneration(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "bin"), 0o755); err != nil {
