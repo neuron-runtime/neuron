@@ -315,12 +315,11 @@ func TestRuntimePinSubprocessHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire helper shared pin: %v", err)
 	}
+	if err := os.WriteFile(readyPath, []byte("ready"), 0o600); err != nil {
+		t.Fatalf("publish helper readiness: %v", err)
+	}
 	for {
 		runtime.KeepAlive(lock)
 		time.Sleep(time.Hour)
 	}
-	if err := os.WriteFile(readyPath, []byte("ready"), 0o600); err != nil {
-		t.Fatalf("publish helper readiness: %v", err)
-	}
-	select {}
 }
