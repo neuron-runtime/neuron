@@ -90,3 +90,6 @@ Verification policy for this branch: GitHub Actions is the source of truth. The 
 GitHub Actions run 48280122541 showed that the nested Go test-binary helper did not publish either PID file. The test was therefore failing before it reached the process-lifetime assertion. Replaced that helper topology with a shell parent that starts a worker under a separate `setsid` session. The parent publishes the worker PID, and the worker publishes its own descendant PID. The test then kills only the parent shell and checks whether both worker processes remain alive, cleaning up the worker process group afterward.
 
 This is a test-harness correction only. It does not change production process containment, generation pin ownership, or the GC gate. The revised test requires a fresh completed GitHub Actions run before it is considered verified.
+
+
+The first CI run after simplifying the process topology reached the Go vet step and reported an undefined `fileExists` symbol in the timeout diagnostic. The helper had been removed with the previous nested-helper implementation but the diagnostic still used it. Restored the small `os.Stat` helper. This is a compile-time test-harness correction; the new topology has not yet completed its test execution in CI.
