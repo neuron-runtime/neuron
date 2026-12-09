@@ -508,32 +508,38 @@ func TestAdapterRetainsLeaseWhenProviderCloseFails(t *testing.T) {
 	// itself is collected; otherwise os.File's finalizer could release it.
 	failedCloseLeases.Lock()
 	retained := len(failedCloseLeases.leases)
-	if retained == 0 || failedCloseLeases.leases[retained-1].lease != lease {
+	if retained == 0 || failedCloseLeases.leases[retained-1].typ != "example:echo" || failedCloseLeases.leases[retained-1].err != closeErr {
 		failedCloseLeases.Unlock()
 		t.Fatal("failed-close lease was not retained by the process quarantine")
 	}
 	failedCloseLeases.Unlock()
 	adapter = nil
+	lease = nil
 	runtime.GC()
 
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel2()
 	if pin, err := runtimepin.Acquire(ctx2, pinPath, runtimepin.Exclusive); err == nil {
 		_ = pin.Close()
-		t.Fatal("exclusive pin succeeded after adapter became unreachable")
+		t.Fatal("exclusive pin succeeded after adapter and local lease references became unreachable")
 	}
 
 	// Remove the test lease from the process-lifetime quarantine and release it
 	// explicitly to avoid contaminating other tests in this process.
+	var retainedLease *runtimepin.GenerationLease
 	failedCloseLeases.Lock()
 	for i := range failedCloseLeases.leases {
-		if failedCloseLeases.leases[i].lease == lease {
+		if failedCloseLeases.leases[i].typ == "example:echo" && failedCloseLeases.leases[i].err == closeErr {
+			retainedLease = failedCloseLeases.leases[i].lease
 			failedCloseLeases.leases = append(failedCloseLeases.leases[:i], failedCloseLeases.leases[i+1:]...)
 			break
 		}
 	}
 	failedCloseLeases.Unlock()
-	if err := lease.Close(); err != nil {
+	if retainedLease == nil {
+		t.Fatal("failed-close lease disappeared from process quarantine")
+	}
+	if err := retainedLease.Close(); err != nil {
 		t.Fatalf("release retained test lease: %v", err)
 	}
 	pin, err := runtimepin.Acquire(context.Background(), pinPath, runtimepin.Exclusive)
