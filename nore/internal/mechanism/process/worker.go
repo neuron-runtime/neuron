@@ -39,8 +39,9 @@ type workerPool struct {
 	rootDir    string
 	logger     *slog.Logger
 
-	// available is created by newWorkerPool and only read or written while mu
-	// is held, ordering idle-worker admission against pool shutdown.
+	// available is fixed for the pool lifetime. Fast-path checkout and worker
+	// returns coordinate through mu; a capacity waiter receives without mu and
+	// rechecks pool state before admitting the worker.
 	available chan *worker
 
 	// closedCh wakes requests that are waiting for a worker when shutdown
