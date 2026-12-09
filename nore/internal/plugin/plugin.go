@@ -256,6 +256,9 @@ type instanceAdapter struct {
 	instance  provider.Instance
 	typ       string
 	lease     *runtimepin.GenerationLease
+	mu        sync.Mutex
+	active    sync.WaitGroup
+	closing   bool
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -266,6 +269,15 @@ type instanceAdapter struct {
 // CapabilityOutcome.Suspend so the engine can enter its durable wait instead of
 // completing an empty result. Result and error behavior is unchanged.
 func (a *instanceAdapter) Execute(ctx context.Context, execution contracts.ExecutionContext) (contracts.CapabilityOutcome, error) {
+	a.mu.Lock()
+	if a.closing {
+		a.mu.Unlock()
+		return contracts.CapabilityOutcome{}, fmt.Errorf("capability runtime %s: instance is closing", a.typ)
+	}
+	a.active.Add(1)
+	a.mu.Unlock()
+	defer a.active.Done()
+
 	// Store attempt_id and logical_operation_id in the context so the
 	// worker can populate them on the gRPC ExecuteRequest. The values must be
 	// plain strings: the worker reads them with a string type assertion, so
@@ -304,9 +316,19 @@ func (a *instanceAdapter) Execute(ctx context.Context, execution contracts.Execu
 // Close releases the runtime-backed instance.
 func (a *instanceAdapter) Close() error {
 	a.closeOnce.Do(func() {
+		// Prevent new Execute calls before waiting. Add and the closing check
+		// share mu, so no WaitGroup Add can race with Wait below.
+		a.mu.Lock()
+		a.closing = true
+		a.mu.Unlock()
+
+		// Stop the provider first so cancellable in-flight requests can return.
 		if a.instance != nil {
 			a.closeErr = a.instance.Close(context.Background())
 		}
+		// Legacy one-shot providers have no instance-level cancellation hook.
+		// Keep the generation pinned until every active Execute has returned.
+		a.active.Wait()
 		if a.lease != nil {
 			if err := a.lease.Close(); err != nil {
 				a.closeErr = errors.Join(a.closeErr, err)

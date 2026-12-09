@@ -124,3 +124,8 @@ The initial adapter integration imported the application store package from N.O.
 
 
 The shared lease resolver also rejects Windows reparse points in the store root, generation path, and install-record path. This mirrors the application store's Windows path-hardening behavior instead of relying only on `os.ModeSymlink`, which does not reliably identify junctions.
+
+
+### In-flight invocation lifetime
+
+The adapter now gates new executions once Close begins, closes its provider instance to interrupt cancellable work, waits for all already-entered Execute calls to return, and only then releases the generation lease. This is necessary for the legacy one-shot process provider, whose instance Close is intentionally a no-op while an individual subprocess may still be running. An integration test holds an invocation open while closing the adapter and proves an exclusive pin cannot be acquired until that invocation exits and Close releases the lease.

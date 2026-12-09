@@ -11,12 +11,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"sync"
 
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
 	"github.com/neuron-runtime/neuron/nore/internal/registry"
 	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	core "github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/neuron-runtime/neuron/shared/types/provider"
 )
 
 const (
@@ -399,5 +401,75 @@ func TestAdapterRetainsGenerationLeaseUntilClose(t *testing.T) {
 	}
 	if err := pin.Close(); err != nil {
 		t.Fatalf("close exclusive generation pin: %v", err)
+	}
+}
+
+
+type blockingProviderInstance struct {
+	started    chan struct{}
+	release    chan struct{}
+	closeCalled chan struct{}
+}
+
+func (b *blockingProviderInstance) Execute(ctx context.Context, req *capabilityrt.Request) (*capabilityrt.Response, error) {
+	close(b.started)
+	<-b.release
+	return &capabilityrt.Response{Result: map[string]any{"done": true}}, nil
+}
+
+func (b *blockingProviderInstance) Health(ctx context.Context) error { return nil }
+
+func (b *blockingProviderInstance) Close(ctx context.Context) error {
+	close(b.closeCalled)
+	return nil
+}
+
+var _ provider.Instance = (*blockingProviderInstance)(nil)
+
+func TestAdapterCloseWaitsForActiveExecutionBeforeReleasingLease(t *testing.T) {
+	lease, err := runtimepin.AcquireGeneration(context.Background(), storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil {
+		t.Fatalf("AcquireGeneration: %v", err)
+	}
+	instance := &blockingProviderInstance{
+		started: make(chan struct{}), release: make(chan struct{}), closeCalled: make(chan struct{}),
+	}
+	adapter := &instanceAdapter{instance: instance, typ: "example:echo", lease: lease}
+
+	executeDone := make(chan error, 1)
+	go func() {
+		_, err := adapter.Execute(context.Background(), executionContext(map[string]any{"value": "hold"}))
+		executeDone <- err
+	}()
+	<-instance.started
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- adapter.Close() }()
+	<-instance.closeCalled
+
+	pinPath, err := runtimepin.LockPath(storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if pin, err := runtimepin.Acquire(waitCtx, pinPath, runtimepin.Exclusive); err == nil {
+		_ = pin.Close()
+		t.Fatal("exclusive pin succeeded while an adapter execution was still active")
+	}
+
+	close(instance.release)
+	if err := <-executeDone; err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if err := <-closeDone; err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	pin, err := runtimepin.Acquire(context.Background(), pinPath, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive pin after Close: %v", err)
+	}
+	if err := pin.Close(); err != nil {
+		t.Fatalf("close exclusive pin: %v", err)
 	}
 }

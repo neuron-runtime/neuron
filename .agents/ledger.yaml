@@ -402,6 +402,7 @@ tasks:
       - "Added AcquireGeneration for exact frozen digests, including retained non-active generations; validation and shared pin acquisition are serialized against Remove by the shared per-version lock."
       - "N.O.R.E. plugin adapters now retain the exact generation lease from shared/runtimepin across provider instance lifetime and release it after provider close; process and WASM adapters share this ownership boundary."
       - "Added platform-aware reparse-point rejection to the shared lease path validation so Windows junctions cannot redirect generation or install-record validation."
+      - "Adapter Close now prevents new executions, closes the provider, waits for all in-flight Execute calls, and only then releases the generation lease; this also protects legacy one-shot processes whose provider Close is a no-op."
       - "Added integration coverage that proves an adapter-held lease blocks exclusive generation access until adapter close. Child-process inheritance and crash containment remain unresolved; collection stays disabled."
       - "CI run 48287005416 identified one formatting-only failure in the appended transaction test; removed the extra blank line and committed the correction for a fresh full CI run."
     reports:
