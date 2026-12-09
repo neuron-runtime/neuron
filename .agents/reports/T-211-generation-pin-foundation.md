@@ -188,3 +188,22 @@ shutdown/index-removal race, and the reserved-start shutdown barrier. These
 are graceful lifecycle guarantees only; they do not establish worker-owned
 generation-pin inheritance or abrupt-host-crash containment. The T-211 GC gate
 remains closed.
+
+
+## Pool close notification and lease admission
+
+The per-Start handle change and start-shutdown barrier left one more admission
+edge: idle-worker checkout ran before checking the pool's closed state, and a
+request waiting at max capacity had no event to wake it when shutdown began.
+The pool now exposes an internal close-notification channel that is closed
+under the pool mutex at the same time admission closes. Capacity waiters select
+on this channel and fail immediately when their pool shuts down.
+
+Idle worker checkout reads the closed state and availability queue under the
+same mutex; waiters recheck state after receiving an available worker.
+Returning a worker publishes it to the availability channel while holding the
+mutex, so shutdown and queue publication are ordered. New tests cover an idle
+worker left in the queue at shutdown and a capacity waiter that must wake on
+close. These checks protect graceful shutdown behavior; worker-owned pin
+transfer and abrupt host crash containment remain unresolved, and generation
+GC remains disabled.

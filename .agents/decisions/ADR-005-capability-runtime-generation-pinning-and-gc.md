@@ -211,3 +211,25 @@ reserved launch.
 These changes make pool ownership and graceful shutdown more precise, but they
 do not transfer generation pins to workers or descendants and do not prove
 containment after abrupt host termination. Generation GC remains disabled.
+
+
+## Implementation note: closing worker admission and waking waiters
+
+The process worker pool now owns a close-notification channel. The transition
+to closed state closes this channel while holding the pool mutex, including
+both final-holder release and provider-forced shutdown. Requests waiting for
+worker capacity select on this notification and return a closed-pool error
+instead of remaining blocked until their execution deadline.
+
+Idle worker checkout and return are also ordered against shutdown under the
+pool mutex. The fast-path checkout checks pool state and drains the available
+channel within the same critical section; the capacity-wait path rechecks state
+after receiving a worker. Worker returns publish to the channel while holding
+the same mutex. This prevents new worker leases from being admitted after the
+pool has closed.
+
+Regression tests verify that shutdown rejects an idle worker still present in
+the availability channel and promptly wakes a request blocked at pool
+capacity. This remains a graceful pool-lifecycle guarantee, not proof of
+abrupt-host-crash containment or descendant pin ownership. Generation GC
+remains disabled.

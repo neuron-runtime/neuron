@@ -39,9 +39,13 @@ type workerPool struct {
 	rootDir    string
 	logger     *slog.Logger
 
-	// available is created by newWorkerPool and is never reassigned, so it can
-	// be read without holding mu.
+	// available is created by newWorkerPool and only read or written while mu
+	// is held, ordering idle-worker admission against pool shutdown.
 	available chan *worker
+
+	// closedCh wakes requests that are waiting for a worker when shutdown
+	// closes admission. It is closed exactly once while mu is held.
+	closedCh chan struct{}
 
 	// mu guards the worker set, the reserved slot count, and the holder
 	// refcount. It is never held across a worker start, a network call, or any
@@ -133,8 +137,18 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 		maxWorkers: maxWorkers,
 		rootDir:    spec.RootDir,
 		available:  make(chan *worker, maxWorkers),
+		closedCh:   make(chan struct{}),
 		holders:    1,
 		logger:     logger,
+	}
+}
+
+// markClosedLocked closes worker admission and wakes capacity waiters. The
+// caller must hold p.mu. Every pool is constructed with a non-nil closedCh.
+func (p *workerPool) markClosedLocked() {
+	if !p.closed {
+		p.closed = true
+		close(p.closedCh)
 	}
 }
 
@@ -163,9 +177,10 @@ func (p *workerPool) release(ctx context.Context) error {
 	}
 	last := p.holders == 0
 	if last {
-		// Close admission before dropping mu. A concurrent Start must not
-		// reacquire a pool whose last holder has already begun releasing it.
-		p.closed = true
+		// Close admission and wake queued requests before dropping mu. A
+		// concurrent Start must not reacquire a pool whose last holder has
+		// already begun releasing it.
+		p.markClosedLocked()
 	}
 	p.mu.Unlock()
 
@@ -180,7 +195,7 @@ func (p *workerPool) release(ctx context.Context) error {
 func (p *workerPool) shutdown(ctx context.Context) error {
 	p.shutdownOnce.Do(func() {
 		p.mu.Lock()
-		p.closed = true
+		p.markClosedLocked()
 		p.holders = 0
 		workers := make([]*worker, len(p.workers))
 		copy(workers, p.workers)
@@ -389,15 +404,23 @@ func (p *workerPool) removeWorkerLocked(w *worker) {
 // a capability runtime that never answers cannot block its peers indefinitely.
 func (p *workerPool) leaseWorker(ctx context.Context) (*worker, error) {
 	// Prefer an idle worker, but drain the channel fully so a crashed worker
-	// at the head does not mask healthy workers behind it.
+	// at the head does not mask healthy workers behind it. Check closed and
+	// receive under one lock so shutdown cannot close admission between them.
 	for {
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			return nil, fmt.Errorf("capability runtime %s: pool is closed", p.type_)
+		}
 		select {
 		case w := <-p.available:
+			p.mu.Unlock()
 			if w.healthy.Load() {
 				return w, nil
 			}
 			p.discardWorker(w)
 		default:
+			p.mu.Unlock()
 			goto drainDone
 		}
 	}
@@ -414,11 +437,23 @@ drainDone:
 
 	select {
 	case w := <-p.available:
+		// The worker may have been returned just before shutdown closed the
+		// pool. Recheck after receiving it; the worker is admitted only if
+		// the pool is still open under the same lifecycle mutex.
+		p.mu.Lock()
+		closed := p.closed
+		p.mu.Unlock()
+		if closed {
+			p.discardWorker(w)
+			return nil, fmt.Errorf("capability runtime %s: pool is closed", p.type_)
+		}
 		if w.healthy.Load() {
 			return w, nil
 		}
 		p.discardWorker(w)
 		return p.leaseWorker(ctx)
+	case <-p.closedCh:
+		return nil, fmt.Errorf("capability runtime %s: pool is closed", p.type_)
 	case <-ctx.Done():
 		return nil, fmt.Errorf("pool at capacity (%d workers) and no worker became available: %w", p.maxWorkers, ctx.Err())
 	}
@@ -433,19 +468,19 @@ func (p *workerPool) returnWorker(w *worker) {
 	}
 
 	p.mu.Lock()
-	closed := p.closed
-	p.mu.Unlock()
-
-	if closed || !w.healthy.Load() {
+	if p.closed || !w.healthy.Load() {
+		p.mu.Unlock()
 		p.discardWorker(w)
 		return
 	}
 
 	select {
 	case p.available <- w:
+		p.mu.Unlock()
 	default:
 		// The channel is sized to the pool capacity, so reaching the default
 		// branch means the pool shrank under us. The worker is surplus.
+		p.mu.Unlock()
 		p.discardWorker(w)
 	}
 }

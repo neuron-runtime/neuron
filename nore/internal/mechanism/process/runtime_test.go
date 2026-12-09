@@ -97,6 +97,18 @@ func poolForTest(t *testing.T, instance provider.Instance) *workerPool {
 	return handle.pool
 }
 
+type doneSignalContext struct {
+	context.Context
+	doneCalled chan struct{}
+	doneOnce   sync.Once
+}
+
+func (c *doneSignalContext) Done() <-chan struct{} {
+	c.doneOnce.Do(func() { close(c.doneCalled) })
+	return c.Context.Done()
+}
+
+
 func TestStartRejectsMissingEntrypoint(t *testing.T) {
 	rt := New(nil)
 	spec := newSpec("example:echo", filepath.Join(t.TempDir(), "missing"), capabilityrt.ProtocolV1, 0)
@@ -484,6 +496,73 @@ func TestPoolShutdownWaitsForReservedWorkerStarts(t *testing.T) {
 	}
 	if got := p.reserved; got != 0 {
 		t.Fatalf("reserved after shutdown = %d, want 0", got)
+	}
+}
+
+
+
+func TestPoolShutdownRejectsIdleWorkers(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:idle"}, capabilityrt.ProtocolV1, 1, logger)
+	worker := &worker{socketDir: t.TempDir(), logger: logger}
+	worker.healthy.Store(true)
+
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, worker)
+	pool.available <- worker
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := pool.leaseWorker(ctx); err == nil {
+		t.Fatal("leaseWorker succeeded after pool shutdown")
+	} else if !strings.Contains(err.Error(), "pool is closed") {
+		t.Fatalf("leaseWorker error = %v, want immediate closed-pool error", err)
+	}
+}
+
+func TestPoolShutdownWakesCapacityWaiters(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:waiter"}, capabilityrt.ProtocolV1, 1, logger)
+	worker := &worker{socketDir: t.TempDir(), logger: logger}
+	worker.healthy.Store(true)
+
+	// Occupy the sole worker slot without making the worker available.
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, worker)
+	pool.mu.Unlock()
+
+	ctx := &doneSignalContext{
+		Context:   context.Background(),
+		doneCalled: make(chan struct{}),
+	}
+	leaseDone := make(chan error, 1)
+	go func() {
+		_, err := pool.leaseWorker(ctx)
+		leaseDone <- err
+	}()
+
+	select {
+	case <-ctx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("leaseWorker did not enter its capacity wait")
+	}
+
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+
+	select {
+	case err := <-leaseDone:
+		if err == nil || !strings.Contains(err.Error(), "pool is closed") {
+			t.Fatalf("waiting lease error = %v, want pool closed", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("shutdown did not wake the request waiting for worker capacity")
 	}
 }
 

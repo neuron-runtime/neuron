@@ -433,6 +433,9 @@ tasks:
       - "Worker capacity reservations now track in-flight launches. Shutdown closes admission under the same mutex and waits for every previously reserved start to finish or clean up before returning."
       - "Added deterministic regressions for repeated close, Start racing the shutdown/index-removal window, and shutdown waiting for an outstanding worker-start reservation. The complete CI result for this implementation is pending."
       - "CI run 48363372908 reported two extra blank lines before TestStartReplacesPoolClosingBeforeDeregistration; this was a formatting-only failure before compilation or tests. The spacing was corrected without changing behavior."
+      - "GitHub Actions CI run 48363664986 passed all five jobs on 8b5d7a04092cdf9f4a55b9ec8ef0eac00a5359cc, including Go workspace, full TypeScript development validation, Windows runtime/store tests, standalone module integrity, and release packaging. Executor .NET run 48363665064 also passed."
+      - "Further lifecycle review identified that leaseWorker could dequeue idle capacity after shutdown began, while requests waiting at max capacity had no close notification. Added a pool-closed channel and serialized idle checkout/return with the close transition; waiting leases now wake immediately on pool shutdown."
+      - "Added regressions for rejecting an idle worker after shutdown and waking a capacity waiter on close. CI verification for this follow-up is pending."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
