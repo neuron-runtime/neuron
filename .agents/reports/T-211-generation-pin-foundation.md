@@ -93,3 +93,6 @@ This is a test-harness correction only. It does not change production process co
 
 
 The first CI run after simplifying the process topology reached the Go vet step and reported an undefined `fileExists` symbol in the timeout diagnostic. The helper had been removed with the previous nested-helper implementation but the diagnostic still used it. Restored the small `os.Stat` helper. This is a compile-time test-harness correction; the new topology has not yet completed its test execution in CI.
+
+
+The next CI run reached the test and caught an `os/exec` contract violation: `configureProcessCommand` installs `Cmd.Cancel`, and `os/exec` requires commands with a custom Cancel function to be created by `exec.CommandContext`. Updated the shell parent helper to use `exec.CommandContext(context.Background(), ...)`. This is a test harness fix; production process behavior is unchanged. The corrected test awaits a new full CI result.
