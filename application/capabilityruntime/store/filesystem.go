@@ -447,6 +447,39 @@ func (s *FileassemblyStore) Remove(ctx context.Context, typ, version string) err
 			}
 			return err
 		}
+		// Resolve/migrate under the version lock before enumerating generations.
+		// Every generation must be exclusively pinned before RemoveAll so a
+		// consumer holding a GenerationLease cannot lose its artifact directory.
+		if _, err := s.getActiveLocked(ctx, typ, version); err != nil {
+			return fmt.Errorf("resolve capability runtime %s@%s before removal: %w", typ, version, err)
+		}
+		entries, err := os.ReadDir(versionDir)
+		if err != nil {
+			return fmt.Errorf("enumerate capability runtime generations: %w", err)
+		}
+		pins := make([]*runtimepin.Lock, 0, len(entries))
+		defer func() {
+			for i := len(pins) - 1; i >= 0; i-- {
+				_ = pins[i].Close()
+			}
+		}()
+		for _, entry := range entries {
+			if entry.Name() == activeInstallFile {
+				continue
+			}
+			if !entry.IsDir() {
+				return fmt.Errorf("%w: unexpected file %q in capability runtime version directory", capabilityruntime.ErrManifestInvalid, entry.Name())
+			}
+			digest, ok := digestFromDirectoryName(entry.Name())
+			if !ok {
+				return fmt.Errorf("%w: invalid generation directory %q", capabilityruntime.ErrManifestInvalid, entry.Name())
+			}
+			pin, err := s.AcquireGenerationPin(ctx, typ, version, digest, runtimepin.Exclusive)
+			if err != nil {
+				return fmt.Errorf("generation %s is still in use or could not be pinned: %w", digest, err)
+			}
+			pins = append(pins, pin)
+		}
 		if err := os.RemoveAll(versionDir); err != nil {
 			return fmt.Errorf("remove capability runtime %s@%s: %w", typ, version, err)
 		}

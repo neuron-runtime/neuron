@@ -393,6 +393,10 @@ tasks:
       - "GitHub CI run 48280122541 failed in the abrupt-parent conformance test because the helper test binary did not publish either PID file. Replaced the nested Go test-binary helper with a shell parent and a setsid-isolated worker process group; the parent publishes the worker PID and the worker publishes its descendant PID. The failure was isolated to the test harness; production containment behavior remains unchanged and GC remains disabled."
       - "GitHub CI run 48283516020 confirmed the shell-parent test topology proceeds past formatting but Go vet found the timeout diagnostic still referenced the removed fileExists helper. Restored the small os.Stat diagnostic helper; the corrected test now needs another full CI run."
       - "GitHub CI run 48283774394 caught the next harness contract error: configureProcessCommand sets exec.Cmd.Cancel, which requires a CommandContext-created command. Changed the helper parent to exec.CommandContext(context.Background(), ...). This keeps cancellation behavior inert during the test while satisfying os/exec validation; no production process code changed."
+      - "GitHub CI run 48284317240 passed all five main CI jobs on 30b4b1a, and .NET executor SDK run 48284317554 also passed."
+      - "Added FileassemblyStore.Acquire and GenerationLease: active digest resolution and shared pin acquisition occur under the per-version lock, closing the activation-to-pin race for lease-aware consumers."
+      - "FileassemblyStore.Remove now acquires exclusive pins for every retained generation before deletion and fails closed when a shared lease is held or the generation layout is malformed."
+      - "Added a transaction test proving a leased old generation survives replacement, blocks Remove without partial deletion, and is removable after lease release."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"

@@ -251,3 +251,48 @@ func TestVersionLockAcquisitionHonorsCancellation(t *testing.T) {
 		t.Fatalf("release held lock: %v", err)
 	}
 }
+
+
+// TestGenerationLeasePinsResolvedDigestAcrossReplacementAndRemoval verifies
+// acquisition is atomic with activation and destructive removal respects leases.
+func TestGenerationLeasePinsResolvedDigestAcrossReplacementAndRemoval(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	first, err := s.Commit(ctx, stageTransactionCandidate(t, s, transactionDigestA), transactionType, transactionVersion, transactionDigestA)
+	if err != nil {
+		t.Fatalf("initial Commit: %v", err)
+	}
+	lease, err := s.Acquire(ctx, transactionType, transactionVersion)
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	if got := lease.Installed().Digest; got != transactionDigestA {
+		t.Fatalf("leased digest = %q, want %q", got, transactionDigestA)
+	}
+
+	if _, err := s.Replace(ctx, stageTransactionCandidate(t, s, transactionDigestB), transactionType, transactionVersion, transactionDigestB); err != nil {
+		t.Fatalf("Replace while old generation is leased: %v", err)
+	}
+	if _, err := os.Stat(first.RootDir); err != nil {
+		t.Fatalf("replacement removed leased generation: %v", err)
+	}
+
+	removeCtx, cancel := context.WithTimeout(ctx, 120*time.Millisecond)
+	defer cancel()
+	if err := s.Remove(removeCtx, transactionType, transactionVersion); err == nil {
+		t.Fatal("Remove succeeded while a generation lease was held")
+	}
+	if _, err := os.Stat(first.RootDir); err != nil {
+		t.Fatalf("failed Remove deleted leased generation: %v", err)
+	}
+
+	if err := lease.Close(); err != nil {
+		t.Fatalf("close generation lease: %v", err)
+	}
+	if err := s.Remove(context.Background(), transactionType, transactionVersion); err != nil {
+		t.Fatalf("Remove after lease release: %v", err)
+	}
+	if _, err := os.Stat(first.RootDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("generation still exists after successful Remove: stat error = %v", err)
+	}
+}

@@ -96,3 +96,14 @@ The first CI run after simplifying the process topology reached the Go vet step 
 
 
 The next CI run reached the test and caught an `os/exec` contract violation: `configureProcessCommand` installs `Cmd.Cancel`, and `os/exec` requires commands with a custom Cancel function to be created by `exec.CommandContext`. Updated the shell parent helper to use `exec.CommandContext(context.Background(), ...)`. This is a test harness fix; production process behavior is unchanged. The corrected test awaits a new full CI result.
+
+
+## Store-level generation acquisition and removal protection
+
+The store now exposes `FileassemblyStore.Acquire`, which resolves the active digest and acquires its shared generation pin while still holding the per-version activation lock. This closes the resolve-to-pin race with replacement for consumers that retain the returned `GenerationLease` until their final artifact access.
+
+`FileassemblyStore.Remove` now resolves the installed layout and obtains exclusive pins for every retained digest before deleting the version directory. It fails closed on malformed generation entries and leaves the version untouched when any shared lease prevents exclusive acquisition. The persistent `.pins` namespace remains outside the removable version directory.
+
+A transaction test acquires generation A, activates generation B, proves the old generation remains present, verifies Remove times out without deleting either generation while A is leased, then closes the lease and verifies removal succeeds.
+
+This is a store primitive, not yet end-to-end consumer integration. The process provider still does not own/transmit generation leases, and the Windows process-tree containment requirement remains open. Generation collection and any automatic pruning remain disabled. The current CI run is the verification authority for this change.
