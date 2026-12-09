@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -123,19 +122,30 @@ func assertProcessStopped(t *testing.T, pid int) {
 func TestAbruptParentExitDoesNotTerminateWorkerProcessGroup(t *testing.T) {
 	const helperEnv = "NEURON_TEST_PROCESS_TREE_PARENT"
 	if os.Getenv(helperEnv) == "1" {
-		pidFile := os.Getenv("NEURON_TEST_PROCESS_TREE_PID_FILE")
-		cmd := exec.Command("/bin/sh", "-c", "sleep 60 & child=$!; echo \"$$ $child\" > \"$PID_FILE\"; wait")
-		cmd.Env = append(os.Environ(), "PID_FILE="+pidFile)
+		workerPIDFile := os.Getenv("NEURON_TEST_PROCESS_TREE_WORKER_PID_FILE")
+		descendantPIDFile := os.Getenv("NEURON_TEST_PROCESS_TREE_DESCENDANT_PID_FILE")
+		cmd := exec.Command("/bin/sh", "-c", "sleep 60 & child=$!; echo \"$child\" > \"$DESCENDANT_PID_FILE\"; wait")
+		cmd.Env = append(os.Environ(), "DESCENDANT_PID_FILE="+descendantPIDFile)
 		configureProcessCommand(cmd)
 		if err := cmd.Start(); err != nil {
 			t.Fatalf("start worker process group: %v", err)
 		}
+		if err := os.WriteFile(workerPIDFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
+			_ = killProcessTree(cmd.Process)
+			t.Fatalf("publish worker pid: %v", err)
+		}
 		select {}
 	}
 
-	pidFile := t.TempDir() + "/worker-pids"
+	dir := t.TempDir()
+	workerPIDFile := dir + "/worker-pid"
+	descendantPIDFile := dir + "/descendant-pid"
 	parent := exec.Command(os.Args[0], "-test.run=^TestAbruptParentExitDoesNotTerminateWorkerProcessGroup$")
-	parent.Env = append(os.Environ(), helperEnv+"=1", "NEURON_TEST_PROCESS_TREE_PID_FILE="+pidFile)
+	parent.Env = append(os.Environ(),
+		helperEnv+"=1",
+		"NEURON_TEST_PROCESS_TREE_WORKER_PID_FILE="+workerPIDFile,
+		"NEURON_TEST_PROCESS_TREE_DESCENDANT_PID_FILE="+descendantPIDFile,
+	)
 	if err := parent.Start(); err != nil {
 		t.Fatalf("start parent helper: %v", err)
 	}
@@ -143,10 +153,15 @@ func TestAbruptParentExitDoesNotTerminateWorkerProcessGroup(t *testing.T) {
 	var workerPID, descendantPID int
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		contents, err := os.ReadFile(pidFile)
-		if err == nil {
-			if _, scanErr := fmt.Sscanf(string(contents), "%d %d", &workerPID, &descendantPID); scanErr != nil {
-				t.Fatalf("parse worker pids %q: %v", contents, scanErr)
+		workerBytes, workerErr := os.ReadFile(workerPIDFile)
+		descendantBytes, descendantErr := os.ReadFile(descendantPIDFile)
+		if workerErr == nil && descendantErr == nil {
+			workerPID, workerErr = strconv.Atoi(strings.TrimSpace(string(workerBytes)))
+			descendantPID, descendantErr = strconv.Atoi(strings.TrimSpace(string(descendantBytes)))
+			if workerErr != nil || descendantErr != nil {
+				_ = parent.Process.Kill()
+				_ = parent.Wait()
+				t.Fatalf("parse published process ids: worker=%q (%v), descendant=%q (%v)", workerBytes, workerErr, descendantBytes, descendantErr)
 			}
 			break
 		}
@@ -155,7 +170,7 @@ func TestAbruptParentExitDoesNotTerminateWorkerProcessGroup(t *testing.T) {
 	if workerPID == 0 || descendantPID == 0 {
 		_ = parent.Process.Kill()
 		_ = parent.Wait()
-		t.Fatal("worker process group did not publish its pids")
+		t.Fatalf("worker process group did not publish its pids (worker file error: %v, descendant file error: %v)", fileExists(workerPIDFile), fileExists(descendantPIDFile))
 	}
 
 	t.Cleanup(func() {
@@ -169,8 +184,6 @@ func TestAbruptParentExitDoesNotTerminateWorkerProcessGroup(t *testing.T) {
 	}
 	_ = parent.Wait()
 
-	// Give the kernel a moment to deliver the parent's abrupt exit before
-	// checking the independent worker process group.
 	time.Sleep(50 * time.Millisecond)
 	if !processIsRunning(workerPID) {
 		t.Fatalf("worker process %d unexpectedly exited with its parent", workerPID)
@@ -178,6 +191,11 @@ func TestAbruptParentExitDoesNotTerminateWorkerProcessGroup(t *testing.T) {
 	if !processIsRunning(descendantPID) {
 		t.Fatalf("worker descendant %d unexpectedly exited with its parent", descendantPID)
 	}
+}
+
+func fileExists(path string) error {
+	_, err := os.Stat(path)
+	return err
 }
 
 func processIsRunning(pid int) bool {
