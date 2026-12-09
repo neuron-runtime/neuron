@@ -193,10 +193,6 @@ func NewAdapter(resolved capabilityrt.ResolvedCapabilityRuntime) (contracts.Capa
 	if storeRoot == "" {
 		return nil, fmt.Errorf("capability runtime %s: capability runtime store root is not configured", resolved.Type)
 	}
-	fsStore, err := capabilitystore.NewFileassemblyStore(storeRoot)
-	if err != nil {
-		return nil, fmt.Errorf("capability runtime %s: open capability runtime store: %w", resolved.Type, err)
-	}
 	lease, err := runtimepin.AcquireGeneration(context.Background(), storeRoot, resolved.Type, resolved.ResolvedVersion, resolved.Digest)
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: acquire frozen generation %s@%s (%s): %w", resolved.Type, resolved.ResolvedVersion, resolved.Digest, resolved.Type, err)
