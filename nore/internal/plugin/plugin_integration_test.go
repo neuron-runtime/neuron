@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	capabilityruntime "github.com/neuron-runtime/neuron/application/capabilityruntime"
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
 	"github.com/neuron-runtime/neuron/nore/internal/registry"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
@@ -76,6 +77,18 @@ func TestMain(m *testing.M) {
 	// Layout: <storeRoot>/<type-path>/<version>/<digest>/<entrypoint>
 	testDigestDir := strings.TrimPrefix(pluginTestDigest, "sha256:")
 	storeRoot := filepath.Join(dir, "store")
+	writeFixtureInstallRecord := func(dir, typ, entrypoint string, kind string) error {
+		manifest := filepath.Join(dir, capabilityrt.ManifestFile)
+		if err := os.WriteFile(manifest, []byte(`{"metadata":{"name":"`+typ+`"}}`), 0o644); err != nil {
+			return err
+		}
+		record := capabilityruntime.InstallRecord{
+			Type: typ, Version: "1.0.0", Digest: pluginTestDigest,
+			Registry: "local", RootDir: dir, ManifestPath: manifest, ArtifactPath: dir,
+			Runtime: capabilityruntime.RuntimeSpec{Type: kind, Entrypoint: entrypoint, Protocol: capabilityrt.ProtocolJSONV1},
+		}
+		return capabilityruntime.WriteInstallRecord(filepath.Join(dir, capabilityrt.InstallFile), record)
+	}
 	// Process runtime: example:echo -> example/echo
 	processDir := filepath.Join(storeRoot, "example", "echo", "1.0.0", testDigestDir)
 	if err := os.MkdirAll(processDir, 0o755); err != nil {
@@ -86,6 +99,10 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	if err := writeFixtureInstallRecord(processDir, "example:echo", nativeName, capabilityrt.RuntimeKindProcess); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	// WASM runtime: example:echo-wasm -> example/echo-wasm
 	wasmDir := filepath.Join(storeRoot, "example", "echo-wasm", "1.0.0", testDigestDir)
 	if err := os.MkdirAll(wasmDir, 0o755); err != nil {
@@ -93,6 +110,10 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	if err := copyFile(fixtures.wasm, filepath.Join(wasmDir, "echo.wasm")); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := writeFixtureInstallRecord(wasmDir, "example:echo-wasm", "echo.wasm", capabilityrt.RuntimeKindWasm); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

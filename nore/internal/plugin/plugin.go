@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 
+	capabilityruntime "github.com/neuron-runtime/neuron/application/capabilityruntime"
+	capabilitystore "github.com/neuron-runtime/neuron/application/capabilityruntime/store"
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
 	"github.com/neuron-runtime/neuron/nore/internal/mechanism"
 	"github.com/neuron-runtime/neuron/nore/internal/mechanism/process"
@@ -189,10 +191,28 @@ func NewAdapter(resolved capabilityrt.ResolvedCapabilityRuntime) (contracts.Capa
 
 	// Resolve the installed artifact directory from the frozen record's
 	// artifact identity and the configured store root.
-	installedDir := resolveInstalledDir(resolved)
+	if storeRoot == "" {
+		return nil, fmt.Errorf("capability runtime %s: capability runtime store root is not configured", resolved.Type)
+	}
+	fsStore, err := capabilitystore.NewFileassemblyStore(storeRoot)
+	if err != nil {
+		return nil, fmt.Errorf("capability runtime %s: open capability runtime store: %w", resolved.Type, err)
+	}
+	lease, err := fsStore.AcquireGeneration(context.Background(), resolved.Type, resolved.ResolvedVersion, resolved.Digest)
+	if err != nil {
+		return nil, fmt.Errorf("capability runtime %s: acquire frozen generation %s@%s (%s): %w", resolved.Type, resolved.ResolvedVersion, resolved.Digest, resolved.Type, err)
+	}
+	installed := lease.Installed()
+	installedDir := installed.RootDir
 	entrypoint := resolved.Runtime.Entrypoint
-	if installedDir != "" && entrypoint != "" {
-		entrypoint = filepath.Join(installedDir, filepath.FromSlash(entrypoint))
+	if entrypoint == "" {
+		_ = lease.Close()
+		return nil, fmt.Errorf("capability runtime %s: frozen runtime has no entrypoint", resolved.Type)
+	}
+	entrypoint = filepath.Join(installedDir, filepath.FromSlash(entrypoint))
+	if _, err := os.Stat(entrypoint); err != nil {
+		_ = lease.Close()
+		return nil, fmt.Errorf("capability runtime %s: frozen entrypoint %s: %w", resolved.Type, entrypoint, err)
 	}
 
 	spec := provider.Spec{
@@ -207,10 +227,11 @@ func NewAdapter(resolved capabilityrt.ResolvedCapabilityRuntime) (contracts.Capa
 
 	inst, err := reg.Start(context.Background(), spec)
 	if err != nil {
+		_ = lease.Close()
 		return nil, fmt.Errorf("capability runtime %s: %w", resolved.Type, err)
 	}
 
-	return &instanceAdapter{instance: inst, typ: resolved.Type}, nil
+	return &instanceAdapter{instance: inst, typ: resolved.Type, lease: lease}, nil
 }
 
 // CloseSharedRuntimes releases the resources the capability runtime backends hold
@@ -236,6 +257,9 @@ func CloseSharedRuntimes(ctx context.Context) error {
 type instanceAdapter struct {
 	instance provider.Instance
 	typ      string
+	lease    *capabilitystore.GenerationLease
+	closeOnce sync.Once
+	closeErr error
 }
 
 // Execute runs one execution through the runtime-backed instance.
@@ -281,5 +305,15 @@ func (a *instanceAdapter) Execute(ctx context.Context, execution contracts.Execu
 
 // Close releases the runtime-backed instance.
 func (a *instanceAdapter) Close() error {
-	return a.instance.Close(context.Background())
+	a.closeOnce.Do(func() {
+		if a.instance != nil {
+			a.closeErr = a.instance.Close(context.Background())
+		}
+		if a.lease != nil {
+			if err := a.lease.Close(); err != nil {
+				a.closeErr = errors.Join(a.closeErr, err)
+			}
+		}
+	})
+	return a.closeErr
 }
