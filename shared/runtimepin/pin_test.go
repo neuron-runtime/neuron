@@ -232,7 +232,6 @@ func TestResolveEntrypointRejectsSymlinkComponents(t *testing.T) {
 	}
 }
 
-
 // TestCrossProcessPinSurvivesUntilOwnerProcessExits verifies that the operating
 // system, rather than an in-process Go reference, owns the lifetime of a pin.
 // The helper is killed without calling Lock.Close; a collector must remain
