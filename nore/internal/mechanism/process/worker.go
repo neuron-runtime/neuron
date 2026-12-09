@@ -22,7 +22,7 @@ import (
 )
 
 // workerPool manages a pool of long-lived gRPC worker processes for one
-// capability runtime type. Requests are leased to available workers.
+// immutable capability runtime generation. Requests are leased to available workers.
 //
 // The pool owns the lifetime of its worker processes, which is deliberately
 // independent of any individual request: a worker is started once, reused

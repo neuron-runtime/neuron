@@ -114,7 +114,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 
 		key := instanceKey(spec.Type, spec.Version, spec.Digest)
 
-		// Pools are shared by capability runtime identity so that every instance
+		// Pools are shared by immutable capability runtime identity (type, version, digest) so that every instance
 		// of an assembly reuses the same warm workers instead of paying process
 		// startup per instance. Sharing makes the pool's lifetime a joint
 		// responsibility: it is refcounted by its holders and torn down only
@@ -177,7 +177,7 @@ func (r *Provider) Close(ctx context.Context) error {
 }
 
 func instanceKey(typ, version, digest string) string {
-	return typ + "@" + version + "#" + digest
+	return typ + "\x00" + version + "\x00" + digest
 }
 
 // resolveEntrypoint returns the absolute entrypoint for a frozen capability runtime,
