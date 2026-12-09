@@ -169,3 +169,17 @@ pooled workers and all descendants, and prove that workers cannot silently
 close or discard the descriptor. Windows transfer remains unsupported until
 suspended process creation and Job Object assignment are implemented. GC
 therefore remains disabled.
+
+
+## Implementation note: generation identity at the provider boundary
+
+The provider specification now carries the frozen artifact digest in addition to
+type and version. The process provider includes all three values in its worker
+pool key and sends the digest in the worker Initialize metadata. This prevents
+a replacement artifact published under the same logical version from reusing a
+worker process that was launched from a different immutable generation.
+
+The pool-isolation regression test covers two different digests with the same
+type and version. This closes a generation-identity collision in worker reuse;
+it does not by itself establish crash-safe worker pin ownership or descendant
+containment, so the GC gate remains unchanged.

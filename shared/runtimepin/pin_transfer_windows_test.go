@@ -29,7 +29,9 @@ func TestPinTransferFailsClosedOnWindows(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatalf("close original pin: %v", err)
 	}
-	collector, err := Acquire(context.Background(), lockPath, Exclusive)
+	collectCtx, collectCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer collectCancel()
+	collector, err := Acquire(collectCtx, lockPath, Exclusive)
 	if err != nil {
 		t.Fatalf("acquire collector after original pin closes: %v", err)
 	}

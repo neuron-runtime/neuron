@@ -128,7 +128,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			return existing, nil
 		}
 		pool := newWorkerPool(spec, protocol, maxWorkers,
-			r.logger.With("capability_runtime", spec.Type, "version", spec.Version))
+			r.logger.With("capability_runtime", spec.Type, "version", spec.Version, "digest", spec.Digest))
 		// Deregister the pool when it tears down, so the next Start for this
 		// capability runtime builds a fresh pool instead of receiving a closed
 		// one whose workers are already gone. The identity check matters: a

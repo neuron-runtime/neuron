@@ -24,11 +24,12 @@ func TestTransferredPinRemainsHeldByChildDescriptor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire host pin: %v", err)
 	}
-	handoff, err := lock.DetachForTransfer()
+	lease := &GenerationLease{RootDir: dir, pin: lock}
+	handoff, err := lease.DetachForTransfer()
 	if err != nil {
 		t.Fatalf("detach pin for transfer: %v", err)
 	}
-	if _, err := lock.DetachForTransfer(); !errors.Is(err, ErrLockTransferred) {
+	if _, err := lease.DetachForTransfer(); !errors.Is(err, ErrLockTransferred) {
 		t.Fatalf("second detach error = %v, want ErrLockTransferred", err)
 	}
 
@@ -45,8 +46,8 @@ func TestTransferredPinRemainsHeldByChildDescriptor(t *testing.T) {
 	if err := handoff.Close(); err != nil {
 		t.Fatalf("close parent transfer descriptor: %v", err)
 	}
-	if err := lock.Close(); err != nil {
-		t.Fatalf("close detached host lock: %v", err)
+	if err := lease.Close(); err != nil {
+		t.Fatalf("close detached host lease: %v", err)
 	}
 	waited := false
 	defer func() {
@@ -83,7 +84,9 @@ func TestTransferredPinRemainsHeldByChildDescriptor(t *testing.T) {
 		}
 	}
 	waited = true
-	collector, err := Acquire(context.Background(), lockPath, Exclusive)
+	collectCtx, collectCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer collectCancel()
+	collector, err := Acquire(collectCtx, lockPath, Exclusive)
 	if err != nil {
 		t.Fatalf("acquire collector after child exits: %v", err)
 	}
@@ -115,7 +118,9 @@ func TestTransferDescriptorCloseReleasesPinWhenChildStartFails(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatalf("close detached lock: %v", err)
 	}
-	collector, err := Acquire(context.Background(), lockPath, Exclusive)
+	collectCtx, collectCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer collectCancel()
+	collector, err := Acquire(collectCtx, lockPath, Exclusive)
 	if err != nil {
 		t.Fatalf("acquire collector after failed start cleanup: %v", err)
 	}

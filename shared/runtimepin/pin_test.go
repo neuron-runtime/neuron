@@ -323,3 +323,17 @@ func TestRuntimePinSubprocessHelper(t *testing.T) {
 		time.Sleep(time.Hour)
 	}
 }
+
+
+func TestDetachForTransferRejectsClosedLock(t *testing.T) {
+	lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "generation.lock"), Shared)
+	if err != nil {
+		t.Fatalf("acquire pin: %v", err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatalf("close pin: %v", err)
+	}
+	if _, err := lock.DetachForTransfer(); !errors.Is(err, ErrLockClosed) {
+		t.Fatalf("DetachForTransfer on closed lock = %v, want ErrLockClosed", err)
+	}
+}
