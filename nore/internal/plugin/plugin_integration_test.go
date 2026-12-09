@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -503,8 +504,35 @@ func TestAdapterRetainsLeaseWhenProviderCloseFails(t *testing.T) {
 		t.Fatal("exclusive pin succeeded after provider close failed")
 	}
 
-	// The adapter deliberately retains the lease after an unconfirmed close.
-	// Release it explicitly here so the test does not leave a held descriptor.
+	// The package quarantine must keep the lock reachable even if the adapter
+	// itself is collected; otherwise os.File's finalizer could release it.
+	failedCloseLeases.Lock()
+	retained := len(failedCloseLeases.leases)
+	if retained == 0 || failedCloseLeases.leases[retained-1].lease != lease {
+		failedCloseLeases.Unlock()
+		t.Fatal("failed-close lease was not retained by the process quarantine")
+	}
+	failedCloseLeases.Unlock()
+	adapter = nil
+	runtime.GC()
+
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel2()
+	if pin, err := runtimepin.Acquire(ctx2, pinPath, runtimepin.Exclusive); err == nil {
+		_ = pin.Close()
+		t.Fatal("exclusive pin succeeded after adapter became unreachable")
+	}
+
+	// Remove the test lease from the process-lifetime quarantine and release it
+	// explicitly to avoid contaminating other tests in this process.
+	failedCloseLeases.Lock()
+	for i := range failedCloseLeases.leases {
+		if failedCloseLeases.leases[i].lease == lease {
+			failedCloseLeases.leases = append(failedCloseLeases.leases[:i], failedCloseLeases.leases[i+1:]...)
+			break
+		}
+	}
+	failedCloseLeases.Unlock()
 	if err := lease.Close(); err != nil {
 		t.Fatalf("release retained test lease: %v", err)
 	}

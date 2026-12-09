@@ -135,3 +135,10 @@ If provider-instance Close returns an error, the adapter now deliberately retain
 
 
 The former path-only resolver was removed so the exact leased-generation resolver is the single source of truth. Lease acquisition now has a 30-second bound, preventing adapter construction from waiting indefinitely behind a stuck or contended per-version lock.
+
+
+### Failed provider shutdown: process-lifetime lease quarantine
+
+A provider Close error means worker termination is unconfirmed. Merely leaving the lease field on the adapter is insufficient: if the adapter becomes unreachable, Go's `os.File` finalizer may eventually close the descriptor and release the OS lock. The plugin package now stores failed-close leases in a synchronized process-lifetime quarantine, retaining a strong reference until process exit. It also emits an error-level diagnostic identifying the affected capability runtime and shutdown error.
+
+The failure-path integration test now forces garbage collection after making the adapter unreachable and verifies that an exclusive generation pin remains blocked. The test removes and releases its quarantined lease explicitly during cleanup. This is a fail-closed process-lifetime retention policy, not a recovery mechanism; operators must treat provider shutdown errors as a degraded shutdown requiring process-level investigation.

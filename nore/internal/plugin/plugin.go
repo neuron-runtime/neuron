@@ -115,6 +115,34 @@ func RegisterResolvedCapabilityRuntimes(reg contracts.CapabilityRuntimeRegistry,
 // digest). The frozen record deliberately carries no host-specific paths.
 var storeRoot string
 
+// failedCloseLeases deliberately keeps generation pins reachable for the
+// lifetime of the process when provider shutdown cannot confirm worker exit.
+// Without a strong reference, the os.File finalizer could eventually close the
+// lock descriptor and release protection while an orphaned worker still runs.
+var failedCloseLeases = struct {
+	sync.Mutex
+	leases []retainedGenerationLease
+}{}
+
+type retainedGenerationLease struct {
+	typ   string
+	lease *runtimepin.GenerationLease
+	err   error
+}
+
+func retainFailedCloseLease(typ string, lease *runtimepin.GenerationLease, cause error) {
+	if lease == nil {
+		return
+	}
+	failedCloseLeases.Lock()
+	failedCloseLeases.leases = append(failedCloseLeases.leases, retainedGenerationLease{
+		typ: typ, lease: lease, err: cause,
+	})
+	failedCloseLeases.Unlock()
+	slog.Error("retaining capability runtime generation lease after provider shutdown failure",
+		"capability_runtime", typ, "error", cause)
+}
+
 // SetStoreRoot configures the capability runtime store directory used to
 // resolve installed artifact paths. It is called once at daemon startup.
 func SetStoreRoot(root string) {
@@ -294,7 +322,12 @@ func (a *instanceAdapter) Close() error {
 		// A provider close failure means process termination is unconfirmed.
 		// Keep the lease held in that case so collection cannot remove artifacts
 		// that a surviving worker might still access.
-		if a.closeErr == nil && a.lease != nil {
+		if a.closeErr != nil {
+			// Keep a strong process-lifetime reference. Otherwise the lease's
+			// os.File finalizer could release the OS lock after this adapter is
+			// collected, even though worker termination was not confirmed.
+			retainFailedCloseLease(a.typ, a.lease, a.closeErr)
+		} else if a.lease != nil {
 			if err := a.lease.Close(); err != nil {
 				a.closeErr = errors.Join(a.closeErr, err)
 			}
