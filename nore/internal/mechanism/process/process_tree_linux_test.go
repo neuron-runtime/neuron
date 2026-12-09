@@ -115,37 +115,23 @@ func assertProcessStopped(t *testing.T, pid int) {
 }
 
 // TestAbruptParentExitDoesNotTerminateWorkerProcessGroup records the current
-// containment boundary: a worker process group survives when the N.O.R.E.-like
-// parent is killed abruptly. The test is intentionally a passing negative
-// conformance test; it prevents ordinary process-group cancellation from being
-// mistaken for crash-safe containment. The worker group is always cleaned up.
+// containment boundary: a worker process group survives when its parent exits.
+// The test is deliberately a passing negative conformance test and always
+// cleans up the worker group it creates.
 func TestAbruptParentExitDoesNotTerminateWorkerProcessGroup(t *testing.T) {
-	const helperEnv = "NEURON_TEST_PROCESS_TREE_PARENT"
-	if os.Getenv(helperEnv) == "1" {
-		workerPIDFile := os.Getenv("NEURON_TEST_PROCESS_TREE_WORKER_PID_FILE")
-		descendantPIDFile := os.Getenv("NEURON_TEST_PROCESS_TREE_DESCENDANT_PID_FILE")
-		cmd := exec.Command("/bin/sh", "-c", "sleep 60 & child=$!; echo \"$child\" > \"$DESCENDANT_PID_FILE\"; wait")
-		cmd.Env = append(os.Environ(), "DESCENDANT_PID_FILE="+descendantPIDFile)
-		configureProcessCommand(cmd)
-		if err := cmd.Start(); err != nil {
-			t.Fatalf("start worker process group: %v", err)
-		}
-		if err := os.WriteFile(workerPIDFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
-			_ = killProcessTree(cmd.Process)
-			t.Fatalf("publish worker pid: %v", err)
-		}
-		select {}
-	}
-
 	dir := t.TempDir()
 	workerPIDFile := dir + "/worker-pid"
 	descendantPIDFile := dir + "/descendant-pid"
-	parent := exec.Command(os.Args[0], "-test.run=^TestAbruptParentExitDoesNotTerminateWorkerProcessGroup$")
+
+	// setsid gives the worker a process group and session independent of the
+	// parent shell. The parent shell publishes both PIDs before waiting.
+	script := "setsid /bin/sh -c 'sleep 60 & child=$!; printf \"%s\\n\" \"$child\" > \"$DESCENDANT_PID_FILE\"; wait' & worker=$!; printf \"%s\\n\" \"$worker\" > \"$WORKER_PID_FILE\"; wait"
+	parent := exec.Command("/bin/sh", "-c", script)
 	parent.Env = append(os.Environ(),
-		helperEnv+"=1",
-		"NEURON_TEST_PROCESS_TREE_WORKER_PID_FILE="+workerPIDFile,
-		"NEURON_TEST_PROCESS_TREE_DESCENDANT_PID_FILE="+descendantPIDFile,
+		"WORKER_PID_FILE="+workerPIDFile,
+		"DESCENDANT_PID_FILE="+descendantPIDFile,
 	)
+	configureProcessCommand(parent)
 	if err := parent.Start(); err != nil {
 		t.Fatalf("start parent helper: %v", err)
 	}
@@ -191,11 +177,6 @@ func TestAbruptParentExitDoesNotTerminateWorkerProcessGroup(t *testing.T) {
 	if !processIsRunning(descendantPID) {
 		t.Fatalf("worker descendant %d unexpectedly exited with its parent", descendantPID)
 	}
-}
-
-func fileExists(path string) error {
-	_, err := os.Stat(path)
-	return err
 }
 
 func processIsRunning(pid int) bool {

@@ -174,7 +174,7 @@ tasks:
     status: done
     lease: null
     evidence:
-      - "README.md quick start now points to examples/release_pipeline and docs/GETTING_STARTED.md."
+      - "README.md was professionally restructured to position Neuron as a software composition framework and runtime, explain concrete application categories it can be used to build, retain the brand image and architecture diagram, remove stale task references, and place CLI run instructions under Run a project."
       - "docs/GETTING_STARTED.md is an end-to-end flagship walkthrough: workspace install, SDK and CLI/N.O.R.E. builds, runtime packaging, local provider bootstrap, local-only Assembly registration, offline release gate, simulated publish, opt-in public REST, and full validation."
       - "docs/INSTALLATION.md smoke test now uses the flagship project and explicit N.O.R.E. path; docs/ARCHITECTURE.md and application/README.md describe YAML authoring without linking obsolete example projects."
       - "examples/README.md lists the flagship and focused SDK/runtime test harnesses; obsolete hello/ecommerce tutorial inventory was removed."
@@ -390,6 +390,7 @@ tasks:
       - "GitHub CI run 48148221881 exposed a test-harness PID publication failure: the shell printf format emitted a literal escaped newline. Replaced it with shell echo so the helper reliably publishes both PIDs; the failure was in the conformance harness, not in the process-group behavior. The Go workspace test and the SDK full-validation step both failed because they execute this same test."
       - "The first echo-based correction still depended on shell-side publication of both process IDs and failed identically in CI. Reworked the helper so Go publishes the worker PID after Start and the shell writes only the descendant PID to a separate file; the test now waits for both files independently and reports their availability on timeout."
       - "Added the ADR-005 worker-owned generation lease contract: worker pin ownership before artifact access, explicit descendant lease transfer or proven containment, race-free Windows Job Object assignment, explicit Unix descriptor inheritance, and per-platform GC eligibility gates. Updated T-211 report to designate GitHub Actions as the current verification authority; earlier sandbox test results are historical only."
+      - "GitHub CI run 48280122541 failed in the abrupt-parent conformance test because the helper test binary did not publish either PID file. Replaced the nested Go test-binary helper with a shell parent and a setsid-isolated worker process group; the parent publishes the worker PID and the worker publishes its descendant PID. The failure was isolated to the test harness; production containment behavior remains unchanged and GC remains disabled."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"

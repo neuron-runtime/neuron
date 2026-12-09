@@ -1,24 +1,37 @@
 # Neuron
 
-> **Run a project:** from a directory containing `neuron.config.*`, run `neuron`. The bare command builds and registers the project's declared Assemblies, then starts the foreground runtime. Use `neuron build` to build without starting the runtime.
-
 ![Neuron](https://raw.githubusercontent.com/neuron-runtime/.github/main/profile/brand.png)
 
-A runtime for building and operating complex software systems from composable, executable capabilities.
+**Neuron is an open-source framework for building and operating software systems from composable, executable capabilities.**
 
-Neuron composes software from capabilities connected by explicit relationships. The runtime schedules and executes those capabilities without needing to understand their business logic.
+It gives developers a consistent way to define how software components work together, compile that composition into an execution plan, and run it through a managed runtime. The framework separates application design from the mechanisms used to execute each component, so systems can combine different languages and execution technologies without coupling their architecture to one implementation.
 
-## What is Neuron
+## What you can build with Neuron
 
-Neuron is built on three concepts.
+Neuron is intended for applications whose behavior is best expressed as cooperating capabilities with explicit contracts and relationships. You can use it to build:
 
-A **capability** is an executable unit with a clear contract: it declares the params it accepts and the result it returns. A capability can be a native process, a WebAssembly module, an in-process built-in, or anything else that implements the capability runtime protocol.
+- **Backend services and API-driven applications** that coordinate domain operations, external services, and application logic.
+- **AI-enabled applications and agent systems** that combine models, tools, APIs, and deterministic code behind well-defined capability contracts.
+- **Business process automation and integrations** that connect systems, apply conditions, and coordinate multi-step operations.
+- **Event-driven and long-running systems** that wait for signals or timers, resume work, and handle retries across execution boundaries.
+- **Data processing and decision pipelines** that validate, transform, enrich, and route information through reusable components.
+- **Internal platforms and developer tooling** that compose operational tasks and infrastructure capabilities into repeatable applications.
 
-An **assembly** declares which capabilities exist and how they connect, through explicit bindings and conditions. An assembly is the composition, not the implementation.
+These are application categories, not predefined Neuron products. You define the capabilities and their contracts, describe how they compose, and let the Neuron runtime coordinate their execution. A capability can encapsulate a service call, a business rule, a model interaction, a data transformation, or another operation your system needs.
 
-A **capability runtime** provides the machinery that runs capabilities. Neuron supports multiple runtime boundaries — process and WebAssembly today — so the composition stays independent of any single implementation technology.
+## What Neuron is
 
-Neuron is not a workflow engine. A workflow is one thing an assembly can represent. The core abstraction is composition: capabilities with explicit relationships.
+Neuron is both a **software composition framework** and an **execution runtime**.
+
+The framework provides the model for describing a system:
+
+- A **capability** is an executable unit with a defined input and output contract. It may be implemented as a native process, a WebAssembly module, an in-process built-in, or another implementation that follows the capability runtime protocol.
+- An **assembly** declares the capabilities in a system and the relationships between them, including bindings and execution conditions. It describes composition rather than embedding the implementation of each capability.
+- A **capability runtime** supplies the execution boundary for a capability. Neuron supports process and WebAssembly runtimes, alongside in-process built-ins, while keeping the assembly independent of those implementation details.
+
+The Neuron project runtime executes a compiled assembly and coordinates the capability interactions. This makes Neuron a framework for building complete applications and systems, rather than a library limited to defining individual tasks.
+
+Neuron is not limited to workflow automation. A workflow can be represented as an assembly, but the underlying model is broader: it is a way to compose executable software into larger systems through explicit contracts.
 
 ## How it works
 
@@ -39,23 +52,29 @@ flowchart TD
     style E fill:#252525,stroke:#aaa,color:#fff
 ```
 
-An assembly can be authored in any programming language that produces the Neuron Assembly manifest — the canonical representation every authoring surface converges on. Neuron ships two first-class authoring surfaces today, TypeScript and YAML, and a new language only needs to emit the canonical manifest.
+An assembly can be authored in any language that produces the canonical Neuron Assembly manifest. TypeScript and YAML are the first-class authoring surfaces today. Other authoring tools can integrate by emitting the same manifest.
 
-At build time, Neuron compiles the manifest, resolves required external capability runtimes to exact versions, and freezes them. At run time, a project runtime executes the assembly according to the compiled plan and returns the assembly result. Because capabilities are reached through contracts, the physical location of a capability — in-process, a local worker, or a remote host — does not change the shape of the assembly.
+At build time, Neuron compiles the manifest, resolves required external capability runtimes to exact versions, and produces a stable execution plan. At run time, the project runtime executes that plan and returns the assembly result. The assembly interacts with capabilities through their contracts, while each capability runtime handles its own implementation technology.
 
-A capability may suspend instead of completing: it declares a signal or timer wait, and a later invocation of the same logical operation resumes it with a delivery payload. This protocol extension is additive and feature-gated. Durable instances run a bounded, instance-scoped poll loop that resumes elapsed timer waits, expires execution deadlines, and reconciles ready dispatch intents; non-durable instances remain event-driven. A resumed or retried invocation carries a fresh attempt ID while the logical operation ID stays stable, so capability runtimes must deduplicate on the logical operation ID and delivery ID, never on the attempt ID. Instance CLI commands prefer a discovered live project runtime when no explicit remote is set. End-to-end restart and idempotency tests are implemented and pass, and the final Phase 5 validation gate (T-032) passed after T-081 (`./scripts/script.sh` printed `All modules built and tested successfully.`). See [Waiting and signals](./docs/ARCHITECTURE.md#waiting-and-signals).
+Long-running execution can suspend on declared signal or timer waits and resume when a delivery arrives. Retries use a new attempt identity while preserving the logical operation identity. Neuron's durable execution model is at-least-once, so capabilities that perform side effects should use the logical operation and delivery identities to implement idempotency.
 
-## Why Neuron
+## Getting started
 
-The boundary Neuron introduces is between the definition of an assembly and the mechanisms that execute it.
+Start with the [Getting Started guide](./docs/GETTING_STARTED.md). It walks through building the CLI and runtime, configuring a project, registering assemblies, and executing them.
 
-Capabilities are reached through contracts, not through integration code that mixes implementation details into the composition. That keeps the runtime independent of any technology stack, lets a capability be implemented in whatever language or model fits it, and allows the same assembly to run entirely locally today and distribute individual capabilities later without redefining the logical architecture.
+### Run a project
 
-## Quick start
+From a directory containing a `neuron.config.*` file, run:
 
-The recommended runnable project is the [release-pipeline flagship](./examples/release_pipeline/README.md). It demonstrates three TypeScript Assemblies, built-in capabilities, four locally packaged Go runtimes, offline registry resolution, a simulated detached publish, and an opt-in public REST request.
+```sh
+neuron
+```
 
-Start with the [Getting Started guide](./docs/GETTING_STARTED.md), which builds the CLI and runtime from this checkout, registers the example without a GitHub registry, and runs each Assembly. The full validation path is `./scripts/script.sh`.
+The command builds and registers the project's declared assemblies, then starts the foreground project runtime. To build the assemblies without starting the runtime, use:
+
+```sh
+neuron build
+```
 
 ## Documentation
 
@@ -63,14 +82,15 @@ Start with the [Getting Started guide](./docs/GETTING_STARTED.md), which builds 
 - [Architecture](./docs/ARCHITECTURE.md)
 - [Assemblies and capability runtimes](./docs/MODULES.md)
 - [Installation](./docs/INSTALLATION.md)
-- [TypeScript SDK](./packages/assembly-sdks/typescript/README.md)
+- [TypeScript Assembly SDK](./packages/assembly-sdks/typescript/README.md)
 - [Go capability runtime SDK](./packages/executor-sdks/golang/README.md)
 - [.NET capability runtime SDK](./packages/executor-sdks/dotnet/README.md)
 - [CLI reference](./application/README.md)
+- [Examples and reference projects](./examples/README.md)
 
 ## Project status
 
-Neuron is under active development. The core model — authoring, compilation, dependency freezing, project runtimes, capability runtimes, and providers — is implemented and exercised end to end. The surface is still evolving, so expect changes between releases.
+Neuron is under active development. The core framework model, authoring surfaces, compilation, capability runtime integration, and project execution are implemented and exercised through the repository's validation and reference projects. Public APIs and implementation details may continue to evolve between releases.
 
 ## License
 

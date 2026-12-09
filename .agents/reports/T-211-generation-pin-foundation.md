@@ -84,3 +84,9 @@ GitHub Actions run 48277767811 exposed that the first abrupt-parent-exit test he
 The worker-owned lease contract is now specified in ADR-005. It requires the actual process accessing a generation to own the shared pin before artifact access. Any descendant that may outlive its parent must either own a duplicate pin or be covered by verified process containment. Unix descriptor inheritance must be explicit; Windows must establish Job Object containment before the child can execute. Platform eligibility is independent: no platform receives GC permission from another platform's passing tests.
 
 Verification policy for this branch: GitHub Actions is the source of truth. The earlier sandbox command results above are historical evidence only and are not used as current CI sign-off. The corrected test and ADR additions require a fresh, completed CI run before they can be considered verified.
+
+## Follow-up: simplify abrupt-parent test process topology
+
+GitHub Actions run 48280122541 showed that the nested Go test-binary helper did not publish either PID file. The test was therefore failing before it reached the process-lifetime assertion. Replaced that helper topology with a shell parent that starts a worker under a separate `setsid` session. The parent publishes the worker PID, and the worker publishes its own descendant PID. The test then kills only the parent shell and checks whether both worker processes remain alive, cleaning up the worker process group afterward.
+
+This is a test-harness correction only. It does not change production process containment, generation pin ownership, or the GC gate. The revised test requires a fresh completed GitHub Actions run before it is considered verified.
