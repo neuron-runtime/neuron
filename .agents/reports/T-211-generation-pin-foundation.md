@@ -121,3 +121,6 @@ Tests now exercise exact-digest acquisition after replacement and verify an adap
 ### Shared-module boundary correction
 
 The initial adapter integration imported the application store package from N.O.R.E. CI's standalone-module build correctly rejected that dependency. The lease primitive is now exposed from `shared/runtimepin`, which both independent modules can import. It acquires the same per-version `.locks` file used by the application store, validates the exact install-record identity, and acquires the same persistent shared `.pins` lock before releasing the version lock. The application store retains its richer `Installed` lease API; N.O.R.E. retains only the validated generation root and shared pin. This preserves the module boundary and avoids duplicate lock namespaces.
+
+
+The shared lease resolver also rejects Windows reparse points in the store root, generation path, and install-record path. This mirrors the application store's Windows path-hardening behavior instead of relying only on `os.ModeSymlink`, which does not reliably identify junctions.

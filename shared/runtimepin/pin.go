@@ -224,7 +224,7 @@ func AcquireGeneration(ctx context.Context, storeRoot, typ, version, digest stri
 	if err != nil {
 		return nil, fmt.Errorf("runtime pin: inspect store root: %w", err)
 	}
-	if rootInfo.Mode()&os.ModeSymlink != 0 || !rootInfo.IsDir() {
+	if isSymlinkOrReparse(root, rootInfo) || !rootInfo.IsDir() {
 		return nil, errors.New("runtime pin: store root is not a regular directory")
 	}
 
@@ -257,7 +257,7 @@ func AcquireGeneration(ctx context.Context, storeRoot, typ, version, digest stri
 	if err != nil {
 		return nil, fmt.Errorf("runtime pin: inspect install record: %w", err)
 	}
-	if recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+	if isSymlinkOrReparse(recordPath, recordInfo) || !recordInfo.Mode().IsRegular() {
 		return nil, errors.New("runtime pin: install record is not a regular file")
 	}
 	var identity struct {
@@ -299,7 +299,7 @@ func ensureDirectory(path string) error {
 	if err != nil {
 		return fmt.Errorf("runtime pin: inspect directory %s: %w", path, err)
 	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+	if isSymlinkOrReparse(path, info) || !info.IsDir() {
 		return fmt.Errorf("runtime pin: path %s is not a regular directory", path)
 	}
 	return nil
@@ -317,7 +317,7 @@ func ensureDirectoryPath(root, target string) error {
 		if err != nil {
 			return fmt.Errorf("runtime pin: inspect generation directory %s: %w", current, err)
 		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		if isSymlinkOrReparse(current, info) || !info.IsDir() {
 			return fmt.Errorf("runtime pin: generation path %s is not a regular directory", current)
 		}
 	}
