@@ -437,6 +437,7 @@ tasks:
       - "Further lifecycle review identified that leaseWorker could dequeue idle capacity after shutdown began, while requests waiting at max capacity had no close notification. Added a pool-closed channel and serialized idle checkout/return with the close transition; waiting leases now wake immediately on pool shutdown."
       - "Added regressions for rejecting an idle worker after shutdown and waking a capacity waiter on close. CI verification for this follow-up is pending."
       - "Corrected the availability-channel synchronization comment to distinguish the mutex-protected fast path/return path from the blocking receive path, which rechecks pool state after wakeup."
+      - "CI run 48365053440 reported only gofmt differences in the new shutdown-waiter tests: one blank line at the context helper, extra blank lines before the new pool tests, and one struct-field alignment. Corrected these formatting issues; the run did not reach compilation or tests."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"

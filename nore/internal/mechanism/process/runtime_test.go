@@ -108,7 +108,6 @@ func (c *doneSignalContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
-
 func TestStartRejectsMissingEntrypoint(t *testing.T) {
 	rt := New(nil)
 	spec := newSpec("example:echo", filepath.Join(t.TempDir(), "missing"), capabilityrt.ProtocolV1, 0)
@@ -499,8 +498,6 @@ func TestPoolShutdownWaitsForReservedWorkerStarts(t *testing.T) {
 	}
 }
 
-
-
 func TestPoolShutdownRejectsIdleWorkers(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	pool := newWorkerPool(provider.Spec{Type: "example:idle"}, capabilityrt.ProtocolV1, 1, logger)
@@ -537,7 +534,7 @@ func TestPoolShutdownWakesCapacityWaiters(t *testing.T) {
 	pool.mu.Unlock()
 
 	ctx := &doneSignalContext{
-		Context:   context.Background(),
+		Context:    context.Background(),
 		doneCalled: make(chan struct{}),
 	}
 	leaseDone := make(chan error, 1)
