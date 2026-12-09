@@ -253,7 +253,6 @@ func TestVersionLockAcquisitionHonorsCancellation(t *testing.T) {
 	}
 }
 
-
 // TestGenerationLeasePinsResolvedDigestAcrossReplacementAndRemoval verifies
 // acquisition is atomic with activation and destructive removal respects leases.
 func TestGenerationLeasePinsResolvedDigestAcrossReplacementAndRemoval(t *testing.T) {

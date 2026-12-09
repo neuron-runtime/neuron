@@ -397,6 +397,7 @@ tasks:
       - "Added FileassemblyStore.Acquire and GenerationLease: active digest resolution and shared pin acquisition occur under the per-version lock, closing the activation-to-pin race for lease-aware consumers."
       - "FileassemblyStore.Remove now acquires exclusive pins for every retained generation before deletion and fails closed when a shared lease is held or the generation layout is malformed."
       - "Added a transaction test proving a leased old generation survives replacement, blocks Remove without partial deletion, and is removable after lease release."
+      - "CI run 48287005416 identified one formatting-only failure in the appended transaction test; removed the extra blank line and committed the correction for a fresh full CI run."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
