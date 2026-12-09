@@ -408,6 +408,7 @@ tasks:
       - "Windows plugin integration run 48290905815 showed provider selection errors were masked by lease acquisition for malformed/incomplete frozen specs; moved provider compatibility selection ahead of store lookup and lease acquisition."
       - "Adapter close now retains the generation lease when provider shutdown returns an error, because worker termination is then unconfirmed; an integration test verifies exclusive collection remains blocked in that failure case."
       - "Direct-invocation E2E fixtures were updated to include the install.json identity records now required by exact generation validation; the previous fixtures only contained artifact binaries and correctly failed closed."
+      - "CI run 48292254333 caught two gofmt-only alignment/spacing issues in the provider-close failure test; corrected them before rerunning the full gate."
       - "Removed the superseded path-only installed-directory resolver; exact lease acquisition is now the single source of truth. Lease acquisition is bounded by a 30-second context so version-lock contention cannot block adapter creation indefinitely."
       - "Added integration coverage that proves an adapter-held lease blocks exclusive generation access until adapter close. Child-process inheritance and crash containment remain unresolved; collection stays disabled."
       - "CI run 48287005416 identified one formatting-only failure in the appended transaction test; removed the extra blank line and committed the correction for a fresh full CI run."

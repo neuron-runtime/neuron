@@ -411,7 +411,7 @@ type blockingProviderInstance struct {
 	started     chan struct{}
 	release     chan struct{}
 	closeCalled chan struct{}
-	closeErr error
+	closeErr    error
 }
 
 func (b *blockingProviderInstance) Execute(ctx context.Context, req *capabilityrt.Request) (*capabilityrt.Response, error) {
@@ -476,7 +476,6 @@ func TestAdapterCloseWaitsForActiveExecutionBeforeReleasingLease(t *testing.T) {
 		t.Fatalf("close exclusive pin: %v", err)
 	}
 }
-
 
 func TestAdapterRetainsLeaseWhenProviderCloseFails(t *testing.T) {
 	lease, err := runtimepin.AcquireGeneration(context.Background(), storeRoot, "example:echo", "1.0.0", pluginTestDigest)
