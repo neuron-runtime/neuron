@@ -405,6 +405,7 @@ tasks:
       - "Adapter Close now prevents new executions, closes the provider, waits for all in-flight Execute calls, and only then releases the generation lease; this also protects legacy one-shot processes whose provider Close is a no-op."
       - "CI run 48290276222 caught gofmt-only issues in the new lease test and helpers; corrected formatting and added an explicit test that the shared per-version lock path uses the application store exact identity encoding."
       - "Release build matrix run 48290544913 exposed a stale FileassemblyStore construction left behind after switching N.O.R.E. to shared/runtimepin; removed the unused application-store reference so nore remains a standalone module."
+      - "Windows plugin integration run 48290905815 showed provider selection errors were masked by lease acquisition for malformed/incomplete frozen specs; moved provider compatibility selection ahead of store lookup and lease acquisition."
       - "Added integration coverage that proves an adapter-held lease blocks exclusive generation access until adapter close. Child-process inheritance and crash containment remain unresolved; collection stays disabled."
       - "CI run 48287005416 identified one formatting-only failure in the appended transaction test; removed the extra blank line and committed the correction for a fresh full CI run."
     reports:

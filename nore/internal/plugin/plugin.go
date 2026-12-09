@@ -188,6 +188,16 @@ func NewAdapter(resolved capabilityrt.ResolvedCapabilityRuntime) (contracts.Capa
 		protocol = capabilityrt.ProtocolJSONV1
 	}
 
+	// Validate provider selection before acquiring a generation lease. Invalid
+	// frozen runtime kinds must report their compatibility error, not a
+	// misleading missing-install or missing-version error.
+	if _, err := reg.Select(provider.Spec{
+		Type: resolved.Type, Version: resolved.ResolvedVersion,
+		RuntimeKind: kind, Protocol: protocol,
+	}); err != nil {
+		return nil, fmt.Errorf("capability runtime %s: %w", resolved.Type, err)
+	}
+
 	// Resolve the installed artifact directory from the frozen record's
 	// artifact identity and the configured store root.
 	if storeRoot == "" {
