@@ -204,6 +204,7 @@ func NewAdapter(resolved capabilityrt.ResolvedCapabilityRuntime) (contracts.Capa
 	spec := provider.Spec{
 		Type:        resolved.Type,
 		Version:     resolved.ResolvedVersion,
+		Digest:      resolved.Digest,
 		RuntimeKind: kind,
 		Protocol:    protocol,
 		Entrypoint:  entrypoint,

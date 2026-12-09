@@ -138,6 +138,11 @@ type Spec struct {
 	// Version is the exact resolved Capability Runtime version.
 	Version string
 
+	// Digest is the exact immutable artifact digest selected for this runtime.
+	// Providers must not share workers across different digests, even when type
+	// and version are equal.
+	Digest string
+
 	// RuntimeKind is the Capability Runtime kind to launch, matching the
 	// provider that was selected (for example "process", "wasm").
 	RuntimeKind string

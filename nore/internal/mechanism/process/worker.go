@@ -32,6 +32,7 @@ import (
 type workerPool struct {
 	type_      string
 	version    string
+	digest     string
 	entrypoint string
 	protocol   string
 	maxWorkers int
@@ -70,6 +71,7 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 	return &workerPool{
 		type_:      spec.Type,
 		version:    spec.Version,
+		digest:     spec.Digest,
 		entrypoint: spec.Entrypoint,
 		protocol:   protocol,
 		maxWorkers: maxWorkers,
@@ -441,6 +443,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		readyFile:  readyFile,
 		type_:      p.type_,
 		version:    p.version,
+		digest:     p.digest,
 		logger:     p.logger.With("pid", cmd.Process.Pid),
 	}
 
@@ -526,6 +529,7 @@ type worker struct {
 	readyFile  string
 	type_      string
 	version    string
+	digest     string
 	conn       *grpc.ClientConn
 	client     v1.CapabilityRuntimeServiceClient
 	features   []string // features negotiated during Initialize; immutable after start
@@ -577,6 +581,7 @@ func (w *worker) initialize(ctx context.Context, protocol string) error {
 		Metadata: map[string]string{
 			"capability_runtime_type":    w.type_,
 			"capability_runtime_version": w.version,
+			"capability_runtime_digest":  w.digest,
 		},
 	})
 	if err != nil {

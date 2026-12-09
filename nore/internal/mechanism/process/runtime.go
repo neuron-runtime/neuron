@@ -112,7 +112,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			maxWorkers = defaultMaxWorkers
 		}
 
-		key := instanceKey(spec.Type, spec.Version)
+		key := instanceKey(spec.Type, spec.Version, spec.Digest)
 
 		// Pools are shared by capability runtime identity so that every instance
 		// of an assembly reuses the same warm workers instead of paying process
@@ -176,8 +176,8 @@ func (r *Provider) Close(ctx context.Context) error {
 	return nil
 }
 
-func instanceKey(typ, version string) string {
-	return typ + "@" + version
+func instanceKey(typ, version, digest string) string {
+	return typ + "@" + version + "#" + digest
 }
 
 // resolveEntrypoint returns the absolute entrypoint for a frozen capability runtime,

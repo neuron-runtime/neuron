@@ -730,3 +730,46 @@ func TestIsAbortedCall(t *testing.T) {
 		})
 	}
 }
+
+
+// A version is not an immutable artifact identity: replacement can publish a
+// different digest under the same logical type and version. Those generations
+// must never share a worker pool or a process executing the other entrypoint.
+func TestWorkerPoolsAreIsolatedByGenerationDigest(t *testing.T) {
+	rt := New(nil)
+	defer rt.Close(context.Background())
+
+	firstSpec := newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1)
+	firstSpec.Digest = "sha256:aaaaaaaa"
+	secondSpec := firstSpec
+	secondSpec.Digest = "sha256:bbbbbbbb"
+
+	first, err := rt.Start(context.Background(), firstSpec)
+	if err != nil {
+		t.Fatalf("start first generation: %v", err)
+	}
+	second, err := rt.Start(context.Background(), secondSpec)
+	if err != nil {
+		t.Fatalf("start second generation: %v", err)
+	}
+	firstPool, ok := first.(*workerPool)
+	if !ok {
+		t.Fatalf("first instance is %T, want *workerPool", first)
+	}
+	secondPool, ok := second.(*workerPool)
+	if !ok {
+		t.Fatalf("second instance is %T, want *workerPool", second)
+	}
+	if firstPool == secondPool {
+		t.Fatal("different generation digests shared one worker pool")
+	}
+	if firstPool.digest != firstSpec.Digest || secondPool.digest != secondSpec.Digest {
+		t.Fatalf("pool digests = %q and %q, want %q and %q", firstPool.digest, secondPool.digest, firstSpec.Digest, secondSpec.Digest)
+	}
+	if err := first.Close(context.Background()); err != nil {
+		t.Fatalf("close first generation pool: %v", err)
+	}
+	if err := second.Close(context.Background()); err != nil {
+		t.Fatalf("close second generation pool: %v", err)
+	}
+}
