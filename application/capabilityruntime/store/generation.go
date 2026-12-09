@@ -70,7 +70,6 @@ func (s *FileassemblyStore) Acquire(ctx context.Context, typ, version string) (*
 	return &GenerationLease{installed: installed, pin: pin}, nil
 }
 
-
 // AcquireGeneration leases an exact immutable generation selected by a frozen
 // deployment. Unlike Acquire, it does not require that the digest is still the
 // active pointer: an older generation remains executable while retained and

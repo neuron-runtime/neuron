@@ -152,7 +152,6 @@ func waitRetry(ctx context.Context) error {
 	}
 }
 
-
 // GenerationLease pins an exact installed generation while its RootDir is in
 // use. Close releases the shared pin; the lock file itself remains persistent.
 type GenerationLease struct {

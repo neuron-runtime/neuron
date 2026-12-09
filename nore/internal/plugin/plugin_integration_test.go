@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"sync"
 
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
 	"github.com/neuron-runtime/neuron/nore/internal/registry"
@@ -83,12 +82,14 @@ func TestMain(m *testing.M) {
 	storeRoot := filepath.Join(dir, "store")
 	writeFixtureInstallRecord := func(dir, typ string) error {
 		record := struct {
-			Type string `json:"type"`
+			Type    string `json:"type"`
 			Version string `json:"version"`
-			Digest string `json:"digest"`
+			Digest  string `json:"digest"`
 		}{Type: typ, Version: "1.0.0", Digest: pluginTestDigest}
 		data, err := json.Marshal(record)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		return os.WriteFile(filepath.Join(dir, capabilityrt.InstallFile), data, 0o644)
 	}
 	// Process runtime: example:echo -> example/echo
@@ -364,11 +365,12 @@ func closeIfCloser(t *testing.T, ex any) {
 	}
 }
 
-
 func mustPinPath(t *testing.T) string {
 	t.Helper()
 	path, err := runtimepin.LockPath(storeRoot, "example:echo", "1.0.0", pluginTestDigest)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return path
 }
 
@@ -385,7 +387,7 @@ func TestAdapterRetainsGenerationLeaseUntilClose(t *testing.T) {
 		t.Fatal("adapter did not retain the exact frozen generation lease")
 	}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	if pin, err := runtimepin.Acquire(ctx, mustPinPath(t), runtimepin.Exclusive); err == nil {
 		_ = pin.Close()
@@ -404,10 +406,9 @@ func TestAdapterRetainsGenerationLeaseUntilClose(t *testing.T) {
 	}
 }
 
-
 type blockingProviderInstance struct {
-	started    chan struct{}
-	release    chan struct{}
+	started     chan struct{}
+	release     chan struct{}
 	closeCalled chan struct{}
 }
 
