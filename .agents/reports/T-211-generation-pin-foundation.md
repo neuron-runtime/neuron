@@ -132,3 +132,6 @@ The adapter now gates new executions once Close begins, closes its provider inst
 
 
 If provider-instance Close returns an error, the adapter now deliberately retains its generation lease after waiting for in-flight Execute calls. A failed shutdown does not prove a worker has stopped accessing the artifact, so releasing the pin would be unsafe. The added failure-path test confirms exclusive acquisition remains blocked until the retained lease is explicitly released.
+
+
+The former path-only resolver was removed so the exact leased-generation resolver is the single source of truth. Lease acquisition now has a 30-second bound, preventing adapter construction from waiting indefinitely behind a stuck or contended per-version lock.

@@ -10,15 +10,14 @@ package plugin
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
+	"time"
 
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
 	"github.com/neuron-runtime/neuron/nore/internal/mechanism"
@@ -122,51 +121,6 @@ func SetStoreRoot(root string) {
 	storeRoot = root
 }
 
-// resolveInstalledDir returns the installed directory for a frozen capability
-// runtime record, deriving the path from the artifact identity and the
-// configured store root. Returns an empty string when the store root is not
-// configured or the type cannot be mapped to a store path.
-func resolveInstalledDir(resolved capabilityrt.ResolvedCapabilityRuntime) string {
-	if storeRoot == "" {
-		return ""
-	}
-	path, err := capabilityrt.TypePath(resolved.Type)
-	if err != nil {
-		return ""
-	}
-	digest, ok := strings.CutPrefix(resolved.Digest, "sha256:")
-	if !ok || len(digest) != 64 {
-		return ""
-	}
-	if decoded, err := hex.DecodeString(digest); err != nil || len(decoded) != 32 {
-		return ""
-	}
-
-	versionDir := filepath.Join(storeRoot, path, resolved.ResolvedVersion)
-	portableDir := filepath.Join(versionDir, digest)
-	if info, err := os.Lstat(portableDir); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return ""
-		}
-		return portableDir
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return ""
-	}
-
-	// Read old Unix installations whose directory name included the colon
-	// prefix. New installations always use the portable hex-only segment.
-	if filepath.Separator != '\\' {
-		legacyDir := filepath.Join(versionDir, resolved.Digest)
-		if info, err := os.Lstat(legacyDir); err == nil {
-			if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-				return ""
-			}
-			return legacyDir
-		}
-	}
-	return portableDir
-}
-
 // NewAdapter builds the runtime adapter matching a frozen capability runtime's
 // runtime kind. It rejects kinds this build cannot host. An empty kind
 // defaults to the process backend (the original capability runtime model).
@@ -203,7 +157,9 @@ func NewAdapter(resolved capabilityrt.ResolvedCapabilityRuntime) (contracts.Capa
 	if storeRoot == "" {
 		return nil, fmt.Errorf("capability runtime %s: capability runtime store root is not configured", resolved.Type)
 	}
-	lease, err := runtimepin.AcquireGeneration(context.Background(), storeRoot, resolved.Type, resolved.ResolvedVersion, resolved.Digest)
+	leaseCtx, cancelLease := context.WithTimeout(context.Background(), 30*time.Second)
+	lease, err := runtimepin.AcquireGeneration(leaseCtx, storeRoot, resolved.Type, resolved.ResolvedVersion, resolved.Digest)
+	cancelLease()
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: acquire frozen generation %s@%s (%s): %w", resolved.Type, resolved.ResolvedVersion, resolved.Digest, resolved.Type, err)
 	}
