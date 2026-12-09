@@ -344,7 +344,7 @@ func ResolveEntrypoint(root, entrypoint string) (string, error) {
 	}
 
 	relative := filepath.Clean(filepath.FromSlash(entrypoint))
-	if filepath.IsAbs(relative) || relative == "." {
+	if filepath.IsAbs(relative) || filepath.VolumeName(relative) != "" || relative == "." {
 		return "", errors.New("runtime pin: entrypoint must be a relative file path")
 	}
 	target := filepath.Join(root, relative)
