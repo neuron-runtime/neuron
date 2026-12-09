@@ -88,6 +88,15 @@ func newSpec(typ, entrypoint string, protocol string, maxWorkers int) provider.S
 	}
 }
 
+func poolForTest(t *testing.T, instance provider.Instance) *workerPool {
+	t.Helper()
+	handle, ok := instance.(*workerPoolInstance)
+	if !ok {
+		t.Fatalf("provider instance is %T, want *workerPoolInstance", instance)
+	}
+	return handle.pool
+}
+
 func TestStartRejectsMissingEntrypoint(t *testing.T) {
 	rt := New(nil)
 	spec := newSpec("example:echo", filepath.Join(t.TempDir(), "missing"), capabilityrt.ProtocolV1, 0)
@@ -165,10 +174,7 @@ func TestGRPCWorkerPoolReusesWorker(t *testing.T) {
 	}
 	defer inst.Close(context.Background())
 
-	pool, ok := inst.(*workerPool)
-	if !ok {
-		t.Fatalf("expected *workerPool, got %T", inst)
-	}
+	pool := poolForTest(t, inst)
 
 	for i := 0; i < 3; i++ {
 		if _, err := inst.Execute(context.Background(), &capabilityrt.Request{Params: map[string]any{"i": float64(i)}}); err != nil {
@@ -195,10 +201,7 @@ func TestGRPCWorkerPoolDiscardsWorkerAfterAbortedInvocation(t *testing.T) {
 	}
 	defer inst.Close(context.Background())
 
-	pool, ok := inst.(*workerPool)
-	if !ok {
-		t.Fatalf("expected *workerPool, got %T", inst)
-	}
+	pool := poolForTest(t, inst)
 
 	aborted, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
@@ -277,7 +280,7 @@ func TestGRPCWorkerPoolCloseShutsDownWorkers(t *testing.T) {
 		t.Fatalf("Execute: %v", err)
 	}
 
-	pool := inst.(*workerPool)
+	pool := poolForTest(t, inst)
 	if got := pool.workerCount(); got != 1 {
 		t.Fatalf("pool has %d workers, want 1", got)
 	}
@@ -335,14 +338,8 @@ func TestPoolIsSharedAcrossInstancesAndSurvivesHolderRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	firstPool, ok := first.(*workerPool)
-	if !ok {
-		t.Fatalf("first instance is %T, want *workerPool", first)
-	}
-	secondPool, ok := second.(*workerPool)
-	if !ok {
-		t.Fatalf("second instance is %T, want *workerPool", second)
-	}
+	firstPool := poolForTest(t, first)
+	secondPool := poolForTest(t, second)
 
 	if firstPool != secondPool {
 		t.Fatal("two Start calls for the same capability runtime returned different pools; workers are not being shared")
@@ -359,6 +356,19 @@ func TestPoolIsSharedAcrossInstancesAndSurvivesHolderRelease(t *testing.T) {
 	// Releasing one holder must leave the pool usable for the other holder.
 	if err := first.Close(context.Background()); err != nil {
 		t.Fatalf("closing first holder: %v", err)
+	}
+	if err := first.Close(context.Background()); err != nil {
+		t.Fatalf("repeated close of first holder: %v", err)
+	}
+	if _, err := first.Execute(context.Background(), &capabilityrt.Request{}); err == nil {
+		t.Fatal("Execute on a closed instance unexpectedly succeeded")
+	}
+
+	firstPool.mu.Lock()
+	holders := firstPool.holders
+	firstPool.mu.Unlock()
+	if holders != 1 {
+		t.Fatalf("holders after repeated Close = %d, want 1 for the second instance", holders)
 	}
 
 	if got := firstPool.workerCount(); got != 1 {
@@ -382,6 +392,103 @@ func TestPoolIsSharedAcrossInstancesAndSurvivesHolderRelease(t *testing.T) {
 	}
 }
 
+
+
+// TestStartReplacesPoolClosingBeforeDeregistration covers the window between a
+// pool marking itself closed and its owner removing it from the pool index. A
+// concurrent Start must create a fresh pool, and the old callback must not
+// remove that replacement.
+func TestStartReplacesPoolClosingBeforeDeregistration(t *testing.T) {
+	rt := New(nil)
+	defer func() { _ = rt.Close(context.Background()) }()
+
+	spec := newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1)
+	first, err := rt.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPool := poolForTest(t, first)
+
+	originalOnShutdown := oldPool.onShutdown
+	shutdownEntered := make(chan struct{})
+	releaseShutdown := make(chan struct{})
+	oldPool.onShutdown = func() {
+		close(shutdownEntered)
+		<-releaseShutdown
+		if originalOnShutdown != nil {
+			originalOnShutdown()
+		}
+	}
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- first.Close(context.Background()) }()
+	<-shutdownEntered
+
+	second, err := rt.Start(context.Background(), spec)
+	if err != nil {
+		close(releaseShutdown)
+		t.Fatalf("Start while previous pool was closing: %v", err)
+	}
+	newPool := poolForTest(t, second)
+	if newPool == oldPool {
+		close(releaseShutdown)
+		t.Fatal("Start returned the pool whose final holder had begun shutdown")
+	}
+
+	close(releaseShutdown)
+	if err := <-closeDone; err != nil {
+		t.Fatalf("closing old pool: %v", err)
+	}
+
+	third, err := rt.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Start after old pool deregistration: %v", err)
+	}
+	if got := poolForTest(t, third); got != newPool {
+		t.Fatal("old shutdown callback removed or replaced the newer pool")
+	}
+	if err := second.Close(context.Background()); err != nil {
+		t.Fatalf("close second holder: %v", err)
+	}
+	if err := third.Close(context.Background()); err != nil {
+		t.Fatalf("close third holder: %v", err)
+	}
+}
+
+// TestPoolShutdownWaitsForReservedWorkerStarts proves teardown joins every
+// worker launch admitted before shutdown closed the pool to new reservations.
+func TestPoolShutdownWaitsForReservedWorkerStarts(t *testing.T) {
+	p := newWorkerPool(provider.Spec{Type: "example:reserved"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	if !p.reserveSlot() {
+		t.Fatal("reserveSlot() = false, want one reserved worker start")
+	}
+
+	shutdownEntered := make(chan struct{})
+	p.onShutdown = func() { close(shutdownEntered) }
+	shutdownDone := make(chan error, 1)
+	go func() { shutdownDone <- p.shutdown(context.Background()) }()
+	<-shutdownEntered
+
+	select {
+	case err := <-shutdownDone:
+		t.Fatalf("shutdown returned before the reserved start completed: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	p.releaseSlot()
+	select {
+	case err := <-shutdownDone:
+		if err != nil {
+			t.Fatalf("shutdown: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("shutdown did not continue after the reserved start released its slot")
+	}
+	if got := p.reserved; got != 0 {
+		t.Fatalf("reserved after shutdown = %d, want 0", got)
+	}
+}
+
 // TestPoolNeverExceedsMaxWorkers is a regression test for the capacity
 // check-then-act defect: the pool used to read len(workers) < maxWorkers, drop
 // the lock, and only then start a worker, so concurrent leasers could each
@@ -402,7 +509,7 @@ func TestPoolNeverExceedsMaxWorkers(t *testing.T) {
 	}
 	defer func() { _ = inst.Close(context.Background()) }()
 
-	pool := inst.(*workerPool)
+	pool := poolForTest(t, inst)
 
 	var (
 		mu      sync.Mutex
@@ -642,10 +749,7 @@ func TestRestartAfterFullReleaseGetsFreshPool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstPool, ok := first.(*workerPool)
-	if !ok {
-		t.Fatalf("instance is %T, want *workerPool", first)
-	}
+	firstPool := poolForTest(t, first)
 
 	if _, err := first.Execute(context.Background(), &capabilityrt.Request{Params: map[string]any{"value": "first"}}); err != nil {
 		t.Fatalf("first Execute: %v", err)
@@ -664,10 +768,7 @@ func TestRestartAfterFullReleaseGetsFreshPool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("restarting: %v", err)
 	}
-	secondPool, ok := second.(*workerPool)
-	if !ok {
-		t.Fatalf("instance is %T, want *workerPool", second)
-	}
+	secondPool := poolForTest(t, second)
 
 	if secondPool == firstPool {
 		t.Fatal("restart returned the already-closed pool; it was never deregistered")
@@ -751,14 +852,8 @@ func TestWorkerPoolsAreIsolatedByGenerationDigest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start second generation: %v", err)
 	}
-	firstPool, ok := first.(*workerPool)
-	if !ok {
-		t.Fatalf("first instance is %T, want *workerPool", first)
-	}
-	secondPool, ok := second.(*workerPool)
-	if !ok {
-		t.Fatalf("second instance is %T, want *workerPool", second)
-	}
+	firstPool := poolForTest(t, first)
+	secondPool := poolForTest(t, second)
 	if firstPool == secondPool {
 		t.Fatal("different generation digests shared one worker pool")
 	}

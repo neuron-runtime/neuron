@@ -123,9 +123,14 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		// still executing on.
 		r.mu.Lock()
 		if existing, ok := r.pools[key]; ok {
-			existing.acquire()
-			r.mu.Unlock()
-			return existing, nil
+			if existing.tryAcquire() {
+				r.mu.Unlock()
+				return newWorkerPoolInstance(existing), nil
+			}
+			// The final holder may have begun shutdown before its onShutdown
+			// callback removes the pool from this index. Replace the stale entry
+			// now; the old callback checks identity and cannot delete this pool.
+			delete(r.pools, key)
 		}
 		pool := newWorkerPool(spec, protocol, maxWorkers,
 			r.logger.With("capability_runtime", spec.Type, "version", spec.Version, "digest", spec.Digest))
@@ -143,7 +148,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		r.pools[key] = pool
 		r.mu.Unlock()
 
-		return pool, nil
+		return newWorkerPoolInstance(pool), nil
 	default:
 		return nil, fmt.Errorf("capability runtime %s: unsupported protocol %q (supported: %q, %q)",
 			spec.Type, protocol, capabilityrt.ProtocolV1, capabilityrt.ProtocolJSONV1)

@@ -427,6 +427,11 @@ tasks:
       - "Added Unix-only Lock.DetachForTransfer and GenerationLease.DetachForTransfer APIs. They duplicate a held pin descriptor with close-on-exec semantics and relinquish the host copy without LOCK_UN, enabling explicit os/exec ExtraFiles handoff. Windows fails closed with ErrTransferUnsupported until suspended launch and Job Object containment exist."
       - "This is a transport primitive only: worker identity validation, pooled-worker ownership, descendant propagation, and abrupt-host-crash containment remain unimplemented. It is not wired into process startup and does not enable generation GC."
       - "GitHub Actions run 48339719794 passed all five main CI jobs on 8e38f92f7e2b67e733dd392e20f840cfcb2d0319 before the descriptor-transfer implementation."
+      - "GitHub Actions run 48345055965 passed all five main CI jobs on 7503ba33ea8519c0dcd6ffd615991b3207525a56; Executor .NET run 48345055970 also passed."
+      - "The process provider now returns a distinct per-Start handle over shared workers. Per-handle Close is idempotent, and Execute/Health reject reuse after that handle closes; this prevents duplicate Close calls from decrementing another caller's holder reference."
+      - "Final-holder release marks a pool closed under its mutex before index deregistration. Provider.Start rejects/replaces a closed indexed pool, and pointer-identity cleanup prevents the old shutdown callback from evicting the replacement."
+      - "Worker capacity reservations now track in-flight launches. Shutdown closes admission under the same mutex and waits for every previously reserved start to finish or clean up before returning."
+      - "Added deterministic regressions for repeated close, Start racing the shutdown/index-removal window, and shutdown waiting for an outstanding worker-start reservation. The complete CI result for this implementation is pending."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"

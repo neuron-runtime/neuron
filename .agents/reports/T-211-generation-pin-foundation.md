@@ -159,3 +159,32 @@ intended child launch, close the parent copy after successful start, or close
 it on start failure. The primitive is not descendant containment and is not
 yet connected to pooled worker startup. Windows explicitly returns
 `ErrTransferUnsupported` pending a race-free Job Object launch path.
+
+
+## Process-provider pool ownership and shutdown barrier
+
+The process provider previously returned the shared workerPool pointer
+directly for every Start. Because Close decremented a shared holder count,
+calling Close twice on one returned instance could release another caller's
+reference. The provider now returns an independent handle per Start; each
+handle closes once, marks itself unavailable to new Execute/Health calls,
+and releases exactly one pool holder.
+
+A second race existed between final-holder release and owner-index cleanup.
+The final release now marks the pool closed under its mutex before dropping
+that mutex. A concurrent Start cannot reacquire it; it replaces the stale
+entry with a new pool. The old shutdown callback checks pool identity before
+deleting and therefore cannot remove the replacement.
+
+Shutdown also joins worker launches already admitted through a capacity
+reservation. Reservations increment a wait group under the pool mutex.
+Shutdown closes admission under the same mutex and waits for all reserved
+starts to either register as workers or complete failure cleanup. This prevents
+provider shutdown from returning while an admitted launch is still resolving
+its readiness/initialization path.
+
+Regression tests cover per-instance close idempotence, a deterministic
+shutdown/index-removal race, and the reserved-start shutdown barrier. These
+are graceful lifecycle guarantees only; they do not establish worker-owned
+generation-pin inheritance or abrupt-host-crash containment. The T-211 GC gate
+remains closed.

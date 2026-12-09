@@ -52,12 +52,68 @@ type workerPool struct {
 	closed   bool
 	holders  int
 
+	// starts counts reserved worker launches. Shutdown closes admission under mu
+	// before waiting on this group, so no Add can race with Wait.
+	starts sync.WaitGroup
+
+	// shutdownOnce makes forced provider teardown and final-holder release share
+	// one complete teardown operation and one stable error result.
+	shutdownOnce sync.Once
+	shutdownErr  error
+
 	// onShutdown deregisters this pool from its owner when the pool is torn
 	// down. Without it a closed pool would stay reachable through the owner's
 	// index, and the next Start would hand back a pool whose workers are gone.
 	//
 	// It is invoked after mu is released, so it may take the owner's lock.
 	onShutdown func()
+}
+
+// workerPoolInstance is the per-Start ownership handle for a shared workerPool.
+// Every Start receives a distinct handle, even when the underlying workers are
+// shared. This makes Close idempotent per caller instead of decrementing the
+// shared holder count every time the same pointer is closed.
+type workerPoolInstance struct {
+	pool *workerPool
+
+	mu        sync.Mutex
+	closed    bool
+	closeOnce sync.Once
+	closeErr  error
+}
+
+func newWorkerPoolInstance(pool *workerPool) *workerPoolInstance {
+	return &workerPoolInstance{pool: pool}
+}
+
+func (i *workerPoolInstance) Execute(ctx context.Context, req *capabilityrt.Request) (*capabilityrt.Response, error) {
+	i.mu.Lock()
+	closed := i.closed
+	i.mu.Unlock()
+	if closed {
+		return nil, errors.New("capability runtime instance is closed")
+	}
+	return i.pool.Execute(ctx, req)
+}
+
+func (i *workerPoolInstance) Health(ctx context.Context) error {
+	i.mu.Lock()
+	closed := i.closed
+	i.mu.Unlock()
+	if closed {
+		return errors.New("capability runtime instance is closed")
+	}
+	return i.pool.Health(ctx)
+}
+
+func (i *workerPoolInstance) Close(ctx context.Context) error {
+	i.closeOnce.Do(func() {
+		i.mu.Lock()
+		i.closed = true
+		i.mu.Unlock()
+		i.closeErr = i.pool.release(ctx)
+	})
+	return i.closeErr
 }
 
 // newWorkerPool constructs a pool with its availability channel sized to the
@@ -82,12 +138,17 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 	}
 }
 
-// acquire records an additional holder of this pool. It is called when Start
-// hands an already-running pool to another instance.
-func (p *workerPool) acquire() {
+// tryAcquire records an additional holder unless the pool has already begun
+// shutdown. The caller holds the provider index lock, so a failed acquisition
+// can be replaced in the index without handing out a closed pool.
+func (p *workerPool) tryAcquire() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed || p.holders == 0 {
+		return false
+	}
 	p.holders++
+	return true
 }
 
 // release drops one holder and terminates the pool's workers once the last
@@ -101,6 +162,11 @@ func (p *workerPool) release(ctx context.Context) error {
 		p.holders--
 	}
 	last := p.holders == 0
+	if last {
+		// Close admission before dropping mu. A concurrent Start must not
+		// reacquire a pool whose last holder has already begun releasing it.
+		p.closed = true
+	}
 	p.mu.Unlock()
 
 	if !last {
@@ -109,47 +175,47 @@ func (p *workerPool) release(ctx context.Context) error {
 	return p.shutdown(ctx)
 }
 
-// Close implements the provider.Instance contract, which is per-holder: it
-// releases this caller's claim on the shared pool. The underlying workers are
-// terminated only when no other instance still holds the pool. Use Provider.Close
-// to force teardown of every pool regardless of holders.
-func (p *workerPool) Close(ctx context.Context) error {
-	return p.release(ctx)
-}
-
-// shutdown terminates every worker in the pool. It is idempotent.
+// shutdown terminates every worker in the pool. It is idempotent across
+// provider-level forced teardown and per-instance final-holder release.
 func (p *workerPool) shutdown(ctx context.Context) error {
-	p.mu.Lock()
-	if p.closed {
+	p.shutdownOnce.Do(func() {
+		p.mu.Lock()
+		p.closed = true
+		p.holders = 0
+		workers := make([]*worker, len(p.workers))
+		copy(workers, p.workers)
+		p.workers = nil
+		onShutdown := p.onShutdown
 		p.mu.Unlock()
-		return nil
-	}
-	p.closed = true
-	p.holders = 0
-	workers := make([]*worker, len(p.workers))
-	copy(workers, p.workers)
-	p.workers = nil
-	p.reserved = 0
-	onShutdown := p.onShutdown
-	p.mu.Unlock()
 
-	// Deregister before reaping, and outside the lock: the owner takes its own
-	// lock here, and Start takes the owner's lock before a pool's own.
-	if onShutdown != nil {
-		onShutdown()
-	}
-
-	var errs []error
-	for _, w := range workers {
-		if err := w.close(ctx); err != nil {
-			errs = append(errs, err)
+		// Deregister before waiting for in-flight starts or reaping workers.
+		// The owner takes its own lock here; Start takes the owner lock before
+		// attempting to acquire a pool.
+		if onShutdown != nil {
+			onShutdown()
 		}
-	}
 
-	if len(errs) > 0 {
-		return fmt.Errorf("close capability runtime %s workers: %v", p.type_, errs)
-	}
-	return nil
+		// A reserved worker may still be launching or completing Initialize.
+		// Since closed is set under mu, no new reservation can be added after
+		// this Wait begins. A start that observes closed must tear down its
+		// child and release its reservation before shutdown proceeds.
+		p.starts.Wait()
+
+		p.mu.Lock()
+		p.reserved = 0
+		p.mu.Unlock()
+
+		var errs []error
+		for _, w := range workers {
+			if err := w.close(ctx); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if len(errs) > 0 {
+			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %v", p.type_, errs)
+		}
+	})
+	return p.shutdownErr
 }
 
 // Execute leases an available worker, sends the request, and returns the worker
@@ -273,6 +339,7 @@ func (p *workerPool) reserveSlot() bool {
 		return false
 	}
 	p.reserved++
+	p.starts.Add(1)
 	return true
 }
 
@@ -282,6 +349,7 @@ func (p *workerPool) releaseSlot() {
 	defer p.mu.Unlock()
 	if p.reserved > 0 {
 		p.reserved--
+		p.starts.Done()
 	}
 }
 
@@ -475,6 +543,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	p.workers = append(p.workers, w)
 	if p.reserved > 0 {
 		p.reserved--
+		p.starts.Done()
 	}
 	p.mu.Unlock()
 

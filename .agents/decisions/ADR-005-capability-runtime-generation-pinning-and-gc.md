@@ -183,3 +183,31 @@ The pool-isolation regression test covers two different digests with the same
 type and version. This closes a generation-identity collision in worker reuse;
 it does not by itself establish crash-safe worker pin ownership or descendant
 containment, so the GC gate remains unchanged.
+
+
+## Implementation note: per-Start pool ownership and shutdown ordering
+
+The process provider now returns a distinct instance handle for each successful
+Provider.Start, while those handles may share one immutable-generation worker
+pool. Each handle makes Close idempotent for its own holder reference and
+rejects subsequent Execute and Health calls. This prevents one caller's
+repeated close from decrementing another caller's ownership reference.
+
+The final holder marks the pool closed while holding the pool mutex, before
+running the provider-index deregistration callback. Provider.Start attempts
+to acquire an existing pool only if it is still open; when it observes a
+closing pool, it replaces that stale index entry. The old shutdown callback
+uses pointer identity, so it cannot remove a newer pool installed during the
+callback window.
+
+Pool capacity reservations now also track in-flight starts. Shutdown closes
+admission under the same mutex and waits for those reservations to either
+become registered workers or clean up their failed launch before teardown
+returns. The wait-group Add operation is serialized against shutdown's closed
+transition, preventing Add/Wait misuse. Deterministic tests cover repeated
+instance close, the close/index-removal race, and shutdown waiting for a
+reserved launch.
+
+These changes make pool ownership and graceful shutdown more precise, but they
+do not transfer generation pins to workers or descendants and do not prove
+containment after abrupt host termination. Generation GC remains disabled.
