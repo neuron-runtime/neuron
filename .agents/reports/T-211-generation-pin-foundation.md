@@ -76,3 +76,11 @@ Verification on the updated process-provider code:
 Added `TestAbruptParentExitDoesNotTerminateWorkerProcessGroup` to the Linux process-provider test suite. It launches a N.O.R.E.-like helper that starts a worker in its own process group, forcibly kills the helper, and verifies that both the worker and a shell-launched descendant remain alive. The test then kills the worker group during cleanup.
 
 This is deliberately a passing negative conformance test: it makes the current limitation executable and prevents ordinary process-group cancellation from being described as crash-safe containment. It does not solve the limitation and does not authorize generation-pin wiring or garbage collection. GitHub CI is the verification authority for this change; results are pending the commit's CI run.
+
+## Follow-up: CI harness correction and lease ownership contract
+
+GitHub Actions run 48277767811 exposed that the first abrupt-parent-exit test helper did not reliably publish its PIDs. The first attempted shell-echo correction still failed. The helper was then changed so the Go test process writes the worker PID immediately after Start, while the worker shell writes only its descendant PID to a separate file. The parent test waits for both files independently. This isolates process startup from shell-formatting behavior and gives timeout diagnostics for each handoff.
+
+The worker-owned lease contract is now specified in ADR-005. It requires the actual process accessing a generation to own the shared pin before artifact access. Any descendant that may outlive its parent must either own a duplicate pin or be covered by verified process containment. Unix descriptor inheritance must be explicit; Windows must establish Job Object containment before the child can execute. Platform eligibility is independent: no platform receives GC permission from another platform's passing tests.
+
+Verification policy for this branch: GitHub Actions is the source of truth. The earlier sandbox command results above are historical evidence only and are not used as current CI sign-off. The corrected test and ADR additions require a fresh, completed CI run before they can be considered verified.
