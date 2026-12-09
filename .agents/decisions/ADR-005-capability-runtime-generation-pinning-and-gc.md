@@ -111,3 +111,42 @@ Accordingly, this note does not relax the ADR's collection gate. Consumer pins a
 The Linux process-provider suite includes a negative conformance test that kills the N.O.R.E.-like parent with SIGKILL after it launches a worker process group. The worker and a shell-launched descendant are expected to remain alive, demonstrating that process-group isolation alone does not provide parent-death cleanup. The test cleans up the orphaned group after asserting the behavior.
 
 This test documents the current boundary; it is not a containment mechanism. Generation pins must remain unwired and collection disabled until a design protects the generation across abrupt host termination and the lifetime of any process that can still access it.
+
+## Implementation contract — worker-owned generation leases (proposed)
+
+The shared runtimepin.Lock is only a coordination primitive. It is not yet a consumer-lifetime guarantee. The next implementation must separate the host's control-plane lifetime from the artifact consumer's lifetime.
+
+### Lease ownership
+
+- The process that executes code from an installed generation must own a shared pin for that exact (type, version, digest) before it can read or execute the artifact.
+- The pin must be acquired while the store's version lock is held, after resolving the authoritative active digest and before releasing that version lock. This closes the activation/collection race.
+- The worker releases the pin only after it has stopped using the generation. A host-side bookkeeping object must not be the sole owner if the worker can outlive the host.
+- If a worker can create a descendant that continues to access the generation after the worker exits, the descendant must either own a duplicated pin or be guaranteed to terminate before the worker releases its pin. An inherited descriptor is not sufficient evidence unless the complete spawn chain is controlled and tested.
+- A worker launch must fail closed if the pin cannot be transferred or its identity cannot be verified. There is no fallback to an unpinned launch when collection may be enabled.
+
+### Unix transport constraints
+
+flock locks are associated with the open file description. A duplicated/inherited descriptor can keep a shared lock alive after the original process exits, but the current O_CLOEXEC open intentionally prevents accidental inheritance.
+
+A future Unix launch API may explicitly duplicate the pin descriptor into a worker using exec.Cmd.ExtraFiles. It must not mutate the original descriptor's close-on-exec flag globally. The worker protocol must identify the descriptor, validate the expected generation identity, and close it deterministically. Any child that can outlive the worker must receive its own duplicate through the controlled spawn API. Arbitrary descendants, daemonization, descriptor closing, and process-group escape remain adversarial cases; if they cannot be controlled, the platform's collector stays disabled.
+
+Do not treat PR_SET_PDEATHSIG as process-tree containment: it applies to the direct child and has a parent-death race unless the child validates its parent identity after setup. Do not treat process groups as parent-death containment.
+
+### Windows transport constraints
+
+A Windows implementation must not start executing a runtime before containment is established. Assigning a process to a Job Object after exec.Cmd.Start is racy because the child may execute or create descendants before assignment.
+
+The implementation must use a suspended process creation path (or an equivalent atomic launch primitive), assign the process to a Job Object configured with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, then resume the primary thread. The Job Object handle must be owned so that abrupt host termination closes the final handle and the kernel terminates all associated processes. Nested-job restrictions, breakaway flags, handle inheritance, and failure cleanup must be explicitly handled and tested on supported Windows versions.
+
+If worker-owned pin transfer is used instead of, or in addition to, Job Objects, use explicit handle inheritance with a documented ownership contract. Do not assume Go's Unix ExtraFiles behavior exists on Windows.
+
+### Platform gate
+
+The initial implementation must ship behind a platform capability gate. A platform is GC-eligible only after CI demonstrates:
+- the worker owns a pin before artifact access;
+- host crash does not release the last pin while any process can still access the generation;
+- descendants cannot escape both containment and pin ownership;
+- exclusive collection remains blocked until the final consumer exits;
+- all failure paths close handles and do not strand suspended processes.
+
+Linux, macOS/BSD, and Windows are separate acceptance targets. A passing Linux test does not authorize collection on Windows or other Unix platforms. Until a platform passes its own adversarial suite, retain its inactive generations indefinitely.
