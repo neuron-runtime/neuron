@@ -117,6 +117,26 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	writeInstallRecord := func(dir, typ string) error {
+		record := struct {
+			Type    string `json:"type"`
+			Version string `json:"version"`
+			Digest  string `json:"digest"`
+		}{Type: typ, Version: "1.0.0", Digest: testDigest}
+		data, err := json.Marshal(record)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, capabilityrt.InstallFile), data, 0o644)
+	}
+	if err := writeInstallRecord(procDir, procType); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := writeInstallRecord(wasmDir, wasmType); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 
 	e2e.noreBin = noreBin
 	e2e.store = store
