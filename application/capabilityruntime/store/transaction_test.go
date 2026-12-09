@@ -262,7 +262,7 @@ func TestGenerationLeasePinsResolvedDigestAcrossReplacementAndRemoval(t *testing
 	if err != nil {
 		t.Fatalf("initial Commit: %v", err)
 	}
-	lease, err := s.Acquire(ctx, transactionType, transactionVersion)
+	lease, err := s.AcquireGeneration(ctx, transactionType, transactionVersion, transactionDigestA)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}

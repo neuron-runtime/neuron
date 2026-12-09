@@ -9,10 +9,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	capabilityruntime "github.com/neuron-runtime/neuron/application/capabilityruntime"
+	capabilitystore "github.com/neuron-runtime/neuron/application/capabilityruntime/store"
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
 	"github.com/neuron-runtime/neuron/nore/internal/registry"
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	core "github.com/neuron-runtime/neuron/shared/types/core"
 )
@@ -359,5 +362,42 @@ func closeIfCloser(t *testing.T, ex any) {
 	}
 	if err := closer.Close(); err != nil {
 		t.Errorf("Close: %v", err)
+	}
+}
+
+
+func TestAdapterRetainsGenerationLeaseUntilClose(t *testing.T) {
+	adapter, err := NewAdapter(echoResolved(t, "example:echo", capabilityrt.RuntimeKindProcess))
+	if err != nil {
+		t.Fatalf("NewAdapter: %v", err)
+	}
+	instance, ok := adapter.(*instanceAdapter)
+	if !ok {
+		t.Fatalf("adapter type = %T, want *instanceAdapter", adapter)
+	}
+	if instance.lease == nil || instance.lease.Installed().Digest != pluginTestDigest {
+		t.Fatal("adapter did not retain the exact frozen generation lease")
+	}
+
+	fsStore, err := capabilitystore.NewFileassemblyStore(storeRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if pin, err := fsStore.AcquireGenerationPin(ctx, "example:echo", "1.0.0", pluginTestDigest, runtimepin.Exclusive); err == nil {
+		_ = pin.Close()
+		t.Fatal("exclusive generation pin succeeded while adapter lease was held")
+	}
+
+	if err := adapter.(contracts.CapabilityRuntimeCloser).Close(); err != nil {
+		t.Fatalf("Close adapter: %v", err)
+	}
+	pin, err := fsStore.AcquireGenerationPin(context.Background(), "example:echo", "1.0.0", pluginTestDigest, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive generation pin after adapter close: %v", err)
+	}
+	if err := pin.Close(); err != nil {
+		t.Fatalf("close exclusive generation pin: %v", err)
 	}
 }

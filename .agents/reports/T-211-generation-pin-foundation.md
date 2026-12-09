@@ -107,3 +107,12 @@ The store now exposes `FileassemblyStore.Acquire`, which resolves the active dig
 A transaction test acquires generation A, activates generation B, proves the old generation remains present, verifies Remove times out without deleting either generation while A is leased, then closes the lease and verifies removal succeeds.
 
 This is a store primitive, not yet end-to-end consumer integration. The process provider still does not own/transmit generation leases, and the Windows process-tree containment requirement remains open. Generation collection and any automatic pruning remain disabled. The current CI run is the verification authority for this change.
+
+
+## Exact frozen-generation lease integration
+
+N.O.R.E.'s plugin adapter now acquires the exact digest from the frozen deployment record through `FileassemblyStore.AcquireGeneration`. It no longer resolves an artifact directory by path alone. The store validates the generation directory and install-record identity while holding the per-version lock, then acquires the shared pin before releasing that lock. This supports deployments still referencing a retained, non-active digest after replacement.
+
+The adapter retains the lease for its full provider-instance lifetime and releases it only after closing the provider instance. Start/entrypoint failures release the lease immediately. This applies to both process and WASM provider adapters because the lease is owned at the adapter boundary, above either provider.
+
+Tests now exercise exact-digest acquisition after replacement and verify an adapter-held lease blocks an exclusive pin until adapter close. This establishes normal in-process lifecycle ownership only. It does not transfer pins into worker processes or descendants, so abrupt daemon termination can still release the host-owned pin while a surviving child may access the artifact. Automatic collection remains disabled pending process containment and descendant ownership.
