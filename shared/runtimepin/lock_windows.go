@@ -73,3 +73,9 @@ func releaseFileLock(file *os.File) error {
 	var overlapped windows.Overlapped
 	return windows.UnlockFileEx(handle, 0, 1, 0, &overlapped)
 }
+
+// duplicateLockFile remains unsupported until Windows process creation can
+// establish Job Object containment before the child begins executing.
+func duplicateLockFile(file *os.File) (*os.File, error) {
+	return nil, ErrTransferUnsupported
+}

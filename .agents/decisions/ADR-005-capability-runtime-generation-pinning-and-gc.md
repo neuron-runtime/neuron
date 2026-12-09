@@ -150,3 +150,22 @@ The initial implementation must ship behind a platform capability gate. A platfo
 - all failure paths close handles and do not strand suspended processes.
 
 Linux, macOS/BSD, and Windows are separate acceptance targets. A passing Linux test does not authorize collection on Windows or other Unix platforms. Until a platform passes its own adversarial suite, retain its inactive generations indefinitely.
+
+
+## Implementation note: explicit Unix pin-handle handoff
+
+The shared runtimepin primitive now exposes an explicit Unix-only
+`DetachForTransfer` operation on both `Lock` and `GenerationLease`. It
+duplicates the locked file descriptor with close-on-exec semantics, then
+closes the host copy without issuing `LOCK_UN`. The caller can place the
+duplicate in `exec.Cmd.ExtraFiles`; after a successful start it must close
+the parent duplicate, leaving the child descriptor as the lock owner. If
+start fails, the caller must close the duplicate to release the pin.
+
+This primitive is deliberately not wired into the process worker pool yet.
+The worker startup protocol still needs to validate the transferred
+(type, version, digest) identity before artifact access, define ownership for
+pooled workers and all descendants, and prove that workers cannot silently
+close or discard the descriptor. Windows transfer remains unsupported until
+suspended process creation and Job Object assignment are implemented. GC
+therefore remains disabled.

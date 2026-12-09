@@ -57,3 +57,19 @@ func acquireFileLock(ctx context.Context, file *os.File, mode Mode) error {
 func releaseFileLock(file *os.File) error {
 	return unix.Flock(int(file.Fd()), unix.LOCK_UN)
 }
+
+// duplicateLockFile creates a close-on-exec duplicate. os/exec explicitly
+// remaps ExtraFiles into the child descriptor table, so unrelated exec calls
+// cannot inherit this descriptor accidentally.
+func duplicateLockFile(file *os.File) (*os.File, error) {
+	fd, err := unix.FcntlInt(file.Fd(), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	duplicate := os.NewFile(uintptr(fd), file.Name()+" (transferred pin)")
+	if duplicate == nil {
+		_ = unix.Close(fd)
+		return nil, errors.New("runtime pin: failed to wrap transferred lock descriptor")
+	}
+	return duplicate, nil
+}

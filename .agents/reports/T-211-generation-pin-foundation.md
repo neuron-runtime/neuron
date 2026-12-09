@@ -147,3 +147,15 @@ The failure-path integration test now forces garbage collection after making the
 ### Entrypoint confinement
 
 N.O.R.E. previously joined the frozen entrypoint to the leased generation root and called `os.Stat`. That followed symlinks and did not reject a relative path that escaped the generation directory. The shared runtime-pin module now exposes `ResolveEntrypoint`, which requires a relative path confined beneath the generation root, checks each parent directory for symlink/reparse points, and requires the final target to be a regular file. N.O.R.E. uses this resolver before starting either provider. Tests cover valid nested entrypoints, absolute/traversal paths, and symlinked parent components.
+
+
+## Explicit Unix pin-handle transfer foundation
+
+Added a Unix-only descriptor handoff primitive to `shared/runtimepin`.
+`Lock.DetachForTransfer` and `GenerationLease.DetachForTransfer` duplicate
+the locked descriptor, preserve the kernel flock without issuing an unlock,
+and relinquish host ownership. The caller must attach the duplicate to the
+intended child launch, close the parent copy after successful start, or close
+it on start failure. The primitive is not descendant containment and is not
+yet connected to pooled worker startup. Windows explicitly returns
+`ErrTransferUnsupported` pending a race-free Job Object launch path.

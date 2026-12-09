@@ -39,6 +39,9 @@ var (
 	ErrInvalidMode = errors.New("runtime pin: invalid lock mode")
 	// ErrInvalidPath is returned when the lock path is empty or not absolute.
 	ErrInvalidPath = errors.New("runtime pin: lock path must be absolute")
+	ErrLockClosed = errors.New("runtime pin: lock is closed")
+	ErrLockTransferred = errors.New("runtime pin: lock ownership was transferred")
+	ErrTransferUnsupported = errors.New("runtime pin: handle transfer is unsupported on this platform")
 )
 
 const retryInterval = 20 * time.Millisecond
@@ -46,10 +49,12 @@ const retryInterval = 20 * time.Millisecond
 // Lock is a held cross-process pin. Close is idempotent and releases the
 // operating-system lock before closing the underlying handle.
 type Lock struct {
-	file *os.File
-	mode Mode
-	once sync.Once
-	err  error
+	mu          sync.Mutex
+	file        *os.File
+	mode        Mode
+	closed      bool
+	transferred bool
+	err         error
 }
 
 // Acquire opens (or creates) a persistent lock file and obtains the requested
@@ -86,13 +91,47 @@ func (l *Lock) Close() error {
 	if l == nil {
 		return nil
 	}
-	l.once.Do(func() {
-		l.err = releaseFileLock(l.file)
-		if err := l.file.Close(); l.err == nil {
-			l.err = err
-		}
-	})
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed || l.transferred {
+		return l.err
+	}
+	l.closed = true
+	l.err = releaseFileLock(l.file)
+	if err := l.file.Close(); l.err == nil {
+		l.err = err
+	}
+	l.file = nil
 	return l.err
+}
+
+// DetachForTransfer duplicates the held pin handle and relinquishes this
+// Lock ownership without explicitly unlocking it. The returned file must be
+// inherited by the intended child process, for example through exec.Cmd.ExtraFiles.
+// Close the parent copy after a successful child start. If start fails, close
+// the returned file to release the pin. Supported only on Unix; this does not
+// establish descendant containment.
+func (l *Lock) DetachForTransfer() (*os.File, error) {
+	if l == nil {
+		return nil, ErrLockClosed
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.transferred {
+		return nil, ErrLockTransferred
+	}
+	if l.closed || l.file == nil {
+		return nil, ErrLockClosed
+	}
+	transferred, err := duplicateLockFile(l.file)
+	if err != nil {
+		return nil, fmt.Errorf("runtime pin: duplicate lock handle for transfer: %w", err)
+	}
+	l.transferred = true
+	// Do not call releaseFileLock: the duplicate must keep the kernel lock held.
+	_ = l.file.Close()
+	l.file = nil
+	return transferred, nil
 }
 
 // Mode returns the mode held by this lock.
@@ -165,6 +204,16 @@ func (l *GenerationLease) Close() error {
 		return nil
 	}
 	return l.pin.Close()
+}
+
+// DetachForTransfer transfers the generation pin handle to a child process.
+// The lease no longer owns the pin after this call. See Lock.DetachForTransfer
+// for the required parent/child descriptor lifecycle.
+func (l *GenerationLease) DetachForTransfer() (*os.File, error) {
+	if l == nil || l.pin == nil {
+		return nil, ErrLockClosed
+	}
+	return l.pin.DetachForTransfer()
 }
 
 // VersionLockPath returns the stable per-version coordination file shared by
