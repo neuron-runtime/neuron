@@ -335,7 +335,10 @@ func (a *instanceAdapter) Close() error {
 		// Legacy one-shot providers have no instance-level cancellation hook.
 		// Keep the generation pinned until every active Execute has returned.
 		a.active.Wait()
-		if a.lease != nil {
+		// A provider close failure means process termination is unconfirmed.
+		// Keep the lease held in that case so collection cannot remove artifacts
+		// that a surviving worker might still access.
+		if a.closeErr == nil && a.lease != nil {
 			if err := a.lease.Close(); err != nil {
 				a.closeErr = errors.Join(a.closeErr, err)
 			}

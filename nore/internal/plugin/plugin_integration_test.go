@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -410,6 +411,7 @@ type blockingProviderInstance struct {
 	started     chan struct{}
 	release     chan struct{}
 	closeCalled chan struct{}
+	closeErr error
 }
 
 func (b *blockingProviderInstance) Execute(ctx context.Context, req *capabilityrt.Request) (*capabilityrt.Response, error) {
@@ -422,7 +424,7 @@ func (b *blockingProviderInstance) Health(ctx context.Context) error { return ni
 
 func (b *blockingProviderInstance) Close(ctx context.Context) error {
 	close(b.closeCalled)
-	return nil
+	return b.closeErr
 }
 
 var _ provider.Instance = (*blockingProviderInstance)(nil)
@@ -473,4 +475,43 @@ func TestAdapterCloseWaitsForActiveExecutionBeforeReleasingLease(t *testing.T) {
 	if err := pin.Close(); err != nil {
 		t.Fatalf("close exclusive pin: %v", err)
 	}
+}
+
+
+func TestAdapterRetainsLeaseWhenProviderCloseFails(t *testing.T) {
+	lease, err := runtimepin.AcquireGeneration(context.Background(), storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil {
+		t.Fatalf("AcquireGeneration: %v", err)
+	}
+	closeErr := errors.New("worker termination unconfirmed")
+	instance := &blockingProviderInstance{
+		started: make(chan struct{}), release: make(chan struct{}),
+		closeCalled: make(chan struct{}), closeErr: closeErr,
+	}
+	adapter := &instanceAdapter{instance: instance, typ: "example:echo", lease: lease}
+	if err := adapter.Close(); !errors.Is(err, closeErr) {
+		t.Fatalf("Close error = %v, want %v", err, closeErr)
+	}
+
+	pinPath, err := runtimepin.LockPath(storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if pin, err := runtimepin.Acquire(ctx, pinPath, runtimepin.Exclusive); err == nil {
+		_ = pin.Close()
+		t.Fatal("exclusive pin succeeded after provider close failed")
+	}
+
+	// The adapter deliberately retains the lease after an unconfirmed close.
+	// Release it explicitly here so the test does not leave a held descriptor.
+	if err := lease.Close(); err != nil {
+		t.Fatalf("release retained test lease: %v", err)
+	}
+	pin, err := runtimepin.Acquire(context.Background(), pinPath, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive pin after explicit lease release: %v", err)
+	}
+	_ = pin.Close()
 }

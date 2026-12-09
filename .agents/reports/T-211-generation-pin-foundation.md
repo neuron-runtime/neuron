@@ -129,3 +129,6 @@ The shared lease resolver also rejects Windows reparse points in the store root,
 ### In-flight invocation lifetime
 
 The adapter now gates new executions once Close begins, closes its provider instance to interrupt cancellable work, waits for all already-entered Execute calls to return, and only then releases the generation lease. This is necessary for the legacy one-shot process provider, whose instance Close is intentionally a no-op while an individual subprocess may still be running. An integration test holds an invocation open while closing the adapter and proves an exclusive pin cannot be acquired until that invocation exits and Close releases the lease.
+
+
+If provider-instance Close returns an error, the adapter now deliberately retains its generation lease after waiting for in-flight Execute calls. A failed shutdown does not prove a worker has stopped accessing the artifact, so releasing the pin would be unsafe. The added failure-path test confirms exclusive acquisition remains blocked until the retained lease is explicitly released.
