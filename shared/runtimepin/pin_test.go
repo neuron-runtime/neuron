@@ -324,7 +324,6 @@ func TestRuntimePinSubprocessHelper(t *testing.T) {
 	}
 }
 
-
 func TestDetachForTransferRejectsClosedLock(t *testing.T) {
 	lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "generation.lock"), Shared)
 	if err != nil {
