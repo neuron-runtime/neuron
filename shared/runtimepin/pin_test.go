@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -315,7 +316,10 @@ func TestRuntimePinSubprocessHelper(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire helper shared pin: %v", err)
 	}
-	_ = lock // Keep the pin reachable until the process is terminated.
+	for {
+		runtime.KeepAlive(lock)
+		time.Sleep(time.Hour)
+	}
 	if err := os.WriteFile(readyPath, []byte("ready"), 0o600); err != nil {
 		t.Fatalf("publish helper readiness: %v", err)
 	}
