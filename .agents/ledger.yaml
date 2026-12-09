@@ -420,6 +420,7 @@ tasks:
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
+      - "Added a true cross-process runtimepin test: a child process acquires a shared pin, an independent collector is blocked while it lives, and abrupt child termination releases the OS lock so exclusive collection can proceed. This validates kernel lock lifetime independently of in-process references on the CI platforms."
     open_risks:
       - "Ordinary Unix shutdown now kills process-group descendants, but abrupt N.O.R.E. termination can still leave them alive; Windows remains direct-child-only. Do not connect pins to collection until crash-safe containment or independently retained child pins are verified on Linux and Windows."
       - "Inactive generations consume disk space by design; do not add age-based or active-pointer-only deletion."

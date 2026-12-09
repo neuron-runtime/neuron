@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -228,4 +229,95 @@ func TestResolveEntrypointRejectsSymlinkComponents(t *testing.T) {
 	if _, err := ResolveEntrypoint(root, "linked/worker"); err == nil {
 		t.Fatal("ResolveEntrypoint accepted a symlink directory component")
 	}
+}
+
+
+// TestCrossProcessPinSurvivesUntilOwnerProcessExits verifies that the operating
+// system, rather than an in-process Go reference, owns the lifetime of a pin.
+// The helper is killed without calling Lock.Close; a collector must remain
+// blocked while it is alive and become eligible after the kernel reaps it.
+func TestCrossProcessPinSurvivesUntilOwnerProcessExits(t *testing.T) {
+	if os.Getenv("NEURON_RUNTIMEPIN_HELPER") == "1" {
+		t.Fatal("helper mode must be entered through TestRuntimePinSubprocessHelper")
+	}
+
+	dir := t.TempDir()
+	lockPath := filepath.Join(dir, "generation.lock")
+	readyPath := filepath.Join(dir, "ready")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRuntimePinSubprocessHelper$")
+	cmd.Env = append(os.Environ(),
+		"NEURON_RUNTIMEPIN_HELPER=1",
+		"NEURON_RUNTIMEPIN_LOCK="+lockPath,
+		"NEURON_RUNTIMEPIN_READY="+readyPath,
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start pin-owning helper: %v", err)
+	}
+	waited := false
+	defer func() {
+		if !waited {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+
+	readyDeadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(readyPath); err == nil {
+			break
+		}
+		if time.Now().After(readyDeadline) {
+			t.Fatal("pin-owning helper did not publish readiness")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	_, err := Acquire(ctx, lockPath, Exclusive)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("exclusive collector while helper is alive = %v, want deadline exceeded", err)
+	}
+
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatalf("kill pin-owning helper: %v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("wait for killed helper: %v", err)
+		}
+	}
+	waited = true
+
+	collector, err := Acquire(context.Background(), lockPath, Exclusive)
+	if err != nil {
+		t.Fatalf("acquire collector after pin owner process exited: %v", err)
+	}
+	if err := collector.Close(); err != nil {
+		t.Fatalf("close collector: %v", err)
+	}
+}
+
+// TestRuntimePinSubprocessHelper is a child-process entrypoint used by
+// TestCrossProcessPinSurvivesUntilOwnerProcessExits. It intentionally never
+// closes the pin; the parent terminates this process to exercise kernel cleanup.
+func TestRuntimePinSubprocessHelper(t *testing.T) {
+	if os.Getenv("NEURON_RUNTIMEPIN_HELPER") != "1" {
+		return
+	}
+	lockPath := os.Getenv("NEURON_RUNTIMEPIN_LOCK")
+	readyPath := os.Getenv("NEURON_RUNTIMEPIN_READY")
+	if lockPath == "" || readyPath == "" {
+		t.Fatal("helper lock and readiness paths are required")
+	}
+	lock, err := Acquire(context.Background(), lockPath, Shared)
+	if err != nil {
+		t.Fatalf("acquire helper shared pin: %v", err)
+	}
+	_ = lock // Keep the pin reachable until the process is terminated.
+	if err := os.WriteFile(readyPath, []byte("ready"), 0o600); err != nil {
+		t.Fatalf("publish helper readiness: %v", err)
+	}
+	select {}
 }
