@@ -731,7 +731,6 @@ func TestIsAbortedCall(t *testing.T) {
 	}
 }
 
-
 // A version is not an immutable artifact identity: replacement can publish a
 // different digest under the same logical type and version. Those generations
 // must never share a worker pool or a process executing the other entrypoint.
