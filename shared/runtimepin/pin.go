@@ -10,6 +10,7 @@ package runtimepin
 
 import (
 	"context"
+	"encoding/json"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -19,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
 // Mode controls compatibility between locks on the same persistent lock file.
@@ -147,4 +150,170 @@ func waitRetry(ctx context.Context) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+
+// GenerationLease pins an exact installed generation while its RootDir is in
+// use. Close releases the shared pin; the lock file itself remains persistent.
+type GenerationLease struct {
+	RootDir string
+	pin     *Lock
+}
+
+// Close releases the generation pin. It is safe to call more than once.
+func (l *GenerationLease) Close() error {
+	if l == nil || l.pin == nil {
+		return nil
+	}
+	return l.pin.Close()
+}
+
+// VersionLockPath returns the stable per-version coordination file shared by
+// the application store's activation/removal lock and runtime-side generation
+// acquisition. The tuple encoding intentionally matches FileassemblyStore.
+func VersionLockPath(storeRoot, typ, version string) (string, error) {
+	if strings.TrimSpace(storeRoot) == "" || !filepath.IsAbs(storeRoot) {
+		return "", ErrInvalidPath
+	}
+	typ = strings.TrimSpace(typ)
+	version = strings.TrimSpace(version)
+	if typ == "" || version == "" || strings.ContainsRune(typ, '\\x00') || strings.ContainsRune(version, '\\x00') {
+		return "", errors.New("runtime pin: type and version are required")
+	}
+	key := sha256.Sum256([]byte(typ + "\\x00" + version))
+	return filepath.Join(filepath.Clean(storeRoot), ".locks", hex.EncodeToString(key[:])+".lock"), nil
+}
+
+// AcquireGeneration validates the exact immutable generation and acquires its
+// shared pin while holding the same per-version lock used by the application
+// store's activation and removal operations. The returned lease is suitable
+// for runtime modules that cannot import the application store module.
+func AcquireGeneration(ctx context.Context, storeRoot, typ, version, digest string) (*GenerationLease, error) {
+	if ctx == nil {
+		return nil, errors.New("runtime pin: context is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(storeRoot) == "" {
+		return nil, ErrInvalidPath
+	}
+	root, err := filepath.Abs(storeRoot)
+	if err != nil {
+		return nil, fmt.Errorf("runtime pin: resolve store root: %w", err)
+	}
+	root = filepath.Clean(root)
+	typePath, err := capabilityrt.TypePath(typ)
+	if err != nil {
+		return nil, fmt.Errorf("runtime pin: invalid capability runtime type: %w", err)
+	}
+	version = strings.TrimSpace(version)
+	if err := capabilityrt.ValidatePathSegment(version); err != nil {
+		return nil, fmt.Errorf("runtime pin: invalid version: %w", err)
+	}
+	value, ok := strings.CutPrefix(strings.TrimSpace(digest), "sha256:")
+	if !ok || len(value) != sha256.Size*2 {
+		return nil, fmt.Errorf("runtime pin: invalid generation digest %q", digest)
+	}
+	decoded, err := hex.DecodeString(value)
+	if err != nil || len(decoded) != sha256.Size {
+		return nil, fmt.Errorf("runtime pin: invalid generation digest %q", digest)
+	}
+
+	rootInfo, err := os.Lstat(root)
+	if err != nil {
+		return nil, fmt.Errorf("runtime pin: inspect store root: %w", err)
+	}
+	if rootInfo.Mode()&os.ModeSymlink != 0 || !rootInfo.IsDir() {
+		return nil, errors.New("runtime pin: store root is not a regular directory")
+	}
+
+	locksDir := filepath.Join(root, ".locks")
+	if err := ensureDirectory(locksDir); err != nil {
+		return nil, err
+	}
+	versionLockPath, err := VersionLockPath(root, typ, version)
+	if err != nil {
+		return nil, err
+	}
+	versionLock, err := Acquire(ctx, versionLockPath, Exclusive)
+	if err != nil {
+		return nil, fmt.Errorf("runtime pin: acquire version lock: %w", err)
+	}
+	defer versionLock.Close()
+
+	generationDir := filepath.Join(root, typePath, version, value)
+	if err := ensureDirectoryPath(root, generationDir); err != nil {
+		return nil, err
+	}
+	recordPath := filepath.Join(generationDir, "install.json")
+	recordInfo, err := os.Lstat(recordPath)
+	if err != nil {
+		return nil, fmt.Errorf("runtime pin: inspect install record: %w", err)
+	}
+	if recordInfo.Mode()&os.ModeSymlink != 0 || !recordInfo.Mode().IsRegular() {
+		return nil, errors.New("runtime pin: install record is not a regular file")
+	}
+	var identity struct {
+		Type    string `json:"type"`
+		Version string `json:"version"`
+		Digest  string `json:"digest"`
+	}
+	data, err := os.ReadFile(recordPath)
+	if err != nil {
+		return nil, fmt.Errorf("runtime pin: read install record: %w", err)
+	}
+	if err := json.Unmarshal(data, &identity); err != nil {
+		return nil, fmt.Errorf("runtime pin: decode install record: %w", err)
+	}
+	if identity.Type != typ || identity.Version != version || identity.Digest != digest {
+		return nil, errors.New("runtime pin: install record identity does not match requested generation")
+	}
+
+	pinsDir := filepath.Join(root, ".pins")
+	if err := ensureDirectory(pinsDir); err != nil {
+		return nil, err
+	}
+	pinPath, err := LockPath(root, typ, version, digest)
+	if err != nil {
+		return nil, err
+	}
+	pin, err := Acquire(ctx, pinPath, Shared)
+	if err != nil {
+		return nil, fmt.Errorf("runtime pin: acquire generation pin: %w", err)
+	}
+	return &GenerationLease{RootDir: generationDir, pin: pin}, nil
+}
+
+func ensureDirectory(path string) error {
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		return fmt.Errorf("runtime pin: create directory %s: %w", path, err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("runtime pin: inspect directory %s: %w", path, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("runtime pin: path %s is not a regular directory", path)
+	}
+	return nil
+}
+
+func ensureDirectoryPath(root, target string) error {
+	rel, err := filepath.Rel(root, target)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return errors.New("runtime pin: generation path escapes store root")
+	}
+	current := root
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if err != nil {
+			return fmt.Errorf("runtime pin: inspect generation directory %s: %w", current, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return fmt.Errorf("runtime pin: generation path %s is not a regular directory", current)
+		}
+	}
+	return nil
 }

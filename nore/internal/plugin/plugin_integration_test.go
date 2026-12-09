@@ -11,10 +11,9 @@ import (
 	"testing"
 	"time"
 
-	capabilityruntime "github.com/neuron-runtime/neuron/application/capabilityruntime"
-	capabilitystore "github.com/neuron-runtime/neuron/application/capabilityruntime/store"
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
 	"github.com/neuron-runtime/neuron/nore/internal/registry"
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	core "github.com/neuron-runtime/neuron/shared/types/core"
@@ -80,17 +79,15 @@ func TestMain(m *testing.M) {
 	// Layout: <storeRoot>/<type-path>/<version>/<digest>/<entrypoint>
 	testDigestDir := strings.TrimPrefix(pluginTestDigest, "sha256:")
 	storeRoot := filepath.Join(dir, "store")
-	writeFixtureInstallRecord := func(dir, typ, entrypoint string, kind string) error {
-		manifest := filepath.Join(dir, capabilityrt.ManifestFile)
-		if err := os.WriteFile(manifest, []byte(`{"metadata":{"name":"`+typ+`"}}`), 0o644); err != nil {
-			return err
-		}
-		record := capabilityruntime.InstallRecord{
-			Type: typ, Version: "1.0.0", Digest: pluginTestDigest,
-			Registry: "local", RootDir: dir, ManifestPath: manifest, ArtifactPath: dir,
-			Runtime: capabilityruntime.RuntimeSpec{Type: kind, Entrypoint: entrypoint, Protocol: capabilityrt.ProtocolJSONV1},
-		}
-		return capabilityruntime.WriteInstallRecord(filepath.Join(dir, capabilityrt.InstallFile), record)
+	writeFixtureInstallRecord := func(dir, typ string) error {
+		record := struct {
+			Type string `json:"type"`
+			Version string `json:"version"`
+			Digest string `json:"digest"`
+		}{Type: typ, Version: "1.0.0", Digest: pluginTestDigest}
+		data, err := json.Marshal(record)
+		if err != nil { return err }
+		return os.WriteFile(filepath.Join(dir, capabilityrt.InstallFile), data, 0o644)
 	}
 	// Process runtime: example:echo -> example/echo
 	processDir := filepath.Join(storeRoot, "example", "echo", "1.0.0", testDigestDir)
@@ -102,7 +99,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := writeFixtureInstallRecord(processDir, "example:echo", nativeName, capabilityrt.RuntimeKindProcess); err != nil {
+	if err := writeFixtureInstallRecord(processDir, "example:echo"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -116,7 +113,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := writeFixtureInstallRecord(wasmDir, "example:echo-wasm", "echo.wasm", capabilityrt.RuntimeKindWasm); err != nil {
+	if err := writeFixtureInstallRecord(wasmDir, "example:echo-wasm"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -366,6 +363,13 @@ func closeIfCloser(t *testing.T, ex any) {
 }
 
 
+func mustPinPath(t *testing.T) string {
+	t.Helper()
+	path, err := runtimepin.LockPath(storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil { t.Fatal(err) }
+	return path
+}
+
 func TestAdapterRetainsGenerationLeaseUntilClose(t *testing.T) {
 	adapter, err := NewAdapter(echoResolved(t, "example:echo", capabilityrt.RuntimeKindProcess))
 	if err != nil {
@@ -375,17 +379,13 @@ func TestAdapterRetainsGenerationLeaseUntilClose(t *testing.T) {
 	if !ok {
 		t.Fatalf("adapter type = %T, want *instanceAdapter", adapter)
 	}
-	if instance.lease == nil || instance.lease.Installed().Digest != pluginTestDigest {
+	if instance.lease == nil || instance.lease.RootDir == "" {
 		t.Fatal("adapter did not retain the exact frozen generation lease")
 	}
 
-	fsStore, err := capabilitystore.NewFileassemblyStore(storeRoot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if pin, err := fsStore.AcquireGenerationPin(ctx, "example:echo", "1.0.0", pluginTestDigest, runtimepin.Exclusive); err == nil {
+	if pin, err := runtimepin.Acquire(ctx, mustPinPath(t), runtimepin.Exclusive); err == nil {
 		_ = pin.Close()
 		t.Fatal("exclusive generation pin succeeded while adapter lease was held")
 	}
@@ -393,7 +393,7 @@ func TestAdapterRetainsGenerationLeaseUntilClose(t *testing.T) {
 	if err := adapter.(contracts.CapabilityRuntimeCloser).Close(); err != nil {
 		t.Fatalf("Close adapter: %v", err)
 	}
-	pin, err := fsStore.AcquireGenerationPin(context.Background(), "example:echo", "1.0.0", pluginTestDigest, runtimepin.Exclusive)
+	pin, err := runtimepin.Acquire(context.Background(), mustPinPath(t), runtimepin.Exclusive)
 	if err != nil {
 		t.Fatalf("exclusive generation pin after adapter close: %v", err)
 	}

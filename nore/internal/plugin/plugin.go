@@ -20,8 +20,6 @@ import (
 	"strings"
 	"sync"
 
-	capabilityruntime "github.com/neuron-runtime/neuron/application/capabilityruntime"
-	capabilitystore "github.com/neuron-runtime/neuron/application/capabilityruntime/store"
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
 	"github.com/neuron-runtime/neuron/nore/internal/mechanism"
 	"github.com/neuron-runtime/neuron/nore/internal/mechanism/process"
@@ -29,6 +27,7 @@ import (
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	core "github.com/neuron-runtime/neuron/shared/types/core"
 	"github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 )
 
 // DecodeResolvedCapabilityRuntimes extracts the frozen capability runtime set
@@ -198,12 +197,11 @@ func NewAdapter(resolved capabilityrt.ResolvedCapabilityRuntime) (contracts.Capa
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: open capability runtime store: %w", resolved.Type, err)
 	}
-	lease, err := fsStore.AcquireGeneration(context.Background(), resolved.Type, resolved.ResolvedVersion, resolved.Digest)
+	lease, err := runtimepin.AcquireGeneration(context.Background(), storeRoot, resolved.Type, resolved.ResolvedVersion, resolved.Digest)
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: acquire frozen generation %s@%s (%s): %w", resolved.Type, resolved.ResolvedVersion, resolved.Digest, resolved.Type, err)
 	}
-	installed := lease.Installed()
-	installedDir := installed.RootDir
+	installedDir := lease.RootDir
 	entrypoint := resolved.Runtime.Entrypoint
 	if entrypoint == "" {
 		_ = lease.Close()
@@ -257,7 +255,7 @@ func CloseSharedRuntimes(ctx context.Context) error {
 type instanceAdapter struct {
 	instance provider.Instance
 	typ      string
-	lease    *capabilitystore.GenerationLease
+	lease    *runtimepin.GenerationLease
 	closeOnce sync.Once
 	closeErr error
 }
