@@ -279,3 +279,10 @@ but never publishes its ready file; pool shutdown must cancel that process and
 complete its startup wait promptly. This improves graceful shutdown and does
 not establish containment after abrupt host termination or descendant pin
 ownership. Generation GC remains disabled.
+
+
+A second regression distinguishes request cancellation from pool shutdown.
+When the request that initiated a delayed worker startup is cancelled, the
+child is reaped and the reserved slot is released, but the shared pool remains
+open. This is required when other holders share the same pool: one caller's
+deadline must not close resources owned by the remaining holders.

@@ -450,6 +450,8 @@ tasks:
       - "GitHub Actions run 48518247892 stopped at Go formatting and reported only alignment/spacing differences in worker.go and runtime_test.go: worker lifetime fields, fixture constants/fields, and extra blank lines before the readiness helper. Corrected the formatter diff; this run did not reach compilation or tests."
       - "Hardened the delayed-readiness regression fixture after review: it now writes its start marker in a test-specific worker working directory, and the test polls only that directory. This avoids collisions with stale temporary directories or parallel test activity."
       - "The 8792fdb CI attempt confirmed the delayed-readiness test file now passes gofmt; the remaining formatter diff was limited to the new workerPool constructor literal alignment after adding lifetime context fields. Corrected the exact gofmt alignment in the current head."
+      - "GitHub Actions CI run 48518776347 passed all five main jobs on b698460525e3e9fddf92ed7857fe8ee1b4396655. Go workspace including delayed-start shutdown cancellation, TypeScript full development validation, Windows runtime/store, standalone module integrity, and release packaging all passed. Executor .NET run 48518776321 also passed."
+      - "Added a second startup-lifecycle regression: cancelling the request that initiated an unready worker must reap its child, release the reserved slot, leave the pool open, and return context.Canceled. This verifies that a single holder's request deadline does not cancel shared pool lifetime. Verification for this additional test is pending."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"

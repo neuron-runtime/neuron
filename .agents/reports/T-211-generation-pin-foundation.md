@@ -253,3 +253,16 @@ regression test waits until the child is demonstrably running, then verifies
 that pool shutdown cancels the launch and returns promptly, with the startup
 goroutine also returning an error. This is graceful lifecycle hardening only;
 it does not prove abrupt-host-crash containment or descendant lease retention.
+
+
+## Caller cancellation versus pool lifetime
+
+The pool-owned context makes it possible to distinguish two cancellation
+authorities. A request deadline bounds only the startup attempt it initiated;
+the pool lifetime owns the child after launch and controls all worker processes
+for the shared pool. Added a separate delayed-readiness regression that cancels
+the initiating request after the process has published its start marker. It
+asserts startup returns with context cancellation, the reserved slot is
+released, no worker remains registered, and the pool itself remains open.
+This prevents one holder's request deadline from closing a shared pool that
+other holders still use.

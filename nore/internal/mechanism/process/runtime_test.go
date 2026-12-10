@@ -652,6 +652,60 @@ func TestPoolShutdownCancelsPendingWorkerStartup(t *testing.T) {
 	}
 }
 
+
+
+// TestWorkerStartupRequestCancellationReleasesReservation proves cancellation
+// of the request that triggered startup reaps its child and releases the
+// reserved slot without closing the shared worker pool.
+func TestWorkerStartupRequestCancellationReleasesReservation(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	root := t.TempDir()
+	spec := provider.Spec{
+		Type:       "example:delayed-ready",
+		Version:    "1.0.0",
+		Protocol:   capabilityrt.ProtocolV1,
+		Entrypoint: fixtures.delayedReady,
+		RootDir:    root,
+	}
+	pool := newWorkerPool(spec, capabilityrt.ProtocolV1, 1, logger)
+	defer func() { _ = pool.shutdown(context.Background()) }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	startDone := make(chan error, 1)
+	go func() {
+		_, err := pool.leaseWorker(ctx)
+		startDone <- err
+	}()
+
+	waitForDelayedWorkerStart(t, root)
+	cancel()
+
+	select {
+	case err := <-startDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("leaseWorker error = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker startup did not stop after its initiating request was cancelled")
+	}
+
+	pool.mu.Lock()
+	reserved := pool.reserved
+	workers := len(pool.workers)
+	closed := pool.closed
+	pool.mu.Unlock()
+	if reserved != 0 {
+		t.Errorf("reserved worker slots = %d after cancelled startup, want 0", reserved)
+	}
+	if workers != 0 {
+		t.Errorf("registered workers = %d after cancelled startup, want 0", workers)
+	}
+	if closed {
+		t.Error("request cancellation closed the shared worker pool")
+	}
+}
+
 func TestPoolShutdownRejectsIdleWorkers(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	pool := newWorkerPool(provider.Spec{Type: "example:idle"}, capabilityrt.ProtocolV1, 1, logger)
