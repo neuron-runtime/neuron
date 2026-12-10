@@ -54,9 +54,12 @@ const (
 // Provider hosts capability runtime processes and manages their lifecycle. It
 // implements provider.Provider and declares the "process" runtime kind.
 type Provider struct {
-	mu     sync.RWMutex
-	pools  map[string]*workerPool
-	logger *slog.Logger
+	mu        sync.RWMutex
+	pools     map[string]*workerPool
+	logger    *slog.Logger
+	closed    bool
+	closeDone chan struct{}
+	closeErr  error
 }
 
 // New returns a process provider ready to manage capability runtime workers.
@@ -65,8 +68,9 @@ func New(logger *slog.Logger) *Provider {
 		logger = slog.Default()
 	}
 	return &Provider{
-		pools:  make(map[string]*workerPool),
-		logger: logger,
+		pools:     make(map[string]*workerPool),
+		logger:    logger,
+		closeDone: make(chan struct{}),
 	}
 }
 
@@ -103,7 +107,14 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		// Legacy stdin/stdout JSON transport: each execution spawns a fresh
 		// process. This is the transport used by WASI capability runtimes and by
 		// process capability runtimes that predate the gRPC protocol.
-		return newLegacyInstance(spec, r.logger)
+		r.mu.Lock()
+		if r.closed {
+			r.mu.Unlock()
+			return nil, fmt.Errorf("process runtime provider is closed")
+		}
+		instance, err := newLegacyInstance(spec, r.logger)
+		r.mu.Unlock()
+		return instance, err
 	case capabilityrt.ProtocolV1:
 		// Canonical gRPC transport over Unix domain sockets with a pool of
 		// long-lived worker processes.
@@ -122,6 +133,10 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		// outright here would terminate workers that other live instances are
 		// still executing on.
 		r.mu.Lock()
+		if r.closed {
+			r.mu.Unlock()
+			return nil, fmt.Errorf("process runtime provider is closed")
+		}
 		if existing, ok := r.pools[key]; ok {
 			if existing.tryAcquire() {
 				r.mu.Unlock()
@@ -160,7 +175,27 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 // runtime itself is shutting down; per-instance teardown goes through the
 // provider.Instance Close contract and only releases a single holder.
 func (r *Provider) Close(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
 	r.mu.Lock()
+	if r.closed {
+		done := r.closeDone
+		r.mu.Unlock()
+		select {
+		case <-done:
+			return r.closeErr
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	// Closing is terminal. Mark the provider closed before removing its pools
+	// from the index so a concurrent Start cannot create a pool that escapes
+	// this shutdown pass.
+	r.closed = true
+	done := r.closeDone
 	pools := make([]*workerPool, 0, len(r.pools))
 	for _, p := range r.pools {
 		pools = append(pools, p)
@@ -174,11 +209,11 @@ func (r *Provider) Close(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-
 	if len(errs) > 0 {
-		return fmt.Errorf("close process runtime: %v", errs)
+		r.closeErr = fmt.Errorf("close process runtime: %v", errs)
 	}
-	return nil
+	close(done)
+	return r.closeErr
 }
 
 func instanceKey(typ, version, digest string) string {

@@ -438,6 +438,10 @@ tasks:
       - "Added regressions for rejecting an idle worker after shutdown and waking a capacity waiter on close. CI verification for this follow-up is pending."
       - "Corrected the availability-channel synchronization comment to distinguish the mutex-protected fast path/return path from the blocking receive path, which rechecks pool state after wakeup."
       - "CI run 48365053440 reported only gofmt differences in the new shutdown-waiter tests: one blank line at the context helper, extra blank lines before the new pool tests, and one struct-field alignment. Corrected these formatting issues; the run did not reach compilation or tests."
+      - "GitHub Actions CI run 48365357407 passed all five main jobs on 47d19122bea563dd9224bf70cf2bef5cc99a907e, including Go workspace, full TypeScript development validation, Windows pin/store/runtime lookup, standalone module integrity, and release packaging. Executor .NET run 48365357378 also passed."
+      - "Provider-level lifecycle review identified that Provider.Close detached the pool index without making shutdown terminal, allowing concurrent or subsequent Start calls to create pools outside the shutdown snapshot."
+      - "Provider.Close now marks the provider terminally closed before pool detachment, both gRPC and legacy JSON Start reject after closure, and concurrent Close callers join the same completion channel and result; joining callers may still honor their own context deadlines."
+      - "Added deterministic regressions for post-close Start rejection on both protocols, Start rejection while shutdown is blocked, and concurrent Close joining. Verification for this provider-lifecycle increment is pending."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"

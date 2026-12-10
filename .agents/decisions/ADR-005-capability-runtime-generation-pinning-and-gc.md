@@ -233,3 +233,25 @@ the availability channel and promptly wakes a request blocked at pool
 capacity. This remains a graceful pool-lifecycle guarantee, not proof of
 abrupt-host-crash containment or descendant pin ownership. Generation GC
 remains disabled.
+
+
+## Implementation note: terminal provider shutdown
+
+The process provider now has an explicit terminal closed state. Provider.Close
+sets this state under the provider mutex before detaching the shared-pool index;
+both the canonical gRPC and legacy JSON Start paths reject new instances after
+that transition. The gRPC path rechecks while holding the same mutex used to
+insert or acquire pools, so a Start racing Close either inserts before shutdown
+and is included in its pool snapshot, or observes closed and fails.
+
+Provider.Close is also joinable and idempotent. The first caller performs
+shutdown and publishes one completion channel and result; concurrent and later
+callers wait for that same shutdown rather than returning while the first
+caller is still terminating pools. A joining caller may abandon its wait
+through its own context deadline without interrupting the first shutdown.
+
+Tests cover both protocol families, rejection of Start while shutdown is
+blocked in a pool callback, and concurrent Close callers waiting for common
+completion. This prevents new pools from escaping a provider-wide shutdown but
+does not change worker-owned pin transfer or abrupt-host-crash requirements.
+Generation GC remains disabled.

@@ -207,3 +207,24 @@ worker left in the queue at shutdown and a capacity waiter that must wake on
 close. These checks protect graceful shutdown behavior; worker-owned pin
 transfer and abrupt host crash containment remain unresolved, and generation
 GC remains disabled.
+
+
+## Terminal process-provider lifecycle
+
+A provider-level shutdown race remained after worker-pool lifecycle hardening:
+Close cleared the pool index but did not prevent a concurrent Start from
+creating a new pool after that snapshot. The provider now has an explicit
+terminal closed state. The gRPC Start path checks this state while holding the
+provider mutex used for pool insertion/acquisition, and the legacy JSON path
+checks it while constructing its stateless instance. Start calls that win the
+mutex before Close are included in the shutdown snapshot; calls after the
+closed transition fail.
+
+Concurrent Close callers now join the first shutdown operation through a
+shared completion channel and receive the same recorded result. A joining
+caller may abandon its wait through its own context deadline without
+interrupting the first shutdown. Tests cover both protocols rejecting Start
+after Close, rejection during an intentionally blocked shutdown, and the
+second Close waiting for the first teardown to finish. This closes the
+provider-wide admission race without claiming worker crash containment or
+changing the T-211 GC gate.

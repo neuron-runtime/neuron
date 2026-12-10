@@ -407,6 +407,92 @@ func TestPoolIsSharedAcrossInstancesAndSurvivesHolderRelease(t *testing.T) {
 // pool marking itself closed and its owner removing it from the pool index. A
 // concurrent Start must create a fresh pool, and the old callback must not
 // remove that replacement.
+
+
+func TestProviderCloseRejectsSubsequentStarts(t *testing.T) {
+	specs := []provider.Spec{
+		newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1),
+		newSpec("example:echo", fixtures.echoNative, capabilityrt.ProtocolJSONV1, 0),
+	}
+	for _, spec := range specs {
+		t.Run(spec.Protocol, func(t *testing.T) {
+			rt := New(nil)
+			if err := rt.Close(context.Background()); err != nil {
+				t.Fatalf("Close: %v", err)
+			}
+			if _, err := rt.Start(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "provider is closed") {
+				t.Fatalf("Start after provider Close error = %v, want provider-closed error", err)
+			}
+			if err := rt.Close(context.Background()); err != nil {
+				t.Fatalf("repeated Close: %v", err)
+			}
+		})
+	}
+}
+
+func TestProviderCloseRejectsStartAndJoinsConcurrentClose(t *testing.T) {
+	rt := New(nil)
+	spec := newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1)
+	instance, err := rt.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := poolForTest(t, instance)
+
+	originalOnShutdown := pool.onShutdown
+	shutdownEntered := make(chan struct{})
+	releaseShutdown := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseShutdown) }) }
+	defer release()
+	pool.onShutdown = func() {
+		close(shutdownEntered)
+		<-releaseShutdown
+		if originalOnShutdown != nil {
+			originalOnShutdown()
+		}
+	}
+
+	firstClose := make(chan error, 1)
+	go func() { firstClose <- rt.Close(context.Background()) }()
+	select {
+	case <-shutdownEntered:
+	case <-time.After(time.Second):
+		t.Fatal("provider Close did not reach pool shutdown")
+	}
+
+	if _, err := rt.Start(context.Background(), spec); err == nil || !strings.Contains(err.Error(), "provider is closed") {
+		t.Fatalf("Start during provider shutdown error = %v, want provider-closed error", err)
+	}
+
+	secondClose := make(chan error, 1)
+	go func() { secondClose <- rt.Close(context.Background()) }()
+	select {
+	case err := <-secondClose:
+		t.Fatalf("concurrent Close returned before the first shutdown completed: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	release()
+	for name, done := range map[string]<-chan error{
+		"first Close":  firstClose,
+		"second Close": secondClose,
+	} {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		case <-time.After(time.Second):
+			t.Errorf("%s did not return after pool shutdown completed", name)
+		}
+	}
+
+	if err := instance.Close(context.Background()); err != nil {
+		t.Fatalf("instance Close after provider Close: %v", err)
+	}
+}
+
 func TestStartReplacesPoolClosingBeforeDeregistration(t *testing.T) {
 	rt := New(nil)
 	defer func() { _ = rt.Close(context.Background()) }()
