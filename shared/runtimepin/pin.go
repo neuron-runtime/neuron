@@ -257,16 +257,37 @@ func (l *GenerationLease) DetachForTransfer() (*os.File, error) {
 	return l.pin.DetachForTransfer()
 }
 
+// ForkShared creates an independent shared lease for the same installed
+// generation. Both leases remain held until their respective Close calls. On
+// Unix the independent lock uses a separate open file description, so releasing
+// the original lease cannot release the fork's flock.
+func (l *GenerationLease) ForkShared(ctx context.Context) (*GenerationLease, error) {
+	if l == nil || l.pin == nil {
+		return nil, ErrLockClosed
+	}
+	fork, err := l.pin.ForkShared(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &GenerationLease{RootDir: l.RootDir, pin: fork}, nil
+}
+
 // ForkForTransfer creates an independent shared generation pin for inheritance
 // by a worker process. Unlike DetachForTransfer, the original lease continues
 // to protect the generation in this process. The returned file must be passed
 // to the intended child and closed in the parent after Start; close it on
 // Start failure. This does not establish descendant containment.
 func (l *GenerationLease) ForkForTransfer(ctx context.Context) (*os.File, error) {
-	if l == nil || l.pin == nil {
-		return nil, ErrLockClosed
+	fork, err := l.ForkShared(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return l.pin.ForkForTransfer(ctx)
+	file, err := fork.DetachForTransfer()
+	if err != nil {
+		_ = fork.Close()
+		return nil, err
+	}
+	return file, nil
 }
 
 // VersionLockPath returns the stable per-version coordination file shared by

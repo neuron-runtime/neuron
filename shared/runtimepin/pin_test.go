@@ -324,6 +324,67 @@ func TestRuntimePinSubprocessHelper(t *testing.T) {
 	}
 }
 
+
+
+// TestGenerationLeaseForkSharedRetainsIndependentLease verifies that a forked
+// GenerationLease is a separately acquired pin. Closing the original lease
+// must not permit exclusive collection while the fork remains live.
+func TestGenerationLeaseForkSharedRetainsIndependentLease(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	hostPin, err := Acquire(context.Background(), lockPath, Shared)
+	if err != nil {
+		t.Fatalf("acquire host generation pin: %v", err)
+	}
+	host := &GenerationLease{RootDir: filepath.Join(t.TempDir(), "generation"), pin: hostPin}
+	fork, err := host.ForkShared(context.Background())
+	if err != nil {
+		_ = host.Close()
+		t.Fatalf("fork shared generation lease: %v", err)
+	}
+	if fork.RootDir != host.RootDir {
+		t.Fatalf("fork RootDir = %q, want %q", fork.RootDir, host.RootDir)
+	}
+	if err := host.Close(); err != nil {
+		t.Fatalf("close host generation lease: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	_, err = Acquire(ctx, lockPath, Exclusive)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		_ = fork.Close()
+		t.Fatalf("exclusive acquire while forked generation lease is held = %v, want deadline exceeded", err)
+	}
+
+	if err := fork.Close(); err != nil {
+		t.Fatalf("close forked generation lease: %v", err)
+	}
+	collectorCtx, collectorCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer collectorCancel()
+	collector, err := Acquire(collectorCtx, lockPath, Exclusive)
+	if err != nil {
+		t.Fatalf("acquire exclusive after forked lease closes: %v", err)
+	}
+	if err := collector.Close(); err != nil {
+		t.Fatalf("close exclusive collector: %v", err)
+	}
+}
+
+func TestGenerationLeaseForkSharedRejectsClosedLease(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	hostPin, err := Acquire(context.Background(), lockPath, Shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := &GenerationLease{pin: hostPin}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lease.ForkShared(context.Background()); !errors.Is(err, ErrLockClosed) {
+		t.Fatalf("ForkShared on a closed generation lease = %v, want ErrLockClosed", err)
+	}
+}
+
 func TestForkSharedRejectsInvalidState(t *testing.T) {
 	t.Run("exclusive source", func(t *testing.T) {
 		lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "generation.lock"), Exclusive)

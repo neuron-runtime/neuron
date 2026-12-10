@@ -297,3 +297,19 @@ test exercises a failed child start, closes the detached fork descriptor,
 then releases the host lease and proves exclusive acquisition succeeds. These
 tests distinguish independent pin ownership from duplicating the source OFD
 and verify both successful inheritance and failed-start cleanup.
+
+
+## GenerationLease-level independent fork
+
+Added GenerationLease.ForkShared(ctx), which returns a second lease for the
+same RootDir backed by an independently acquired shared pin. The existing
+ForkForTransfer helper now builds on this higher-level method and detaches only
+the new lease, preserving the original host lease. A detach failure explicitly
+closes the temporary fork. Cross-platform regressions verify that the fork
+continues blocking exclusive collection after the original lease closes, and
+that a closed source lease cannot be forked.
+
+This makes pool-owned lease acquisition possible without exposing the
+GenerationLease's private Lock. It remains a foundation only; provider/worker
+wiring and descendant ownership are not yet implemented, and generation GC
+remains disabled.

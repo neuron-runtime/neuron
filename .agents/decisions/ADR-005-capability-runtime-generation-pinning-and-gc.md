@@ -317,3 +317,19 @@ lease must leave the forked shared lock active on all platforms, and closing
 the detached fork descriptor after a failed child start must release that
 independent lock. Windows still cannot transfer the handle; it exercises the
 in-process shared-fork behavior only.
+
+
+## Lease-level independent fork API
+
+The independent shared-pin fork is now exposed on GenerationLease as
+ForkShared(ctx), returning a second lease with the same RootDir and a separately
+acquired OS lock. ForkForTransfer(ctx) is implemented in terms of that lease
+fork and detaches only the fork; the original GenerationLease remains owned by
+the caller. If descriptor detachment fails, the temporary fork is explicitly
+closed. Cross-platform tests prove closing the original lease does not permit
+exclusive collection while the fork is held, and that a closed source lease
+cannot be forked.
+
+This API is a pool/worker ownership foundation. It is not wired into process
+startup yet, and descendant retention/containment is still unresolved. GC
+remains disabled.
