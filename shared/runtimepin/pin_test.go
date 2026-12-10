@@ -324,8 +324,6 @@ func TestRuntimePinSubprocessHelper(t *testing.T) {
 	}
 }
 
-
-
 func TestForkSharedRejectsInvalidState(t *testing.T) {
 	t.Run("exclusive source", func(t *testing.T) {
 		lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "generation.lock"), Exclusive)
@@ -356,6 +354,7 @@ func TestForkSharedRejectsInvalidState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer lock.Close()
 		transferred, err := lock.DetachForTransfer()
 		if errors.Is(err, ErrTransferUnsupported) {
 			t.Skip("descriptor transfer is not supported on this platform")

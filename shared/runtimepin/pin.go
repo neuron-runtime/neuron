@@ -136,8 +136,6 @@ func (l *Lock) DetachForTransfer() (*os.File, error) {
 	return transferred, nil
 }
 
-
-
 // ForkShared acquires a new shared pin for the same persistent lock path. It
 // uses a separate open file description, so releasing this fork cannot be
 // undone by LOCK_UN on the original Lock. Only shared pins can be forked.
@@ -258,8 +256,6 @@ func (l *GenerationLease) DetachForTransfer() (*os.File, error) {
 	}
 	return l.pin.DetachForTransfer()
 }
-
-
 
 // ForkForTransfer creates an independent shared generation pin for inheritance
 // by a worker process. Unlike DetachForTransfer, the original lease continues

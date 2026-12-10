@@ -106,6 +106,39 @@ func TestGenerationLeaseForkForTransferSurvivesHostLeaseClose(t *testing.T) {
 	}
 }
 
+
+func TestTransferDescriptorCloseReleasesPinWhenChildStartFails(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	lock, err := Acquire(context.Background(), lockPath, Shared)
+	if err != nil {
+		t.Fatalf("acquire pin: %v", err)
+	}
+	handoff, err := lock.DetachForTransfer()
+	if err != nil {
+		t.Fatalf("detach pin: %v", err)
+	}
+	cmd := exec.Command(filepath.Join(t.TempDir(), "missing-executable"))
+	cmd.ExtraFiles = []*os.File{handoff}
+	if err := cmd.Start(); err == nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatal("start unexpectedly succeeded for missing executable")
+	}
+	if err := handoff.Close(); err != nil {
+		t.Fatalf("close transfer descriptor after failed start: %v", err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatalf("close detached lock: %v", err)
+	}
+	collectCtx, collectCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer collectCancel()
+	collector, err := Acquire(collectCtx, lockPath, Exclusive)
+	if err != nil {
+		t.Fatalf("acquire collector after failed start cleanup: %v", err)
+	}
+	_ = collector.Close()
+}
+
 func TestRuntimePinTransferredDescriptorHelper(t *testing.T) {
 	if os.Getenv("NEURON_RUNTIMEPIN_TRANSFER_HELPER") != "1" {
 		return
