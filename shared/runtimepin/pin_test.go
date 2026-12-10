@@ -369,8 +369,6 @@ func TestForkSharedRejectsInvalidState(t *testing.T) {
 	})
 }
 
-
-
 func TestForkSharedRetainsIndependentSharedPin(t *testing.T) {
 	lockPath := filepath.Join(t.TempDir(), "generation.lock")
 	hostPin, err := Acquire(context.Background(), lockPath, Shared)

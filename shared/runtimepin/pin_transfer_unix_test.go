@@ -106,8 +106,6 @@ func TestGenerationLeaseForkForTransferSurvivesHostLeaseClose(t *testing.T) {
 	}
 }
 
-
-
 func TestGenerationLeaseForkForTransferCloseReleasesPinAfterFailedChildStart(t *testing.T) {
 	lockPath := filepath.Join(t.TempDir(), "generation.lock")
 	hostPin, err := Acquire(context.Background(), lockPath, Shared)
