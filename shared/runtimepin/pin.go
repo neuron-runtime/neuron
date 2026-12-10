@@ -42,6 +42,7 @@ var (
 	ErrLockClosed          = errors.New("runtime pin: lock is closed")
 	ErrLockTransferred     = errors.New("runtime pin: lock ownership was transferred")
 	ErrTransferUnsupported = errors.New("runtime pin: handle transfer is unsupported on this platform")
+	ErrForkRequiresShared = errors.New("runtime pin: only shared locks can be forked")
 )
 
 const retryInterval = 20 * time.Millisecond
@@ -51,6 +52,7 @@ const retryInterval = 20 * time.Millisecond
 type Lock struct {
 	mu          sync.Mutex
 	file        *os.File
+	path        string
 	mode        Mode
 	closed      bool
 	transferred bool
@@ -83,7 +85,7 @@ func Acquire(ctx context.Context, path string, mode Mode) (*Lock, error) {
 		_ = file.Close()
 		return nil, fmt.Errorf("runtime pin: acquire %s lock: %w", mode, err)
 	}
-	return &Lock{file: file, mode: mode}, nil
+	return &Lock{file: file, path: filepath.Clean(path), mode: mode}, nil
 }
 
 // Close releases the pin. Calling Close more than once is safe.
@@ -132,6 +134,47 @@ func (l *Lock) DetachForTransfer() (*os.File, error) {
 	_ = l.file.Close()
 	l.file = nil
 	return transferred, nil
+}
+
+
+
+// ForkShared acquires a new shared pin for the same persistent lock path. It
+// uses a separate open file description, so releasing this fork cannot be
+// undone by LOCK_UN on the original Lock. Only shared pins can be forked.
+func (l *Lock) ForkShared(ctx context.Context) (*Lock, error) {
+	if l == nil {
+		return nil, ErrLockClosed
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.transferred {
+		return nil, ErrLockTransferred
+	}
+	if l.closed || l.file == nil {
+		return nil, ErrLockClosed
+	}
+	if l.mode != Shared {
+		return nil, ErrForkRequiresShared
+	}
+	return Acquire(ctx, l.path, Shared)
+}
+
+// ForkForTransfer creates an independent shared pin and detaches that new
+// pin's handle for inheritance by another process. The original Lock remains
+// held by this process. Close the returned file in the parent after a
+// successful child start; close it on start failure. Windows remains
+// unsupported until process containment can be established at launch.
+func (l *Lock) ForkForTransfer(ctx context.Context) (*os.File, error) {
+	fork, err := l.ForkShared(ctx)
+	if err != nil {
+		return nil, err
+	}
+	file, err := fork.DetachForTransfer()
+	if err != nil {
+		_ = fork.Close()
+		return nil, err
+	}
+	return file, nil
 }
 
 // Mode returns the mode held by this lock.
@@ -214,6 +257,20 @@ func (l *GenerationLease) DetachForTransfer() (*os.File, error) {
 		return nil, ErrLockClosed
 	}
 	return l.pin.DetachForTransfer()
+}
+
+
+
+// ForkForTransfer creates an independent shared generation pin for inheritance
+// by a worker process. Unlike DetachForTransfer, the original lease continues
+// to protect the generation in this process. The returned file must be passed
+// to the intended child and closed in the parent after Start; close it on
+// Start failure. This does not establish descendant containment.
+func (l *GenerationLease) ForkForTransfer(ctx context.Context) (*os.File, error) {
+	if l == nil || l.pin == nil {
+		return nil, ErrLockClosed
+	}
+	return l.pin.ForkForTransfer(ctx)
 }
 
 // VersionLockPath returns the stable per-version coordination file shared by

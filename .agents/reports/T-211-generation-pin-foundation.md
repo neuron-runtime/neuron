@@ -266,3 +266,25 @@ asserts startup returns with context cancellation, the reserved slot is
 released, no worker remains registered, and the pool itself remains open.
 This prevents one holder's request deadline from closing a shared pool that
 other holders still use.
+
+
+## Independent worker pin fork foundation
+
+The first descriptor handoff implementation used dup on the existing lock
+descriptor. That is unsafe for a host that must retain its own lease: duplicated
+descriptors share one open file description, so an explicit LOCK_UN from the
+host copy releases the flock for the child duplicate as well.
+
+Added a separate shared-pin fork operation. It opens the same persistent lock
+path independently and obtains another shared lock, then offers a
+ForkForTransfer operation that detaches only that new lock handle for child
+inheritance. The original GenerationLease stays held by the host. The
+Unix-only subprocess regression hands the independent handle to a child via
+ExtraFiles, closes the host lease, proves an exclusive collector remains
+blocked until the child exits, and verifies collection can proceed afterward.
+
+This foundation is not yet connected to process startup. Worker identity
+validation, retention of the inherited descriptor by untrusted runtime code,
+and descendant propagation/containment remain unresolved. Windows transfer is
+still unsupported, so generation collection remains disabled on every
+platform pending its adversarial acceptance tests.

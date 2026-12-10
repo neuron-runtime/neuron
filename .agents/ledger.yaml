@@ -451,7 +451,7 @@ tasks:
       - "Hardened the delayed-readiness regression fixture after review: it now writes its start marker in a test-specific worker working directory, and the test polls only that directory. This avoids collisions with stale temporary directories or parallel test activity."
       - "The 8792fdb CI attempt confirmed the delayed-readiness test file now passes gofmt; the remaining formatter diff was limited to the new workerPool constructor literal alignment after adding lifetime context fields. Corrected the exact gofmt alignment in the current head."
       - "GitHub Actions CI run 48518776347 passed all five main jobs on b698460525e3e9fddf92ed7857fe8ee1b4396655. Go workspace including delayed-start shutdown cancellation, TypeScript full development validation, Windows runtime/store, standalone module integrity, and release packaging all passed. Executor .NET run 48518776321 also passed."
-      - "Added a second startup-lifecycle regression: cancelling the request that initiated an unready worker must reap its child, release the reserved slot, leave the pool open, and return context.Canceled. This verifies that a single holder's request deadline does not cancel shared pool lifetime. Verification for this additional test is pending."
+      - "Added a second startup-lifecycle regression: cancelling the request that initiated an unready worker must reap its child, release the reserved slot, leave the pool open, and return context.Canceled. This verifies that a single holder's request deadline does not cancel shared pool lifetime. Verified by GitHub Actions CI run 48520003020 on 7cf08ab6e8146f1c87234ab109092f85d1959c5f; Go workspace tests passed, including the caller-cancellation regression."
       - "The first caller-cancellation test commit introduced extra blank lines before its test comment. Removed the excess spacing as a formatting-only correction; CI for the intermediate commit was already triggered."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
@@ -509,3 +509,5 @@ research:
     status: complete
 
 # Verification note: ./scripts/script.sh passed on the current feature branch.
+
+      - "Added Lock.ForkShared and Lock.ForkForTransfer plus GenerationLease.ForkForTransfer. The new pin is acquired through a separate open file description, so closing the host lock with LOCK_UN cannot release the worker's forked pin. Added an Unix subprocess regression that passes the descriptor through ExtraFiles, closes the parent lease, proves exclusive collection remains blocked until the child exits, and then acquires the exclusive lock. This primitive is not yet wired into process startup, descendant ownership remains unresolved, and GC remains disabled."

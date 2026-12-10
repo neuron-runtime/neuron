@@ -286,3 +286,27 @@ When the request that initiated a delayed worker startup is cancelled, the
 child is reaped and the reserved slot is released, but the shared pool remains
 open. This is required when other holders share the same pool: one caller's
 deadline must not close resources owned by the remaining holders.
+
+
+## Implementation note: independent worker pin fork
+
+The original DetachForTransfer operation duplicates the current file descriptor.
+On Unix, dup shares the same open file description and therefore the same flock
+ownership: issuing LOCK_UN from the host copy can release the lock for every
+duplicate. That operation remains appropriate only when ownership is fully
+transferred and the host no longer needs the original lock.
+
+Added Lock.ForkShared and the GenerationLease.ForkForTransfer convenience API.
+They open the same persistent lock path again and acquire a new shared flock,
+creating an independent open file description. The new descriptor can then be
+detached and passed through ExtraFiles while the host keeps its original lease.
+Closing the host lease cannot unlock the worker's independent lock. The Unix
+subprocess regression explicitly closes the host lease, proves an exclusive
+collector remains blocked while the child descriptor is live, kills the child,
+and then proves exclusive acquisition succeeds.
+
+This is a transport foundation only. It is not wired into the process provider,
+does not validate worker identity or enforce descriptor retention, and does not
+cover descendants. Windows still returns ErrTransferUnsupported. Generation
+GC remains disabled until worker and descendant containment is proven on each
+supported platform.

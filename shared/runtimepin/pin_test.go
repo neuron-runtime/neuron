@@ -324,6 +324,52 @@ func TestRuntimePinSubprocessHelper(t *testing.T) {
 	}
 }
 
+
+
+func TestForkSharedRejectsInvalidState(t *testing.T) {
+	t.Run("exclusive source", func(t *testing.T) {
+		lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "generation.lock"), Exclusive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		if _, err := lock.ForkShared(context.Background()); !errors.Is(err, ErrForkRequiresShared) {
+			t.Fatalf("ForkShared on exclusive lock = %v, want ErrForkRequiresShared", err)
+		}
+	})
+
+	t.Run("closed source", func(t *testing.T) {
+		lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "generation.lock"), Shared)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := lock.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := lock.ForkShared(context.Background()); !errors.Is(err, ErrLockClosed) {
+			t.Fatalf("ForkShared on closed lock = %v, want ErrLockClosed", err)
+		}
+	})
+
+	t.Run("transferred source", func(t *testing.T) {
+		lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "generation.lock"), Shared)
+		if err != nil {
+			t.Fatal(err)
+		}
+		transferred, err := lock.DetachForTransfer()
+		if errors.Is(err, ErrTransferUnsupported) {
+			t.Skip("descriptor transfer is not supported on this platform")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer transferred.Close()
+		if _, err := lock.ForkShared(context.Background()); !errors.Is(err, ErrLockTransferred) {
+			t.Fatalf("ForkShared on transferred lock = %v, want ErrLockTransferred", err)
+		}
+	})
+}
+
 func TestDetachForTransferRejectsClosedLock(t *testing.T) {
 	lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "generation.lock"), Shared)
 	if err != nil {
