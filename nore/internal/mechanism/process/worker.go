@@ -50,7 +50,7 @@ type workerPool struct {
 
 	// lifetimeCtx owns child process lifetime independently of an Execute
 	// request. Shutdown cancels it before joining in-flight worker starts.
-	lifetimeCtx   context.Context
+	lifetimeCtx    context.Context
 	cancelLifetime context.CancelFunc
 
 	// mu guards the worker set, the reserved slot count, and the holder

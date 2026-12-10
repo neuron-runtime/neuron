@@ -447,6 +447,7 @@ tasks:
       - "Post-verification review found that in-flight worker startup was detached from request cancellation but not linked to a pool lifetime, so shutdown could wait through the full 30-second startup deadline."
       - "Pools now own a lifetime context. Child processes and startup readiness/handshake observe pool cancellation; shutdown cancels the pool lifetime before waiting for reserved starts, and failed startup paths cancel children before reaping."
       - "Added a delayed-readiness process fixture and regression test proving shutdown cancels an already-started worker that never publishes readiness, and both the startup goroutine and shutdown complete promptly. CI verification for this increment is pending."
+      - "GitHub Actions run 48518247892 stopped at Go formatting and reported only alignment/spacing differences in worker.go and runtime_test.go: worker lifetime fields, fixture constants/fields, and extra blank lines before the readiness helper. Corrected the formatter diff; this run did not reach compilation or tests."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"

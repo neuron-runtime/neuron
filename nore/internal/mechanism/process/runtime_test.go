@@ -22,16 +22,16 @@ import (
 )
 
 const (
-	echoSourceDir  = "../../../../examples/capability-runtimes/echo"
-	grpcEchoSource = "testdata/grpcecho"
+	echoSourceDir      = "../../../../examples/capability-runtimes/echo"
+	grpcEchoSource     = "testdata/grpcecho"
 	stubbornSource     = "testdata/stubborn"
 	delayedReadySource = "testdata/delayedready"
 )
 
 // fixtures are built once per test binary (see TestMain).
 var fixtures struct {
-	echoNative string
-	grpcEcho   string
+	echoNative   string
+	grpcEcho     string
 	stubborn     string
 	delayedReady string
 }
@@ -592,8 +592,6 @@ func TestPoolShutdownWaitsForReservedWorkerStarts(t *testing.T) {
 		t.Fatalf("reserved after shutdown = %d, want 0", got)
 	}
 }
-
-
 
 func waitForDelayedWorkerStart(t *testing.T) {
 	t.Helper()
