@@ -403,12 +403,6 @@ func TestPoolIsSharedAcrossInstancesAndSurvivesHolderRelease(t *testing.T) {
 	}
 }
 
-// TestStartReplacesPoolClosingBeforeDeregistration covers the window between a
-// pool marking itself closed and its owner removing it from the pool index. A
-// concurrent Start must create a fresh pool, and the old callback must not
-// remove that replacement.
-
-
 func TestProviderCloseRejectsSubsequentStarts(t *testing.T) {
 	specs := []provider.Spec{
 		newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1),
@@ -465,6 +459,13 @@ func TestProviderCloseRejectsStartAndJoinsConcurrentClose(t *testing.T) {
 		t.Fatalf("Start during provider shutdown error = %v, want provider-closed error", err)
 	}
 
+	// A caller can abandon its own wait without changing the first shutdown.
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := rt.Close(cancelledCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Close with cancelled join context = %v, want context.Canceled", err)
+	}
+
 	secondClose := make(chan error, 1)
 	go func() { secondClose <- rt.Close(context.Background()) }()
 	select {
@@ -493,6 +494,10 @@ func TestProviderCloseRejectsStartAndJoinsConcurrentClose(t *testing.T) {
 	}
 }
 
+// TestStartReplacesPoolClosingBeforeDeregistration covers the window between a
+// pool marking itself closed and its owner removing it from the pool index. A
+// concurrent Start must create a fresh pool, and the old callback must not
+// remove that replacement.
 func TestStartReplacesPoolClosingBeforeDeregistration(t *testing.T) {
 	rt := New(nil)
 	defer func() { _ = rt.Close(context.Background()) }()

@@ -87,8 +87,9 @@ func (r *Provider) Descriptor() provider.Descriptor {
 	}
 }
 
-// Start launches an capability runtime instance backed by a pool of long-lived
-// worker processes. The pool is created lazily on the first request.
+// Start launches a capability runtime instance backed by a pool of long-lived
+// worker processes. The pool is created lazily on the first request. Start
+// rejects new instances after Provider.Close begins.
 func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Instance, error) {
 	if spec.Entrypoint == "" {
 		return nil, fmt.Errorf("capability runtime %s: no entrypoint", spec.Type)
@@ -170,10 +171,10 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	}
 }
 
-// Close shuts down every pool this provider manages, regardless of how many
-// holders each pool has. This is the provider-level teardown performed when the
-// runtime itself is shutting down; per-instance teardown goes through the
-// provider.Instance Close contract and only releases a single holder.
+// Close is terminal and shuts down every pool this provider manages, regardless
+// of how many holders each pool has. Concurrent callers join the same shutdown.
+// Per-instance teardown goes through provider.Instance.Close and only releases
+// one holder; it does not reopen the provider.
 func (r *Provider) Close(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()

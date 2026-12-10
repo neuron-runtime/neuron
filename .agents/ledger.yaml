@@ -442,6 +442,7 @@ tasks:
       - "Provider-level lifecycle review identified that Provider.Close detached the pool index without making shutdown terminal, allowing concurrent or subsequent Start calls to create pools outside the shutdown snapshot."
       - "Provider.Close now marks the provider terminally closed before pool detachment, both gRPC and legacy JSON Start reject after closure, and concurrent Close callers join the same completion channel and result; joining callers may still honor their own context deadlines."
       - "Added deterministic regressions for post-close Start rejection on both protocols, Start rejection while shutdown is blocked, and concurrent Close joining. Verification for this provider-lifecycle increment is pending."
+      - "Follow-up review clarified the process provider's terminal lifecycle documentation and moved the TestStartReplacesPoolClosingBeforeDeregistration documentation back onto its matching test. Added an assertion that a cancelled concurrent Close wait returns its own context error without interrupting the original shutdown. The latest full CI run is pending."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"

@@ -228,3 +228,8 @@ after Close, rejection during an intentionally blocked shutdown, and the
 second Close waiting for the first teardown to finish. This closes the
 provider-wide admission race without claiming worker crash containment or
 changing the T-211 GC gate.
+
+
+The concurrent-close regression also checks that a caller can abandon its
+wait through an already-cancelled context while the original provider shutdown
+continues to own and complete pool teardown.

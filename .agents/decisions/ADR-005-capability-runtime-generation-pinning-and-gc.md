@@ -255,3 +255,8 @@ blocked in a pool callback, and concurrent Close callers waiting for common
 completion. This prevents new pools from escaping a provider-wide shutdown but
 does not change worker-owned pin transfer or abrupt-host-crash requirements.
 Generation GC remains disabled.
+
+
+A regression assertion also verifies that a concurrent Close caller whose
+context is already cancelled receives that context error without cancelling or
+prematurely completing the first caller's shutdown.
