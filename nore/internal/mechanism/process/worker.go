@@ -48,6 +48,11 @@ type workerPool struct {
 	// closes admission. It is closed exactly once while mu is held.
 	closedCh chan struct{}
 
+	// lifetimeCtx owns child process lifetime independently of an Execute
+	// request. Shutdown cancels it before joining in-flight worker starts.
+	lifetimeCtx   context.Context
+	cancelLifetime context.CancelFunc
+
 	// mu guards the worker set, the reserved slot count, and the holder
 	// refcount. It is never held across a worker start, a network call, or any
 	// other blocking operation.
@@ -129,6 +134,7 @@ func (i *workerPoolInstance) Close(ctx context.Context) error {
 // additional Start returning the same pool adds a holder, and each release
 // removes one.
 func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *slog.Logger) *workerPool {
+	lifetimeCtx, cancelLifetime := context.WithCancel(context.Background())
 	return &workerPool{
 		type_:      spec.Type,
 		version:    spec.Version,
@@ -137,10 +143,12 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 		protocol:   protocol,
 		maxWorkers: maxWorkers,
 		rootDir:    spec.RootDir,
-		available:  make(chan *worker, maxWorkers),
-		closedCh:   make(chan struct{}),
-		holders:    1,
-		logger:     logger,
+		available:       make(chan *worker, maxWorkers),
+		closedCh:        make(chan struct{}),
+		lifetimeCtx:     lifetimeCtx,
+		cancelLifetime:  cancelLifetime,
+		holders:         1,
+		logger:          logger,
 	}
 }
 
@@ -203,6 +211,11 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 		p.workers = nil
 		onShutdown := p.onShutdown
 		p.mu.Unlock()
+
+		// Cancel processes that are already running and startup attempts that
+		// have not yet registered a worker. This happens before the wait so
+		// shutdown does not sit through the full startup deadline.
+		p.cancelLifetime()
 
 		// Deregister before waiting for in-flight starts or reaping workers.
 		// The owner takes its own lock here; Start takes the owner lock before
@@ -502,15 +515,20 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 
 	socketPath := filepath.Join(socketDir, "capability-runtime.sock")
 
-	// Strip cancellation from the request context: the process lifetime is
-	// owned by the pool, while readiness and the handshake below are still
-	// bounded by the caller's deadline.
-	//
+	// The process belongs to the pool, not to the request that happened to
+	// trigger its creation. The request still bounds readiness and handshake;
+	// pool shutdown cancels both the process context and that startup context.
+	startCtx, cancelStart := context.WithTimeout(ctx, defaultStartTimeout)
+	stopStartOnPoolClose := context.AfterFunc(p.lifetimeCtx, cancelStart)
+	defer func() {
+		stopStartOnPoolClose()
+		cancelStart()
+	}()
+
 	// On success ownership of stopProcess transfers to the worker, which
 	// invokes it from close. It must not be deferred here, or the worker would
-	// be killed the moment startWorker returned. Every failure path below
-	// therefore releases it explicitly before returning.
-	processCtx, stopProcess := context.WithCancel(context.WithoutCancel(ctx))
+	// be killed the moment startWorker returned.
+	processCtx, stopProcess := context.WithCancel(p.lifetimeCtx)
 
 	cmd := exec.CommandContext(processCtx, p.entrypoint)
 	configureProcessCommand(cmd)
@@ -529,6 +547,11 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	readyFile := filepath.Join(socketDir, "ready")
 	cmd.Env = append(cmd.Env, capabilityrt.EnvReady+"="+readyFile)
 
+	if err := startCtx.Err(); err != nil {
+		stopProcess()
+		os.RemoveAll(socketDir)
+		return nil, fmt.Errorf("start capability runtime process: %w", err)
+	}
 	if err := cmd.Start(); err != nil {
 		stopProcess()
 		os.RemoveAll(socketDir)
@@ -551,20 +574,20 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		logger:     p.logger.With("pid", cmd.Process.Pid),
 	}
 
-	startCtx, cancel := context.WithTimeout(ctx, defaultStartTimeout)
-	defer cancel()
-
 	if err := w.waitForReady(startCtx); err != nil {
+		stopProcess()
 		w.close(context.Background())
 		return nil, fmt.Errorf("wait for capability runtime ready: %w", err)
 	}
 
 	if err := w.connect(startCtx); err != nil {
+		stopProcess()
 		w.close(context.Background())
 		return nil, fmt.Errorf("connect to capability runtime: %w", err)
 	}
 
 	if err := w.initialize(startCtx, p.protocol); err != nil {
+		stopProcess()
 		w.close(context.Background())
 		return nil, fmt.Errorf("initialize capability runtime: %w", err)
 	}
@@ -573,6 +596,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
+		stopProcess()
 		w.close(context.Background())
 		return nil, fmt.Errorf("capability runtime %s: pool closed while starting worker", p.type_)
 	}

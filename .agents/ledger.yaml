@@ -443,6 +443,10 @@ tasks:
       - "Provider.Close now marks the provider terminally closed before pool detachment, both gRPC and legacy JSON Start reject after closure, and concurrent Close callers join the same completion channel and result; joining callers may still honor their own context deadlines."
       - "Added deterministic regressions for post-close Start rejection on both protocols, Start rejection while shutdown is blocked, and concurrent Close joining. Verification for this provider-lifecycle increment is pending."
       - "Follow-up review clarified the process provider's terminal lifecycle documentation and moved the TestStartReplacesPoolClosingBeforeDeregistration documentation back onto its matching test. Added an assertion that a cancelled concurrent Close wait returns its own context error without interrupting the original shutdown. The latest full CI run is pending."
+      - "GitHub Actions CI run 48517033035 passed all five main jobs on 1c260993eb30999e8188c6f16cfb945d6ce8d134. Go workspace, full TypeScript development validation, Windows runtime/store, standalone module integrity, and release packaging all passed. Executor .NET run 48517032888 also passed."
+      - "Post-verification review found that in-flight worker startup was detached from request cancellation but not linked to a pool lifetime, so shutdown could wait through the full 30-second startup deadline."
+      - "Pools now own a lifetime context. Child processes and startup readiness/handshake observe pool cancellation; shutdown cancels the pool lifetime before waiting for reserved starts, and failed startup paths cancel children before reaping."
+      - "Added a delayed-readiness process fixture and regression test proving shutdown cancels an already-started worker that never publishes readiness, and both the startup goroutine and shutdown complete promptly. CI verification for this increment is pending."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"

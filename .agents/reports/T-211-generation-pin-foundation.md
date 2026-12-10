@@ -233,3 +233,23 @@ changing the T-211 GC gate.
 The concurrent-close regression also checks that a caller can abandon its
 wait through an already-cancelled context while the original provider shutdown
 continues to own and complete pool teardown.
+
+
+## Pool-owned worker startup cancellation
+
+The in-flight start barrier exposed a shutdown delay: startWorker detached the
+child process from request cancellation, but had no pool-wide cancellation
+source. Shutdown could therefore wait for the full 30-second readiness/
+initialization deadline while a reserved worker remained unready.
+
+The pool now owns a lifetime context. Each worker process is a child of that
+context, and its startup context combines the originating request's deadline
+with pool-lifetime cancellation. Pool shutdown cancels the lifetime before
+waiting on reserved starts. Failed readiness, connect, and initialize paths
+also cancel their child before reaping it.
+
+A delayed-ready fixture starts but never writes the readiness marker. Its
+regression test waits until the child is demonstrably running, then verifies
+that pool shutdown cancels the launch and returns promptly, with the startup
+goroutine also returning an error. This is graceful lifecycle hardening only;
+it does not prove abrupt-host-crash containment or descendant lease retention.

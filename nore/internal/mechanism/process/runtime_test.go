@@ -24,14 +24,16 @@ import (
 const (
 	echoSourceDir  = "../../../../examples/capability-runtimes/echo"
 	grpcEchoSource = "testdata/grpcecho"
-	stubbornSource = "testdata/stubborn"
+	stubbornSource     = "testdata/stubborn"
+	delayedReadySource = "testdata/delayedready"
 )
 
 // fixtures are built once per test binary (see TestMain).
 var fixtures struct {
 	echoNative string
 	grpcEcho   string
-	stubborn   string
+	stubborn     string
+	delayedReady string
 }
 
 func buildGo(srcDir, out string, env []string) error {
@@ -61,6 +63,7 @@ func TestMain(m *testing.M) {
 		{echoSourceDir, filepath.Join(dir, "echo"), nil},
 		{grpcEchoSource, filepath.Join(dir, "grpcecho"), nil},
 		{stubbornSource, filepath.Join(dir, "stubborn"), nil},
+		{delayedReadySource, filepath.Join(dir, "delayedready"), nil},
 	}
 	for _, s := range steps {
 		if err := buildGo(s.src, s.out, s.env); err != nil {
@@ -72,6 +75,7 @@ func TestMain(m *testing.M) {
 	fixtures.echoNative = filepath.Join(dir, "echo")
 	fixtures.grpcEcho = filepath.Join(dir, "grpcecho")
 	fixtures.stubborn = filepath.Join(dir, "stubborn")
+	fixtures.delayedReady = filepath.Join(dir, "delayedready")
 
 	code := m.Run()
 	os.Exit(code)
@@ -586,6 +590,74 @@ func TestPoolShutdownWaitsForReservedWorkerStarts(t *testing.T) {
 	}
 	if got := p.reserved; got != 0 {
 		t.Fatalf("reserved after shutdown = %d, want 0", got)
+	}
+}
+
+
+
+func waitForDelayedWorkerStart(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		entries, err := os.ReadDir(os.TempDir())
+		if err == nil {
+			for _, entry := range entries {
+				if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "neuron-capability-runtime-") {
+					continue
+				}
+				marker := filepath.Join(os.TempDir(), entry.Name(), "ready.started")
+				if _, err := os.Stat(marker); err == nil {
+					return
+				}
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("delayed worker did not publish its startup marker")
+}
+
+func TestPoolShutdownCancelsPendingWorkerStartup(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	spec := provider.Spec{
+		Type:       "example:delayed-ready",
+		Version:    "1.0.0",
+		Protocol:   capabilityrt.ProtocolV1,
+		Entrypoint: fixtures.delayedReady,
+		RootDir:    filepath.Dir(fixtures.delayedReady),
+	}
+	pool := newWorkerPool(spec, capabilityrt.ProtocolV1, 1, logger)
+	// Ensure a failed assertion still releases the delayed child process.
+	defer func() {
+		pool.cancelLifetime()
+		_ = pool.shutdown(context.Background())
+	}()
+
+	startDone := make(chan error, 1)
+	go func() {
+		_, err := pool.leaseWorker(context.Background())
+		startDone <- err
+	}()
+
+	waitForDelayedWorkerStart(t)
+
+	shutdownDone := make(chan error, 1)
+	go func() { shutdownDone <- pool.shutdown(context.Background()) }()
+	select {
+	case err := <-shutdownDone:
+		if err != nil {
+			t.Fatalf("pool shutdown: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("pool shutdown waited for the worker startup timeout instead of cancelling the start")
+	}
+
+	select {
+	case err := <-startDone:
+		if err == nil {
+			t.Fatal("leaseWorker unexpectedly succeeded without a ready signal")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("worker startup did not return after pool shutdown")
 	}
 }
 

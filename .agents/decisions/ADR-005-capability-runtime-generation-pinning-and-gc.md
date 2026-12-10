@@ -260,3 +260,22 @@ Generation GC remains disabled.
 A regression assertion also verifies that a concurrent Close caller whose
 context is already cancelled receives that context error without cancelling or
 prematurely completing the first caller's shutdown.
+
+
+## Implementation note: cancellable worker startup lifetime
+
+Each gRPC worker pool now owns a lifetime context. A child worker process is
+created from that context, rather than a detached copy of the request context.
+The startup readiness/initialization context still observes the initiating
+request deadline, but is also cancelled when the pool closes. Shutdown cancels
+the pool lifetime before waiting for reserved worker starts, so processes that
+have not yet completed readiness or initialization are terminated and their
+reservations can settle immediately instead of waiting up to the full startup
+timeout.
+
+Failed startup paths explicitly cancel the child process before reaping it.
+A delayed-readiness fixture and regression test exercise a child that starts
+but never publishes its ready file; pool shutdown must cancel that process and
+complete its startup wait promptly. This improves graceful shutdown and does
+not establish containment after abrupt host termination or descendant pin
+ownership. Generation GC remains disabled.
