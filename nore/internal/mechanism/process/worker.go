@@ -136,19 +136,19 @@ func (i *workerPoolInstance) Close(ctx context.Context) error {
 func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *slog.Logger) *workerPool {
 	lifetimeCtx, cancelLifetime := context.WithCancel(context.Background())
 	return &workerPool{
-		type_:      spec.Type,
-		version:    spec.Version,
-		digest:     spec.Digest,
-		entrypoint: spec.Entrypoint,
-		protocol:   protocol,
-		maxWorkers: maxWorkers,
-		rootDir:    spec.RootDir,
-		available:       make(chan *worker, maxWorkers),
-		closedCh:        make(chan struct{}),
-		lifetimeCtx:     lifetimeCtx,
-		cancelLifetime:  cancelLifetime,
-		holders:         1,
-		logger:          logger,
+		type_:          spec.Type,
+		version:        spec.Version,
+		digest:         spec.Digest,
+		entrypoint:     spec.Entrypoint,
+		protocol:       protocol,
+		maxWorkers:     maxWorkers,
+		rootDir:        spec.RootDir,
+		available:      make(chan *worker, maxWorkers),
+		closedCh:       make(chan struct{}),
+		lifetimeCtx:    lifetimeCtx,
+		cancelLifetime: cancelLifetime,
+		holders:        1,
+		logger:         logger,
 	}
 }
 
