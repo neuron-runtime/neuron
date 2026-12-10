@@ -36,11 +36,11 @@ const (
 
 var (
 	// ErrInvalidMode is returned when Acquire receives an unknown lock mode.
-	ErrInvalidMode            = errors.New("runtime pin: invalid lock mode")
+	ErrInvalidMode = errors.New("runtime pin: invalid lock mode")
 	// ErrInvalidPath is returned when the lock path is empty or not absolute.
-	ErrInvalidPath            = errors.New("runtime pin: lock path must be absolute")
-	ErrLockClosed             = errors.New("runtime pin: lock is closed")
-	ErrLockTransferred        = errors.New("runtime pin: lock ownership was transferred")
+	ErrInvalidPath         = errors.New("runtime pin: lock path must be absolute")
+	ErrLockClosed          = errors.New("runtime pin: lock is closed")
+	ErrLockTransferred     = errors.New("runtime pin: lock ownership was transferred")
 	ErrTransferUnsupported = errors.New("runtime pin: handle transfer is unsupported on this platform")
 	ErrForkRequiresShared  = errors.New("runtime pin: only shared locks can be forked")
 )
