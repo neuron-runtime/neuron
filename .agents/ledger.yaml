@@ -454,6 +454,7 @@ tasks:
       - "Added a second startup-lifecycle regression: cancelling the request that initiated an unready worker must reap its child, release the reserved slot, leave the pool open, and return context.Canceled. This verifies that a single holder's request deadline does not cancel shared pool lifetime. Verified by GitHub Actions CI run 48520003020 on 7cf08ab6e8146f1c87234ab109092f85d1959c5f; Go workspace tests passed, including the caller-cancellation regression."
       - "The first caller-cancellation test commit introduced extra blank lines before its test comment. Removed the excess spacing as a formatting-only correction; CI for the intermediate commit was already triggered."
       - "Added Lock.ForkShared and Lock.ForkForTransfer plus GenerationLease.ForkForTransfer. The new pin is acquired through a separate open file description, so closing the host lock with LOCK_UN cannot release the worker's forked pin. Added a Unix subprocess regression that passes the descriptor through ExtraFiles, closes the parent lease, proves exclusive collection remains blocked until the child exits, and then acquires the exclusive lock. The primitive is not yet wired into process startup; descendant ownership remains unresolved and GC remains disabled."
+      - "A final formatter review normalized the error-sentinel alignment in shared/runtimepin/pin.go; no behavior or test assertions changed."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
