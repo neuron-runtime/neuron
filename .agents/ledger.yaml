@@ -455,6 +455,7 @@ tasks:
       - "The first caller-cancellation test commit introduced extra blank lines before its test comment. Removed the excess spacing as a formatting-only correction; CI for the intermediate commit was already triggered."
       - "Added Lock.ForkShared and Lock.ForkForTransfer plus GenerationLease.ForkForTransfer. The new pin is acquired through a separate open file description, so closing the host lock with LOCK_UN cannot release the worker's forked pin. Added a Unix subprocess regression that passes the descriptor through ExtraFiles, closes the parent lease, proves exclusive collection remains blocked until the child exits, and then acquires the exclusive lock. The primitive is not yet wired into process startup; descendant ownership remains unresolved and GC remains disabled."
       - "A final formatter review normalized the error-sentinel alignment in shared/runtimepin/pin.go; no behavior or test assertions changed."
+      - "The preceding alignment adjustment still left each new sentinel one space beyond gofmt's group alignment. Corrected both to the exact formatter diff; no behavior or test semantics changed."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
