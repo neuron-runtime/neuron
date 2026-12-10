@@ -369,6 +369,46 @@ func TestForkSharedRejectsInvalidState(t *testing.T) {
 	})
 }
 
+
+
+func TestForkSharedRetainsIndependentSharedPin(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	hostPin, err := Acquire(context.Background(), lockPath, Shared)
+	if err != nil {
+		t.Fatalf("acquire host pin: %v", err)
+	}
+	fork, err := hostPin.ForkShared(context.Background())
+	if err != nil {
+		_ = hostPin.Close()
+		t.Fatalf("fork shared pin: %v", err)
+	}
+
+	if err := hostPin.Close(); err != nil {
+		t.Fatalf("close host pin: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	_, err = Acquire(ctx, lockPath, Exclusive)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		_ = fork.Close()
+		t.Fatalf("exclusive acquire while fork remains held = %v, want deadline exceeded", err)
+	}
+
+	if err := fork.Close(); err != nil {
+		t.Fatalf("close forked pin: %v", err)
+	}
+	collectorCtx, collectorCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer collectorCancel()
+	collector, err := Acquire(collectorCtx, lockPath, Exclusive)
+	if err != nil {
+		t.Fatalf("acquire exclusive after fork closes: %v", err)
+	}
+	if err := collector.Close(); err != nil {
+		t.Fatalf("close exclusive collector: %v", err)
+	}
+}
+
 func TestDetachForTransferRejectsClosedLock(t *testing.T) {
 	lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "generation.lock"), Shared)
 	if err != nil {

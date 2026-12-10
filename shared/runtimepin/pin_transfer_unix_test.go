@@ -106,6 +106,47 @@ func TestGenerationLeaseForkForTransferSurvivesHostLeaseClose(t *testing.T) {
 	}
 }
 
+
+
+func TestGenerationLeaseForkForTransferCloseReleasesPinAfterFailedChildStart(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	hostPin, err := Acquire(context.Background(), lockPath, Shared)
+	if err != nil {
+		t.Fatalf("acquire host pin: %v", err)
+	}
+	defer hostPin.Close()
+	lease := &GenerationLease{pin: hostPin}
+	transferred, err := lease.ForkForTransfer(context.Background())
+	if err != nil {
+		t.Fatalf("fork generation pin for child: %v", err)
+	}
+
+	cmd := exec.Command(filepath.Join(t.TempDir(), "missing-executable"))
+	cmd.ExtraFiles = []*os.File{transferred}
+	if err := cmd.Start(); err == nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = transferred.Close()
+		t.Fatal("start unexpectedly succeeded for missing executable")
+	}
+	if err := transferred.Close(); err != nil {
+		t.Fatalf("close forked descriptor after failed start: %v", err)
+	}
+	if err := hostPin.Close(); err != nil {
+		t.Fatalf("close host generation pin: %v", err)
+	}
+
+	collectorCtx, collectorCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer collectorCancel()
+	collector, err := Acquire(collectorCtx, lockPath, Exclusive)
+	if err != nil {
+		t.Fatalf("acquire collector after failed child start cleanup: %v", err)
+	}
+	if err := collector.Close(); err != nil {
+		t.Fatalf("close collector: %v", err)
+	}
+}
+
 func TestTransferDescriptorCloseReleasesPinWhenChildStartFails(t *testing.T) {
 	lockPath := filepath.Join(t.TempDir(), "generation.lock")
 	lock, err := Acquire(context.Background(), lockPath, Shared)

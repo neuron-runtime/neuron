@@ -310,3 +310,10 @@ does not validate worker identity or enforce descriptor retention, and does not
 cover descendants. Windows still returns ErrTransferUnsupported. Generation
 GC remains disabled until worker and descendant containment is proven on each
 supported platform.
+
+
+Two additional tests cover the independent fork lifecycle: closing the host
+lease must leave the forked shared lock active on all platforms, and closing
+the detached fork descriptor after a failed child start must release that
+independent lock. Windows still cannot transfer the handle; it exercises the
+in-process shared-fork behavior only.

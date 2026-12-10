@@ -288,3 +288,12 @@ validation, retention of the inherited descriptor by untrusted runtime code,
 and descendant propagation/containment remain unresolved. Windows transfer is
 still unsupported, so generation collection remains disabled on every
 platform pending its adversarial acceptance tests.
+
+
+The independent fork primitive now has two more lifecycle regressions. A
+cross-platform test closes the host shared lock and proves the independent fork
+continues to block exclusive collection until the fork itself closes. A Unix
+test exercises a failed child start, closes the detached fork descriptor,
+then releases the host lease and proves exclusive acquisition succeeds. These
+tests distinguish independent pin ownership from duplicating the source OFD
+and verify both successful inheritance and failed-start cleanup.
