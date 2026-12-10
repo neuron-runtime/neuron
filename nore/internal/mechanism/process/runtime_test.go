@@ -593,21 +593,13 @@ func TestPoolShutdownWaitsForReservedWorkerStarts(t *testing.T) {
 	}
 }
 
-func waitForDelayedWorkerStart(t *testing.T) {
+func waitForDelayedWorkerStart(t *testing.T, root string) {
 	t.Helper()
+	marker := filepath.Join(root, "worker-started.marker")
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		entries, err := os.ReadDir(os.TempDir())
-		if err == nil {
-			for _, entry := range entries {
-				if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "neuron-capability-runtime-") {
-					continue
-				}
-				marker := filepath.Join(os.TempDir(), entry.Name(), "ready.started")
-				if _, err := os.Stat(marker); err == nil {
-					return
-				}
-			}
+		if _, err := os.Stat(marker); err == nil {
+			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -616,12 +608,13 @@ func waitForDelayedWorkerStart(t *testing.T) {
 
 func TestPoolShutdownCancelsPendingWorkerStartup(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
+	root := t.TempDir()
 	spec := provider.Spec{
 		Type:       "example:delayed-ready",
 		Version:    "1.0.0",
 		Protocol:   capabilityrt.ProtocolV1,
 		Entrypoint: fixtures.delayedReady,
-		RootDir:    filepath.Dir(fixtures.delayedReady),
+		RootDir:    root,
 	}
 	pool := newWorkerPool(spec, capabilityrt.ProtocolV1, 1, logger)
 	// Ensure a failed assertion still releases the delayed child process.
@@ -636,7 +629,7 @@ func TestPoolShutdownCancelsPendingWorkerStartup(t *testing.T) {
 		startDone <- err
 	}()
 
-	waitForDelayedWorkerStart(t)
+	waitForDelayedWorkerStart(t, root)
 
 	shutdownDone := make(chan error, 1)
 	go func() { shutdownDone <- pool.shutdown(context.Background()) }()

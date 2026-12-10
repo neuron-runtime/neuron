@@ -448,6 +448,7 @@ tasks:
       - "Pools now own a lifetime context. Child processes and startup readiness/handshake observe pool cancellation; shutdown cancels the pool lifetime before waiting for reserved starts, and failed startup paths cancel children before reaping."
       - "Added a delayed-readiness process fixture and regression test proving shutdown cancels an already-started worker that never publishes readiness, and both the startup goroutine and shutdown complete promptly. CI verification for this increment is pending."
       - "GitHub Actions run 48518247892 stopped at Go formatting and reported only alignment/spacing differences in worker.go and runtime_test.go: worker lifetime fields, fixture constants/fields, and extra blank lines before the readiness helper. Corrected the formatter diff; this run did not reach compilation or tests."
+      - "Hardened the delayed-readiness regression fixture after review: it now writes its start marker in a test-specific worker working directory, and the test polls only that directory. This avoids collisions with stale temporary directories or parallel test activity."
     reports:
       - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
       - ".agents/reports/T-211-generation-pin-foundation.md"
