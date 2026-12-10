@@ -652,8 +652,6 @@ func TestPoolShutdownCancelsPendingWorkerStartup(t *testing.T) {
 	}
 }
 
-
-
 // TestWorkerStartupRequestCancellationReleasesReservation proves cancellation
 // of the request that triggered startup reaps its child and releases the
 // reserved slot without closing the shared worker pool.
