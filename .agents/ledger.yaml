@@ -518,5 +518,7 @@ research:
     report: .agents/reports/R-112-builtin-policy.md
     status: complete
 
+# T-211 update: GenerationLease.ForkShared(ctx) is implemented; ForkForTransfer now detaches an independently acquired fork while preserving the original lease. Cross-platform lifecycle tests cover independent ownership and closed-source rejection. CI run 48524101120 passed module integrity, Windows runtime/store, and release matrix; Go workspace and TypeScript full validation stopped on the same gofmt failure in shared/runtimepin/pin_test.go. Durable recovery and Go ./nore tests had passed before the TypeScript script reached the formatting gate. The extra blank line has been normalized; full rerun pending.
+
 # Verification note: ./scripts/script.sh passed on the current feature branch.
 
