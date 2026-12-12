@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"strconv"
 	"time"
 
 	v1 "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1"
@@ -19,6 +20,38 @@ import (
 )
 
 var socket = flag.String("socket", "", "unix socket path")
+
+// inheritedGenerationPin remains reachable for the entire worker lifetime.
+var inheritedGenerationPin *os.File
+
+func retainGenerationPinFromEnvironment() error {
+	rawFD := os.Getenv("NEURON_GENERATION_PIN_FD")
+	if rawFD == "" {
+		return nil
+	}
+	fd, err := strconv.Atoi(rawFD)
+	if err != nil || fd < 3 {
+		return fmt.Errorf("invalid generation pin descriptor %q", rawFD)
+	}
+	inheritedGenerationPin = os.NewFile(uintptr(fd), "neuron-generation-pin")
+	if inheritedGenerationPin == nil {
+		return fmt.Errorf("generation pin descriptor %d is unavailable", fd)
+	}
+	if _, err := inheritedGenerationPin.Stat(); err != nil {
+		return fmt.Errorf("inspect inherited generation pin: %w", err)
+	}
+	for key, identityKey := range map[string]string{
+		"NEURON_GENERATION_PIN_TYPE":    "NEURON_CAPABILITY_RUNTIME_TYPE",
+		"NEURON_GENERATION_PIN_VERSION": "NEURON_CAPABILITY_RUNTIME_VERSION",
+		"NEURON_GENERATION_PIN_DIGEST":  "NEURON_CAPABILITY_RUNTIME_DIGEST",
+	} {
+		got, want := os.Getenv(key), os.Getenv(identityKey)
+		if got == "" || got != want {
+			return fmt.Errorf("generation pin identity %s = %q, want %q", key, got, want)
+		}
+	}
+	return nil
+}
 
 type server struct {
 	v1.UnimplementedCapabilityRuntimeServiceServer
@@ -69,6 +102,9 @@ func toValue(v string) *v1.Value {
 
 func main() {
 	flag.Parse()
+	if err := retainGenerationPinFromEnvironment(); err != nil {
+		log.Fatalf("retain generation pin: %v", err)
+	}
 	addr := *socket
 	if addr == "" {
 		addr = os.Getenv(capabilityrt.EnvSocket)

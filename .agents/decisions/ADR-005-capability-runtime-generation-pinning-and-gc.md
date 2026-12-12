@@ -354,3 +354,29 @@ holders and workers remain alive. It does not transfer the pin into worker
 processes and does not protect against abrupt N.O.R.E. termination. Descendant
 ownership, crash-safe containment, and Windows Job Object launch remain open;
 generation GC remains disabled.
+
+
+## Implementation note: Unix worker-process pin inheritance
+
+The process provider now recognizes the pool-owned generation lease's
+ForkForTransfer operation. Before starting a worker on supported Unix systems,
+it acquires an independent shared pin, attaches its descriptor through
+exec.Cmd.ExtraFiles, and supplies the descriptor index plus type, version, and
+digest identity in the worker environment. The parent closes its transferred
+descriptor immediately after a successful Start; on every pre-start or Start
+failure path it closes the descriptor itself. The original pool lease remains
+independent and continues protecting the generation during ordinary host
+operation.
+
+The gRPC test runtime validates the descriptor and generation identity during
+process initialization and retains the descriptor for its process lifetime.
+The integration test removes both host-side pin references while the worker
+remains live, proves exclusive acquisition is still blocked, then closes the
+worker and proves the exclusive lock becomes available.
+
+This establishes a concrete worker-process ownership path for Unix. It does
+not make arbitrary descendants inherit the descriptor: child processes may
+close or omit inherited descriptors, daemonize, or escape the worker process
+group. The test fixture proves the direct worker only. Windows remains on the
+host-owned lease path until suspended creation and Job Object assignment are
+implemented. Generation GC remains disabled on all platforms.

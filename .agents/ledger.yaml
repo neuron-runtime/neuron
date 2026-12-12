@@ -531,3 +531,13 @@ research:
 # This improves graceful pool ownership but does not survive abrupt host exit;
 # worker descriptor handoff, descendant containment, Windows Job Objects, and
 # per-platform crash tests remain required. Generation GC stays disabled.
+
+# T-211 update: Unix gRPC worker startup now forks an independent generation
+# pin from the shared pool lease and passes it through exec.Cmd.ExtraFiles
+# before entrypoint execution. The worker receives the descriptor number and
+# frozen type/version/digest identity, validates them in the CI fixture, and
+# retains the handle until process exit. Parent and failed-start descriptor
+# cleanup are explicit. A process integration test proves the child pin blocks
+# exclusive acquisition after host/pool references close and releases after
+# worker exit. Descendant propagation/containment is not established; Windows
+# remains host-pin-only pending suspended launch + Job Objects; GC stays off.

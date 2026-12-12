@@ -329,3 +329,24 @@ pin is acquired, the first holder's close leaves it held, and the final
 holder's close releases it exactly once. This is graceful pool-lifecycle
 ownership only; it is not worker descriptor transfer or abrupt-host-crash
 containment, so generation GC remains disabled.
+
+
+## Unix worker-process pin inheritance
+
+The process provider now forks one independent shared pin from its pool-owned
+lease for each gRPC worker start. On Unix, the descriptor is attached with
+exec.Cmd.ExtraFiles before the executable begins running and is described to
+the worker using generation identity environment variables. Parent-side
+descriptor copies are closed immediately after successful Start; failed starts
+close the descriptor locally. The worker-pool lease remains independent.
+
+The gRPC fixture validates the descriptor and identity at process initialization
+and retains the descriptor for its lifetime. The integration test deliberately
+closes the host and pool references while the worker remains active, observes
+that an exclusive pin is still blocked, then closes the worker and observes
+exclusive acquisition succeed.
+
+The guarantee is limited to the direct worker. No descendant descriptor
+propagation or escape prevention is claimed. Windows transfer remains disabled
+pending atomic suspended launch and Job Object containment. Generation GC
+remains disabled.

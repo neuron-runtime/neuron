@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	"github.com/neuron-runtime/neuron/shared/types/provider"
 	"google.golang.org/grpc/codes"
@@ -1280,4 +1281,73 @@ func TestProviderStartFailsClosedWhenWorkerPoolPinCannotBeAcquired(t *testing.T)
 	if pools != 0 {
 		t.Fatalf("provider published %d pools after pin acquisition failed, want 0", pools)
 	}
+}
+
+
+// TestWorkerProcessRetainsTransferredGenerationPin verifies that the process
+// provider gives the child an independent pin before its entrypoint executes.
+// It then drops both host-side leases and proves the child keeps an exclusive
+// collector blocked until the worker process exits.
+func TestWorkerProcessRetainsTransferredGenerationPin(t *testing.T) {
+	if !workerPinTransferSupported() {
+		t.Skip("worker generation-pin descriptor transfer is Unix-only")
+	}
+
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	hostPin, err := runtimepin.Acquire(context.Background(), lockPath, runtimepin.Shared)
+	if err != nil {
+		t.Fatalf("acquire host generation pin: %v", err)
+	}
+	defer hostPin.Close()
+
+	spec := newSpec("example:worker-pin-transfer", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1)
+	spec.Version = "1.0.0"
+	spec.Digest = "sha256:worker-pin-transfer"
+	spec.AcquireGenerationPin = func(ctx context.Context) (io.Closer, error) {
+		return hostPin.ForkShared(ctx)
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	instance, err := r.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("start process provider instance: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := instance.Execute(ctx, &capabilityrt.Request{Params: map[string]any{"probe": true}}); err != nil {
+		_ = instance.Close(context.Background())
+		t.Fatalf("execute through transferred-pin worker: %v", err)
+	}
+
+	pool := poolForTest(t, instance)
+	// Simulate loss of host-side references while leaving the worker alive.
+	pool.mu.Lock()
+	poolPin := pool.generationPin
+	pool.generationPin = nil
+	pool.mu.Unlock()
+	if poolPin != nil {
+		if err := poolPin.Close(); err != nil {
+			t.Fatalf("close pool-side pin: %v", err)
+		}
+	}
+	if err := hostPin.Close(); err != nil {
+		t.Fatalf("close host-side pin: %v", err)
+	}
+
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancelProbe()
+	if _, err := runtimepin.Acquire(probeCtx, lockPath, runtimepin.Exclusive); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("exclusive pin while worker alive = %v, want deadline exceeded", err)
+	}
+
+	if err := instance.Close(context.Background()); err != nil {
+		t.Fatalf("close worker instance: %v", err)
+	}
+	collectCtx, cancelCollect := context.WithTimeout(context.Background(), time.Second)
+	defer cancelCollect()
+	exclusive, err := runtimepin.Acquire(collectCtx, lockPath, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive pin after worker exit: %v", err)
+	}
+	_ = exclusive.Close()
 }

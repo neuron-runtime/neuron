@@ -93,6 +93,11 @@ type workerPool struct {
 	// provider.Instance handle. It remains held until every worker has stopped.
 	generationPin io.Closer
 
+	// transferGenerationPin creates an independent descriptor-backed lease for
+	// each worker process. Unix launch helpers attach it before the entrypoint
+	// executes; Windows remains on the host-owned pin path pending Job Objects.
+	transferGenerationPin func(context.Context) (*os.File, error)
+
 	// onShutdown deregisters this pool from its owner when the pool is torn
 	// down. Without it a closed pool would stay reachable through the owner's
 	// index, and the next Start would hand back a pool whose workers are gone.
@@ -161,7 +166,7 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 	if len(generationPins) > 0 {
 		generationPin = generationPins[0]
 	}
-	return &workerPool{
+	pool := &workerPool{
 		type_:          spec.Type,
 		version:        spec.Version,
 		digest:         spec.Digest,
@@ -177,6 +182,12 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 		logger:         logger,
 		generationPin:  generationPin,
 	}
+	if transferable, ok := generationPin.(interface {
+		ForkForTransfer(context.Context) (*os.File, error)
+	}); ok {
+		pool.transferGenerationPin = transferable.ForkForTransfer
+	}
+	return pool
 }
 
 // markClosedLocked closes worker admission and wakes capacity waiters. The
@@ -584,15 +595,53 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	readyFile := filepath.Join(socketDir, "ready")
 	cmd.Env = append(cmd.Env, capabilityrt.EnvReady+"="+readyFile)
 
+	var transferredPin *os.File
+	if p.transferGenerationPin != nil && workerPinTransferSupported() {
+		transferredPin, err = p.transferGenerationPin(startCtx)
+		if err != nil {
+			stopProcess()
+			os.RemoveAll(socketDir)
+			return nil, fmt.Errorf("fork worker generation pin: %w", err)
+		}
+		if err := attachWorkerGenerationPin(cmd, transferredPin); err != nil {
+			_ = transferredPin.Close()
+			stopProcess()
+			os.RemoveAll(socketDir)
+			return nil, fmt.Errorf("attach worker generation pin: %w", err)
+		}
+		cmd.Env = append(cmd.Env,
+			"NEURON_GENERATION_PIN_FD=3",
+			"NEURON_GENERATION_PIN_TYPE="+p.type_,
+			"NEURON_GENERATION_PIN_VERSION="+p.version,
+			"NEURON_GENERATION_PIN_DIGEST="+p.digest,
+		)
+	}
+
 	if err := startCtx.Err(); err != nil {
+		if transferredPin != nil {
+			_ = transferredPin.Close()
+		}
 		stopProcess()
 		os.RemoveAll(socketDir)
 		return nil, fmt.Errorf("start capability runtime process: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
+		if transferredPin != nil {
+			_ = transferredPin.Close()
+		}
 		stopProcess()
 		os.RemoveAll(socketDir)
 		return nil, fmt.Errorf("start capability runtime process: %w", err)
+	}
+	// The child now owns its inherited descriptor. Close the parent copy so
+	// the worker process is the independent pin holder after launch.
+	if transferredPin != nil {
+		if err := transferredPin.Close(); err != nil {
+			stopProcess()
+			_ = cmd.Wait()
+			os.RemoveAll(socketDir)
+			return nil, fmt.Errorf("close parent worker pin descriptor: %w", err)
+		}
 	}
 
 	w := &worker{
