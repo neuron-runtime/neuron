@@ -50,13 +50,9 @@ func retainInheritedGenerationPin() error {
 				return fmt.Errorf("generation pin identity mismatch for %s", key)
 			}
 		}
-		path, err := runtimepin.LockPath(storeRoot, typ, version, digest)
+		pin, err := runtimepin.AcquireGeneration(context.Background(), storeRoot, typ, version, digest)
 		if err != nil {
-			return fmt.Errorf("resolve generation pin path: %w", err)
-		}
-		pin, err := runtimepin.Acquire(context.Background(), path, runtimepin.Shared)
-		if err != nil {
-			return fmt.Errorf("acquire generation pin in worker process: %w", err)
+			return fmt.Errorf("acquire validated generation pin in worker process: %w", err)
 		}
 		inheritedGenerationPin = pin
 		return nil

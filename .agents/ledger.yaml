@@ -625,3 +625,15 @@ research:
 # T-211 test formatting correction: CI run 49003012820 stopped at gofmt only.
 # Aligned the new Windows Job Object crash-test environment constants and
 # removed one excess blank line. The run did not reach compilation or tests.
+
+# T-212 Windows SDK generation-pin validation: the Windows fallback previously
+# acquired a shared lock by lock-file path alone. It now calls
+# runtimepin.AcquireGeneration, which takes the per-version coordination lock,
+# validates the installed generation directory and install-record identity,
+# then acquires the generation pin. The Windows subprocess regression now
+# creates a real SHA-256-shaped generation/install record and holds a validated
+# GenerationLease. Its exclusive-lock timeout assertion uses errors.Is because
+# runtimepin.Acquire wraps context.DeadlineExceeded with operation context.
+# Prior CI 49003140357: Go workspace, TypeScript SDK, release build matrix and
+# module integrity passed; Windows Job Object tests passed; Windows SDK test
+# failed only on the wrapped-error comparison. Revalidation pending.
