@@ -333,3 +333,24 @@ cannot be forked.
 This API is a pool/worker ownership foundation. It is not wired into process
 startup yet, and descendant retention/containment is still unresolved. GC
 remains disabled.
+
+## Implementation note: shared worker-pool pin ownership
+
+The provider specification now accepts an optional generation-pin acquisition
+callback. The N.O.R.E. plugin supplies it by independently forking the exact
+frozen generation lease already acquired for the adapter. The process provider
+invokes the callback only when it creates a new gRPC worker pool; additional
+instances sharing that pool do not create redundant pins.
+
+The worker pool owns this pin independently of its per-Start instance handles.
+It releases the pin only after final-holder/provider shutdown has closed every
+registered worker. If worker teardown or pin release reports an error, the
+pin is retained in a process-lifetime quarantine so file finalization cannot
+silently release it while worker termination remains uncertain.
+
+This closes the graceful shared-pool ownership gap: closing one adapter cannot
+be the event that releases the pool's generation protection while other pool
+holders and workers remain alive. It does not transfer the pin into worker
+processes and does not protect against abrupt N.O.R.E. termination. Descendant
+ownership, crash-safe containment, and Windows Job Object launch remain open;
+generation GC remains disabled.

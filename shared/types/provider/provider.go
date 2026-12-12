@@ -22,6 +22,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
@@ -162,6 +163,12 @@ type Spec struct {
 	// MaxWorkers bounds the concurrent workers the provider may run for this
 	// Capability Runtime. Zero means the provider's default.
 	MaxWorkers int
+
+	// AcquireGenerationPin creates an independent shared pin for the immutable
+	// artifact generation. Long-lived providers should acquire one pin per
+	// shared worker pool and retain it until every worker has stopped. Providers
+	// that do not create long-lived processes may leave this nil.
+	AcquireGenerationPin func(context.Context) (io.Closer, error)
 
 	// Config is optional provider-specific configuration. It must not change
 	// the meaning of the Capability Runtime protocol.

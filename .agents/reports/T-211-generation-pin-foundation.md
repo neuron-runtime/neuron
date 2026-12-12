@@ -313,3 +313,19 @@ This makes pool-owned lease acquisition possible without exposing the
 GenerationLease's private Lock. It remains a foundation only; provider/worker
 wiring and descendant ownership are not yet implemented, and generation GC
 remains disabled.
+
+## Shared worker-pool lease ownership
+
+The provider contract now exposes an optional generation-pin factory. The
+plugin implements it by forking an independent shared lease for the exact
+frozen digest. The process provider acquires that pin once when creating a
+gRPC worker pool, not once per provider instance, and the pool retains it until
+the final holder shuts down all workers. A teardown or pin-close error moves
+the pin into a strong process-lifetime quarantine rather than allowing file
+finalization to release it.
+
+A provider regression test covers two instances sharing one pool: only one
+pin is acquired, the first holder's close leaves it held, and the final
+holder's close releases it exactly once. This is graceful pool-lifecycle
+ownership only; it is not worker descriptor transfer or abrupt-host-crash
+containment, so generation GC remains disabled.

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -208,8 +209,11 @@ func NewAdapter(resolved capabilityrt.ResolvedCapabilityRuntime) (contracts.Capa
 		RuntimeKind: kind,
 		Protocol:    protocol,
 		Entrypoint:  entrypoint,
-		RootDir:     installedDir,
-		MaxWorkers:  resolved.Runtime.MaxWorkers,
+		RootDir:    installedDir,
+		MaxWorkers: resolved.Runtime.MaxWorkers,
+		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+			return lease.ForkShared(ctx)
+		},
 	}
 
 	inst, err := reg.Start(context.Background(), spec)

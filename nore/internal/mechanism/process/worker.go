@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -20,6 +21,23 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 )
+
+// retainedWorkerGenerationPins is a process-lifetime quarantine. If worker
+// teardown cannot be confirmed, dropping the pool's last reference could let
+// an os.File finalizer release the generation lock while a worker still runs.
+var retainedWorkerGenerationPins struct {
+	sync.Mutex
+	pins []io.Closer
+}
+
+func retainWorkerGenerationPin(pin io.Closer) {
+	if pin == nil {
+		return
+	}
+	retainedWorkerGenerationPins.Lock()
+	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, pin)
+	retainedWorkerGenerationPins.Unlock()
+}
 
 // workerPool manages a pool of long-lived gRPC worker processes for one
 // immutable capability runtime generation. Requests are leased to available workers.
@@ -70,6 +88,10 @@ type workerPool struct {
 	// one complete teardown operation and one stable error result.
 	shutdownOnce sync.Once
 	shutdownErr  error
+
+	// generationPin is owned by this shared pool, not by any individual
+	// provider.Instance handle. It remains held until every worker has stopped.
+	generationPin io.Closer
 
 	// onShutdown deregisters this pool from its owner when the pool is torn
 	// down. Without it a closed pool would stay reachable through the owner's
@@ -133,8 +155,12 @@ func (i *workerPoolInstance) Close(ctx context.Context) error {
 // A pool starts with one holder, the Start call that created it. Each
 // additional Start returning the same pool adds a holder, and each release
 // removes one.
-func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *slog.Logger) *workerPool {
+func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *slog.Logger, generationPins ...io.Closer) *workerPool {
 	lifetimeCtx, cancelLifetime := context.WithCancel(context.Background())
+	var generationPin io.Closer
+	if len(generationPins) > 0 {
+		generationPin = generationPins[0]
+	}
 	return &workerPool{
 		type_:          spec.Type,
 		version:        spec.Version,
@@ -149,6 +175,7 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 		cancelLifetime: cancelLifetime,
 		holders:        1,
 		logger:         logger,
+		generationPin:  generationPin,
 	}
 }
 
@@ -242,6 +269,16 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 		}
 		if len(errs) > 0 {
 			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %v", p.type_, errs)
+			retainWorkerGenerationPin(p.generationPin)
+			p.generationPin = nil
+			return
+		}
+		if p.generationPin != nil {
+			if err := p.generationPin.Close(); err != nil {
+				p.shutdownErr = fmt.Errorf("release capability runtime %s worker-pool generation pin: %w", p.type_, err)
+				retainWorkerGenerationPin(p.generationPin)
+			}
+			p.generationPin = nil
 		}
 	})
 	return p.shutdownErr

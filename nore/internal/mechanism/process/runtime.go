@@ -25,6 +25,7 @@ package process
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -148,8 +149,18 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			// now; the old callback checks identity and cannot delete this pool.
 			delete(r.pools, key)
 		}
+		var generationPin io.Closer
+		if spec.AcquireGenerationPin != nil {
+			pin, err := spec.AcquireGenerationPin(ctx)
+			if err != nil {
+				r.mu.Unlock()
+				return nil, fmt.Errorf("capability runtime %s: acquire worker-pool generation pin: %w", spec.Type, err)
+			}
+			generationPin = pin
+		}
 		pool := newWorkerPool(spec, protocol, maxWorkers,
-			r.logger.With("capability_runtime", spec.Type, "version", spec.Version, "digest", spec.Digest))
+			r.logger.With("capability_runtime", spec.Type, "version", spec.Version, "digest", spec.Digest),
+			generationPin)
 		// Deregister the pool when it tears down, so the next Start for this
 		// capability runtime builds a fresh pool instead of receiving a closed
 		// one whose workers are already gone. The identity check matters: a
