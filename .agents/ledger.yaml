@@ -621,3 +621,7 @@ research:
 # T-211 formatting correction: CI run 49002948815 reported one remaining
 # gofmt-only alignment mismatch in the provider.Spec literal in plugin.go. The
 # field columns now match the formatter's exact output; no behavior changed.
+
+# T-211 test formatting correction: CI run 49003012820 stopped at gofmt only.
+# Aligned the new Windows Job Object crash-test environment constants and
+# removed one excess blank line. The run did not reach compilation or tests.

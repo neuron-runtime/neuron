@@ -15,12 +15,12 @@ import (
 )
 
 const (
-	windowsJobParentHelperEnv = "NEURON_TEST_JOB_PARENT_HELPER"
-	windowsJobChildHelperEnv  = "NEURON_TEST_JOB_CHILD_HELPER"
-	windowsJobChildPIDPathEnv = "NEURON_TEST_JOB_CHILD_PID_PATH"
-	windowsJobCrashParentEnv = "NEURON_TEST_JOB_CRASH_PARENT"
+	windowsJobParentHelperEnv  = "NEURON_TEST_JOB_PARENT_HELPER"
+	windowsJobChildHelperEnv   = "NEURON_TEST_JOB_CHILD_HELPER"
+	windowsJobChildPIDPathEnv  = "NEURON_TEST_JOB_CHILD_PID_PATH"
+	windowsJobCrashParentEnv   = "NEURON_TEST_JOB_CRASH_PARENT"
 	windowsJobCrashInfoPathEnv = "NEURON_TEST_JOB_CRASH_INFO_PATH"
-	windowsJobCrashReleaseEnv = "NEURON_TEST_JOB_CRASH_RELEASE_PATH"
+	windowsJobCrashReleaseEnv  = "NEURON_TEST_JOB_CRASH_RELEASE_PATH"
 )
 
 func TestWindowsJobParentHelper(t *testing.T) {
@@ -140,7 +140,6 @@ func TestWindowsJobContainmentKillsDescendantsOnJobClose(t *testing.T) {
 		}
 	}
 }
-
 
 // TestWindowsJobCrashParentHelper simulates the daemon that owns a worker Job
 // Object. It starts a suspended worker, contains it, and exits without closing
