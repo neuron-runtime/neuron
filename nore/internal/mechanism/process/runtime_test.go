@@ -1149,9 +1149,8 @@ func TestWorkerPoolsAreIsolatedByGenerationDigest(t *testing.T) {
 	}
 }
 
-
 type countingGenerationPin struct {
-	mu sync.Mutex
+	mu     sync.Mutex
 	closes int
 }
 
@@ -1173,7 +1172,9 @@ func (p *countingGenerationPin) closeCount() int {
 func TestSharedWorkerPoolOwnsOneGenerationPin(t *testing.T) {
 	root := t.TempDir()
 	entrypoint := filepath.Join(root, "runtime")
-	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	pin := &countingGenerationPin{}
 	acquisitions := 0
 	spec := provider.Spec{
@@ -1186,12 +1187,26 @@ func TestSharedWorkerPoolOwnsOneGenerationPin(t *testing.T) {
 	}
 	r := New(slog.New(slog.DiscardHandler))
 	first, err := r.Start(context.Background(), spec)
-	if err != nil { t.Fatalf("first Start: %v", err) }
+	if err != nil {
+		t.Fatalf("first Start: %v", err)
+	}
 	second, err := r.Start(context.Background(), spec)
-	if err != nil { t.Fatalf("second Start: %v", err) }
-	if acquisitions != 1 { t.Fatalf("pin acquisitions = %d, want 1", acquisitions) }
-	if err := first.Close(context.Background()); err != nil { t.Fatalf("close first holder: %v", err) }
-	if got := pin.closeCount(); got != 0 { t.Fatalf("pin closed after non-final holder: %d", got) }
-	if err := second.Close(context.Background()); err != nil { t.Fatalf("close final holder: %v", err) }
-	if got := pin.closeCount(); got != 1 { t.Fatalf("pin close count = %d, want 1", got) }
+	if err != nil {
+		t.Fatalf("second Start: %v", err)
+	}
+	if acquisitions != 1 {
+		t.Fatalf("pin acquisitions = %d, want 1", acquisitions)
+	}
+	if err := first.Close(context.Background()); err != nil {
+		t.Fatalf("close first holder: %v", err)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("pin closed after non-final holder: %d", got)
+	}
+	if err := second.Close(context.Background()); err != nil {
+		t.Fatalf("close final holder: %v", err)
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("pin close count = %d, want 1", got)
+	}
 }
