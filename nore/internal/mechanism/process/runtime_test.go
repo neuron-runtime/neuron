@@ -1350,3 +1350,63 @@ func TestWorkerProcessRetainsTransferredGenerationPin(t *testing.T) {
 	}
 	_ = exclusive.Close()
 }
+
+
+// TestWorkerStartFailureReleasesTransferredGenerationPin verifies a failed
+// process start closes the detached descriptor instead of leaking a shared lock.
+func TestWorkerStartFailureReleasesTransferredGenerationPin(t *testing.T) {
+	if !workerPinTransferSupported() {
+		t.Skip("worker generation-pin descriptor transfer is Unix-only")
+	}
+
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	hostPin, err := runtimepin.Acquire(context.Background(), lockPath, runtimepin.Shared)
+	if err != nil {
+		t.Fatalf("acquire host generation pin: %v", err)
+	}
+	defer hostPin.Close()
+
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "worker")
+	if err := os.WriteFile(entrypoint, []byte("worker fixture"), 0o700); err != nil {
+		t.Fatalf("create temporary entrypoint: %v", err)
+	}
+	spec := provider.Spec{
+		Type: "example:worker-start-failure", Version: "1.0.0",
+		Digest: "sha256:worker-start-failure", Protocol: capabilityrt.ProtocolV1,
+		Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+			return hostPin.ForkShared(ctx)
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	instance, err := r.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("start provider instance: %v", err)
+	}
+	if err := os.Remove(entrypoint); err != nil {
+		t.Fatalf("remove entrypoint before worker start: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	_, executeErr := instance.Execute(ctx, &capabilityrt.Request{})
+	cancel()
+	if executeErr == nil {
+		_ = instance.Close(context.Background())
+		t.Fatal("Execute succeeded after its entrypoint was removed")
+	}
+	if err := instance.Close(context.Background()); err != nil {
+		t.Fatalf("close instance after failed worker start: %v", err)
+	}
+	if err := hostPin.Close(); err != nil {
+		t.Fatalf("close host generation pin: %v", err)
+	}
+
+	collectCtx, cancelCollect := context.WithTimeout(context.Background(), time.Second)
+	defer cancelCollect()
+	exclusive, err := runtimepin.Acquire(collectCtx, lockPath, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive pin after failed worker start: %v", err)
+	}
+	_ = exclusive.Close()
+}

@@ -541,3 +541,8 @@ research:
 # exclusive acquisition after host/pool references close and releases after
 # worker exit. Descendant propagation/containment is not established; Windows
 # remains host-pin-only pending suspended launch + Job Objects; GC stays off.
+# T-211 follow-up: the worker's frozen artifact digest is now exposed through
+# capabilityruntime.EnvDigest and injected into the gRPC worker environment.
+# The worker fixture compares the inherited pin's type/version/digest against
+# the process identity. An additional regression verifies a failed executable
+# start closes the detached descriptor and does not strand a shared pin.

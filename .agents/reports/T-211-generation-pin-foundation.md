@@ -350,3 +350,11 @@ The guarantee is limited to the direct worker. No descendant descriptor
 propagation or escape prevention is claimed. Windows transfer remains disabled
 pending atomic suspended launch and Job Object containment. Generation GC
 remains disabled.
+
+The direct-worker transfer test now also covers failed process startup. It
+removes the entrypoint after provider Start but before the lazy worker launch,
+forces cmd.Start to fail, releases host and pool leases, and verifies the
+detached descriptor was closed because exclusive acquisition succeeds. The
+worker environment exports the frozen artifact digest using the shared
+capabilityruntime.EnvDigest constant, and the fixture validates type, version,
+and digest consistently.

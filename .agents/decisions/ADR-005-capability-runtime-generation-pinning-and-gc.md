@@ -380,3 +380,10 @@ close or omit inherited descriptors, daemonize, or escape the worker process
 group. The test fixture proves the direct worker only. Windows remains on the
 host-owned lease path until suspended creation and Job Object assignment are
 implemented. Generation GC remains disabled on all platforms.
+
+A further failure-path test removes the executable after provider instance
+creation but before worker startup. The attempted launch fails after the
+independent pin descriptor is prepared; the test then closes host/pool leases
+and proves an exclusive pin can be acquired. The worker environment now also
+exports the frozen digest through capabilityruntime.EnvDigest so the worker
+can compare all three identity components to the inherited pin metadata.
