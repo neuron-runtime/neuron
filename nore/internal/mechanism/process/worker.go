@@ -54,8 +54,9 @@ type workerPool struct {
 	entrypoint string
 	protocol   string
 	maxWorkers int
-	rootDir    string
-	logger     *slog.Logger
+	rootDir             string
+	generationStoreRoot string
+	logger              *slog.Logger
 
 	// available is fixed for the pool lifetime. Fast-path checkout and worker
 	// returns coordinate through mu; a capacity waiter receives without mu and
@@ -173,7 +174,8 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 		entrypoint:     spec.Entrypoint,
 		protocol:       protocol,
 		maxWorkers:     maxWorkers,
-		rootDir:        spec.RootDir,
+		rootDir:             spec.RootDir,
+		generationStoreRoot: spec.GenerationStoreRoot,
 		available:      make(chan *worker, maxWorkers),
 		closedCh:       make(chan struct{}),
 		lifetimeCtx:    lifetimeCtx,
@@ -580,6 +582,11 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 
 	cmd := exec.CommandContext(processCtx, p.entrypoint)
 	configureProcessCommand(cmd)
+	if err := prepareWorkerCommand(cmd); err != nil {
+		stopProcess()
+		os.RemoveAll(socketDir)
+		return nil, fmt.Errorf("prepare capability runtime process: %w", err)
+	}
 	cmd.Env = append(p.workerEnv(),
 		capabilityrt.EnvProtocol+"="+p.protocol,
 		capabilityrt.EnvType+"="+p.type_,
@@ -595,6 +602,16 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	// gRPC server is accepting connections.
 	readyFile := filepath.Join(socketDir, "ready")
 	cmd.Env = append(cmd.Env, capabilityrt.EnvReady+"="+readyFile)
+	if p.generationPin != nil {
+		cmd.Env = append(cmd.Env,
+			capabilityrt.EnvGenerationPinType+"="+p.type_,
+			capabilityrt.EnvGenerationPinVersion+"="+p.version,
+			capabilityrt.EnvGenerationPinDigest+"="+p.digest,
+		)
+		if p.generationStoreRoot != "" {
+			cmd.Env = append(cmd.Env, capabilityrt.EnvGenerationPinStoreRoot+"="+p.generationStoreRoot)
+		}
+	}
 
 	var transferredPin *os.File
 	if p.transferGenerationPin != nil && workerPinTransferSupported() {
@@ -610,12 +627,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			os.RemoveAll(socketDir)
 			return nil, fmt.Errorf("attach worker generation pin: %w", err)
 		}
-		cmd.Env = append(cmd.Env,
-			capabilityrt.EnvGenerationPinFD+"=3",
-			capabilityrt.EnvGenerationPinType+"="+p.type_,
-			capabilityrt.EnvGenerationPinVersion+"="+p.version,
-			capabilityrt.EnvGenerationPinDigest+"="+p.digest,
-		)
+		cmd.Env = append(cmd.Env, capabilityrt.EnvGenerationPinFD+"=3")
 	}
 
 	if err := startCtx.Err(); err != nil {
@@ -634,11 +646,24 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		os.RemoveAll(socketDir)
 		return nil, fmt.Errorf("start capability runtime process: %w", err)
 	}
+	containment, err := containWorkerProcess(cmd)
+	if err != nil {
+		if transferredPin != nil {
+			_ = transferredPin.Close()
+		}
+		stopProcess()
+		_ = cmd.Wait()
+		os.RemoveAll(socketDir)
+		return nil, fmt.Errorf("establish capability runtime process containment: %w", err)
+	}
 	// The child now owns its inherited descriptor. Close the parent copy so
 	// the worker process is the independent pin holder after launch.
 	if transferredPin != nil {
 		if err := transferredPin.Close(); err != nil {
 			stopProcess()
+			if containment != nil {
+				_ = containment.Close()
+			}
 			_ = cmd.Wait()
 			os.RemoveAll(socketDir)
 			return nil, fmt.Errorf("close parent worker pin descriptor: %w", err)
@@ -651,8 +676,9 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			err := cmd.Wait()
 			return cmd.ProcessState, err
 		},
-		cancelProc: stopProcess,
-		socketPath: socketPath,
+		cancelProc:  stopProcess,
+		containment: containment,
+		socketPath:  socketPath,
 		socketDir:  socketDir,
 		readyFile:  readyFile,
 		type_:      p.type_,
@@ -737,9 +763,10 @@ func (p *workerPool) workerEnv() []string {
 
 // worker represents a single capability runtime process.
 type worker struct {
-	process    *os.Process
-	wait       func() (*os.ProcessState, error)
-	cancelProc context.CancelFunc
+	process     *os.Process
+	wait        func() (*os.ProcessState, error)
+	cancelProc  context.CancelFunc
+	containment io.Closer
 	socketPath string
 	socketDir  string
 	readyFile  string
@@ -905,6 +932,7 @@ func (w *worker) close(ctx context.Context) error {
 
 func (w *worker) shutdown(ctx context.Context) error {
 	w.healthy.Store(false)
+	var shutdownErr error
 
 	if w.client != nil {
 		shutdownCtx, cancel := context.WithTimeout(ctx, defaultShutdownTimeout)
@@ -955,8 +983,16 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}
 	}
 
+	// Close process containment after reaping the primary worker. Windows
+	// Job Object cleanup terminates and joins descendants still in the job.
+	if w.containment != nil {
+		if err := w.containment.Close(); err != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("close worker process containment: %w", err))
+		}
+	}
+
 	_ = os.RemoveAll(w.socketDir)
 
 	w.logger.Info("stopped capability runtime worker")
-	return nil
+	return shutdownErr
 }

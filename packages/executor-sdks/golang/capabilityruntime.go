@@ -109,8 +109,8 @@ func Serve(h Handler) error {
 		}
 		return serveGRPC(socketPath, h)
 	}
-	if os.Getenv(capabilityrt.EnvGenerationPinFD) != "" {
-		return fmt.Errorf("capability runtime: generation pin descriptor requires the gRPC worker transport")
+	if os.Getenv(capabilityrt.EnvGenerationPinFD) != "" || os.Getenv(capabilityrt.EnvGenerationPinStoreRoot) != "" {
+		return fmt.Errorf("capability runtime: generation pin metadata requires the gRPC worker transport")
 	}
 
 	return serveStdio(h)

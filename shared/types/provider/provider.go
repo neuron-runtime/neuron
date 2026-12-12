@@ -164,6 +164,11 @@ type Spec struct {
 	// Capability Runtime. Zero means the provider's default.
 	MaxWorkers int
 
+	// GenerationStoreRoot is the trusted root containing the exact installed
+	// generation. It allows the child SDK to independently acquire the same
+	// shared generation pin on platforms without transferable lock handles.
+	GenerationStoreRoot string
+
 	// AcquireGenerationPin creates an independent shared pin for the immutable
 	// artifact generation. Long-lived providers should acquire one pin per
 	// shared worker pool and retain it until every worker has stopped. Providers

@@ -67,6 +67,11 @@ const (
 	EnvGenerationPinVersion = "NEURON_GENERATION_PIN_VERSION"
 	EnvGenerationPinDigest  = "NEURON_GENERATION_PIN_DIGEST"
 
+	// EnvGenerationPinStoreRoot is the trusted capability-runtime store root.
+	// SDK workers use it to independently acquire the exact generation lock
+	// when the operating system does not support descriptor lock transfer.
+	EnvGenerationPinStoreRoot = "NEURON_GENERATION_PIN_STORE_ROOT"
+
 	// EnvSocket is the Unix domain socket path a gRPC capability runtime must
 	// bind. The runtime creates the socket directory, so the capability runtime
 	// never chooses this path itself.

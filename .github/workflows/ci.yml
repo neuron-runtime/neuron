@@ -81,6 +81,506 @@ jobs:
         working-directory: nore
         run: go test ./internal/plugin
 
+      - name: Test Windows suspended worker Job Object containment
+        working-directory: nore
+        run: go test ./internal/mechanism/process -run '^TestWindowsJobContainmentKillsDescendantsOnJobClose
+  module-integrity:
+    name: Module integrity (outside the workspace)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      # The go.work file silently substitutes the local shared module for the
+      # declared requirement, so every workspace-mode build passes even when
+      # go.sum cannot be verified. Building each module with GOWORK=off is the
+      # only check that actually exercises module resolution and checksums.
+      - name: Build each module standalone
+        run: |
+          set -euo pipefail
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::GOWORK=off go build ./... ($module)"
+            (cd "$module" && GOWORK=off go build ./...)
+            echo "::endgroup::"
+          done
+
+      - name: Verify module files are tidy
+        run: |
+          set -euo pipefail
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::go mod tidy is a no-op ($module)"
+            (cd "$module" && GOWORK=off go mod tidy && git diff --exit-code -- go.mod go.sum)
+            echo "::endgroup::"
+          done
+
+  sdk:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.33.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK
+        run: pnpm --filter @neuronruntime/sdk build
+
+      - name: Test SDK
+        run: pnpm --filter @neuronruntime/sdk test
+
+      - name: Typecheck SDK
+        run: pnpm --filter @neuronruntime/sdk typecheck
+
+      - name: Typecheck flagship example
+        run: pnpm --dir examples/release_pipeline typecheck
+
+      - name: Test flagship manifest contracts
+        run: pnpm --dir examples/release_pipeline test
+
+      - name: Build flagship local runtime catalog
+        run: pnpm --dir examples/release_pipeline build
+
+      - name: Build Neuron and N.O.R.E. binaries
+        run: |
+          cd nore
+          go build -o "$RUNNER_TEMP/nore" ./cmd/nore
+          cd ../application
+          go mod download
+          go build -o "$RUNNER_TEMP/neuron" ./cmd/neuron
+
+      - name: Register flagship assemblies using local registry only
+        run: |
+          cat > "$RUNNER_TEMP/neuron-sdk" <<'EOF'
+          #!/usr/bin/env bash
+          exec node "$GITHUB_WORKSPACE/packages/assembly-sdks/typescript/dist/cli/command.js" "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/neuron-sdk"
+          cd examples/release_pipeline
+          "$RUNNER_TEMP/neuron" provider build
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+
+      - name: Execute offline flagship release gate
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local nore_pid
+            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$nore_pid" ]]; then
+              kill "$nore_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$nore_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-runtime.log"
+              echo "Neuron runtime exited before the Assembly smoke test" >&2
+              exit 1
+            fi
+            if "$RUNNER_TEMP/neuron" run release-gate --format json > "$RUNNER_TEMP/release-gate-result.json" 2> "$RUNNER_TEMP/release-gate-error.log"; then
+              cat "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"approved":[[:space:]]*true' "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"release_id":[[:space:]]*"neuron-2026.12.07"' "$RUNNER_TEMP/release-gate-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-gate-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-runtime.log" >&2
+          echo "release-gate Assembly did not become executable" >&2
+          exit 1
+
+      - name: Dispatch simulated publish Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-publish-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local nore_pid
+            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$nore_pid" ]]; then
+              kill "$nore_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$nore_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-publish-runtime.log"
+              exit 1
+            fi
+            if "$RUNNER_TEMP/neuron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json" 2> "$RUNNER_TEMP/release-publish-error.log"; then
+              cat "$RUNNER_TEMP/release-publish-result.json"
+              grep -q 'deployment_dispatched' "$RUNNER_TEMP/release-publish-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-publish-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-publish-runtime.log" >&2
+          exit 1
+
+      - name: Execute opt-in public REST Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-rest-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local nore_pid
+            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$nore_pid" ]]; then
+              kill "$nore_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$nore_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-rest-runtime.log"
+              exit 1
+            fi
+            if grep -q "Neuron project runtime started" "$RUNNER_TEMP/flagship-rest-runtime.log"; then
+              break
+            fi
+            sleep 1
+          done
+          timeout 45s "$RUNNER_TEMP/neuron" run upstream-status --format json > "$RUNNER_TEMP/upstream-status-result.json"
+          cat "$RUNNER_TEMP/upstream-status-result.json"
+          jq -e '.http_status == 200 and .repository == "neuron-runtime/neuron"' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
+
+      - name: Verify durable execution recovery after forced restart
+        run: |
+          set -euo pipefail
+          pnpm --dir examples/assembly_sdk_e2e typecheck
+          pnpm --dir examples/assembly_sdk_e2e build:local-runtime
+          cd examples/assembly_sdk_e2e
+          export PATH="$RUNNER_TEMP:$PATH"
+          "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+          "$RUNNER_TEMP/neuron" daemon stop
+          bash test/durable-restart.sh "$RUNNER_TEMP/neuron" "$RUNNER_TEMP/nore"
+
+      - name: Typecheck durable execution example
+        run: pnpm --filter durable_execution_ts typecheck
+
+      - name: Run full development validation script
+        run: ./scripts/script.sh
+
+  release-validation:
+    name: Release build matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - name: Build and package all release targets
+        run: ./scripts/release.sh --version v0.0.0-ci --out "$RUNNER_TEMP/dist"
+
+      - name: Upload packaged artifacts (CI preview)
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuron-ci-preview
+          path: ${{ runner.temp }}/dist/v0.0.0-ci
+          if-no-files-found: error
+ -count=1
+
+      - name: Test Windows SDK worker-owned generation pin
+        working-directory: packages/executor-sdks/golang
+        run: go test . -run '^TestSDKWindowsGenerationPinSurvivesHostLockClose
+  module-integrity:
+    name: Module integrity (outside the workspace)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      # The go.work file silently substitutes the local shared module for the
+      # declared requirement, so every workspace-mode build passes even when
+      # go.sum cannot be verified. Building each module with GOWORK=off is the
+      # only check that actually exercises module resolution and checksums.
+      - name: Build each module standalone
+        run: |
+          set -euo pipefail
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::GOWORK=off go build ./... ($module)"
+            (cd "$module" && GOWORK=off go build ./...)
+            echo "::endgroup::"
+          done
+
+      - name: Verify module files are tidy
+        run: |
+          set -euo pipefail
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::go mod tidy is a no-op ($module)"
+            (cd "$module" && GOWORK=off go mod tidy && git diff --exit-code -- go.mod go.sum)
+            echo "::endgroup::"
+          done
+
+  sdk:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.33.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK
+        run: pnpm --filter @neuronruntime/sdk build
+
+      - name: Test SDK
+        run: pnpm --filter @neuronruntime/sdk test
+
+      - name: Typecheck SDK
+        run: pnpm --filter @neuronruntime/sdk typecheck
+
+      - name: Typecheck flagship example
+        run: pnpm --dir examples/release_pipeline typecheck
+
+      - name: Test flagship manifest contracts
+        run: pnpm --dir examples/release_pipeline test
+
+      - name: Build flagship local runtime catalog
+        run: pnpm --dir examples/release_pipeline build
+
+      - name: Build Neuron and N.O.R.E. binaries
+        run: |
+          cd nore
+          go build -o "$RUNNER_TEMP/nore" ./cmd/nore
+          cd ../application
+          go mod download
+          go build -o "$RUNNER_TEMP/neuron" ./cmd/neuron
+
+      - name: Register flagship assemblies using local registry only
+        run: |
+          cat > "$RUNNER_TEMP/neuron-sdk" <<'EOF'
+          #!/usr/bin/env bash
+          exec node "$GITHUB_WORKSPACE/packages/assembly-sdks/typescript/dist/cli/command.js" "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/neuron-sdk"
+          cd examples/release_pipeline
+          "$RUNNER_TEMP/neuron" provider build
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+
+      - name: Execute offline flagship release gate
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local nore_pid
+            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$nore_pid" ]]; then
+              kill "$nore_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$nore_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-runtime.log"
+              echo "Neuron runtime exited before the Assembly smoke test" >&2
+              exit 1
+            fi
+            if "$RUNNER_TEMP/neuron" run release-gate --format json > "$RUNNER_TEMP/release-gate-result.json" 2> "$RUNNER_TEMP/release-gate-error.log"; then
+              cat "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"approved":[[:space:]]*true' "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"release_id":[[:space:]]*"neuron-2026.12.07"' "$RUNNER_TEMP/release-gate-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-gate-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-runtime.log" >&2
+          echo "release-gate Assembly did not become executable" >&2
+          exit 1
+
+      - name: Dispatch simulated publish Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-publish-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local nore_pid
+            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$nore_pid" ]]; then
+              kill "$nore_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$nore_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-publish-runtime.log"
+              exit 1
+            fi
+            if "$RUNNER_TEMP/neuron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json" 2> "$RUNNER_TEMP/release-publish-error.log"; then
+              cat "$RUNNER_TEMP/release-publish-result.json"
+              grep -q 'deployment_dispatched' "$RUNNER_TEMP/release-publish-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-publish-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-publish-runtime.log" >&2
+          exit 1
+
+      - name: Execute opt-in public REST Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-rest-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local nore_pid
+            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$nore_pid" ]]; then
+              kill "$nore_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$nore_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-rest-runtime.log"
+              exit 1
+            fi
+            if grep -q "Neuron project runtime started" "$RUNNER_TEMP/flagship-rest-runtime.log"; then
+              break
+            fi
+            sleep 1
+          done
+          timeout 45s "$RUNNER_TEMP/neuron" run upstream-status --format json > "$RUNNER_TEMP/upstream-status-result.json"
+          cat "$RUNNER_TEMP/upstream-status-result.json"
+          jq -e '.http_status == 200 and .repository == "neuron-runtime/neuron"' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
+
+      - name: Verify durable execution recovery after forced restart
+        run: |
+          set -euo pipefail
+          pnpm --dir examples/assembly_sdk_e2e typecheck
+          pnpm --dir examples/assembly_sdk_e2e build:local-runtime
+          cd examples/assembly_sdk_e2e
+          export PATH="$RUNNER_TEMP:$PATH"
+          "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+          "$RUNNER_TEMP/neuron" daemon stop
+          bash test/durable-restart.sh "$RUNNER_TEMP/neuron" "$RUNNER_TEMP/nore"
+
+      - name: Typecheck durable execution example
+        run: pnpm --filter durable_execution_ts typecheck
+
+      - name: Run full development validation script
+        run: ./scripts/script.sh
+
+  release-validation:
+    name: Release build matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - name: Build and package all release targets
+        run: ./scripts/release.sh --version v0.0.0-ci --out "$RUNNER_TEMP/dist"
+
+      - name: Upload packaged artifacts (CI preview)
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuron-ci-preview
+          path: ${{ runner.temp }}/dist/v0.0.0-ci
+          if-no-files-found: error
+ -count=1
+
   module-integrity:
     name: Module integrity (outside the workspace)
     runs-on: ubuntu-latest

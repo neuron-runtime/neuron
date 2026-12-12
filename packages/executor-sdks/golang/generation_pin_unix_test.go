@@ -50,6 +50,7 @@ func resetInheritedGenerationPinForTest(t *testing.T) {
 	inheritedGenerationPinMu.Lock()
 	pin := inheritedGenerationPin
 	inheritedGenerationPin = nil
+	inheritedGenerationPinFile = nil
 	inheritedGenerationPinMu.Unlock()
 	if pin != nil {
 		if err := pin.Close(); err != nil {
@@ -76,7 +77,7 @@ func TestRetainInheritedGenerationPinKeepsDescriptorAlive(t *testing.T) {
 	if inheritedGenerationPin == nil {
 		t.Fatal("inherited generation pin was not retained")
 	}
-	if _, err := inheritedGenerationPin.Stat(); err != nil {
+	if _, err := inheritedGenerationPinFile.Stat(); err != nil {
 		t.Fatalf("retained generation pin is not open: %v", err)
 	}
 	resetInheritedGenerationPinForTest(t)

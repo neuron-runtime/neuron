@@ -1,11 +1,14 @@
 package capabilityruntime
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"sync"
 
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
@@ -13,8 +16,9 @@ import (
 // alive until this process exits. It is intentionally process-scoped: a
 // handler must not close it while the worker may still access installed files.
 var (
-	inheritedGenerationPinMu sync.Mutex
-	inheritedGenerationPin   *os.File
+	inheritedGenerationPinMu   sync.Mutex
+	inheritedGenerationPin     io.Closer
+	inheritedGenerationPinFile *os.File
 )
 
 func retainInheritedGenerationPin() error {
@@ -27,15 +31,34 @@ func retainInheritedGenerationPin() error {
 
 	rawFD := os.Getenv(capabilityrt.EnvGenerationPinFD)
 	if rawFD == "" {
-		for _, key := range []string{
-			capabilityrt.EnvGenerationPinType,
-			capabilityrt.EnvGenerationPinVersion,
-			capabilityrt.EnvGenerationPinDigest,
+		storeRoot := os.Getenv(capabilityrt.EnvGenerationPinStoreRoot)
+		typ := os.Getenv(capabilityrt.EnvGenerationPinType)
+		version := os.Getenv(capabilityrt.EnvGenerationPinVersion)
+		digest := os.Getenv(capabilityrt.EnvGenerationPinDigest)
+		if storeRoot == "" && typ == "" && version == "" && digest == "" {
+			return nil
+		}
+		if storeRoot == "" || typ == "" || version == "" || digest == "" {
+			return fmt.Errorf("generation pin store root and complete type/version/digest identity are required")
+		}
+		for key, want := range map[string]string{
+			capabilityrt.EnvType: typ,
+			capabilityrt.EnvVersion: version,
+			capabilityrt.EnvDigest: digest,
 		} {
-			if os.Getenv(key) != "" {
-				return fmt.Errorf("generation pin identity %s is present without a descriptor", key)
+			if got := os.Getenv(key); got == "" || got != want {
+				return fmt.Errorf("generation pin identity mismatch for %s", key)
 			}
 		}
+		path, err := runtimepin.LockPath(storeRoot, typ, version, digest)
+		if err != nil {
+			return fmt.Errorf("resolve generation pin path: %w", err)
+		}
+		pin, err := runtimepin.Acquire(context.Background(), path, runtimepin.Shared)
+		if err != nil {
+			return fmt.Errorf("acquire generation pin in worker process: %w", err)
+		}
+		inheritedGenerationPin = pin
 		return nil
 	}
 
@@ -53,6 +76,15 @@ func retainInheritedGenerationPin() error {
 	}
 
 	inheritedGenerationPin = pin
+	inheritedGenerationPinFile = pin
+	// Children launched with the default inherited environment must reacquire
+	// a fresh pin by store root rather than seeing a stale descriptor number.
+	if err := os.Unsetenv(capabilityrt.EnvGenerationPinFD); err != nil {
+		_ = pin.Close()
+		inheritedGenerationPin = nil
+		inheritedGenerationPinFile = nil
+		return fmt.Errorf("clear inherited generation pin descriptor environment: %w", err)
+	}
 	return nil
 }
 

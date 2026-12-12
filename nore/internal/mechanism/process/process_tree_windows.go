@@ -7,9 +7,10 @@ import (
 	"os/exec"
 )
 
-// Windows process-tree containment requires a Job Object with kill-on-close.
-// Until that handle is owned by the provider and tested across host crashes,
-// retain the direct-child behavior and do not claim descendant containment.
+// configureProcessCommand installs the direct-child cancellation fallback.
+// Pooled workers are additionally created suspended, assigned to a
+// kill-on-close Job Object, and resumed by worker_containment_windows.go.
+// Legacy one-shot commands remain direct-child-only.
 func configureProcessCommand(cmd *exec.Cmd) {
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
