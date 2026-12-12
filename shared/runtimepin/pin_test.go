@@ -4,13 +4,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
+
+	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
 func TestSharedPinsCoexistAndExcludeCollector(t *testing.T) {
@@ -477,4 +481,113 @@ func TestDetachForTransferRejectsClosedLock(t *testing.T) {
 	if _, err := lock.DetachForTransfer(); !errors.Is(err, ErrLockClosed) {
 		t.Fatalf("DetachForTransfer on closed lock = %v, want ErrLockClosed", err)
 	}
+}
+
+
+func writeGenerationPinFixture(t *testing.T, storeRoot, typ, version, digest string) string {
+	t.Helper()
+	typePath, err := capabilityrt.TypePath(typ)
+	if err != nil {
+		t.Fatalf("resolve capability type path: %v", err)
+	}
+	generationDir := filepath.Join(storeRoot, typePath, version, strings.TrimPrefix(digest, "sha256:"))
+	if err := os.MkdirAll(generationDir, 0o700); err != nil {
+		t.Fatalf("create generation fixture: %v", err)
+	}
+	record, err := json.Marshal(map[string]string{
+		"type": typ, "version": version, "digest": digest,
+	})
+	if err != nil {
+		t.Fatalf("encode generation install record: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(generationDir, capabilityrt.InstallFile), record, 0o600); err != nil {
+		t.Fatalf("write generation install record: %v", err)
+	}
+	return generationDir
+}
+
+func TestAcquireGenerationValidatesIdentityAndPinsExactGeneration(t *testing.T) {
+	storeRoot := t.TempDir()
+	const typ, version = "example:runtimepin", "2.4.1"
+	digest := "sha256:" + strings.Repeat("b", sha256.Size*2)
+	generationDir := writeGenerationPinFixture(t, storeRoot, typ, version, digest)
+
+	lease, err := AcquireGeneration(context.Background(), storeRoot, typ, version, digest)
+	if err != nil {
+		t.Fatalf("AcquireGeneration: %v", err)
+	}
+	if lease.RootDir != generationDir {
+		t.Fatalf("lease RootDir = %q, want %q", lease.RootDir, generationDir)
+	}
+	lockPath, err := LockPath(storeRoot, typ, version, digest)
+	if err != nil {
+		t.Fatalf("LockPath: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	_, err = Acquire(ctx, lockPath, Exclusive)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		_ = lease.Close()
+		t.Fatalf("exclusive collector while generation lease is held = %v, want deadline exceeded", err)
+	}
+
+	if err := lease.Close(); err != nil {
+		t.Fatalf("close generation lease: %v", err)
+	}
+	collectorCtx, collectorCancel := context.WithTimeout(context.Background(), time.Second)
+	defer collectorCancel()
+	collector, err := Acquire(collectorCtx, lockPath, Exclusive)
+	if err != nil {
+		t.Fatalf("acquire collector after generation lease closes: %v", err)
+	}
+	if err := collector.Close(); err != nil {
+		t.Fatalf("close generation collector: %v", err)
+	}
+}
+
+func TestAcquireGenerationRejectsMissingOrMismatchedInstallRecord(t *testing.T) {
+	const typ, version = "example:runtimepin", "2.4.1"
+	digest := "sha256:" + strings.Repeat("c", sha256.Size*2)
+
+	t.Run("missing record", func(t *testing.T) {
+		root := t.TempDir()
+		typePath, err := capabilityrt.TypePath(typ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		generationDir := filepath.Join(root, typePath, version, strings.TrimPrefix(digest, "sha256:"))
+		if err := os.MkdirAll(generationDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := AcquireGeneration(context.Background(), root, typ, version, digest); err == nil {
+			t.Fatal("AcquireGeneration accepted a generation without an install record")
+		}
+	})
+
+	t.Run("mismatched digest", func(t *testing.T) {
+		root := t.TempDir()
+		writeGenerationPinFixture(t, root, typ, version, digest)
+		otherDigest := "sha256:" + strings.Repeat("d", sha256.Size*2)
+		if _, err := AcquireGeneration(context.Background(), root, typ, version, otherDigest); err == nil {
+			t.Fatal("AcquireGeneration accepted a digest that does not identify the installed generation")
+		}
+	})
+
+	t.Run("mismatched install identity", func(t *testing.T) {
+		root := t.TempDir()
+		generationDir := writeGenerationPinFixture(t, root, typ, version, digest)
+		record, err := json.Marshal(map[string]string{
+			"type": typ, "version": version, "digest": "sha256:" + strings.Repeat("e", sha256.Size*2),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(generationDir, capabilityrt.InstallFile), record, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := AcquireGeneration(context.Background(), root, typ, version, digest); err == nil {
+			t.Fatal("AcquireGeneration accepted an install record with a different digest")
+		}
+	})
 }

@@ -637,3 +637,10 @@ research:
 # Prior CI 49003140357: Go workspace, TypeScript SDK, release build matrix and
 # module integrity passed; Windows Job Object tests passed; Windows SDK test
 # failed only on the wrapped-error comparison. Revalidation pending.
+
+# T-212 runtimepin validation coverage: added platform-neutral tests for
+# AcquireGeneration. They verify the returned immutable generation root, shared
+# lease exclusion of an exclusive collector, collector eligibility after lease
+# close, and rejection of missing, mismatched-request, and mismatched-record
+# install identities. These tests exercise the same validation now used by the
+# Windows SDK worker reacquisition path.
