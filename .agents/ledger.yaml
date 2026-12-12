@@ -562,3 +562,11 @@ research:
 # SDK retains the descriptor, then released the SDK reference and proved
 # exclusive acquisition succeeds. This validates kernel lock lifetime in
 # addition to descriptor wrapping and identity checks.
+
+# T-211 CI recovery: restored .github/workflows/ci.yml from the last known-good
+# workflow revision after a malformed Windows-job insertion made GitHub Actions
+# parse no jobs. Re-added Windows worker process-containment and Go SDK generation
+# pin lifecycle test steps. The restored workflow is verified from the committed
+# blob (12,605 bytes; malformed stanza absent). CI run 48997336404 was queued at
+# commit 1959049e9a29d531bfa0cdc369682f3a2ee08fdb; all platform validation remains
+# pending until the run completes. Generation GC remains disabled.
