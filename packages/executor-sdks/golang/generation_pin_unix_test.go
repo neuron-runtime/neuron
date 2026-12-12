@@ -136,7 +136,6 @@ func TestRetainInheritedGenerationPinRejectsIdentityWithoutDescriptor(t *testing
 	}
 }
 
-
 // TestGoSDKRetainsKernelGenerationLock proves the SDK keeps a real OS shared
 // lock alive after the original host lease and transfer-file wrapper are closed.
 func TestGoSDKRetainsKernelGenerationLock(t *testing.T) {
