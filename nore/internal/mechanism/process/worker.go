@@ -678,13 +678,13 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		},
 		cancelProc:  stopProcess,
 		containment: containment,
-		socketPath: socketPath,
-		socketDir:  socketDir,
-		readyFile:  readyFile,
-		type_:      p.type_,
-		version:    p.version,
-		digest:     p.digest,
-		logger:     p.logger.With("pid", cmd.Process.Pid),
+		socketPath:  socketPath,
+		socketDir:   socketDir,
+		readyFile:   readyFile,
+		type_:       p.type_,
+		version:     p.version,
+		digest:      p.digest,
+		logger:      p.logger.With("pid", cmd.Process.Pid),
 	}
 
 	if err := w.waitForReady(startCtx); err != nil {
