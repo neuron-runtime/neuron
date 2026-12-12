@@ -617,3 +617,7 @@ research:
 # complements the explicit Job.Close test and verifies the OS-level crash path.
 # Windows CI now selects both Job Object containment regressions; verification
 # is pending on the current feature branch.
+
+# T-211 formatting correction: CI run 49002948815 reported one remaining
+# gofmt-only alignment mismatch in the provider.Spec literal in plugin.go. The
+# field columns now match the formatter's exact output; no behavior changed.
