@@ -1351,7 +1351,6 @@ func TestWorkerProcessRetainsTransferredGenerationPin(t *testing.T) {
 	_ = exclusive.Close()
 }
 
-
 // TestWorkerStartFailureReleasesTransferredGenerationPin verifies a failed
 // process start closes the detached descriptor instead of leaking a shared lock.
 func TestWorkerStartFailureReleasesTransferredGenerationPin(t *testing.T) {
