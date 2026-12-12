@@ -654,13 +654,19 @@ An explicit global local install should make the Module available for direct inv
 
 ## 6. TypeScript Assembly SDK v2 — target public API
 
-This section is a public contract proposal. It is intentionally different from the existing Capability(name), runtime(), withParams(), bind() and callback connect() API.
+This section is a public contract proposal. It replaces the existing Capability(name), runtime(), withParams(), bind() and callback connect() authoring surface. It is not a claim that the v2 methods already exist.
 
 ### 6.1 Main API
 
-The public factories are Assembly() and Capability(). The main implementation association is implementation(moduleExport). Graph construction uses invoke(capabilityDefinition, inputMap, invocationOptions?). The optional stable identifier override is Id("stable-id").
+The public factories are Assembly() and Capability(). A leaf Capability binds to a typed Module export with **.implementation(moduleExport)**. Use implementation rather than using: it describes the exact relationship being declared and does not suggest a generic provider, adapter or policy selection.
 
-Definition classes remain internal. The public surface exports factory functions and TypeScript types; users do not instantiate internal graph classes.
+A Capability definition attaches its N.O.R.E.-managed, per-Capability execution policy with **.policy(capabilityPolicy)**. This is a fixed SDK-owned contract. It is not an Executor configuration, not Capability input, and not an invocation option. Do not expose a user-defined schema for it.
+
+Graph construction uses invoke(capabilityDefinition, inputMap). If a third argument is retained for conditional invocation, it contains only control-flow conditions such as when/message; it never contains execution policy.
+
+A directly implemented Capability inherits its params and results from the Module export. Authors do not repeat those types or schemas. paramsSchema(...) and resultSchema(...) remain available for composite Capability contracts and for runtime validation/refinement that is checked against an inherited leaf contract.
+
+Definition classes remain internal. The public surface exports factory functions, schema builders and TypeScript contract types; users do not instantiate internal graph classes.
 
 ### 6.2 Naming and identifiers
 
@@ -675,7 +681,7 @@ Definition classes remain internal. The public surface exports factory functions
 
 A Module is imported through a normal package specifier:
 
-~~~ts
+~~~
 import {
   loadProjectConfig,
   validateRelease as validateReleaseExport,
@@ -686,11 +692,21 @@ import {
 
 This is not a runtime import of a native Executor. Neuron creates or resolves a typed facade from the exact Module version in neuron.modules.lock.
 
-The generated facade contains export names, TypeScript declarations for params/results, Module ID/version and manifest digest, plus Executor ID and operation ID references. It contains no native binary or executable code.
+The generated facade contains export names, TypeScript declarations and runtime schemas for params/results, Module ID/version and manifest digest, plus Executor ID and operation ID references. It contains no native binary or executable code.
 
 TypeScript's editor/type-check path and Neuron's Jiti build-time import path must resolve the same facade version. The implementation must not invent an @modules alias.
 
-The SDK already has a package subpath export for @neuronruntime/sdk/core. The v2 built-in surface should evolve this supported entry point into typed descriptors such as builtin.filesystem.read, builtin.command.run and builtin.set.value. These exact descriptor names must be finalized and tested; they are proposed v2 names, not currently implemented exports.
+The SDK already has a package subpath export for @neuronruntime/sdk/core. The v2 built-in surface should expose typed first-party operation descriptors through a namespace import:
+
+~~~
+import * as neuron from "@neuronruntime/sdk/core";
+
+neuron.filesystem.read;
+neuron.command.run;
+neuron.set.value;
+~~~
+
+These descriptor names and operation contracts must be finalized and tested; they are proposed v2 names, not current exports. They are operation descriptors, not JavaScript functions that execute an Executor inside the TypeScript build process.
 
 ### 6.4 Invocation tree and parallel execution semantics
 
@@ -699,7 +715,7 @@ An Assembly is a root invocation scope. A Capability definition may itself descr
 1. Invoking sibling Capabilities under the same parent creates sibling nodes.
 2. Siblings without data dependencies may execute in parallel. Declaration order does not serialize them.
 3. Each sibling invocation can contain multiple descendants.
-4. A child invocation cannot start until its structural parent scope has been admitted/completed according to the documented scope contract.
+4. Structural parent/child containment establishes scope ownership and lifecycle. It does not create data dependencies between siblings.
 5. A plain object input map creates typed data dependencies from every referenced InvocationRef result/params value.
 6. One invocation may consume values from multiple sibling branches. This is true multi-source fan-in, not a special join API or string dependency list.
 7. The compiler extracts every reference recursively from nested objects and arrays, then creates the canonical DAG edges.
@@ -707,40 +723,96 @@ An Assembly is a root invocation scope. A Capability definition may itself descr
 9. No implicit source order, global step table, callback mapper, bind(), after() or after: ["..."] is permitted.
 10. Invocation references are local values in the Assembly source. The graph compiler serializes their stable identities and paths; the runtime does not receive JavaScript objects or closures.
 
+Execution policy is attached to the Capability definition, not to the invocation handle. Reusing one Capability definition reuses its declared policy. If the same Module export needs different execution policies, define separate Capability definitions with separate .policy(...) declarations.
+
 ### 6.5 Complete illustrative rewrite of the existing release-gate example
 
 The following is the target v2 shape for examples/release_pipeline/assemblies/release-gate.ts. It is illustrative only; it is not yet committed as runnable SDK code.
 
-It demonstrates standard @scope/name imports, Capability() without a string name, implementation(...), optional Id(...), a composite Capability definition with its own descendants, an invocation reference that creates another descendant, parallel branches, multi-source fan-in and plain typed input maps. It has no global steps object, bind() or callback mapper.
+It demonstrates standard @scope/name imports, the preferred neuron namespace for built-ins, Capability() without a string name, implementation(...), per-Capability policy(...), inherited Module export contracts, optional Id(...), a composite Capability definition with descendants, parallel branches, multi-source fan-in, conditional invocation and a detached descendant. It has no global steps object, bind(), callback mapper or invocation-level execution policy.
 
-~~~ts
+~~~
 import { Assembly, Capability, string, number, boolean, list } from "@neuronruntime/sdk";
-import { builtin } from "@neuronruntime/sdk/core";
+import * as neuron from "@neuronruntime/sdk/core";
 
 import {
   loadProjectConfig,
   validateRelease as validateReleaseExport,
   aggregateArtifacts,
+  simulateDeployment,
 } from "@acme/release-automation";
 
-// Executable Capability definitions refer to typed Module exports.
-const loadConfig = Capability().implementation(loadProjectConfig);
-const validateRelease = Capability().implementation(validateReleaseExport);
-const aggregateReleaseArtifacts = Capability().implementation(aggregateArtifacts);
+// A leaf Capability inherits its params/result types and runtime schemas
+// from the typed Module export. No duplicate leaf schema is required.
+const loadConfig = Capability()
+  .implementation(loadProjectConfig)
+  .policy({
+    execution: {
+      mode: "wait",
+      timeout: "10s",
+    },
+  });
 
-// Built-in operation descriptors are shipped by Neuron and never installed
-// from a Registry.
-const readFile = Capability().implementation(builtin.filesystem.read);
-const inspectWorkspace = Capability().implementation(builtin.command.run);
-const recordApproval = Capability().implementation(builtin.set.value);
+const validateRelease = Capability()
+  .implementation(validateReleaseExport)
+  .policy({
+    execution: {
+      mode: "wait",
+      timeout: "30s",
+    },
+    retry: {
+      policy: "exponential",
+      maxAttempts: 3,
+      initialBackoff: "250ms",
+      maxBackoff: "5s",
+    },
+  });
 
-// A composite Capability is itself a scope. It needs no single implementation:
-// it defines a reusable child graph and a typed result assembled from its
-// descendants. Calling invoke() on this Capability definition creates siblings.
+const aggregateReleaseArtifacts = Capability()
+  .implementation(aggregateArtifacts)
+  .policy({
+    execution: {
+      mode: "wait",
+      timeout: "30s",
+    },
+  });
+
+// Neuron-shipped operations are typed descriptors, not Registry Modules.
+const readFile = Capability()
+  .implementation(neuron.filesystem.read)
+  .policy({
+    execution: {
+      mode: "wait",
+      timeout: "5s",
+    },
+  });
+
+const inspectWorkspace = Capability()
+  .implementation(neuron.command.run)
+  .policy({
+    execution: {
+      mode: "wait",
+      timeout: "10s",
+    },
+  });
+
+const recordApproval = Capability().implementation(neuron.set.value);
+
+const deployRelease = Capability()
+  .implementation(simulateDeployment)
+  .policy({
+    execution: {
+      mode: "detach",
+      timeout: "60s",
+    },
+  });
+
+// A composite Capability is a scope of its own. It has no single Executor;
+// its public params and result are defined by its descendants.
 const releaseChecks = Capability()
   .Id("release-checks")
   .paramsSchema({
-    document: string(),
+    document: string().min(1, "Release document must not be empty"),
   });
 
 const releaseValidation = releaseChecks.invoke(validateRelease, {
@@ -756,8 +828,7 @@ const releaseChecksDefinition = releaseChecks.result({
   artifacts: artifactAggregation.result,
 });
 
-// Assembly is the root invocation scope. Id is optional when inferred naming
-// already gives the desired stable identity.
+// Assembly is the root invocation scope.
 const releaseGate = Assembly()
   .Id("release-gate")
   .paramsSchema({})
@@ -771,18 +842,18 @@ const releaseGate = Assembly()
     workspace_exit_code: number(),
   });
 
+// Load the project descriptor configuration.
 const projectConfig = releaseGate.invoke(loadConfig, {});
 
-// InvocationRef also exposes invoke(). This read invocation is a parent scope
-// for the descriptor-derived branches below.
+// Invocation references also expose invoke(). The descriptor read is a child
+// of projectConfig and uses its typed result fields.
 const descriptor = projectConfig.invoke(readFile, {
   path: projectConfig.result.descriptor.path,
   operation: projectConfig.result.descriptor.operation,
   format: projectConfig.result.descriptor.format,
 });
 
-// This invocation expands the reusable composite Capability into its child
-// graph. Validation and aggregation are parallel descendants of releaseChecks.
+// This composite invocation expands its own descendant graph.
 const checks = descriptor.invoke(releaseChecksDefinition, {
   document: descriptor.result.content,
 });
@@ -794,10 +865,12 @@ const workspace = descriptor.invoke(inspectWorkspace, {
   failOnNonZeroExit: true,
   timeout: "5s",
   maxOutputBytes: 4096,
+  // This timeout is an argument of command.run. It is distinct from
+  // inspectWorkspace.policy.execution.timeout, which N.O.R.E. enforces.
 });
 
-// Approval is a descendant of descriptor and has input edges from both the
-// composite branch and the workspace sibling. This is multi-source fan-in.
+// Approval consumes data from both independent branches. The third argument
+// is a conditional guard, not execution policy.
 const approval = descriptor
   .invoke(
     recordApproval,
@@ -816,6 +889,13 @@ const approval = descriptor
   )
   .Id("record-approval");
 
+// This child is detached by deployRelease.policy(...). It is not part of the
+// synchronous Assembly result and its result must not be referenced below.
+const deployment = approval.invoke(deployRelease, {
+  release_id: checks.result.validation.release_id,
+  artifact_digest: checks.result.artifacts.manifest_digest,
+});
+
 export default releaseGate
   .result({
     release_id: checks.result.validation.release_id,
@@ -831,52 +911,86 @@ export default releaseGate
 
 **SDK review requirements for this example:**
 
-- Confirm the exact built-in schema helpers and export descriptors. builtin.filesystem.read, builtin.command.run and builtin.set.value are proposed names, not current SDK exports.
-- Define whether the Assembly result method takes a schema first or infers it from typed references. Avoid requiring duplicate schemas where Module exports already carry full schema metadata.
-- Define whether params and result references are exposed on composite Capability definitions, and whether composite result mapping is immutable or builder-mutating.
+- Confirm that .implementation(...) inherits the exact Module export params/result types and runtime schemas, including nested objects, arrays, optional fields and nullable fields.
+- Ensure leaf authors do not need to redeclare an imported export's paramsSchema or resultSchema.
+- Define how optional paramsSchema/resultSchema declarations add runtime validation rules while remaining type-compatible with the inherited Module export contract.
+- Define the composite Capability's public params/result contract and ensure its result mapping is finalized and immutable.
 - Define whether Id(...) is chainable on Capability definitions and InvocationRefs, and ensure it is applied before manifest identity/fingerprint generation.
 - Ensure the compiler extracts references from every field of the approval map, including nested values.
 - Verify sibling branches really execute concurrently when there are no edges between them.
-- Verify the composite invocation waits for the required descendant outputs and propagates branch failures correctly.
+- Verify the composite invocation waits for required descendant outputs and propagates branch failures correctly.
 - Verify the join waits for every required source result and cannot remain pending forever.
 - Define conditional invocation behavior when validation fails.
+- Ensure policy is attached to the Capability declaration, is absent from Executor params, and is never supplied through invoke(...).
+- Ensure detached branches cannot supply values to the parent Assembly result or to a parent-scope join.
+- Extend schema constraint builders with an optional custom message, for example string().min(1, "Release document must not be empty"). The message is runtime validation metadata and does not replace TypeScript compiler diagnostics.
 - Ensure optional and nullable fields retain their exact TypeScript types and runtime schema behavior.
 
-### 6.6 Detached execution and retry options
+### 6.6 Per-Capability execution policy
 
-Invocation lifecycle configuration belongs to the invocation call, not to the immutable Module export descriptor.
+The public method is **Capability().policy(...)**. The method belongs to a Capability definition, whether that definition is bound to a Module export or describes a composite scope. It is not a third argument to invoke(), not part of the Module export descriptor and not input to the Executor.
 
-~~~ts
-const deployment = releasePublish.invoke(
-  simulateDeployment,
-  {
-    release_id: aggregate.result.release_id,
-    artifact_digest: aggregate.result.manifest_digest,
-    target: releasePublish.params.target,
-  },
-  {
-    execution: {
-      mode: "detach",
-      timeout: "60s",
-    },
-    retry: {
-      policy: "exponential",
-      maxAttempts: 3,
-      initialBackoff: "250ms",
-      maxBackoff: "5s",
-    },
-  },
-);
+The SDK owns one fixed CapabilityPolicy contract. Users do not create a schema for these fields:
+
+~~~
+type CapabilityPolicy = {
+  execution?: {
+    mode?: "wait" | "detach";
+    timeout?: string;
+  };
+  retry?: {
+    policy?: "none" | "fixed" | "exponential";
+    maxAttempts?: number;
+    initialBackoff?: string;
+    maxBackoff?: string;
+  };
+};
 ~~~
 
-Requirements:
+The final TypeScript API should reject unknown keys, invalid mode/policy values, malformed durations, invalid attempt counts and incompatible retry combinations at authoring/build time. N.O.R.E. remains authoritative when resolving and enforcing the effective policy.
 
-- maxAttempts means total attempts including the first attempt.
-- Timeout bounds the documented logical invocation lifecycle, including retries and backoff unless the final ADR intentionally changes that contract.
-- Retryability must be based on structured error codes/classes. Do not retry every arbitrary failure, cancellation or timeout by default.
-- Detach creates a separately tracked child execution. It must not pretend the parent has the detached result.
-- A detached subtree cannot feed a join in the parent scope if the parent does not wait for that subtree. The compiler must reject unsatisfiable cross-scope fan-in.
-- Invocation policy must not be encoded in Module package identity or mixed with Executor params.
+The current contract and defaults are:
+
+- execution.mode accepts wait or detach. Omitted means wait.
+- execution.timeout is a duration such as "5s" or "30m". Omitted means no Capability-level deadline was declared; the selected Executor Runtime backend applies its own invocation bound.
+- retry.policy accepts none, fixed or exponential. Omitted means no retry.
+- retry.maxAttempts counts total attempts including the first. The default is one. A retry policy without maxAttempts therefore still performs one attempt under the current defaults.
+- retry.initialBackoff is the delay before each fixed retry or the first exponential retry.
+- retry.maxBackoff caps exponential growth. It is meaningful only for exponential retry.
+- execution.timeout bounds the entire invocation attempt sequence, including retries and backoff, not each attempt independently.
+- The current engine retries ordinary invocation errors while the caller and invocation contexts remain active; cancellation and timeout stop retries. Do not document the present behavior as retrying only errors marked transient. Any future retry-classification change requires a separate engine contract and tests.
+- detach is a lifecycle boundary. N.O.R.E. moves the Capability and its downstream branch into a separately tracked child execution that can outlive the parent. Bindings and contracts are preserved, but the parent does not wait for detached results. The compiler rejects parent Assembly results and parent-scope joins that read values from a detached branch.
+- Do not expose resources or resource budgets in this API until an Executor Runtime backend actually enforces them. The current shared Resources type is an empty extension point.
+- If the same Module export needs different policies, create separate Capability definitions that bind to that export and declare different policies. The Module export and installed Executor remain unchanged.
+
+N.O.R.E. owns default resolution. The SDK emits only fields the author declared. N.O.R.E. applies omitted defaults when building the execution plan; those resolved defaults are not written back into the registered Assembly and do not change its deployment hash. A declared Capability policy is Assembly definition data, not Module package identity.
+
+There is a separate deployment-level ExecutionPolicy inside N.O.R.E. for durable wait deadlines, maximum execution lifetime and timer-poll operation. Assembly authors do not declare that deployment policy. Do not conflate it with the per-Capability policy exposed by the TypeScript SDK.
+
+### 6.7 Executor contract inheritance and schema messages
+
+A Module export is the source of truth for its params and result contracts. Its generated facade must expose both:
+
+- TypeScript types used for autocomplete, .params/.result references and compile-time checking.
+- Runtime schema metadata used by the SDK/compiler and N.O.R.E. to validate actual execution data.
+
+Capability().implementation(moduleExport) inherits those contracts automatically. The author should not restate the Executor operation's field names or types merely to use the export.
+
+paramsSchema(...) and resultSchema(...) remain useful for composite Capability contracts and for adding runtime validation/refinement. When used on an Executor-backed leaf, the supplied schema must be checked against the inherited export contract: it cannot silently change a string field to a number, remove required fields, add undeclared fields or redefine the result shape. Both the TypeScript checker and build-time schema validation must report incompatible declarations.
+
+Schema builder validation methods may accept an optional message argument associated with that specific constraint:
+
+~~~
+const releaseChecks = Capability().paramsSchema({
+  document: string()
+    .min(1, "Document must not be empty")
+    .max(100_000, "Document exceeds the supported size"),
+});
+~~~
+
+The same convention should apply to supported string, number, boolean, list and record constraints. Messages are optional, serializable runtime-validation metadata. They do not affect inferred TypeScript types and do not override TypeScript's own compile-time diagnostics. A type mismatch in the schema declaration remains a TypeScript error.
+
+The message belongs to the constraint, not to the primitive constructor: prefer string().min(1, "message") over string("message"), whose meaning would be ambiguous.
 
 ---
 
@@ -1094,12 +1208,12 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 
 **Tracking issue:** [#26 — Typed invoke graphs and Module facades](https://github.com/neuron-runtime/neuron/issues/26)
 
-- [ ] **6.1 — Approve the final SDK signatures.** Specify type parameters and overloads for Assembly, Capability, implementation, invoke, InvocationRef.result, result schema and invocation options. Keep factories as the public entry point and classes internal.
+- [ ] **6.1 — Approve the final SDK signatures.** Specify type parameters and overloads for Assembly, Capability, implementation, Capability.policy, invoke, InvocationRef.result, inherited params/results, schema refinement and conditional invocation. Execution policy must not be an invoke option. Keep factories as the public entry point and classes internal.
 - [ ] **6.2 — Implement Capability() without a required name.** Use TypeScript compile-time symbol inference to obtain the local variable identifier. Provide optional Id("...") for stable overrides and ambiguous expressions.
 - [ ] **6.3 — Implement Assembly().Id(...).** Support optional Assembly identity override and ensure it is reflected consistently in manifest IDs, build fingerprints and diagnostics.
-- [ ] **6.4 — Implement implementation(moduleExport).** Store an immutable Module/export reference with full typed params/result contract. The method must not execute code or load a binary into the TypeScript process.
-- [ ] **6.5 — Implement built-in descriptors.** Replace string-named runtime declarations with typed built-in operation descriptors under the existing SDK core subpath. Define filesystem, command, HTTP and set operation contracts as first-party exports.
-- [ ] **6.6 — Implement invoke() on Assembly scope.** The root Assembly scope can create one or more top-level invocation nodes with typed input maps and optional invocation policy.
+- [ ] **6.4 — Implement implementation(moduleExport).** Store an immutable Module/export reference and infer the Capability's params/results directly from the export contract. The method must not execute code or load a binary into the TypeScript process.
+- [ ] **6.5 — Implement built-in descriptors.** Replace string-named runtime declarations with typed operation descriptors under the existing SDK core subpath. Support the namespace import form import * as neuron from "@neuronruntime/sdk/core" and define filesystem, command, HTTP and set operation contracts as first-party exports.
+- [ ] **6.6 — Implement invoke() on Assembly scope.** The root Assembly scope can create one or more top-level invocation nodes with typed input maps. Any optional third argument is reserved for conditional/control-flow metadata, never execution policy.
 - [ ] **6.7 — Implement invoke() on Capability/composite scope.** A Capability definition can define reusable descendants; an instantiated Capability invocation can create its own child invocations. Define which parts are reusable templates and which are unique invocation nodes.
 - [ ] **6.8 — Implement invoke() on InvocationRef.** Return a typed stable reference whose result path exposes the exact result schema of the invoked Module export. The handle must support further descendants without creating implicit ordering between siblings.
 - [ ] **6.9 — Implement structured input maps.** Accept typed object/array/literal values and nested InvocationRef result references. Recursively record each reference as a dependency edge. Reject callbacks, arbitrary expressions and untyped runtime closures.
@@ -1108,19 +1222,21 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 - [ ] **6.12 — Implement graph correctness checks.** Detect cycles, unresolved refs, duplicate IDs, invalid field paths, type mismatch, invalid cross-scope dependency, unsupported detached joins and impossible execution prerequisites.
 - [ ] **6.13 — Implement TypeScript AST-based identifier inference.** Use the TypeScript Compiler API Program/SourceFile/TypeChecker/Symbol model to identify the variable declaration bound to a Capability factory. Handle import aliases, symbol aliases, namespace imports, shadowing, re-exports and destructuring. Do not use regular expressions or Function.name.
 - [ ] **6.14 — Make inference failure explicit.** Report source file/line/column and suggest Id(...) whenever a stable identifier cannot be inferred unambiguously. Never emit random or source-order-based IDs.
-- [ ] **6.15 — Implement Module type facades.** Generate typed module package surfaces from the exact locked manifest and export table. Ensure each export's input/result types match the schema used by N.O.R.E.
+- [ ] **6.15 — Implement Module type facades.** Generate typed Module package surfaces from the exact locked manifest and export table. Ensure each export's TypeScript params/results and runtime schemas derive from the same versioned Module contract.
 - [ ] **6.16 — Integrate TypeScript module resolution.** Make standard @scope/name imports resolve to generated facades. Keep editor/type-check resolution aligned with the lockfile and CLI build resolution.
 - [ ] **6.17 — Integrate Jiti build-time resolution.** The current SDK build path evaluates Assembly entrypoints using Jiti. Add a managed resolver/alias plugin that resolves the same Module facade without inventing @modules and without importing native Executor artifacts.
 - [ ] **6.18 — Avoid mutating user package configuration.** Do not overwrite node_modules, pnpm lockfiles or tsconfig.json. Provide a generated config overlay and documented editor integration/managed path mapping that preserves user settings.
 - [ ] **6.19 — Establish the TypeScript compiler dependency contract.** The SDK currently treats TypeScript as a development dependency. Ensure the CLI/compiler has a supported TypeScript API version available at build time without relying on accidental transitive dependencies in the consuming project.
-- [ ] **6.20 — Move execution policy to invocation options.** Define execution mode, timeout, retry, resource constraints and failure policy on invoke(..., options). Keep Module export definitions immutable and policy-free.
-- [ ] **6.21 — Add precise detached/retry semantics.** Preserve total-attempt meaning, timeout scope and structured retryability. Validate detached subtree boundaries during graph compilation.
-- [ ] **6.22 — Add type-level tests.** Prove required/optional/nullable input fields, deeply nested result types, multiple Module exports, built-in descriptors, fan-in maps and invalid assignments are caught by TypeScript.
-- [ ] **6.23 — Add AST/compiler tests.** Cover aliasing, shadowing, duplicate symbols, destructuring, no identifier, explicit Id override, generated source and source-map diagnostics.
-- [ ] **6.24 — Add runtime DAG tests.** Verify sibling parallel execution, descendant branching, multi-source joins, failure propagation, conditional invocation, cancellation, retries, detach and deterministic serialization.
-- [ ] **6.25 — Keep the example rewrite outside production APIs until verified.** Use the release-pipeline Assembly as the flagship API fixture, but only document/commit runnable SDK behavior after type tests and end-to-end tests pass.
+- [ ] **6.20 — Implement Capability.policy(policy).** Attach a fixed, SDK-owned CapabilityPolicy to the Capability definition. Include only currently supported execution.mode, execution.timeout and retry fields. Do not accept a user schema, put the policy in Module export metadata, pass it to Executor params or expose it through invoke(...).
+- [ ] **6.21 — Preserve and specify N.O.R.E. policy semantics.** Resolve omitted defaults in N.O.R.E.; preserve wait/detach scope behavior, invocation-wide timeout and total-attempt retry counting. Document current retry eligibility accurately and do not claim resource limits are supported while RuntimeResources remains empty.
+- [ ] **6.22 — Add schema inheritance and refinement tests.** Prove that leaf Capability params/results are inherited from Module exports, custom runtime schemas remain type-compatible, and misspelled/unknown fields or incorrect field types fail TypeScript/build validation.
+- [ ] **6.23 — Add optional schema validation messages.** Support an optional message argument on individual schema constraints, serialize it as runtime validation metadata and verify that it does not affect inferred types.
+- [ ] **6.24 — Add type-level tests.** Prove required/optional/nullable input fields, deeply nested result types, multiple Module exports, built-in descriptors, fan-in maps, policy values and invalid assignments are caught by TypeScript.
+- [ ] **6.25 — Add AST/compiler tests.** Cover aliasing, shadowing, duplicate symbols, destructuring, no identifier, explicit Id override, generated source and source-map diagnostics.
+- [ ] **6.26 — Add runtime DAG and policy tests.** Verify sibling parallel execution, descendant branching, multi-source joins, failure propagation, conditional invocation, cancellation, retries, detach, detached result rejection and deterministic serialization.
+- [ ] **6.27 — Keep the example rewrite outside production APIs until verified.** Use the release-pipeline Assembly as the flagship API fixture, but only document/commit runnable SDK behavior after type tests and end-to-end tests pass.
 
-**Phase exit gate:** standard Module package imports type-check and evaluate through the build tool; complex graph composition uses local typed InvocationRefs without global steps/bind/after/callback APIs.
+**Phase exit gate:** standard Module package imports type-check and evaluate through the build tool; leaf Capability types are inherited from Module exports; policy is a fixed per-Capability N.O.R.E. contract; complex graph composition uses local typed InvocationRefs without global steps/bind/after/callback APIs.
 
 ### Phase 7 — CLI command migration and project lifecycle
 
