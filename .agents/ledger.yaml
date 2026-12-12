@@ -644,3 +644,10 @@ research:
 # close, and rejection of missing, mismatched-request, and mismatched-record
 # install identities. These tests exercise the same validation now used by the
 # Windows SDK worker reacquisition path.
+
+# T-212 cross-platform SDK fallback test alignment: the shared path-based SDK
+# pin test still used an empty lock-file fixture and would no longer satisfy
+# AcquireGeneration's install-record validation. Updated it to create a real
+# SHA-256 generation directory and matching install record, and to hold the
+# host lease through AcquireGeneration. This keeps Unix and Windows fallback
+# tests aligned with the production validation contract.

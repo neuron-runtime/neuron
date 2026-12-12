@@ -1,8 +1,10 @@
 package capabilityruntime
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/neuron-runtime/neuron/shared/runtimepin"
@@ -14,15 +16,28 @@ import (
 // inheriting the manager's descriptor.
 func TestSDKAcquiresGenerationPinFromStoreRoot(t *testing.T) {
 	storeRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(storeRoot, ".pins"), 0o700); err != nil {
-		t.Fatal(err)
+	const typ, version = "example:path-pin", "1.2.3"
+	digest := "sha256:" + strings.Repeat("f", 64)
+	typePath, err := capabilityrt.TypePath(typ)
+	if err != nil {
+		t.Fatalf("resolve capability type path: %v", err)
 	}
-	const typ, version, digest = "example:path-pin", "1.2.3", "sha256:path-pin"
+	generationDir := filepath.Join(storeRoot, typePath, version, strings.TrimPrefix(digest, "sha256:"))
+	if err := os.MkdirAll(generationDir, 0o700); err != nil {
+		t.Fatalf("create installed generation fixture: %v", err)
+	}
+	installRecord, err := json.Marshal(map[string]string{"type": typ, "version": version, "digest": digest})
+	if err != nil {
+		t.Fatalf("encode install record: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(generationDir, capabilityrt.InstallFile), installRecord, 0o600); err != nil {
+		t.Fatalf("write install record: %v", err)
+	}
 	lockPath, err := runtimepin.LockPath(storeRoot, typ, version, digest)
 	if err != nil {
 		t.Fatalf("resolve canonical pin path: %v", err)
 	}
-	hostPin, err := runtimepin.Acquire(t.Context(), lockPath, runtimepin.Shared)
+	hostPin, err := runtimepin.AcquireGeneration(t.Context(), storeRoot, typ, version, digest)
 	if err != nil {
 		t.Fatalf("acquire host shared pin: %v", err)
 	}
