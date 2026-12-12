@@ -609,3 +609,11 @@ research:
 # remains Unix-only; the host pool keeps its pin until graceful worker reaping.
 # Generation GC remains disabled because an abrupt daemon crash can race the
 # child's startup-time reacquisition despite Job Object kill-on-close semantics.
+
+# T-211 Windows crash-containment regression: added a subprocess test that
+# creates a worker and grandchild under a kill-on-job-close Job Object, opens
+# wait handles from an external observer, then exits the Job Object owner without
+# running cleanup. The observer asserts both descendants terminate. This
+# complements the explicit Job.Close test and verifies the OS-level crash path.
+# Windows CI now selects both Job Object containment regressions; verification
+# is pending on the current feature branch.

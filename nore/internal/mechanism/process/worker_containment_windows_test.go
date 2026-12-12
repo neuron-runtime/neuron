@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,9 @@ const (
 	windowsJobParentHelperEnv = "NEURON_TEST_JOB_PARENT_HELPER"
 	windowsJobChildHelperEnv  = "NEURON_TEST_JOB_CHILD_HELPER"
 	windowsJobChildPIDPathEnv = "NEURON_TEST_JOB_CHILD_PID_PATH"
+	windowsJobCrashParentEnv = "NEURON_TEST_JOB_CRASH_PARENT"
+	windowsJobCrashInfoPathEnv = "NEURON_TEST_JOB_CRASH_INFO_PATH"
+	windowsJobCrashReleaseEnv = "NEURON_TEST_JOB_CRASH_RELEASE_PATH"
 )
 
 func TestWindowsJobParentHelper(t *testing.T) {
@@ -133,6 +137,173 @@ func TestWindowsJobContainmentKillsDescendantsOnJobClose(t *testing.T) {
 		}
 		if result != windows.WAIT_OBJECT_0 {
 			t.Errorf("%s process did not exit after Job Object close (wait result %#x)", name, result)
+		}
+	}
+}
+
+
+// TestWindowsJobCrashParentHelper simulates the daemon that owns a worker Job
+// Object. It starts a suspended worker, contains it, and exits without closing
+// the Job handle after the outer test has opened wait handles for both processes.
+func TestWindowsJobCrashParentHelper(t *testing.T) {
+	if os.Getenv(windowsJobCrashParentEnv) != "1" {
+		return
+	}
+	infoPath := os.Getenv(windowsJobCrashInfoPathEnv)
+	releasePath := os.Getenv(windowsJobCrashReleaseEnv)
+	if infoPath == "" || releasePath == "" {
+		t.Fatal("crash helper info and release paths are required")
+	}
+
+	pidPath := infoPath + ".descendant"
+	worker := exec.Command(os.Args[0], "-test.run=^TestWindowsJobParentHelper$")
+	worker.Env = append(os.Environ(),
+		windowsJobParentHelperEnv+"=1",
+		windowsJobChildPIDPathEnv+"="+pidPath,
+	)
+	if err := prepareWorkerCommand(worker); err != nil {
+		t.Fatalf("prepare suspended worker: %v", err)
+	}
+	if err := worker.Start(); err != nil {
+		t.Fatalf("start suspended worker: %v", err)
+	}
+	containment, err := containWorkerProcess(worker)
+	if err != nil {
+		_ = worker.Process.Kill()
+		_ = worker.Wait()
+		t.Fatalf("contain worker process: %v", err)
+	}
+	// Keep the Job handle live until the outer test has opened process handles.
+	// os.Exit below intentionally bypasses normal cleanup to model daemon crash.
+	_ = containment
+
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	var childPID uint32
+	for childPID == 0 {
+		data, readErr := os.ReadFile(pidPath)
+		if readErr == nil {
+			value, parseErr := strconv.ParseUint(string(data), 10, 32)
+			if parseErr != nil || value == 0 {
+				t.Fatalf("invalid descendant PID %q", data)
+			}
+			childPID = uint32(value)
+			break
+		}
+		select {
+		case <-deadline.C:
+			t.Fatal("timed out waiting for worker descendant PID")
+		case <-ticker.C:
+		}
+	}
+	info := strconv.Itoa(worker.Process.Pid) + "\n" + strconv.FormatUint(uint64(childPID), 10) + "\n"
+	if err := os.WriteFile(infoPath, []byte(info), 0o600); err != nil {
+		t.Fatalf("publish contained process IDs: %v", err)
+	}
+	for {
+		if _, err := os.Stat(releasePath); err == nil {
+			os.Exit(0)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestWindowsJobContainmentKillsDescendantsOnHostCrash proves KILL_ON_JOB_CLOSE
+// terminates both the worker and its descendant when the process that owns the
+// Job Object exits without running its cleanup path.
+func TestWindowsJobContainmentKillsDescendantsOnHostCrash(t *testing.T) {
+	dir := t.TempDir()
+	infoPath := filepath.Join(dir, "processes.txt")
+	releasePath := filepath.Join(dir, "release")
+	host := exec.Command(os.Args[0], "-test.run=^TestWindowsJobCrashParentHelper$")
+	host.Env = append(os.Environ(),
+		windowsJobCrashParentEnv+"=1",
+		windowsJobCrashInfoPathEnv+"="+infoPath,
+		windowsJobCrashReleaseEnv+"="+releasePath,
+	)
+	if err := host.Start(); err != nil {
+		t.Fatalf("start Job Object owner helper: %v", err)
+	}
+	hostDone := make(chan error, 1)
+	go func() { hostDone <- host.Wait() }()
+	hostExited := false
+	defer func() {
+		if !hostExited {
+			_ = host.Process.Kill()
+			<-hostDone
+		}
+	}()
+
+	deadline := time.NewTimer(15 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	var data []byte
+	for len(data) == 0 {
+		var err error
+		data, err = os.ReadFile(infoPath)
+		if err == nil {
+			break
+		}
+		select {
+		case err := <-hostDone:
+			hostExited = true
+			t.Fatalf("Job Object owner exited before publishing process IDs: %v", err)
+		case <-deadline.C:
+			t.Fatal("timed out waiting for contained process IDs")
+		case <-ticker.C:
+		}
+	}
+	ids := strings.Fields(string(data))
+	if len(ids) != 2 {
+		t.Fatalf("contained process ID record = %q, want worker and descendant IDs", data)
+	}
+	workerPID, err := strconv.ParseUint(ids[0], 10, 32)
+	if err != nil || workerPID == 0 {
+		t.Fatalf("invalid worker PID %q", ids[0])
+	}
+	childPID, err := strconv.ParseUint(ids[1], 10, 32)
+	if err != nil || childPID == 0 {
+		t.Fatalf("invalid descendant PID %q", ids[1])
+	}
+
+	workerHandle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(workerPID))
+	if err != nil {
+		t.Fatalf("open worker process for wait: %v", err)
+	}
+	defer windows.CloseHandle(workerHandle)
+	childHandle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(childPID))
+	if err != nil {
+		t.Fatalf("open descendant process for wait: %v", err)
+	}
+	defer windows.CloseHandle(childHandle)
+
+	if err := os.WriteFile(releasePath, []byte("exit"), 0o600); err != nil {
+		t.Fatalf("release Job Object owner helper: %v", err)
+	}
+	select {
+	case err := <-hostDone:
+		hostExited = true
+		if err != nil {
+			t.Fatalf("Job Object owner helper: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Job Object owner helper did not exit")
+	}
+
+	for name, handle := range map[string]windows.Handle{
+		"worker":     workerHandle,
+		"descendant": childHandle,
+	} {
+		result, err := windows.WaitForSingleObject(handle, 5000)
+		if err != nil {
+			t.Errorf("wait for %s exit after host crash: %v", name, err)
+			continue
+		}
+		if result != windows.WAIT_OBJECT_0 {
+			t.Errorf("%s process survived Job Object owner exit (wait result %#x)", name, result)
 		}
 	}
 }
