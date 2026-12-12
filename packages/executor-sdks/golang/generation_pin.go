@@ -42,9 +42,9 @@ func retainInheritedGenerationPin() error {
 			return fmt.Errorf("generation pin store root and complete type/version/digest identity are required")
 		}
 		for key, want := range map[string]string{
-			capabilityrt.EnvType: typ,
+			capabilityrt.EnvType:    typ,
 			capabilityrt.EnvVersion: version,
-			capabilityrt.EnvDigest: digest,
+			capabilityrt.EnvDigest:  digest,
 		} {
 			if got := os.Getenv(key); got == "" || got != want {
 				return fmt.Errorf("generation pin identity mismatch for %s", key)

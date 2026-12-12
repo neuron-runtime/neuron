@@ -580,3 +580,8 @@ research:
 # plugin initialization, and Go SDK generation-pin code, plus a go.mod tidy
 # ordering diff; these are corrected in the follow-up commit. The Windows SDK
 # generation-pin lifecycle suite remains a separate full-package test.
+
+# T-211 CI correction: the first Windows-lane narrowing commit accidentally
+# left the YAML run command unterminated because of nested single-quote
+# handling in the GitHub content write. The command is now expressed with
+# double quotes and its full -count=1 argument; workflow parsing is rechecked.

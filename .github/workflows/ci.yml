@@ -83,7 +83,7 @@ jobs:
 
       - name: Test Windows worker containment and process lifecycle
         working-directory: nore
-        run: go test ./internal/mechanism/process -run '^TestWindowsJobContainmentKillsDescendantsOnJobClose
+        run: go test ./internal/mechanism/process -run "TestWindowsJobContainmentKillsDescendantsOnJobClose" -count=1
 
       - name: Test Windows SDK generation pin lifecycle
         working-directory: packages/executor-sdks/golang

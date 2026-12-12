@@ -123,7 +123,7 @@ func TestWindowsJobContainmentKillsDescendantsOnJobClose(t *testing.T) {
 	_ = cmd.Wait()
 
 	for name, handle := range map[string]windows.Handle{
-		"worker": workerHandle,
+		"worker":     workerHandle,
 		"descendant": childHandle,
 	} {
 		result, err := windows.WaitForSingleObject(handle, 5000)
