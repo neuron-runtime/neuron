@@ -1210,3 +1210,75 @@ func TestSharedWorkerPoolOwnsOneGenerationPin(t *testing.T) {
 		t.Fatalf("pin close count = %d, want 1", got)
 	}
 }
+
+
+type failingGenerationPin struct {
+	mu sync.Mutex
+	closes int
+	err error
+}
+
+func (p *failingGenerationPin) Close() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.closes++
+	return p.err
+}
+
+// TestWorkerPoolRetainsGenerationPinWhenPinReleaseFails verifies a failed
+// release is quarantined so an os.File finalizer cannot drop the OS lock.
+func TestWorkerPoolRetainsGenerationPinWhenPinReleaseFails(t *testing.T) {
+	wantErr := errors.New("pin close failed")
+	pin := &failingGenerationPin{err: wantErr}
+	pool := newWorkerPool(provider.Spec{Type: "example:pin-close-failure"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
+	if err := pool.shutdown(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("shutdown error = %v, want wrapped %v", err, wantErr)
+	}
+	pin.mu.Lock()
+	closes := pin.closes
+	pin.mu.Unlock()
+	if closes != 1 {
+		t.Fatalf("pin close count = %d, want 1", closes)
+	}
+	retainedWorkerGenerationPins.Lock()
+	found := false
+	for i, retained := range retainedWorkerGenerationPins.pins {
+		if retained == pin {
+			found = true
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+	if !found {
+		t.Fatal("failed generation pin was not retained in process quarantine")
+	}
+}
+
+// TestProviderStartFailsClosedWhenWorkerPoolPinCannotBeAcquired verifies the
+// provider never publishes a new worker pool without its required generation pin.
+func TestProviderStartFailsClosedWhenWorkerPoolPinCannotBeAcquired(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantErr := errors.New("pin acquisition failed")
+	spec := provider.Spec{
+		Type: "example:pin-acquire-failure", Version: "1.0.0", Digest: "sha256:pin-acquire-failure",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			return nil, wantErr
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	if _, err := r.Start(context.Background(), spec); !errors.Is(err, wantErr) {
+		t.Fatalf("Start error = %v, want wrapped %v", err, wantErr)
+	}
+	r.mu.RLock()
+	pools := len(r.pools)
+	r.mu.RUnlock()
+	if pools != 0 {
+		t.Fatalf("provider published %d pools after pin acquisition failed, want 0", pools)
+	}
+}
