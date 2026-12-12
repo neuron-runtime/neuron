@@ -590,3 +590,13 @@ research:
 # Windows test command's plain YAML scalar. The selector is a valid unquoted Go
 # test regular expression; the next Actions run must produce jobs before any
 # test result is considered.
+
+# T-211 CI workflow restoration: the Windows-lane edit was made against an
+# expanded workflow snapshot and caused the committed CI file to grow from the
+# known-good 12,299-byte workflow to 22,324 bytes; GitHub Actions created zero
+# jobs for that revision. Restored the complete workflow from immutable commit
+# 0c5c95e05fe52d63e84ead552c93915e1eb5cbc7, then inserted only two targeted
+# Windows regressions: Job Object descendant containment and the Windows SDK
+# generation-pin lifetime test. The full process suite remains covered on Unix,
+# where its Unix-domain socket transport and fixtures are supported. This avoids
+# treating unsupported Windows transport tests as a Job Object regression.
