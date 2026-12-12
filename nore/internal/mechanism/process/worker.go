@@ -96,7 +96,7 @@ type workerPool struct {
 
 	// transferGenerationPin creates an independent descriptor-backed lease for
 	// each worker process. Unix launch helpers attach it before the entrypoint
-	// executes; Windows remains on the host-owned pin path pending Job Objects.
+	// executes; Windows workers are contained by Job Objects, but pin transfer is not yet wired.
 	transferGenerationPin func(context.Context) (*os.File, error)
 
 	// onShutdown deregisters this pool from its owner when the pool is torn

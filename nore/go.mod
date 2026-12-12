@@ -10,10 +10,10 @@ require (
 	github.com/tetratelabs/wazero v1.12.0
 	google.golang.org/grpc v1.83.2
 	modernc.org/sqlite v1.56.0
+	golang.org/x/sys v0.47.0
 )
 
 require (
-	golang.org/x/sys v0.47.0
 	cel.dev/expr v0.25.2 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
