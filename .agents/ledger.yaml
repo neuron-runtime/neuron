@@ -651,3 +651,8 @@ research:
 # SHA-256 generation directory and matching install record, and to hold the
 # host lease through AcquireGeneration. This keeps Unix and Windows fallback
 # tests aligned with the production validation contract.
+
+# T-212 compile review: removed the now-obsolete lock-path-only setup from the
+# SDK path fallback test after switching its host fixture to AcquireGeneration.
+# The test now depends only on the public capability runtime identity helpers
+# and validates the actual generation lease path.

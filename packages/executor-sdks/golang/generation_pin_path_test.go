@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
@@ -33,11 +32,7 @@ func TestSDKAcquiresGenerationPinFromStoreRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(generationDir, capabilityrt.InstallFile), installRecord, 0o600); err != nil {
 		t.Fatalf("write install record: %v", err)
 	}
-	lockPath, err := runtimepin.LockPath(storeRoot, typ, version, digest)
-	if err != nil {
-		t.Fatalf("resolve canonical pin path: %v", err)
-	}
-	hostPin, err := runtimepin.AcquireGeneration(t.Context(), storeRoot, typ, version, digest)
+	hostPin, err := capabilityrt.AcquireGeneration(t.Context(), storeRoot, typ, version, digest)
 	if err != nil {
 		t.Fatalf("acquire host shared pin: %v", err)
 	}
