@@ -48,12 +48,12 @@ func retainWorkerGenerationPin(pin io.Closer) {
 // are therefore never bound to a request context, because a caller that
 // disconnects must not take down a worker that other requests are queued on.
 type workerPool struct {
-	type_      string
-	version    string
-	digest     string
-	entrypoint string
-	protocol   string
-	maxWorkers int
+	type_               string
+	version             string
+	digest              string
+	entrypoint          string
+	protocol            string
+	maxWorkers          int
 	rootDir             string
 	generationStoreRoot string
 	logger              *slog.Logger
@@ -168,21 +168,21 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 		generationPin = generationPins[0]
 	}
 	pool := &workerPool{
-		type_:          spec.Type,
-		version:        spec.Version,
-		digest:         spec.Digest,
-		entrypoint:     spec.Entrypoint,
-		protocol:       protocol,
-		maxWorkers:     maxWorkers,
+		type_:               spec.Type,
+		version:             spec.Version,
+		digest:              spec.Digest,
+		entrypoint:          spec.Entrypoint,
+		protocol:            protocol,
+		maxWorkers:          maxWorkers,
 		rootDir:             spec.RootDir,
 		generationStoreRoot: spec.GenerationStoreRoot,
-		available:      make(chan *worker, maxWorkers),
-		closedCh:       make(chan struct{}),
-		lifetimeCtx:    lifetimeCtx,
-		cancelLifetime: cancelLifetime,
-		holders:        1,
-		logger:         logger,
-		generationPin:  generationPin,
+		available:           make(chan *worker, maxWorkers),
+		closedCh:            make(chan struct{}),
+		lifetimeCtx:         lifetimeCtx,
+		cancelLifetime:      cancelLifetime,
+		holders:             1,
+		logger:              logger,
+		generationPin:       generationPin,
 	}
 	if transferable, ok := generationPin.(interface {
 		ForkForTransfer(context.Context) (*os.File, error)
@@ -678,7 +678,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		},
 		cancelProc:  stopProcess,
 		containment: containment,
-		socketPath:  socketPath,
+		socketPath: socketPath,
 		socketDir:  socketDir,
 		readyFile:  readyFile,
 		type_:      p.type_,
@@ -767,18 +767,18 @@ type worker struct {
 	wait        func() (*os.ProcessState, error)
 	cancelProc  context.CancelFunc
 	containment io.Closer
-	socketPath string
-	socketDir  string
-	readyFile  string
-	type_      string
-	version    string
-	digest     string
-	conn       *grpc.ClientConn
-	client     v1.CapabilityRuntimeServiceClient
-	features   []string // features negotiated during Initialize; immutable after start
-	healthy    atomic.Bool
-	closeOnce  sync.Once
-	logger     *slog.Logger
+	socketPath  string
+	socketDir   string
+	readyFile   string
+	type_       string
+	version     string
+	digest      string
+	conn        *grpc.ClientConn
+	client      v1.CapabilityRuntimeServiceClient
+	features    []string // features negotiated during Initialize; immutable after start
+	healthy     atomic.Bool
+	closeOnce   sync.Once
+	logger      *slog.Logger
 }
 
 // waitForReady blocks until the capability runtime signals readiness or the context
