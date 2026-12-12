@@ -585,3 +585,8 @@ research:
 # left the YAML run command unterminated because of nested single-quote
 # handling in the GitHub content write. The command is now expressed with
 # double quotes and its full -count=1 argument; workflow parsing is rechecked.
+
+# T-211 workflow syntax correction: avoid embedded quote characters in the
+# Windows test command's plain YAML scalar. The selector is a valid unquoted Go
+# test regular expression; the next Actions run must produce jobs before any
+# test result is considered.
