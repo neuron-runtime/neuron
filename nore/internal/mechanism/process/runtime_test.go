@@ -1211,11 +1211,10 @@ func TestSharedWorkerPoolOwnsOneGenerationPin(t *testing.T) {
 	}
 }
 
-
 type failingGenerationPin struct {
-	mu sync.Mutex
+	mu     sync.Mutex
 	closes int
-	err error
+	err    error
 }
 
 func (p *failingGenerationPin) Close() error {
