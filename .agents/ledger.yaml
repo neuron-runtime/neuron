@@ -570,3 +570,13 @@ research:
 # blob (12,605 bytes; malformed stanza absent). CI run 48997336404 was queued at
 # commit 1959049e9a29d531bfa0cdc369682f3a2ee08fdb; all platform validation remains
 # pending until the run completes. Generation GC remains disabled.
+
+# T-211 CI follow-up: run 48997702488 exposed that the Windows process package
+# is not a Windows-compatible end-to-end transport suite yet: its existing
+# tests bind Unix-domain sockets and its Go test fixtures omit the .exe suffix.
+# The Windows CI lane is narrowed to the explicit Job Object descendant
+# containment regression, while the full process suite remains exercised on
+# Unix CI. The same run found gofmt drift in the Windows containment files,
+# plugin initialization, and Go SDK generation-pin code, plus a go.mod tidy
+# ordering diff; these are corrected in the follow-up commit. The Windows SDK
+# generation-pin lifecycle suite remains a separate full-package test.

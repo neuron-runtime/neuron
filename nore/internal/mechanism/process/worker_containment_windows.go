@@ -37,14 +37,14 @@ type windowsJobContainment struct {
 // It is kept local because x/sys exposes the extended limit structure but
 // not this smaller accounting structure on every supported architecture.
 type windowsJobAccounting struct {
-	TotalUserTime              int64
-	TotalKernelTime            int64
-	ThisPeriodTotalUserTime    int64
-	ThisPeriodTotalKernelTime  int64
-	TotalPageFaultCount        uint32
-	TotalProcesses             uint32
-	ActiveProcesses            uint32
-	TotalTerminatedProcesses   uint32
+	TotalUserTime             int64
+	TotalKernelTime           int64
+	ThisPeriodTotalUserTime   int64
+	ThisPeriodTotalKernelTime int64
+	TotalPageFaultCount       uint32
+	TotalProcesses            uint32
+	ActiveProcesses           uint32
+	TotalTerminatedProcesses  uint32
 }
 
 // containWorkerProcess assigns the suspended process to a Job Object with
