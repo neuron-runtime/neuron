@@ -483,7 +483,6 @@ func TestDetachForTransferRejectsClosedLock(t *testing.T) {
 	}
 }
 
-
 func writeGenerationPinFixture(t *testing.T, storeRoot, typ, version, digest string) string {
 	t.Helper()
 	typePath, err := capabilityrt.TypePath(typ)

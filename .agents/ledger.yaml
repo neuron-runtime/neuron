@@ -661,3 +661,7 @@ research:
 # shared/runtimepin package, not the capabilityruntime identity package. The
 # SDK test imports runtimepin for AcquireGeneration and uses capabilityruntime
 # only for the canonical type path and install-record filename.
+
+# T-212 formatting follow-up: CI run 49020850642 reached the Go formatting
+# gate and found only one extra blank line before the new runtimepin fixture
+# helper. Removed it; no test compilation had run in that CI attempt.
