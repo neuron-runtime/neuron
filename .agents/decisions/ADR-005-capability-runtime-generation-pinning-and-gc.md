@@ -403,3 +403,11 @@ This makes the direct-worker ownership path automatic for Go SDK runtimes. It
 does not pass the pin to subprocesses launched by the handler and does not
 prove descendant lifetime. Other runtime implementations must preserve the
 inherited descriptor themselves. Generation GC remains disabled.
+
+A further Unix SDK regression uses a real shared runtimepin lock rather than a
+regular test file. It forks/detaches a shared lock descriptor, passes a
+duplicate through the SDK retention path, closes the original host lock and
+transfer wrapper, and confirms exclusive acquisition remains blocked. Releasing
+the SDK's retained descriptor then allows exclusive acquisition. This verifies
+the kernel lock's lifetime under the SDK owner. It remains a direct-worker
+guarantee and does not cover descendants or make GC eligible.

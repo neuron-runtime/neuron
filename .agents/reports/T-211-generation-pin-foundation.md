@@ -375,3 +375,10 @@ component, invalid descriptor values, and partial identity metadata. This
 makes pin ownership automatic for Go SDK gRPC runtimes. It does not propagate
 the descriptor to handler-created subprocesses or protect descendants after
 the worker exits. Generation GC remains disabled.
+
+The SDK retention tests now include a kernel-level lock test: a real
+runtimepin shared lock is detached and handed to the SDK, the original host
+and transfer-file handles are closed, and exclusive acquisition remains
+blocked while the SDK retains its descriptor. After the SDK releases its
+reference, exclusive acquisition succeeds. This proves the SDK ownership
+path preserves the actual OS lock, not merely a regular open file.

@@ -555,3 +555,10 @@ research:
 # cover retention, each identity mismatch, malformed descriptors, and metadata
 # without a descriptor. This covers Go SDK direct workers only; it does not
 # propagate pins to handler-created subprocesses. GC remains disabled.
+
+# T-211 Go SDK lock semantics test: transferred a real runtimepin shared lock
+# into the SDK's inherited-pin retention path, closed the original manager
+# lease and transfer wrapper, proved exclusive acquisition times out while the
+# SDK retains the descriptor, then released the SDK reference and proved
+# exclusive acquisition succeeds. This validates kernel lock lifetime in
+# addition to descriptor wrapping and identity checks.

@@ -3,12 +3,16 @@
 package capabilityruntime
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"syscall"
 	"testing"
+	"time"
 
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
@@ -130,4 +134,70 @@ func TestRetainInheritedGenerationPinRejectsIdentityWithoutDescriptor(t *testing
 	if err := retainInheritedGenerationPin(); err == nil {
 		t.Fatal("retainInheritedGenerationPin succeeded with identity metadata but no descriptor")
 	}
+}
+
+
+// TestGoSDKRetainsKernelGenerationLock proves the SDK keeps a real OS shared
+// lock alive after the original host lease and transfer-file wrapper are closed.
+func TestGoSDKRetainsKernelGenerationLock(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	hostPin, err := runtimepin.Acquire(context.Background(), lockPath, runtimepin.Shared)
+	if err != nil {
+		t.Fatalf("acquire host generation pin: %v", err)
+	}
+	transferred, err := hostPin.ForkForTransfer(context.Background())
+	if err != nil {
+		_ = hostPin.Close()
+		t.Fatalf("fork generation pin for worker: %v", err)
+	}
+	fd, err := syscall.Dup(int(transferred.Fd()))
+	if err != nil {
+		_ = transferred.Close()
+		_ = hostPin.Close()
+		t.Fatalf("duplicate transferred generation pin: %v", err)
+	}
+	if err := transferred.Close(); err != nil {
+		_ = syscall.Close(fd)
+		_ = hostPin.Close()
+		t.Fatalf("close transfer wrapper: %v", err)
+	}
+	if err := hostPin.Close(); err != nil {
+		_ = syscall.Close(fd)
+		t.Fatalf("close original host generation pin: %v", err)
+	}
+
+	consumed := false
+	defer func() {
+		if !consumed {
+			_ = syscall.Close(fd)
+		}
+		resetInheritedGenerationPinForTest(t)
+	}()
+	setGenerationPinIdentity(t, "example:runtime", "1.2.3", "sha256:abc123")
+	t.Setenv(capabilityrt.EnvGenerationPinFD, strconv.Itoa(fd))
+
+	consumed = true
+	if err := retainInheritedGenerationPin(); err != nil {
+		t.Fatalf("SDK retain inherited generation pin: %v", err)
+	}
+
+	blockCtx, cancelBlock := context.WithTimeout(context.Background(), 180*time.Millisecond)
+	probe, probeErr := runtimepin.Acquire(blockCtx, lockPath, runtimepin.Exclusive)
+	cancelBlock()
+	if probeErr == nil {
+		_ = probe.Close()
+		t.Fatal("exclusive pin succeeded while SDK retained the shared descriptor")
+	}
+	if !errors.Is(probeErr, context.DeadlineExceeded) {
+		t.Fatalf("exclusive pin while SDK retains descriptor = %v, want deadline exceeded", probeErr)
+	}
+
+	resetInheritedGenerationPinForTest(t)
+	collectCtx, cancelCollect := context.WithTimeout(context.Background(), time.Second)
+	defer cancelCollect()
+	exclusive, err := runtimepin.Acquire(collectCtx, lockPath, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive pin after SDK releases descriptor: %v", err)
+	}
+	_ = exclusive.Close()
 }
