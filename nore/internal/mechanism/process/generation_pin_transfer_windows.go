@@ -8,8 +8,11 @@ import (
 	"os/exec"
 )
 
-// Windows worker pin transfer stays disabled until suspended process creation
-// and Job Object assignment can guarantee containment before user code runs.
+// Windows LockFileEx byte-range locks are not inherited by child processes,
+// even when the underlying file handle is inherited. The Go worker SDK instead
+// reacquires an independent shared pin from the canonical store root and frozen
+// generation identity during startup. Keep descriptor transfer disabled: passing
+// the handle would not transfer ownership of the LockFileEx lock.
 func workerPinTransferSupported() bool { return false }
 
 func attachWorkerGenerationPin(cmd *exec.Cmd, pin *os.File) error {

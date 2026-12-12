@@ -600,3 +600,12 @@ research:
 # generation-pin lifetime test. The full process suite remains covered on Unix,
 # where its Unix-domain socket transport and fixtures are supported. This avoids
 # treating unsupported Windows transport tests as a Job Object regression.
+
+# T-211 Windows pin semantics clarification: Windows worker Job Objects now
+# provide process-tree containment, but LockFileEx byte-range locks are explicitly
+# not inherited by child processes, even when a file handle is inherited. The
+# Windows SDK therefore reacquires an independent shared lock from the canonical
+# store root and frozen type/version/digest during startup. Descriptor transfer
+# remains Unix-only; the host pool keeps its pin until graceful worker reaping.
+# Generation GC remains disabled because an abrupt daemon crash can race the
+# child's startup-time reacquisition despite Job Object kill-on-close semantics.

@@ -96,7 +96,10 @@ type workerPool struct {
 
 	// transferGenerationPin creates an independent descriptor-backed lease for
 	// each worker process. Unix launch helpers attach it before the entrypoint
-	// executes; Windows workers are contained by Job Objects, but pin transfer is not yet wired.
+	// executes. Windows LockFileEx locks cannot be inherited, so the Go worker SDK
+	// reacquires an independent shared pin from the canonical store identity
+	// during startup instead of receiving this descriptor. The host pool retains
+	// its own pin until the worker is reaped; crash-safe GC remains disabled.
 	transferGenerationPin func(context.Context) (*os.File, error)
 
 	// onShutdown deregisters this pool from its owner when the pool is torn
