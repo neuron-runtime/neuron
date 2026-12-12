@@ -711,7 +711,7 @@ An Assembly is a root invocation scope. A Capability definition may itself descr
 
 The following is the target v2 shape for examples/release_pipeline/assemblies/release-gate.ts. It is illustrative only; it is not yet committed as runnable SDK code.
 
-It demonstrates standard @scope/name imports, Capability() without a string name, implementation(...), optional Id(...), multiple parallel child invocations, descendants, multi-source fan-in, plain typed maps, and no global steps object or bind().
+It demonstrates standard @scope/name imports, Capability() without a string name, implementation(...), optional Id(...), a composite Capability definition with its own descendants, an invocation reference that creates another descendant, parallel branches, multi-source fan-in and plain typed input maps. It has no global steps object, bind() or callback mapper.
 
 ~~~ts
 import { Assembly, Capability, string, number, boolean, list } from "@neuronruntime/sdk";
@@ -723,18 +723,41 @@ import {
   aggregateArtifacts,
 } from "@acme/release-automation";
 
-// A Capability definition is a typed reference to one Module export.
-// Its identifier is inferred from the local variable name.
+// Executable Capability definitions refer to typed Module exports.
 const loadConfig = Capability().implementation(loadProjectConfig);
 const validateRelease = Capability().implementation(validateReleaseExport);
 const aggregateReleaseArtifacts = Capability().implementation(aggregateArtifacts);
 
-// Built-ins follow the same Capability/implementation model, but their
-// descriptors resolve to Neuron-shipped code and are never installed.
+// Built-in operation descriptors are shipped by Neuron and never installed
+// from a Registry.
 const readFile = Capability().implementation(builtin.filesystem.read);
 const inspectWorkspace = Capability().implementation(builtin.command.run);
 const recordApproval = Capability().implementation(builtin.set.value);
 
+// A composite Capability is itself a scope. It needs no single implementation:
+// it defines a reusable child graph and a typed result assembled from its
+// descendants. Calling invoke() on this Capability definition creates siblings.
+const releaseChecks = Capability()
+  .Id("release-checks")
+  .paramsSchema({
+    document: string(),
+  });
+
+const releaseValidation = releaseChecks.invoke(validateRelease, {
+  document: releaseChecks.params.document,
+});
+
+const artifactAggregation = releaseChecks.invoke(aggregateReleaseArtifacts, {
+  document: releaseChecks.params.document,
+});
+
+const releaseChecksDefinition = releaseChecks.result({
+  validation: releaseValidation.result,
+  artifacts: artifactAggregation.result,
+});
+
+// Assembly is the root invocation scope. Id is optional when inferred naming
+// already gives the desired stable identity.
 const releaseGate = Assembly()
   .Id("release-gate")
   .paramsSchema({})
@@ -748,26 +771,23 @@ const releaseGate = Assembly()
     workspace_exit_code: number(),
   });
 
-// Load the project descriptor configuration.
 const projectConfig = releaseGate.invoke(loadConfig, {});
 
-// This is a descendant invocation. All later calls under descriptor are
-// independent siblings unless their input references create dependencies.
+// InvocationRef also exposes invoke(). This read invocation is a parent scope
+// for the descriptor-derived branches below.
 const descriptor = projectConfig.invoke(readFile, {
   path: projectConfig.result.descriptor.path,
   operation: projectConfig.result.descriptor.operation,
   format: projectConfig.result.descriptor.format,
 });
 
-// Three independent branches. They can execute concurrently.
-const validation = descriptor.invoke(validateRelease, {
+// This invocation expands the reusable composite Capability into its child
+// graph. Validation and aggregation are parallel descendants of releaseChecks.
+const checks = descriptor.invoke(releaseChecksDefinition, {
   document: descriptor.result.content,
 });
 
-const artifacts = descriptor.invoke(aggregateReleaseArtifacts, {
-  document: descriptor.result.content,
-});
-
+// Workspace inspection is an independent sibling of the composite checks.
 const workspace = descriptor.invoke(inspectWorkspace, {
   command: "/usr/bin/env",
   args: ["printf", "release gate evaluated"],
@@ -776,21 +796,21 @@ const workspace = descriptor.invoke(inspectWorkspace, {
   maxOutputBytes: 4096,
 });
 
-// Approval consumes outputs from three different sibling branches.
-// The compiler infers all source dependencies from this mapping.
+// Approval is a descendant of descriptor and has input edges from both the
+// composite branch and the workspace sibling. This is multi-source fan-in.
 const approval = descriptor
   .invoke(
     recordApproval,
     {
-      release_id: validation.result.release_id,
-      version: validation.result.version,
-      check_count: validation.result.check_count,
-      approved: validation.result.passed,
-      artifact_digest: artifacts.result.manifest_digest,
+      release_id: checks.result.validation.release_id,
+      version: checks.result.validation.version,
+      check_count: checks.result.validation.check_count,
+      approved: checks.result.validation.passed,
+      artifact_digest: checks.result.artifacts.manifest_digest,
       workspace_exit_code: workspace.result.exit_code,
     },
     {
-      when: validation.result.passed,
+      when: checks.result.validation.passed,
       message: "release descriptor validation failed",
     },
   )
@@ -798,12 +818,12 @@ const approval = descriptor
 
 export default releaseGate
   .result({
-    release_id: validation.result.release_id,
-    version: validation.result.version,
+    release_id: checks.result.validation.release_id,
+    version: checks.result.validation.version,
     approved: approval.result.approved,
-    artifact_digest: artifacts.result.manifest_digest,
-    check_count: validation.result.check_count,
-    validation_checks: validation.result.checks,
+    artifact_digest: checks.result.artifacts.manifest_digest,
+    check_count: checks.result.validation.check_count,
+    validation_checks: checks.result.validation.checks,
     workspace_exit_code: workspace.result.exit_code,
   })
   .toManifest();
@@ -813,10 +833,12 @@ export default releaseGate
 
 - Confirm the exact built-in schema helpers and export descriptors. builtin.filesystem.read, builtin.command.run and builtin.set.value are proposed names, not current SDK exports.
 - Define whether the Assembly result method takes a schema first or infers it from typed references. Avoid requiring duplicate schemas where Module exports already carry full schema metadata.
+- Define whether params and result references are exposed on composite Capability definitions, and whether composite result mapping is immutable or builder-mutating.
 - Define whether Id(...) is chainable on Capability definitions and InvocationRefs, and ensure it is applied before manifest identity/fingerprint generation.
 - Ensure the compiler extracts references from every field of the approval map, including nested values.
 - Verify sibling branches really execute concurrently when there are no edges between them.
-- Verify the join waits for every required source result, propagates branch failures correctly and cannot remain pending forever.
+- Verify the composite invocation waits for the required descendant outputs and propagates branch failures correctly.
+- Verify the join waits for every required source result and cannot remain pending forever.
 - Define conditional invocation behavior when validation fails.
 - Ensure optional and nullable fields retain their exact TypeScript types and runtime schema behavior.
 
