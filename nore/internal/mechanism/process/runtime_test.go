@@ -1283,7 +1283,6 @@ func TestProviderStartFailsClosedWhenWorkerPoolPinCannotBeAcquired(t *testing.T)
 	}
 }
 
-
 // TestWorkerProcessRetainsTransferredGenerationPin verifies that the process
 // provider gives the child an independent pin before its entrypoint executes.
 // It then drops both host-side leases and proves the child keeps an exclusive
