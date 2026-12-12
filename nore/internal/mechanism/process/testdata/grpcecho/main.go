@@ -41,9 +41,9 @@ func retainGenerationPinFromEnvironment() error {
 		return fmt.Errorf("inspect inherited generation pin: %w", err)
 	}
 	for key, identityKey := range map[string]string{
-		"NEURON_GENERATION_PIN_TYPE":    "NEURON_CAPABILITY_RUNTIME_TYPE",
-		"NEURON_GENERATION_PIN_VERSION": "NEURON_CAPABILITY_RUNTIME_VERSION",
-		"NEURON_GENERATION_PIN_DIGEST":  "NEURON_CAPABILITY_RUNTIME_DIGEST",
+		"NEURON_GENERATION_PIN_TYPE":    capabilityrt.EnvType,
+		"NEURON_GENERATION_PIN_VERSION": capabilityrt.EnvVersion,
+		"NEURON_GENERATION_PIN_DIGEST":  capabilityrt.EnvDigest,
 	} {
 		got, want := os.Getenv(key), os.Getenv(identityKey)
 		if got == "" || got != want {

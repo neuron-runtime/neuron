@@ -54,6 +54,9 @@ const (
 	// EnvVersion is the exact resolved version of the capability runtime.
 	EnvVersion = "NEURON_CAPABILITY_RUNTIME_VERSION"
 
+	// EnvDigest is the immutable artifact digest for the exact installed generation.
+	EnvDigest = "NEURON_CAPABILITY_RUNTIME_DIGEST"
+
 	// EnvSocket is the Unix domain socket path a gRPC capability runtime must
 	// bind. The runtime creates the socket directory, so the capability runtime
 	// never chooses this path itself.

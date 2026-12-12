@@ -584,6 +584,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		capabilityrt.EnvProtocol+"="+p.protocol,
 		capabilityrt.EnvType+"="+p.type_,
 		capabilityrt.EnvVersion+"="+p.version,
+		capabilityrt.EnvDigest+"="+p.digest,
 		capabilityrt.EnvSocket+"="+socketPath,
 	)
 	if p.rootDir != "" {
