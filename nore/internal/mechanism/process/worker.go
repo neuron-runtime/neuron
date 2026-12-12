@@ -611,10 +611,10 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			return nil, fmt.Errorf("attach worker generation pin: %w", err)
 		}
 		cmd.Env = append(cmd.Env,
-			"NEURON_GENERATION_PIN_FD=3",
-			"NEURON_GENERATION_PIN_TYPE="+p.type_,
-			"NEURON_GENERATION_PIN_VERSION="+p.version,
-			"NEURON_GENERATION_PIN_DIGEST="+p.digest,
+			capabilityrt.EnvGenerationPinFD+"=3",
+			capabilityrt.EnvGenerationPinType+"="+p.type_,
+			capabilityrt.EnvGenerationPinVersion+"="+p.version,
+			capabilityrt.EnvGenerationPinDigest+"="+p.digest,
 		)
 	}
 

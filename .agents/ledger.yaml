@@ -546,3 +546,12 @@ research:
 # The worker fixture compares the inherited pin's type/version/digest against
 # the process identity. An additional regression verifies a failed executable
 # start closes the detached descriptor and does not strand a shared pin.
+
+# T-211 follow-up: the Go executor SDK now validates and retains the inherited
+# generation pin automatically during gRPC Serve startup. It checks that the
+# descriptor is a regular file and that pinned type/version/digest metadata
+# matches the runtime identity; malformed or partial metadata fails closed.
+# Shared environment constants are used by the provider and SDK. SDK tests
+# cover retention, each identity mismatch, malformed descriptors, and metadata
+# without a descriptor. This covers Go SDK direct workers only; it does not
+# propagate pins to handler-created subprocesses. GC remains disabled.

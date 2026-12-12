@@ -433,3 +433,20 @@ The two declared protocols are language-neutral:
 ## License
 
 MIT — see the repository `[LICENSE](../../../LICENSE)` for terms.
+
+
+## Installed-generation pin ownership
+
+When N.O.R.E. launches a gRPC worker from an installed capability-runtime
+generation, it passes the worker an independent generation-pin descriptor and
+the exact type, version, and digest identity. The Go SDK validates that
+descriptor and identity during `Serve` startup and retains the handle for the
+worker process lifetime. A malformed or mismatched descriptor causes startup
+to fail.
+
+This protects the direct worker if the N.O.R.E. manager exits abruptly. It does
+not automatically transfer the pin to subprocesses created by a capability
+runtime. A descendant that continues accessing installed files after the
+worker exits needs its own independently retained pin or guaranteed
+termination. Do not treat this worker-level mechanism as process-tree
+containment.

@@ -358,3 +358,20 @@ detached descriptor was closed because exclusive acquisition succeeds. The
 worker environment exports the frozen artifact digest using the shared
 capabilityruntime.EnvDigest constant, and the fixture validates type, version,
 and digest consistently.
+
+## Go SDK inherited-pin validation
+
+The Go executor SDK's gRPC Serve path now recognizes the inherited worker pin.
+It validates that the descriptor is a regular file and that its pinned
+type/version/digest metadata exactly matches the runtime identity injected by
+the process provider. It retains the descriptor in a strong package-level
+reference for the worker's lifetime. Startup fails closed for invalid
+descriptors, identity mismatches, or identity metadata without a descriptor.
+The environment names live in the shared capability-runtime contract and are
+used by N.O.R.E. when creating the worker process.
+
+Tests cover successful descriptor retention, mismatches in each identity
+component, invalid descriptor values, and partial identity metadata. This
+makes pin ownership automatic for Go SDK gRPC runtimes. It does not propagate
+the descriptor to handler-created subprocesses or protect descendants after
+the worker exits. Generation GC remains disabled.

@@ -103,8 +103,14 @@ func Serve(h Handler) error {
 		return fmt.Errorf("capability runtime: Handler.Initialize and one of Handler.Execute or Handler.ExecuteWithRequest are required")
 	}
 
-	if socketPath := os.Getenv("NEURON_CAPABILITY_RUNTIME_SOCKET"); socketPath != "" {
+	if socketPath := os.Getenv(capabilityrt.EnvSocket); socketPath != "" {
+		if err := retainInheritedGenerationPin(); err != nil {
+			return fmt.Errorf("capability runtime: retain generation pin: %w", err)
+		}
 		return serveGRPC(socketPath, h)
+	}
+	if os.Getenv(capabilityrt.EnvGenerationPinFD) != "" {
+		return fmt.Errorf("capability runtime: generation pin descriptor requires the gRPC worker transport")
 	}
 
 	return serveStdio(h)

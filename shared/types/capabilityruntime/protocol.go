@@ -57,6 +57,16 @@ const (
 	// EnvDigest is the immutable artifact digest for the exact installed generation.
 	EnvDigest = "NEURON_CAPABILITY_RUNTIME_DIGEST"
 
+	// EnvGenerationPinFD identifies the inherited generation-pin file descriptor.
+	// The process provider sets it only for a worker whose artifact generation is pinned.
+	EnvGenerationPinFD = "NEURON_GENERATION_PIN_FD"
+
+	// EnvGenerationPinType, EnvGenerationPinVersion, and EnvGenerationPinDigest
+	// describe the immutable generation associated with EnvGenerationPinFD.
+	EnvGenerationPinType    = "NEURON_GENERATION_PIN_TYPE"
+	EnvGenerationPinVersion = "NEURON_GENERATION_PIN_VERSION"
+	EnvGenerationPinDigest  = "NEURON_GENERATION_PIN_DIGEST"
+
 	// EnvSocket is the Unix domain socket path a gRPC capability runtime must
 	// bind. The runtime creates the socket directory, so the capability runtime
 	// never chooses this path itself.

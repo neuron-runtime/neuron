@@ -387,3 +387,19 @@ independent pin descriptor is prepared; the test then closes host/pool leases
 and proves an exclusive pin can be acquired. The worker environment now also
 exports the frozen digest through capabilityruntime.EnvDigest so the worker
 can compare all three identity components to the inherited pin metadata.
+
+## Go executor SDK worker-pin validation
+
+The Go executor SDK now treats an inherited generation-pin descriptor as part
+of gRPC worker startup. When the process provider supplies the descriptor
+environment value, Serve wraps and validates the descriptor, verifies that its
+type, version, and digest identity match the runtime's frozen environment, and
+retains a strong process-scoped file reference until the worker exits. Invalid,
+missing, or mismatched identity metadata fails startup rather than silently
+running with an unverified pin. The descriptor environment names are shared
+capability-runtime constants and the process provider uses those constants.
+
+This makes the direct-worker ownership path automatic for Go SDK runtimes. It
+does not pass the pin to subprocesses launched by the handler and does not
+prove descendant lifetime. Other runtime implementations must preserve the
+inherited descriptor themselves. Generation GC remains disabled.
