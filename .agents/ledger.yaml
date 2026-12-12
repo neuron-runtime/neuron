@@ -656,3 +656,8 @@ research:
 # SDK path fallback test after switching its host fixture to AcquireGeneration.
 # The test now depends only on the public capability runtime identity helpers
 # and validates the actual generation lease path.
+
+# T-212 import correction: the generation lease constructor belongs to the
+# shared/runtimepin package, not the capabilityruntime identity package. The
+# SDK test imports runtimepin for AcquireGeneration and uses capabilityruntime
+# only for the canonical type path and install-record filename.
