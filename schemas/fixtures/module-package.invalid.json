@@ -46,7 +46,7 @@
       },
       "artifacts": {
         "linux-x64": {
-          "path": "../escape",
+          "path": "artifacts/linux-x64/worker",
           "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         },
         "windows-arm64": {
