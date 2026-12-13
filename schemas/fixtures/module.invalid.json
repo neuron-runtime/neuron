@@ -47,7 +47,7 @@
   },
   "executors": {
     "node": {
-      "source": "../outside",
+      "source": "runtimes/node",
       "build": {
         "command": "pnpm",
         "args": [
