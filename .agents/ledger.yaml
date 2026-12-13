@@ -506,6 +506,7 @@ tasks:
     objective: Freeze the Neuron V1 Module, Export, Capability, Executor, Executor Runtime, lockfile, protocol, Assembly IR, policy and migration contracts before implementation.
     scope:
       - ".agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md"
+      - ".agents/reports/v1-schema-contract-coverage-review.md"
       - "todos/NEURON_V1.md"
       - "schemas/neuron.module.schema.json"
       - "schemas/neuron.module.package.schema.json"
@@ -529,13 +530,14 @@ tasks:
     lease: null
     evidence:
       - "Drafted ADR-006 with proposed identities, dependency boundaries, SemVer/Registry rules, digest domains, lockfile semantics, Assembly scopes, fixed Capability policy, Executor protocol V1, migration and security invariants."
-      - "Added draft JSON Schema 2020-12 contracts for source Module, packaged Module and neuron.modules.lock. These are proposals and have not yet been validated by repository schema tooling or approved."
-      - "Issue #20 remains open with no review comments; architecture and security sign-off are outstanding."
+      - "Added draft JSON Schema 2020-12 contracts for source Module, packaged Module and neuron.modules.lock. Ajv strict Draft 2020-12 validation and 14 positive/negative fixtures passed in CI run 49110192778; these remain proposals and are not production-integrated or approved."
+      - "Issue #20 remains open; Architect, Reviewer and Security sign-off are outstanding. CI run 49110192778 passed all six main jobs and .NET run 49110192740 passed."
     reports:
       - ".agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md"
     open_risks:
       - "Do not implement Phase 1+ until Architect, Reviewer and Security approve ADR-006 and schemas."
-      - "Schema validation fixtures and cross-language canonicalization tests have not yet been added or run."
+      - "The current 14 schema fixtures and route validator do not validate Export operation IDs against an Executor-advertised operation table; ADR-006 does not yet define where that table is authoritative." 
+      - "Assembly IR, Executor protocol-envelope and Capability-policy schemas are still absent; dependency requirement grammar, remote entrypoint semantics, provenance allowlisting and cross-language canonicalization remain review gaps."
       - "Module ID grammar, digest tree encoding, Registry conflict policy, retry bounds and existing runtime compatibility mapping require review."
 
 research:
