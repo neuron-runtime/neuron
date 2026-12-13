@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -107,18 +106,9 @@ func (d *HTTPDownloader) fetch(ctx context.Context, rawURL string) (io.ReadClose
 		return nil, fmt.Errorf("parse provider artifact URL: %w", err)
 	}
 	if u.Scheme == "file" {
-		path := u.Path
-		switch {
-		case runtime.GOOS == "windows" && len(u.Host) == 2 && u.Host[1] == ':':
-			// file://C:/path is parsed with the drive letter as URL host.
-			path = filepath.FromSlash(u.Host + u.Path)
-		case runtime.GOOS == "windows" && u.Host == "" && len(path) >= 3 && path[0] == '/' && path[2] == ':':
-			// file:///C:/path is the canonical drive-qualified form.
-			path = filepath.FromSlash(path[1:])
-		case u.Host != "" && u.Host != "localhost":
-			path = string(filepath.Separator) + string(filepath.Separator) + u.Host + filepath.FromSlash(u.Path)
-		default:
-			path = filepath.FromSlash(path)
+		path, err := artifact.LocalFileURLPath(rawURL)
+		if err != nil {
+			return nil, err
 		}
 		info, err := os.Lstat(path)
 		if err != nil {
