@@ -28,6 +28,7 @@ const (
 	grpcEchoSource     = "testdata/grpcecho"
 	stubbornSource     = "testdata/stubborn"
 	delayedReadySource = "testdata/delayedready"
+	envProbeSource     = "testdata/envprobe"
 )
 
 // fixtures are built once per test binary (see TestMain).
@@ -36,6 +37,7 @@ var fixtures struct {
 	grpcEcho     string
 	stubborn     string
 	delayedReady string
+	envProbe     string
 }
 
 func buildGo(srcDir, out string, env []string) error {
@@ -66,6 +68,7 @@ func TestMain(m *testing.M) {
 		{grpcEchoSource, filepath.Join(dir, "grpcecho"), nil},
 		{stubbornSource, filepath.Join(dir, "stubborn"), nil},
 		{delayedReadySource, filepath.Join(dir, "delayedready"), nil},
+		{envProbeSource, filepath.Join(dir, "envprobe"), nil},
 	}
 	for _, s := range steps {
 		if err := buildGo(s.src, s.out, s.env); err != nil {
@@ -78,6 +81,7 @@ func TestMain(m *testing.M) {
 	fixtures.grpcEcho = filepath.Join(dir, "grpcecho")
 	fixtures.stubborn = filepath.Join(dir, "stubborn")
 	fixtures.delayedReady = filepath.Join(dir, "delayedready")
+	fixtures.envProbe = filepath.Join(dir, "envprobe")
 
 	code := m.Run()
 	os.Exit(code)
@@ -151,6 +155,36 @@ func TestLegacyJSONRoundTrip(t *testing.T) {
 	}
 	if resp.Result["value"] != "hello" {
 		t.Errorf("value = %v, want hello", resp.Result["value"])
+	}
+}
+
+func TestLegacyJSONEnvironmentIsAllowlisted(t *testing.T) {
+	t.Setenv("NEURON_TEST_SECRET", "must-not-be-inherited")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "must-not-be-inherited")
+
+	rt := New(nil)
+	defer rt.Close(context.Background())
+
+	inst, err := rt.Start(context.Background(), newSpec("example:envprobe", fixtures.envProbe, capabilityrt.ProtocolJSONV1, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close(context.Background())
+
+	resp, err := inst.Execute(context.Background(), &capabilityrt.Request{})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if resp.Error != "" {
+		t.Fatalf("unexpected error: %s", resp.Error)
+	}
+	for _, key := range []string{"neuron_test_secret", "aws_secret_access_key"} {
+		if got := resp.Result[key]; got != "" {
+			t.Errorf("legacy JSON executor inherited %s = %v", key, got)
+		}
+	}
+	if got := resp.Result["path"]; got == "" {
+		t.Error("legacy JSON executor is missing the allowlisted PATH variable")
 	}
 }
 
