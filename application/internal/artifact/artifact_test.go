@@ -460,7 +460,6 @@ func writeTarGz(t *testing.T, path string, files map[string]string) {
 	}
 }
 
-
 func TestDigestTreeRejectsSymlinkedFile(t *testing.T) {
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "outside.txt")
