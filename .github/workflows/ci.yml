@@ -13,6 +13,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+
+  schema-contracts:
+    name: V1 Module schema contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.33.0"
+
+      - name: Validate V1 Module schemas and fixtures
+        run: bash scripts/validate-module-schemas.sh
   go:
     name: Go workspace
     runs-on: ubuntu-latest
