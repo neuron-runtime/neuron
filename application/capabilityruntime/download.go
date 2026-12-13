@@ -43,8 +43,14 @@ func (d *HTTPDownloader) Download(ctx context.Context, rawURL, dst string) error
 	}
 
 	switch u.Scheme {
-	case "", "file":
+	case "":
 		return copyLocal(u.Path, dst)
+	case "file":
+		path, err := artifact.LocalFileURLPath(rawURL)
+		if err != nil {
+			return err
+		}
+		return copyLocal(path, dst)
 	case "http", "https":
 		return d.downloadRemote(ctx, rawURL, dst)
 	default:
