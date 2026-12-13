@@ -476,17 +476,17 @@ tasks:
 
 
   - id: T-213
-    objective: Inventory the current v1 implementation and convert the new Neuron v2 roadmap into evidence-backed architecture decision inputs.
+    objective: Inventory the current V1 implementation and convert the new Neuron V1 roadmap into evidence-backed architecture decision inputs.
     scope:
-      - ".agents/reports/T-213-v2-contract-inventory.md"
+      - ".agents/reports/T-213-v1-contract-inventory.md"
       - ".agents/ledger.yaml"
     owner: coordinator
     reviewer: reviewer
     signoff: []
     dependencies: []
     acceptance:
-      - "The report maps the current package, manifest, protocol, SDK, resolver and store boundaries to the proposed v2 concepts using exact repository paths."
-      - "The report separates verified current behavior from proposed v2 behavior and records unresolved contract decisions."
+      - "The report maps the current package, manifest, protocol, SDK, resolver and store boundaries to the proposed V1 concepts using exact repository paths."
+      - "The report separates verified current behavior from proposed V1 behavior and records unresolved contract decisions."
       - "The report records the user-added roadmap commits and the latest CI evidence."
     verification:
       - "GitHub API inspection at branch HEAD a8fb14f60d93488c25c2298e28053bead6740d7d."
@@ -494,19 +494,19 @@ tasks:
     status: needs_review
     lease: null
     evidence:
-      - "Compared d3330b508ce9583ff375a952a7d4bd356d1fafb4..a8fb14f60d93488c25c2298e28053bead6740d7d: three user-authored commits add only todos/NEURON_V2.md (1,395 lines); no source files changed."
+      - "Compared d3330b508ce9583ff375a952a7d4bd356d1fafb4..a8fb14f60d93488c25c2298e28053bead6740d7d: three user-authored commits add only todos/NEURON_V1.md (1,395 lines); no source files changed."
       - "Inspected current manifest and protocol types, application resolver boundary, Assembly TypeScript SDK, runtime store lease code, ADR-005, AGENTS.md, ownership map, and issue #20."
       - "Latest branch CI run 49032456059 and .NET run 49032456111 both completed successfully."
     reports:
-      - ".agents/reports/T-213-v2-contract-inventory.md"
+      - ".agents/reports/T-213-v1-contract-inventory.md"
     open_risks:
-      - "Architecture contract approval remains open in issue #20; this inventory does not approve the proposed v2 design."
+      - "Architecture contract approval remains open in issue #20; this inventory does not approve the proposed V1 design."
 
   - id: T-214
-    objective: Freeze the Neuron v2 Module, Export, Capability, Executor, Executor Runtime, lockfile, protocol, Assembly IR, policy and migration contracts before implementation.
+    objective: Freeze the Neuron V1 Module, Export, Capability, Executor, Executor Runtime, lockfile, protocol, Assembly IR, policy and migration contracts before implementation.
     scope:
-      - ".agents/decisions/ADR-006-neuron-v2-module-executor-contracts.md"
-      - "todos/NEURON_V2.md"
+      - ".agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md"
+      - "todos/NEURON_V1.md"
       - "schemas/neuron.module.schema.json"
       - "schemas/neuron.module.package.schema.json"
       - "schemas/neuron.modules.lock.schema.json"
@@ -520,23 +520,23 @@ tasks:
       - "Module source/package manifests and lockfile have versioned schemas with one source of truth for export params/results."
       - "Assembly DAG scopes, explicit references, fan-out, fan-in and detached execution constraints are specified."
       - "Per-Capability policy is distinct from Executor params and deployment-level wait/timer policy."
-      - "Protocol v2, compatibility adapters, migration matrix and supply-chain/runtime security boundaries are specified."
-      - "Issue #20 acceptance criteria are reviewed; no v2 implementation phase begins before the contract gate is approved."
+      - "Protocol V1, compatibility adapters, migration matrix and supply-chain/runtime security boundaries are specified."
+      - "Issue #20 acceptance criteria are reviewed; no V1 implementation phase begins before the contract gate is approved."
     verification:
       - "Architectural review against AGENTS.md and current implementation."
       - "Schema validation fixtures and deterministic serialization tests after contract approval."
     status: in_progress
     lease: null
     evidence:
-      - "Drafted ADR-006 with proposed identities, dependency boundaries, SemVer/Registry rules, digest domains, lockfile semantics, Assembly scopes, fixed Capability policy, Executor protocol v2, migration and security invariants."
+      - "Drafted ADR-006 with proposed identities, dependency boundaries, SemVer/Registry rules, digest domains, lockfile semantics, Assembly scopes, fixed Capability policy, Executor protocol V1, migration and security invariants."
       - "Added draft JSON Schema 2020-12 contracts for source Module, packaged Module and neuron.modules.lock. These are proposals and have not yet been validated by repository schema tooling or approved."
       - "Issue #20 remains open with no review comments; architecture and security sign-off are outstanding."
     reports:
-      - ".agents/decisions/ADR-006-neuron-v2-module-executor-contracts.md"
+      - ".agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md"
     open_risks:
       - "Do not implement Phase 1+ until Architect, Reviewer and Security approve ADR-006 and schemas."
       - "Schema validation fixtures and cross-language canonicalization tests have not yet been added or run."
-      - "Module ID grammar, digest tree encoding, Registry conflict policy, retry bounds and v1 adapter mapping require review."
+      - "Module ID grammar, digest tree encoding, Registry conflict policy, retry bounds and existing runtime compatibility mapping require review."
 
 research:
   - id: R-101
@@ -729,3 +729,8 @@ research:
 # T-212 formatting follow-up: CI run 49020850642 reached the Go formatting
 # gate and found only one extra blank line before the new runtimepin fixture
 # helper. Removed it; no test compilation had run in that CI attempt.
+
+# Product versioning: this repository remains Neuron V1 during active development.
+# The Module/Executor architecture work is V1 evolution, not a separate major-version track.
+# Existing CapabilityRuntime packages/protocols and durable artifacts require an
+# explicit in-V1 migration/compatibility path; do not infer a major-version boundary.

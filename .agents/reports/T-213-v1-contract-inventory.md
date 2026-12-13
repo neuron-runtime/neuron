@@ -1,4 +1,4 @@
-# T-213 — Neuron v2 current-state contract inventory
+# T-213 — Neuron V1 current-state contract inventory
 
 - Branch: `feature/flagship-example-and-runtime-hardening`
 - Inspected HEAD: `a8fb14f60d93488c25c2298e28053bead6740d7d`
@@ -9,11 +9,11 @@
 
 The branch advanced by three commits:
 
-- `0f9a7cbb` — add the Neuron v2 architecture roadmap.
+- `0f9a7cbb` — add the Neuron V1 architecture roadmap.
 - `14330095` — clarify the composite Capability invocation example.
-- `a8fb14f6` — align the v2 SDK example with per-Capability policy.
+- `a8fb14f6` — align the V1 SDK example with per-Capability policy.
 
-The compare API reports one changed path across this range: `todos/NEURON_V2.md`, added with 1,395 lines. No source implementation changed in these commits. The roadmap explicitly labels itself planned, excludes Neuron Studio, orders implementation behind Phase 0, and links issue #20 as the architecture gate.
+The compare API reports one changed path across this range: `todos/NEURON_V1.md`, added with 1,395 lines. No source implementation changed in these commits. The roadmap explicitly labels itself planned, excludes Neuron Studio, orders implementation behind Phase 0, and links issue #20 as the architecture gate.
 
 ## 2. Verified current implementation boundaries
 
@@ -38,7 +38,7 @@ The compare API reports one changed path across this range: `todos/NEURON_V2.md`
 
 ## 4. Confirmed roadmap / issue alignment
 
-Issue #20 requires a frozen domain glossary and identities, Module manifest/package schemas, lockfile contract, Registry and Resolver semantics, Assembly DAG and detached-scope semantics, protocol v2, per-Capability policy, migration compatibility and security model. The roadmap Phase 0 checklist covers these decisions and explicitly gates later implementation.
+Issue #20 requires a frozen domain glossary and identities, Module manifest/package schemas, lockfile contract, Registry and Resolver semantics, Assembly DAG and detached-scope semantics, protocol V1, per-Capability policy, migration compatibility and security model. The roadmap Phase 0 checklist covers these decisions and explicitly gates later implementation.
 
 The roadmap's per-Capability policy decision is important: it belongs to the Capability definition and must not be modeled as Module export metadata, invoke parameters or Executor input. It must also remain distinct from N.O.R.E.'s deployment-level wait/timer policy.
 
@@ -54,7 +54,7 @@ These are decision inputs, not approved answers:
 6. **Lockfile semantics:** direct/transitive graph representation, reproducibility metadata, atomic writes and behavior when a locked source disappears.
 7. **Assembly IR:** identity inference, structural scope representation, dependency derivation, fan-in joins, detached work and legal cross-scope references.
 8. **Execution policy:** fixed public policy fields/defaults, timeout scope, retry attempt counting, cancellation and detach boundaries.
-9. **Protocol compatibility:** v2 service/package names, handshake and operation discovery, error taxonomy, idempotency identity, concurrency and v1 adapter lifetime.
+9. **Protocol compatibility:** V1 service/package names, handshake and operation discovery, error taxonomy, idempotency identity, concurrency and existing runtime compatibility lifetime.
 10. **Migration:** old config/pins/manifests/archives/build records/protocol and non-terminal durable executions retention policy.
 
 ## 6. CI evidence at inspected HEAD
@@ -62,7 +62,7 @@ These are decision inputs, not approved answers:
 - CI run [49032456059](https://github.com/neuron-runtime/neuron/actions/runs/49032456059): completed successfully for `a8fb14f6`.
 - .NET workflow [49032456111](https://github.com/neuron-runtime/neuron/actions/runs/49032456111): completed successfully for `a8fb14f6`.
 
-These are the latest workflow results observed during this inventory. They validate the current branch under the configured workflows; they do not approve the v2 architecture or prove the future Phase 0 deliverables.
+These are the latest workflow results observed during this inventory. They validate the current branch under the configured workflows; they do not approve the V1 architecture or prove the future Phase 0 deliverables.
 
 ## 7. Safe next action
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://neuronruntime.dev/schemas/neuron.module.package.schema.json",
-  "title": "Neuron Module packaged manifest v2 (proposal)",
+  "title": "Neuron Module packaged manifest V1 (proposal)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,7 +13,7 @@
   ],
   "properties": {
     "apiVersion": {
-      "const": "neuron/module-package/v2"
+      "const": "neuron/module-package/v1"
     },
     "kind": {
       "const": "ModulePackage"
@@ -110,7 +110,7 @@
                 ]
               },
               "protocol": {
-                "const": "neuron/executor/v2"
+                "const": "neuron/executor/v1"
               },
               "entrypoint": {
                 "type": "string"

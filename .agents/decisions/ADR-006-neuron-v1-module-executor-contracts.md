@@ -1,4 +1,4 @@
-# ADR-006: Neuron v2 Module and Executor contracts
+# ADR-006: Neuron V1 Module and Executor contracts
 
 - Status: **Proposed — review required**
 - Date: 2026-12-13
@@ -9,9 +9,9 @@
 
 ## Context and scope
 
-The current v1 package is a CapabilityRuntime: one manifest describes one runtime implementation and a list of capability names. The v2 roadmap requires an installable Module with typed public exports and multiple independently built Executors. One Executor may serve multiple operations. The backend that hosts an Executor is a separate concept. Capability remains the logical Assembly operation.
+The current Neuron V1 package format is CapabilityRuntime: one manifest describes one runtime implementation and a list of capability names. The V1 evolution roadmap proposes an installable Module with typed public exports and multiple independently built Executors. One Executor may serve multiple operations. The backend that hosts an Executor is a separate concept. Capability remains the logical Assembly operation.
 
-This is a concrete proposal derived from `todos/NEURON_V2.md`, issue #20 and current repository boundaries. It is not accepted. No Phase 1 rename, protocol replacement, lockfile enforcement or production schema integration is authorized until Architect, Reviewer and Security approve the decisions and issue #20's gate is closed.
+This is a concrete proposal derived from `todos/NEURON_V1.md`, issue #20 and current repository boundaries. It is not accepted. No Phase 1 rename, protocol replacement, lockfile enforcement or production schema integration is authorized until Architect, Reviewer and Security approve the decisions and issue #20's gate is closed.
 
 ## Decision summary
 
@@ -25,9 +25,9 @@ This is a concrete proposal derived from `todos/NEURON_V2.md`, issue #20 and cur
 | Live host | Executor Instance / worker. |
 | Module identity | `@scope/name`; GitHub default mapping exactly `scope/name`. |
 | Project lock | `neuron.modules.lock`, sole mutable project dependency pin source. |
-| Source manifest | `neuron.module.yaml`, API `neuron/module/v2`. |
-| Packaged manifest | `neuron.module.json`, API `neuron/module-package/v2`. |
-| Protocol | `neuron/executor/v2`; v1 remains a separate compatibility adapter. |
+| Source manifest | `neuron.module.yaml`, API `neuron/module/v1`. |
+| Packaged manifest | `neuron.module.json`, API `neuron/module-package/v1`. |
+| Protocol | `neuron/executor/v1` for Module Executors; the current CapabilityRuntime service remains supported during the V1 transition. |
 | Assembly | Source-independent DAG with structural scopes and explicit value-reference edges. |
 | Capability policy | Fixed SDK-owned policy on Capability definition, never Executor params or invoke options. |
 
@@ -73,7 +73,7 @@ The same Module ID + version MUST have one package digest across sources. If sou
 
 ## 3. Manifest, Export schemas and packaging
 
-Source manifest: `neuron.module.yaml`, `apiVersion: neuron/module/v2`, `kind: Module`. Packaged manifest: `neuron.module.json`, `apiVersion: neuron/module-package/v2`, `kind: ModulePackage`.
+Source manifest: `neuron.module.yaml`, `apiVersion: neuron/module/v1`, `kind: Module`. Packaged manifest: `neuron.module.json`, `apiVersion: neuron/module-package/v1`, `kind: ModulePackage`.
 
 Each Export declares params and results exactly once using JSON Schema Draft 2020-12. Generated TypeScript facades derive static types from that schema; runtime validators consume the same normalized schema. Executor SDK registration advertises compatible schema fingerprints. A leaf Capability inherits Export schemas. Optional refinements may only narrow accepted inputs and strengthen output guarantees without changing the declared shape; they may not widen inputs, weaken outputs, add/remove fields or change field types.
 
@@ -137,27 +137,27 @@ Timeout bounds the whole invocation lifecycle including retry delays, not each a
 
 Policy is Capability definition data and contributes to Assembly identity. N.O.R.E.'s deployment-level durable wait deadline, maximum lifetime and timer polling remain separate. Executor params contain business input only.
 
-## 8. Executor protocol v2
+## 8. Executor protocol V1
 
-Protocol identifier: `neuron/executor/v2`; gRPC and JSON transports share semantics.
+Protocol identifier: `neuron/executor/v1`; gRPC and JSON transports share semantics.
 
 Handshake/init identity includes protocol/features, Module ID/version, Executor ID, exact content digest, runtime kind and advertised operation table/schema fingerprints. Every invocation names operation ID and carries invocation ID, attempt ID, delivery/idempotency context, structured params and optional resume input. Responses distinguish result, suspension and structured error; errors carry stable code, retryability classification and safe message. Control plane supports cancellation/deadline propagation, health/readiness and graceful shutdown. Concurrency/backpressure is Executor-instance scoped; routing is process-scoped.
 
-Server rejects unsupported protocol/features, mismatched Module/Executor/digest identity, unknown operations, schema mismatch and malformed envelopes before user code. The v1 service remains unchanged. A v1 adapter maps only a legacy single-handler package to one explicitly documented default operation; no guessed mapping for multi-export packages. v1/v2 packages are never parsed as one another.
+Server rejects unsupported protocol/features, mismatched Module/Executor/digest identity, unknown operations, schema mismatch and malformed envelopes before user code. The existing CapabilityRuntime service remains available for already-installed packages. New Module Executors use the `neuron/executor/v1` service. A compatibility adapter may map an existing single-handler runtime package to one explicitly documented default operation; no guessed mapping is permitted for multi-export packages. The two package formats are never parsed as one another.
 
 ## 9. Migration matrix
 
-| Existing v1 | v2 treatment |
+| Current V1 implementation | V1 evolution treatment |
 |---|---|
-| `runtime.json` / `CapabilityRuntime` | Read-only v1 adapter; never reinterpret as Module manifest. |
+| `runtime.json` / `CapabilityRuntime` | Preserve and read through the current package reader; explicit conversion emits a new Module package. Never reinterpret the file as a Module manifest. |
 | CapabilityRuntime archive | Preserve bytes/digest; explicit conversion emits a new Module package and new identity/digest. |
 | `capabilityRuntimes` config | Deterministic migration to `modules`; preserve original until atomic write succeeds and report unresolved mappings. |
 | `.neuron/capabilityRuntimes.json` | Import only when exact package/artifact digests are known; otherwise require explicit re-resolution and confirmation. |
-| Existing build records | Read with v1 reader; retain exact artifact references; never rewrite in place. |
-| v1 protocol | Separate adapter and explicit compatibility period; old installed runtimes continue on v1 service. |
+| Existing build records | Read with the current reader; retain exact artifact references; never rewrite in place. |
+| Existing CapabilityRuntime protocol | Keep the current service available for installed packages during the V1 transition; new Executor packages use `neuron/executor/v1`. |
 | Durable executions | Continue using original registered Assembly/build artifact and historical generation; no in-place graph/policy rewrite. |
-| Old CLI commands | Temporary deprecated aliases with replacement diagnostics; remove only in declared major release. |
-| Old TypeScript SDK | Compatibility package/major line; never silently change old method semantics. |
+| Old CLI commands | Temporary deprecated aliases with replacement diagnostics; remove only after the V1 migration window and dependent projects are handled. |
+| Existing TypeScript SDK | Evolve the SDK in place; preserve source compatibility where existing projects require it and document any intentional migration. |
 
 ## 10. Security invariants
 
@@ -174,7 +174,7 @@ Generation pins/GC remain governed by ADR-005. This ADR does not authorize GC or
 5. Retry attempt bound and duration grammar.
 6. Protocol handshake, idempotency and structured error details.
 7. Assembly scope lowering and detached-child ownership.
-8. v1 adapter default operation and migration release window.
+8. Existing single-handler package mapping and its in-V1 compatibility window.
 9. Security sign-off for build sandbox, archive limits and runtime permissions.
 
 Until these are reviewed, this ADR and accompanying schemas are proposals, not accepted public contracts.

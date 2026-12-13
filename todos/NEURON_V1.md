@@ -1,6 +1,6 @@
-# Neuron v2 — Architecture, Migration and Delivery Roadmap
+# Neuron V1 — Architecture Evolution and Delivery Roadmap
 
-> **Status:** Planned. This is an implementation backlog and public-contract proposal, not a statement that v2 behavior already exists.
+> **Status:** Planned. This is an implementation backlog and public-contract proposal, not a statement that V1 behavior already exists.
 >
 > **Target branch:** feature/flagship-example-and-runtime-hardening
 >
@@ -16,7 +16,7 @@ This roadmap is intentionally broader than a rename. It replaces the current Cap
 
 ### 1.1 Canonical domain terminology
 
-| Concept | v2 name | Meaning |
+| Concept | V1 name | Meaning |
 |---|---|---|
 | Logical operation in an Assembly | **Capability** | A typed unit of work invoked by an Assembly. It is not an executable binary. |
 | Installable package | **Module** | A versioned package containing a manifest, public exports, dependency metadata and one or more Executor artifacts. |
@@ -266,7 +266,7 @@ The source manifest is authored by a Module maintainer. It describes exports and
 The precise schema and version number must be finalized in Phase 0. The following is the target shape, not a claim that the parser exists today:
 
 ~~~yaml
-apiVersion: neuron/module/v2
+apiVersion: neuron/module/v1
 kind: Module
 
 metadata:
@@ -361,7 +361,7 @@ executors:
       workingDirectory: "."
     runtime:
       kind: process
-      protocol: neuron/executor/v2
+      protocol: neuron/executor/v1
       entrypoint: release-domain
 
   repository-client:
@@ -372,7 +372,7 @@ executors:
       workingDirectory: "."
     runtime:
       kind: process
-      protocol: neuron/executor/v2
+      protocol: neuron/executor/v1
       entrypoint: repository-client
 ~~~
 
@@ -454,7 +454,7 @@ Initial adapters:
 2. **GitHub Registry** — release-driven distribution. By default @scope/name resolves to repository scope/name.
 3. **Future adapters** — OCI/ORAS or other registries can implement the same contract; do not couple the Resolver to GitHub or a particular package manager.
 
-For GitHub, repository lookup uses the complete Module ID or explicit source override. A release tag corresponds to one exact Module version. Release metadata must expose package digest information without requiring every binary to be downloaded merely to compare candidate versions. Legacy release assets may be read through a bounded migration adapter, but the v2 path must not continue the old runtime.json fallback model.
+For GitHub, repository lookup uses the complete Module ID or explicit source override. A release tag corresponds to one exact Module version. Release metadata must expose package digest information without requiring every binary to be downloaded merely to compare candidate versions. Legacy release assets may be read through a bounded migration adapter, but the V1 path must not continue the current runtime.json fallback model.
 
 A same-version release with a changed digest is an integrity conflict. It must never silently replace an installed immutable package.
 
@@ -541,14 +541,14 @@ modules:
     dependencies: {}
     executors:
       release-domain:
-        protocol: neuron/executor/v2
+        protocol: neuron/executor/v1
         artifacts:
           linux-amd64:
             sha256: "sha256:..."
           darwin-arm64:
             sha256: "sha256:..."
       repository-client:
-        protocol: neuron/executor/v2
+        protocol: neuron/executor/v1
         artifacts:
           linux-amd64:
             sha256: "sha256:..."
@@ -652,9 +652,9 @@ An explicit global local install should make the Module available for direct inv
 
 ---
 
-## 6. TypeScript Assembly SDK v2 — target public API
+## 6. TypeScript Assembly SDK V1 — target public API
 
-This section is a public contract proposal. It replaces the existing Capability(name), runtime(), withParams(), bind() and callback connect() authoring surface. It is not a claim that the v2 methods already exist.
+This section is a public contract proposal. It replaces the existing Capability(name), runtime(), withParams(), bind() and callback connect() authoring surface. It is not a claim that the V1 methods already exist.
 
 ### 6.1 Main API
 
@@ -696,7 +696,7 @@ The generated facade contains export names, TypeScript declarations and runtime 
 
 TypeScript's editor/type-check path and Neuron's Jiti build-time import path must resolve the same facade version. The implementation must not invent an @modules alias.
 
-The SDK already has a package subpath export for @neuronruntime/sdk/core. The v2 built-in surface should expose typed first-party operation descriptors through a namespace import:
+The SDK already has a package subpath export for @neuronruntime/sdk/core. The V1 built-in surface should expose typed first-party operation descriptors through a namespace import:
 
 ~~~
 import * as neuron from "@neuronruntime/sdk/core";
@@ -706,7 +706,7 @@ neuron.command.run;
 neuron.set.value;
 ~~~
 
-These descriptor names and operation contracts must be finalized and tested; they are proposed v2 names, not current exports. They are operation descriptors, not JavaScript functions that execute an Executor inside the TypeScript build process.
+These descriptor names and operation contracts must be finalized and tested; they are proposed V1 names, not current exports. They are operation descriptors, not JavaScript functions that execute an Executor inside the TypeScript build process.
 
 ### 6.4 Invocation tree and parallel execution semantics
 
@@ -727,7 +727,7 @@ Execution policy is attached to the Capability definition, not to the invocation
 
 ### 6.5 Complete illustrative rewrite of the existing release-gate example
 
-The following is the target v2 shape for examples/release_pipeline/assemblies/release-gate.ts. It is illustrative only; it is not yet committed as runnable SDK code.
+The following is the target V1 shape for examples/release_pipeline/assemblies/release-gate.ts. It is illustrative only; it is not yet committed as runnable SDK code.
 
 It demonstrates standard @scope/name imports, the preferred neuron namespace for built-ins, Capability() without a string name, implementation(...), per-Capability policy(...), inherited Module export contracts, optional Id(...), a composite Capability definition with descendants, parallel branches, multi-source fan-in, conditional invocation and a detached descendant. It has no global steps object, bind(), callback mapper or invocation-level execution policy.
 
@@ -1076,7 +1076,7 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 
 **Tracking issue:** [#20 — Freeze the Module, Executor, Capability, and Assembly contracts](https://github.com/neuron-runtime/neuron/issues/20)
 
-- [ ] **0.1 — Record the v2 domain glossary and ownership boundaries.** Define Module, Export, Capability, Executor, Executor Runtime/Provider, Executor artifact, package, Registry, Resolver, Installer, global store, worker and invocation reference. Add a decision table for every current use of Capability Runtime and Provider so later renames preserve the correct concept.
+- [ ] **0.1 — Record the V1 domain glossary and ownership boundaries.** Define Module, Export, Capability, Executor, Executor Runtime/Provider, Executor artifact, package, Registry, Resolver, Installer, global store, worker and invocation reference. Add a decision table for every current use of Capability Runtime and Provider so later renames preserve the correct concept.
 - [ ] **0.2 — Approve Module identity rules.** Specify validation and normalization for scoped IDs such as @acme/custom-shipping; reject malformed scopes, path traversal, uppercase normalization ambiguity and invalid separators. Define the default GitHub mapping to one owner/repository and explicitly forbid nested source paths from changing Module identity.
 - [ ] **0.3 — Specify Module source and package manifests.** Define versioned schemas for neuron.module.yaml and packaged neuron.module.json, including export schemas, operation IDs, Executor targets, build configuration, dependency constraints, protocol/runtime metadata, platform artifacts and checksums.
 - [ ] **0.4 — Specify the Module dependency lockfile.** Ratify neuron.modules.lock as the sole project dependency lock. Define direct/transitive entries, source identity, exact version, archive digest, manifest digest, Executor artifact digests, deterministic ordering and atomic update behavior.
@@ -1085,7 +1085,7 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 - [ ] **0.7 — Define content identity and deduplication keys.** Separate Module package, archive, manifest, Executor artifact/tree, Executor generation, operation and active installation identities. Specify exactly when two Modules can share one Executor store object.
 - [ ] **0.8 — Define the canonical Assembly DAG and invocation scope model.** Specify how structural parent/child scope differs from data dependency, how sibling parallelism works, how nested descendants are represented, and how multi-source fan-in is compiled from typed value references.
 - [ ] **0.9 — Define detached execution and fan-in constraints.** Align the graph contract with N.O.R.E.'s detached sub-execution behavior. Define which references can cross execution scopes and reject any parent join that waits on work detached from the parent.
-- [ ] **0.10 — Define the Executor protocol v2 contract.** Specify operation routing, initialization, operation discovery, structured errors, retryability, timeouts, cancellation, suspend/resume, idempotency IDs, health, shutdown, concurrency and compatibility adapters.
+- [ ] **0.10 — Define the Executor protocol V1 contract.** Specify operation routing, initialization, operation discovery, structured errors, retryability, timeouts, cancellation, suspend/resume, idempotency IDs, health, shutdown, concurrency and compatibility adapters.
 - [ ] **0.11 — Define the TypeScript compiler contract.** Specify compile-time identifier inference using AST symbols/TypeChecker, optional Id(...), Module facade resolution, Jiti integration and diagnostics for ambiguous identifiers/references.
 - [ ] **0.12 — Define compatibility and migration policy.** Create a table for old project config, old project pins, old build records, old runtime manifests, old archives, old protocol, existing durable executions, CLI aliases and old public SDK. Preserve historical runtime generations and registered Assembly artifacts.
 - [ ] **0.13 — Review architecture and security before code changes.** Confirm the compiler remains Registry-independent; source paths and archive extraction are safe; downloaded executables are verified before execution; credentials never enter package manifests/lockfiles; and runtime permissions are enforced at the execution boundary.
@@ -1104,11 +1104,11 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 - [ ] **1.5 — Rename N.O.R.E. integration contracts.** Update nore/internal/contracts, planner structures, plugin request metadata, executor resolution interfaces, runtime configuration field names and runtime error terminology. Keep N.O.R.E. independent of GitHub/Registry clients.
 - [ ] **1.6 — Rename environment variables and metadata.** Introduce Executor-specific environment variables for protocol, Module identity, Executor identity, operation identity and digest. Document any legacy environment variable support and the exact removal release.
 - [ ] **1.7 — Rename SDK packages and APIs.** Rename Go/.NET SDK public types, packages, README content and generated symbols. Ensure SDK docs call the executable implementation an Executor and preserve the distinction from the hosting backend.
-- [ ] **1.8 — Rename manifest and archive terminology.** Replace old runtime.json/CapabilityRuntime naming in the v2 Module/Executor path with the Phase 0 approved manifest. Do not interpret an old manifest as a v2 manifest without a versioned adapter.
+- [ ] **1.8 — Rename manifest and archive terminology.** Replace old runtime.json/CapabilityRuntime naming in the V1 Module/Executor path with the Phase 0 approved manifest. Do not interpret an old manifest as a V1 manifest without a versioned adapter.
 - [ ] **1.9 — Refactor project configuration types.** Rename the Go config field and YAML key from capabilityRuntimes to modules. Preserve the neuron.config.* filename and implement a deterministic old-key migration or deprecation path.
 - [ ] **1.10 — Review Provider terminology separately.** Decide whether the existing Provider contract remains the Executor Runtime backend or whether it should be renamed to an explicit backend type. Do not merge Provider artifacts with Module package artifacts and do not call a Provider an Executor.
 - [ ] **1.11 — Regenerate code and update tooling.** Regenerate protobufs, C# bindings, Go code, package references, workspace metadata, release scripts, build tags and generated docs from their source definitions.
-- [ ] **1.12 — Perform a semantic search review.** Run case-sensitive and case-insensitive repository searches. Every remaining old-name match must be historical text, a deliberate v1 adapter, a test fixture or an explicit migration note.
+- [ ] **1.12 — Perform a semantic search review.** Run case-sensitive and case-insensitive repository searches. Every remaining old-name match must be historical text, a deliberate compatibility adapter for existing runtime packages, a test fixture or an explicit migration note.
 - [ ] **1.13 — Run package, workspace and CI checks.** Compile and test all touched modules, verify generated files, run module-integrity checks, build CLI/N.O.R.E. and run the complete project validation script.
 
 **Phase exit gate:** active source and product surfaces use Executor/Module terminology consistently; legacy paths remain only behind explicit compatibility boundaries; Capability and Provider semantics remain correct.
@@ -1117,7 +1117,7 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 
 **Tracking issue:** [#22 — Multi-operation Executor protocol](https://github.com/neuron-runtime/neuron/issues/22)
 
-- [ ] **2.1 — Introduce a new versioned protobuf service.** Define the new Executor service/package and generated namespaces. Do not change the fully qualified v1 service in place if that would break installed executables.
+- [ ] **2.1 — Introduce a V1 Executor protobuf service.** Define the new Executor service/package and generated namespaces. Do not change the fully qualified existing service in place if that would break installed executables.
 - [ ] **2.2 — Add the operation identity to invocation requests.** Every Execute request must identify which exported operation is being invoked. Choose one canonical operation identifier and validate it against the Executor's advertised operation table.
 - [ ] **2.3 — Add Module and Executor identity to initialization.** Handshake must carry Module identity/version, Executor ID, exact immutable content digest, protocol version and feature metadata required for safe routing.
 - [ ] **2.4 — Implement Go SDK operation registration.** Replace the single-operation handler restriction with a typed routing registry/map. Each registered operation declares input/result contract and handler; Executor process lifecycle remains process-scoped.
@@ -1132,7 +1132,7 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 - [ ] **2.13 — Add protocol conformance suites.** Test two or more operations in one worker, different schemas, concurrent routing, unknown operation, malformed identity, cancellation, timeout, health, shutdown, suspend/resume and protocol mismatch on both SDKs.
 - [ ] **2.14 — Add cross-language fixtures.** Use one Go and one .NET implementation to verify that the protocol is language-neutral and that generated clients/servers interoperate.
 
-**Phase exit gate:** one long-lived Executor process routes several independent operations correctly over every supported transport, with typed contracts and a documented v1 migration adapter.
+**Phase exit gate:** one long-lived Executor process routes several independent operations correctly over every supported transport, with typed contracts and a documented compatibility adapter for existing runtime packages.
 
 ### Phase 3 — Module manifests, multi-Executor packaging and registry artifacts
 
@@ -1151,7 +1151,7 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 - [ ] **3.11 — Implement release metadata contract.** Use one Module version tag and one canonical archive asset per release. Publish SHA-256 sums and optional Sigstore/provenance. Keep release asset names deterministic.
 - [ ] **3.12 — Implement local Registry catalog.** Support generated local package catalogs for offline work. Ensure local Registry entries expose the same version/manifest/digest contract as GitHub.
 - [ ] **3.13 — Implement GitHub Module Registry adapter.** Map @scope/name to scope/name, list release candidates, fetch exact package assets and digest metadata, and reject repository/manifest identity mismatch.
-- [ ] **3.14 — Remove the old GitHub path inference from the v2 flow.** Do not map colon-separated type segments to hyphen-joined repositories or treat an Executor source subdirectory as a Registry identity.
+- [ ] **3.14 — Remove the old GitHub path inference from the V1 flow.** Do not map colon-separated type segments to hyphen-joined repositories or treat an Executor source subdirectory as a Registry identity.
 - [ ] **3.15 — Test complete distribution round trips.** Build a Module with two Executor targets and several exports, pack it, publish to a test/local Registry, resolve it, verify the archive and execute every exported operation.
 
 **Phase exit gate:** a Module repository with multiple Executor targets produces one verifiable immutable archive; local and GitHub Registry adapters expose the same package contract.
@@ -1204,7 +1204,7 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 
 **Phase exit gate:** a Module or Executor digest is stored once and reused across projects and Modules; inventory is inspectable; cleanup cannot invalidate immutable content.
 
-### Phase 6 — TypeScript Assembly SDK v2, Module facades and typed DAG compilation
+### Phase 6 — TypeScript Assembly SDK V1, Module facades and typed DAG compilation
 
 **Tracking issue:** [#26 — Typed invoke graphs and Module facades](https://github.com/neuron-runtime/neuron/issues/26)
 
@@ -1298,12 +1298,12 @@ This phase is gated by the current runtime lifecycle work. Do not treat the exis
 - [ ] **9.2 — Keep the full example as the API conformance project.** The release gate must exercise fan-out, multiple descendant branches, multi-source fan-in, typed result mapping, built-ins and an explicit condition. The publish Assembly must exercise detach/retry and truthful parent dispatch acknowledgement.
 - [ ] **9.3 — Migrate Assembly SDK E2E coverage.** Update local Executor invocation, core built-ins, multiple Assemblies, durable work, detached execution and restart recovery to use Module/Executor contracts.
 - [ ] **9.4 — Add a multi-Executor Module fixture.** One Module repository must build multiple Executor targets; at least one Executor must expose multiple operations so the E2E suite proves both forms of reuse.
-- [ ] **9.5 — Migrate all public documentation.** Rewrite Modules/Executors, architecture, getting started, installation, CLI, TypeScript SDK, Go/.NET SDK, protocol, configuration, Registry, troubleshooting and migration pages. Search for old terms and either update or clearly mark historical v1 references.
+- [ ] **9.5 — Migrate all public documentation.** Rewrite Modules/Executors, architecture, getting started, installation, CLI, TypeScript SDK, Go/.NET SDK, protocol, configuration, Registry, troubleshooting and migration pages. Search for old terms and either update or clearly mark historical/current-runtime references.
 - [ ] **9.6 — Document the project config and lock contract.** Explain the retained neuron.config.* filenames, modules config section, neuron.modules.lock, deterministic install/build and explicit update behavior.
 - [ ] **9.7 — Document global Module use.** Demonstrate neuron module install --global ./modules/custom-shipping, global inspection, direct invoke from a different working directory and project reuse of the same global content.
-- [ ] **9.8 — Implement migration tooling.** Convert old project capabilityRuntimes config, .neuron/capabilityRuntimes.json, source references and runtime package metadata to v2 lock/Module/Executor forms where possible. Preserve unknown cases and emit actionable manual migration diagnostics.
+- [ ] **9.8 — Implement migration tooling.** Convert old project capabilityRuntimes config, .neuron/capabilityRuntimes.json, source references and runtime package metadata to V1 lock/Module/Executor forms where possible. Preserve unknown cases and emit actionable manual migration diagnostics.
 - [ ] **9.9 — Preserve historical execution artifacts.** Do not rewrite immutable registered Assembly artifacts or remove legacy Executor generations while non-terminal durable executions may still depend on them. Keep a compatibility reader for the retention window approved in Phase 0.
-- [ ] **9.10 — Update release workflows and naming.** Publish renamed Go/.NET Executor SDK packages, Module package format, CLI binaries and protocol artifacts. Ensure GitHub release names/tags and package metadata match the v2 domain model.
+- [ ] **9.10 — Update release workflows and naming.** Publish renamed Go/.NET Executor SDK packages, Module package format, CLI binaries and protocol artifacts. Ensure GitHub release names/tags and package metadata match the V1 domain model.
 - [ ] **9.11 — Update CI test matrices.** Include Go workspace tests, TypeScript type/compiler tests, .NET Executor SDK tests, protocol generation checks, module pack/verify, local Registry install, GitHub Registry integration where credentials permit, platform process lifecycle and offline lock/install tests.
 - [ ] **9.12 — Run full project validation.** Run ./scripts/script.sh and all CI jobs from the current feature branch. Do not mark any phase done based only on a local focused test or an issue being closed.
 - [ ] **9.13 — Verify offline and cache reuse claims.** Use Registry request recording and file/digest instrumentation to prove that a second project reuses the same package/Executor store objects without download, extraction or binary copying.
@@ -1311,10 +1311,10 @@ This phase is gated by the current runtime lifecycle work. Do not treat the exis
 - [ ] **9.15 — Verify graph semantics under load.** Prove multiple child Executors run concurrently, descendants branch independently and multi-source fan-in waits for the correct inputs without introducing serialization from source order.
 - [ ] **9.16 — Verify cross-platform safety.** Run all supported OS process/worker lifecycle, generation lease, store locking and GC acceptance suites. Explicitly report any platform where GC remains disabled.
 - [ ] **9.17 — Review security and supply chain.** Review Module manifest parsing, Registry metadata, digest verification, provenance/signature handling, path extraction, build command execution, process isolation, filesystem/network permissions, environment variables and secret handling.
-- [ ] **9.18 — Remove obsolete implementation paths.** After migration and compatibility windows are verified, delete superseded v1 code, stale aliases, duplicate pin files, old examples and dead configuration fields. Do not leave both models active without a written compatibility reason.
-- [ ] **9.19 — Publish a v2 migration/release checklist.** Include package versions, supported protocol matrix, config and lock changes, global store migration, old artifact retention, rollback strategy and known platform gates.
+- [ ] **9.18 — Remove obsolete implementation paths.** After migration and compatibility windows are verified, delete superseded pre-Module implementation code, stale aliases, duplicate pin files, old examples and dead configuration fields. Do not leave both models active without a written compatibility reason.
+- [ ] **9.19 — Publish a V1 migration/release checklist.** Include package versions, supported protocol matrix, config and lock changes, global store migration, old artifact retention, rollback strategy and known platform gates.
 
-**Phase exit gate:** all supported examples, commands, SDKs and CI workflows use the v2 Module/Executor model; offline/reuse behavior is measured; Studio remains untouched.
+**Phase exit gate:** all supported examples, commands, SDKs and CI workflows use the V1 Module/Executor model; offline/reuse behavior is measured; Studio remains untouched.
 
 ---
 
@@ -1350,28 +1350,28 @@ The key performance acceptance is not merely a short command duration: verified 
 
 ## 10. Explicit current-state findings this roadmap must address
 
-These are source observations from the inspected branch, not claims that the branch has already implemented v2.
+These are source observations from the inspected branch, not claims that the branch has already implemented V1.
 
 1. **Current source packages still use CapabilityRuntime naming.** The primary implementation lives under application/capabilityruntime; internal CLI code lives under application/internal/cli/capabilityruntime; shared contracts and N.O.R.E. integration also carry the old naming.
-2. **Current Module documentation combines a logical Capability and its Capability Runtime into a loose “module” concept.** v2 must define a package as Module and its executable implementations as Executors with public operation exports.
+2. **Current Module documentation combines a logical Capability and its Capability Runtime into a loose “module” concept.** V1 must define a package as Module and its executable implementations as Executors with public operation exports.
 3. **Current GitHub mapping is colon-path based.** The existing GitHub Registry derives owner/repository from the runtime type and joins trailing logical-name segments. That is not the desired @scope/name → owner/repo Module mapping.
-4. **The current package is runtime-centric.** It reads runtime.json, packages one runtime manifest plus platform binaries and has legacy fallback behavior. v2 must make the Module manifest authoritative and support multiple Executor targets in one archive.
+4. **The current package is runtime-centric.** It reads runtime.json, packages one runtime manifest plus platform binaries and has legacy fallback behavior. V1 must make the Module manifest authoritative and support multiple Executor targets in one archive.
 5. **Current protocol has no operation identifier on ExecuteRequest.** A manifest listing several capabilities does not itself route multiple operations through a single process. Protocol and Go/.NET SDK routing must change before multi-operation packaging can be considered complete.
-6. **Current Resolver has different floating and pinned behavior.** Floating requirements query registries, while exact/range requirements may reuse installed versions. v2 must distinguish explicit dependency selection from exact lock materialization.
-7. **Current ResolveMany deduplicates only by logical type.** Different version constraints or source policies can be collapsed. v2 must merge compatible requirements or reject conflicts.
+6. **Current Resolver has different floating and pinned behavior.** Floating requirements query registries, while exact/range requirements may reuse installed versions. V1 must distinguish explicit dependency selection from exact lock materialization.
+7. **Current ResolveMany deduplicates only by logical type.** Different version constraints or source policies can be collapsed. V1 must merge compatible requirements or reject conflicts.
 8. **Project pins are duplicated.** .neuron/capabilityRuntimes.json and build records both carry resolved runtime identity. The new lockfile must become the one dependency lock source.
-9. **Global immutable generations already exist.** v2 should evolve the current store rather than replace it with a simpler copy-based installer. Preserve transactionality, active pointers, pins and last-known-good replacement semantics.
+9. **Global immutable generations already exist.** V1 should evolve the current store rather than replace it with a simpler copy-based installer. Preserve transactionality, active pointers, pins and last-known-good replacement semantics.
 10. **Current TypeScript SDK exposes the graph composition primitives the new API intends to remove.** Current Capability definitions are created with names and runtime declarations; CompositionNode/Composition and bind/connect APIs should be replaced by typed local InvocationRefs and explicit mappings.
 11. **The TypeScript SDK already exposes @neuronruntime/sdk/core.** Reuse this supported package subpath for builtin descriptors; do not add a fictitious import alias.
 12. **Current TS build evaluates entrypoints through Jiti.** Module facade imports must resolve in that build path and in the TypeScript type checker. A runtime-only Resolver is not enough.
-13. **Direct invocation already has a project-independent path.** Current CLI supports direct runtime invocation through neuron run --capability-runtime; v2 should make this a first-class neuron invoke command that names a Module export.
+13. **Direct invocation already has a project-independent path.** Current CLI supports direct runtime invocation through neuron run --capability-runtime; V1 should make this a first-class neuron invoke command that names a Module export.
 14. **Runtime generation GC remains gated.** ADR-005 is still proposed and GC remains disabled. The current working branch includes important Unix worker pin transfer and Windows Job Object/validated pin reacquisition work, but descendants and all-platform lifetime proof must still be completed before collection can be enabled.
 
 ---
 
 ## 11. Completion policy and coordination
 
-- Keep this file as the ordered v2 roadmap. Update phase task status only when work is actually reviewed and verified.
+- Keep this file as the ordered V1 roadmap. Update phase task status only when work is actually reviewed and verified.
 - The issue links track broad delivery packages; the detailed checklists in this file remain the acceptance checklist. Close an issue only when its acceptance criteria are met with evidence.
 - Do not mark work done because code was written, a branch was pushed, a CI run was started or a task was delegated.
 - Before each phase, refresh the current feature branch HEAD and inspect new commits. The repository is active; do not overwrite concurrent work or work from a stale SHA.
@@ -1380,7 +1380,7 @@ These are source observations from the inspected branch, not claims that the bra
 - Use CI as the primary validation surface where available, and run the full project validation script at phase gates. Report exact job/run and commit evidence.
 - Never reduce tests, remove regression coverage or weaken security checks just to obtain a green CI run.
 - Do not enable Executor generation GC on a platform until its process/descendant pin and crash-containment acceptance tests pass.
-- Keep the v2 work independent of Neuron Studio. No Studio feature, API, UI, task or implementation belongs in this roadmap.
+- Keep the V1 work independent of Neuron Studio. No Studio feature, API, UI, task or implementation belongs in this roadmap.
 
 ## 12. Linked GitHub issues
 

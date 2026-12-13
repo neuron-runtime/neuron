@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://neuronruntime.dev/schemas/neuron.modules.lock.schema.json",
-  "title": "Neuron Module lockfile v1 (proposal)",
+  "title": "Neuron Module lockfile V1 (proposal)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -140,7 +140,7 @@
             ],
             "properties": {
               "protocol": {
-                "const": "neuron/executor/v2"
+                "const": "neuron/executor/v1"
               },
               "runtime": {
                 "enum": [
