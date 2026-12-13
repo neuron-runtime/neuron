@@ -458,3 +458,115 @@ func writeTarGz(t *testing.T, path string, files map[string]string) {
 		t.Fatalf("close file: %v", err)
 	}
 }
+
+
+func TestDigestTreeRejectsSymlinkedFile(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linked.txt")); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if _, err := DigestTree(root); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("DigestTree error = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestDigestTreeRejectsSymlinkedDirectory(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "payload.txt"), []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linked")); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if _, err := DigestTree(root); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("DigestTree error = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestDigestTreeRejectsSymlinkedRoot(t *testing.T) {
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "root-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if _, err := DigestTree(link); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("DigestTree error = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestCopyDirRejectsSymlinkedFileAndDirectory(t *testing.T) {
+	t.Run("file", func(t *testing.T) {
+		source := t.TempDir()
+		destination := t.TempDir()
+		outside := filepath.Join(t.TempDir(), "outside.txt")
+		if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(source, "linked.txt")); err != nil {
+			t.Skipf("symbolic links are unavailable: %v", err)
+		}
+
+		if err := CopyDir(source, destination); !errors.Is(err, ErrManifestInvalid) {
+			t.Fatalf("CopyDir error = %v, want ErrManifestInvalid", err)
+		}
+		if _, err := os.Lstat(filepath.Join(destination, "linked.txt")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("copier materialized a symbolic-link target: %v", err)
+		}
+	})
+
+	t.Run("directory", func(t *testing.T) {
+		source := t.TempDir()
+		destination := t.TempDir()
+		outside := t.TempDir()
+		if err := os.WriteFile(filepath.Join(outside, "payload.txt"), []byte("outside"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(source, "linked")); err != nil {
+			t.Skipf("symbolic links are unavailable: %v", err)
+		}
+
+		if err := CopyDir(source, destination); !errors.Is(err, ErrManifestInvalid) {
+			t.Fatalf("CopyDir error = %v, want ErrManifestInvalid", err)
+		}
+		if _, err := os.Lstat(filepath.Join(destination, "linked")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("copier materialized a symbolic-link directory: %v", err)
+		}
+	})
+}
+
+func TestCopyDirPreservesExecutableBit(t *testing.T) {
+	source := t.TempDir()
+	destination := t.TempDir()
+	payload := []byte("executable payload")
+	sourcePath := filepath.Join(source, "runtime")
+	if err := os.WriteFile(sourcePath, payload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := CopyDir(source, destination); err != nil {
+		t.Fatalf("CopyDir: %v", err)
+	}
+	copiedPath := filepath.Join(destination, "runtime")
+	got, err := os.ReadFile(copiedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("copied content = %q, want %q", got, payload)
+	}
+	info, err := os.Stat(copiedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("copied file mode %v lost its executable bit", info.Mode().Perm())
+	}
+}
