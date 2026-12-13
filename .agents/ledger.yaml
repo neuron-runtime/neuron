@@ -509,6 +509,7 @@ tasks:
       - ".agents/reports/v1-schema-contract-coverage-review.md"
       - ".agents/reports/executor-operation-table-decision-brief.md"
       - ".agents/reports/v1-compatibility-migration-matrix.md"
+      - "packages/assembly-sdks/typescript/src/capability.ts"
       - "todos/NEURON_V1.md"
       - "schemas/neuron.module.schema.json"
       - "schemas/neuron.module.package.schema.json"
@@ -536,7 +537,7 @@ tasks:
       - "Issue #20 remains open; Architect, Reviewer and Security sign-off are outstanding. CI run 49110192778 passed all six main jobs and .NET run 49110192740 passed."
       - "Operation-table decision brief records the mismatch between ADR-006 and current schemas/validator, compares three designs, and recommends deriving expected operation sets from Export declarations then enforcing exact Executor handshake equality. This is a recommendation only; no schema or runtime change is authorized before approval."
       - "V1 compatibility matrix inventories current CapabilityRuntime manifest, archive, operation dispatch, Go/.NET SDK, transports, frozen deployment records, Assembly graph, schemas, runtimeConfig, built-ins and generation-pin behavior against proposed Module/Export/Executor contracts. It classifies safe preservation, explicit mappings, conditional single-handler adapters and prohibited implicit conversions; no production code changed."
-      - "Current concrete blockers include legacy Execute lacking a named operation ID, multi-capability manifests not proving independent operation dispatch, current Assembly SDK rejecting multi-source fan-in, type-only schemas losing runtime constraints, and distinct legacy/new digest domains. These require explicit migration decisions and tests."
+      - "Current concrete blockers include legacy Execute lacking a named operation ID, multi-capability manifests not proving independent operation dispatch, type-only schemas losing runtime constraints, and distinct legacy/new digest domains. The current Assembly SDK does support multi-source fan-in through separate incoming bindings while rejecting a single target mapping that combines multiple sources; a stale internal comment claiming otherwise was corrected in this branch."
       - "For commit 94f600f7a540613aac174853ed092c8ea6073559, CI run 49138077590 passed all six jobs and .NET run 49138077544 passed. These runs cover the contract-map baseline and preceding schema branch, not the new documentation commit."
     reports:
       - ".agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md"
@@ -548,7 +549,7 @@ tasks:
       - "Assembly IR, Executor protocol-envelope and Capability-policy schemas are still absent; dependency requirement grammar, remote entrypoint semantics, provenance allowlisting and cross-language canonicalization remain review gaps."
       - "Module ID grammar, digest tree encoding, Registry conflict policy, retry bounds and existing runtime compatibility mapping require review."
       - "The compatibility matrix is a proposed migration analysis only. The single-handler adapter operation, multi-capability conversion policy, legacy support window, schema recovery rules and exact old-lock import requirements still need Architect, Reviewer and Security decisions; no converter or adapter exists."
-      - "Current Assembly SDK fan-in rejection and schema type-erasure cases prevent assuming every existing Assembly source can be mechanically lowered into the proposed DAG and Export schema contract."
+      - "Existing Assembly fan-in is represented by separate incoming bindings and one-source-per-target-mapping validation; migration must preserve this exact behavior. Schema type-erasure cases still prevent assuming every existing Capability definition can be mechanically lowered into a canonical Export schema."
 
 research:
   - id: R-101
