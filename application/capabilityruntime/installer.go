@@ -255,9 +255,15 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 		return err
 	}
 
-	info, err := os.Stat(dst)
+	info, err := os.Lstat(dst)
 	if err != nil {
 		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: downloaded artifact is a symbolic link", artifact.ErrManifestInvalid)
+	}
+	if !info.IsDir() && !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: downloaded artifact is not a regular file or directory", artifact.ErrManifestInvalid)
 	}
 
 	// Transport checksum verification stays separate from installed-tree
@@ -352,72 +358,11 @@ func placeBinary(src, stage, name string) error {
 	if err := validateInstallRelativePath(name); err != nil {
 		return fmt.Errorf("%w: artifact name %q: %v", ErrManifestInvalid, name, err)
 	}
-	data, err := os.ReadFile(src)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(stage, name), data, 0o755)
+	return copyRegularFile(src, filepath.Join(stage, filepath.FromSlash(name)), 0o755)
 }
 
 func copyDirStage(src, stage string) error {
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		srcPath := filepath.Join(src, entry.Name())
-		dstPath := filepath.Join(stage, entry.Name())
-		if entry.IsDir() {
-			if err := copyDirRecursive(srcPath, dstPath); err != nil {
-				return err
-			}
-			continue
-		}
-		mode := 0o644
-		if entry.Type()&0o111 != 0 {
-			mode = 0o755
-		}
-		data, err := os.ReadFile(srcPath)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(dstPath, data, os.FileMode(mode)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func copyDirRecursive(src, dst string) error {
-	if err := os.MkdirAll(dst, 0o755); err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(src)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		srcPath := filepath.Join(src, entry.Name())
-		dstPath := filepath.Join(dst, entry.Name())
-		if entry.IsDir() {
-			if err := copyDirRecursive(srcPath, dstPath); err != nil {
-				return err
-			}
-			continue
-		}
-		data, err := os.ReadFile(srcPath)
-		if err != nil {
-			return err
-		}
-		mode := 0o644
-		if entry.Type()&0o111 != 0 {
-			mode = 0o755
-		}
-		if err := os.WriteFile(dstPath, data, os.FileMode(mode)); err != nil {
-			return err
-		}
-	}
-	return nil
+	return artifact.CopyDir(src, stage)
 }
 
 func fileNameOf(pkg *Package) string {
