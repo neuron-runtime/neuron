@@ -611,3 +611,71 @@ func TestCopyDirRejectsSymlinkedRoot(t *testing.T) {
 		t.Fatalf("CopyDir error = %v, want ErrManifestInvalid", err)
 	}
 }
+
+
+func TestCopyFileStreamsRegularContent(t *testing.T) {
+	sourceDir := t.TempDir()
+	destinationDir := t.TempDir()
+	source := filepath.Join(sourceDir, "large.bin")
+	destination := filepath.Join(destinationDir, "copied.bin")
+	payload := bytes.Repeat([]byte("neuron-v1-streamed-artifact"), 1<<15)
+	if err := os.WriteFile(source, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := CopyFile(source, destination, 0o644); err != nil {
+		t.Fatalf("CopyFile: %v", err)
+	}
+	got, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("copied %d bytes, want %d", len(got), len(payload))
+	}
+}
+
+func TestCopyFileRejectsSymlinkedSourceAndDestination(t *testing.T) {
+	t.Run("source", func(t *testing.T) {
+		outside := filepath.Join(t.TempDir(), "payload.bin")
+		if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(t.TempDir(), "source-link")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Skipf("symbolic links are unavailable: %v", err)
+		}
+		destination := filepath.Join(t.TempDir(), "destination.bin")
+		if err := CopyFile(link, destination, 0o644); !errors.Is(err, ErrManifestInvalid) {
+			t.Fatalf("CopyFile error = %v, want ErrManifestInvalid", err)
+		}
+		if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("destination was created after source rejection: %v", err)
+		}
+	})
+
+	t.Run("destination", func(t *testing.T) {
+		source := filepath.Join(t.TempDir(), "source.bin")
+		if err := os.WriteFile(source, []byte("source"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		outside := filepath.Join(t.TempDir(), "outside.bin")
+		if err := os.WriteFile(outside, []byte("unchanged"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(t.TempDir(), "destination-link")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Skipf("symbolic links are unavailable: %v", err)
+		}
+		if err := CopyFile(source, link, 0o644); !errors.Is(err, ErrManifestInvalid) {
+			t.Fatalf("CopyFile error = %v, want ErrManifestInvalid", err)
+		}
+		got, err := os.ReadFile(outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != "unchanged" {
+			t.Fatalf("symlink target changed to %q", got)
+		}
+	})
+}
