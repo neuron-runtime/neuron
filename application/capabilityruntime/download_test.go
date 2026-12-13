@@ -122,3 +122,28 @@ func TestPlaceBinaryRejectsSymlinkSource(t *testing.T) {
 		t.Fatalf("placeBinary error = %v, want artifact.ErrManifestInvalid", err)
 	}
 }
+
+
+func TestCopyDirStageHandlesPackageArtifactDirectory(t *testing.T) {
+	stage := t.TempDir()
+	source := filepath.Join(stage, ".artifact")
+	nested := filepath.Join(source, ".artifact")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("nested artifact payload")
+	if err := os.WriteFile(filepath.Join(nested, "payload.bin"), payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := copyDirStage(source, stage); err != nil {
+		t.Fatalf("copyDirStage: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(stage, ".artifact", "payload.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("materialized payload = %q, want %q", got, payload)
+	}
+}
