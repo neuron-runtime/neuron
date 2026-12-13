@@ -270,7 +270,6 @@ func TestVerifyRejectsNonCanonicalArchiveName(t *testing.T) {
 	}
 }
 
-
 func TestVerifyDirectoryRejectsUnlistedSymlink(t *testing.T) {
 	source, _ := writeReleaseSource(t, "example:echo", "1.0.0")
 	outside := filepath.Join(t.TempDir(), "outside.txt")
