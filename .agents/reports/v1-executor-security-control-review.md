@@ -228,3 +228,15 @@ This report is based on source and test inspection at baseline ba741ad808e5a7f1d
 No runtime, installer, protocol, SDK, schema, build system, permission model or GC behavior was changed in this branch. SEC-1 is a concrete candidate for a separate narrow fix after its owner approves the intended legacy environment semantics. All other proposed controls require the Security/Architect contract decisions and tests described above.
 
 Neuron remains V1. ADR-006 remains proposed, and issue #20 remains the approval gate.
+
+
+## 9. Follow-up implementation evidence: rooted tree policy
+
+The original review baseline above identified that directory-mode verification did not have a complete recursive policy for symbolic links and special files. The draft `tree-guard` follow-up addresses that specific gap without redefining the installed-tree digest:
+
+- `DigestTree` now opens the root and descendants through `os.Root`, checks file identity across Lstat/open, and rejects symbolic links and non-regular entries throughout the tree. This applies to unlisted files as well as the declared manifest and platform artifacts.
+- Directory-mode `Verify` computes the tree digest before reading the manifest. It therefore fails closed when an unlisted symlink or special file is present instead of following it while hashing.
+- `CopyDir` now applies the same rooted source-tree policy, rejects linked/special entries, and streams file bytes rather than buffering each entire file in memory. It uses `FileInfo.Mode()` to preserve the executable bit in the normalized output mode; the previous `DirEntry.Type()` check did not expose permission bits.
+- Regression coverage exercises linked files, linked directories, a linked root, directory verification with an unlisted link, streaming-copy behavior through content checks, and executable-bit preservation. A compatibility test asserts that changing executable mode does not alter the existing path/content digest.
+
+This is a focused hardening of the current V1 tree operations, not a new package identity scheme. The installed-tree digest continues to omit executable mode and empty directories; defining a canonical metadata-aware digest and cross-language golden vectors remains an Architect/Reviewer/Security decision. The branch is a draft pending CI and review. The change does not resolve missing byte/disk quotas, archive expansion limits, process/WASI output and memory budgets, publisher authenticity, native OS permission isolation, or descendant lifetime guarantees. It does not close issue #20 or constitute Security approval.
