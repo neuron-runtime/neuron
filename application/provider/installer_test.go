@@ -331,3 +331,49 @@ func TestInstallRejectsUnsafeSingleBinaryArtifactName(t *testing.T) {
 		t.Fatalf("Install error = %v, want artifact.ErrManifestInvalid", err)
 	}
 }
+
+type fixedPathDownloader struct {
+	path string
+}
+
+func (d fixedPathDownloader) Download(context.Context, string, string) (string, error) {
+	return d.path, nil
+}
+
+
+func TestInstallRejectsSymlinkFromCustomDownloader(t *testing.T) {
+	installer, _ := newInstaller(t)
+	source := writeSource(t, "acme:proc", "1.0.0", map[string]string{})
+	manifest, err := os.ReadFile(filepath.Join(source, provider.ManifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "outside.bin")
+	if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	linkDir := t.TempDir()
+	link := filepath.Join(linkDir, "runtime.bin")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+	installer.Downloader = fixedPathDownloader{path: link}
+
+	_, err = installer.Install(context.Background(), &provider.Package{
+		Name:     "acme:proc",
+		Version:  "1.0.0",
+		Manifest: manifest,
+		Artifact: provider.Artifact{URL: "https://example.invalid/runtime.bin", Name: "runtime.bin"},
+	})
+	if !errors.Is(err, artifact.ErrManifestInvalid) {
+		t.Fatalf("Install error = %v, want artifact.ErrManifestInvalid", err)
+	}
+	got, err := os.ReadFile(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "outside" {
+		t.Fatalf("symlink target changed to %q", got)
+	}
+}
+
