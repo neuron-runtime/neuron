@@ -525,12 +525,18 @@ tasks:
     verification:
       - "Architectural review against AGENTS.md and current implementation."
       - "Schema validation fixtures and deterministic serialization tests after contract approval."
-    status: not_started
+    status: in_progress
     lease: null
-    evidence: []
-    reports: []
+    evidence:
+      - "Drafted ADR-006 with proposed identities, dependency boundaries, SemVer/Registry rules, digest domains, lockfile semantics, Assembly scopes, fixed Capability policy, Executor protocol v2, migration and security invariants."
+      - "Added draft JSON Schema 2020-12 contracts for source Module, packaged Module and neuron.modules.lock. These are proposals and have not yet been validated by repository schema tooling or approved."
+      - "Issue #20 remains open with no review comments; architecture and security sign-off are outstanding."
+    reports:
+      - ".agents/decisions/ADR-006-neuron-v2-module-executor-contracts.md"
     open_risks:
-      - "Issue #20 is open; the architecture contract and schema decisions are not yet approved."
+      - "Do not implement Phase 1+ until Architect, Reviewer and Security approve ADR-006 and schemas."
+      - "Schema validation fixtures and cross-language canonicalization tests have not yet been added or run."
+      - "Module ID grammar, digest tree encoding, Registry conflict policy, retry bounds and v1 adapter mapping require review."
 
 research:
   - id: R-101

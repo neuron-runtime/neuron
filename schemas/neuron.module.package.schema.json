@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://neuronruntime.dev/schemas/neuron.module.package.schema.json",
+  "title": "Neuron Module packaged manifest v2 (proposal)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "exports",
+    "executors"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "neuron/module-package/v2"
+    },
+    "kind": {
+      "const": "ModulePackage"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^@[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+        },
+        "description": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^@[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "exports": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "executor",
+          "operation",
+          "params",
+          "results"
+        ],
+        "properties": {
+          "executor": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*$"
+          },
+          "operation": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*$"
+          },
+          "params": {
+            "$ref": "https://json-schema.org/draft/2020-12/schema"
+          },
+          "results": {
+            "$ref": "https://json-schema.org/draft/2020-12/schema"
+          }
+        }
+      }
+    },
+    "executors": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime",
+          "artifacts"
+        ],
+        "properties": {
+          "runtime": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "protocol",
+              "entrypoint"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "process",
+                  "wasm",
+                  "container",
+                  "remote"
+                ]
+              },
+              "protocol": {
+                "const": "neuron/executor/v2"
+              },
+              "entrypoint": {
+                "type": "string"
+              }
+            }
+          },
+          "artifacts": {
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": {
+              "pattern": "^[a-z0-9]+-[a-z0-9]+$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "path",
+                "sha256"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$)).+$"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^sha256:[0-9a-f]{64}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "object"
+    }
+  }
+}

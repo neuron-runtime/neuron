@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://neuronruntime.dev/schemas/neuron.modules.lock.schema.json",
+  "title": "Neuron Module lockfile v1 (proposal)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "lockVersion",
+    "modules"
+  ],
+  "properties": {
+    "lockVersion": {
+      "const": 1
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "modules": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^@[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/module"
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requested",
+        "version",
+        "source",
+        "archive",
+        "manifest",
+        "dependencies",
+        "executors"
+      ],
+      "properties": {
+        "requested": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "identity"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "github",
+                "local",
+                "oci",
+                "custom"
+              ]
+            },
+            "identity": {
+              "type": "string",
+              "minLength": 1
+            },
+            "repository": {
+              "type": "string"
+            },
+            "release": {
+              "type": "string"
+            },
+            "asset": {
+              "type": "string"
+            }
+          }
+        },
+        "registry": {
+          "type": "string"
+        },
+        "archive": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sha256"
+          ],
+          "properties": {
+            "sha256": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
+        "manifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "sha256"
+          ],
+          "properties": {
+            "sha256": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
+        "dependencies": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^@[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "executors": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "protocol",
+              "runtime",
+              "artifacts"
+            ],
+            "properties": {
+              "protocol": {
+                "const": "neuron/executor/v2"
+              },
+              "runtime": {
+                "enum": [
+                  "process",
+                  "wasm",
+                  "container",
+                  "remote"
+                ]
+              },
+              "artifacts": {
+                "type": "object",
+                "minProperties": 1,
+                "propertyNames": {
+                  "pattern": "^[a-z0-9]+-[a-z0-9]+$"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/digest"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
