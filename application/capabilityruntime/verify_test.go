@@ -269,3 +269,19 @@ func TestVerifyRejectsNonCanonicalArchiveName(t *testing.T) {
 		t.Errorf("error = %v, want ErrManifestInvalid", err)
 	}
 }
+
+
+func TestVerifyDirectoryRejectsUnlistedSymlink(t *testing.T) {
+	source, _ := writeReleaseSource(t, "example:echo", "1.0.0")
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(source, "unlisted-link")); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if _, err := capabilityruntime.Verify(capabilityruntime.VerifyOptions{Path: source}); !errors.Is(err, capabilityruntime.ErrManifestInvalid) {
+		t.Fatalf("Verify error = %v, want ErrManifestInvalid", err)
+	}
+}
