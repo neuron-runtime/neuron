@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -543,6 +544,9 @@ func TestCopyDirRejectsSymlinkedFileAndDirectory(t *testing.T) {
 }
 
 func TestCopyDirPreservesExecutableBit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not expose Unix executable permission bits")
+	}
 	source := t.TempDir()
 	destination := t.TempDir()
 	payload := []byte("executable payload")
@@ -568,5 +572,41 @@ func TestCopyDirPreservesExecutableBit(t *testing.T) {
 	}
 	if info.Mode().Perm()&0o111 == 0 {
 		t.Fatalf("copied file mode %v lost its executable bit", info.Mode().Perm())
+	}
+}
+
+
+func TestDigestTreeDoesNotIncludeExecutableModeInLegacyIdentity(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "runtime")
+	if err := os.WriteFile(path, []byte("runtime-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := DigestTree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	after, err := DigestTree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("executable-mode change altered legacy tree identity: before %s, after %s", before, after)
+	}
+}
+
+func TestCopyDirRejectsSymlinkedRoot(t *testing.T) {
+	target := t.TempDir()
+	destination := t.TempDir()
+	link := filepath.Join(t.TempDir(), "source-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if err := CopyDir(link, destination); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("CopyDir error = %v, want ErrManifestInvalid", err)
 	}
 }
