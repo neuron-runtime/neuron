@@ -201,6 +201,13 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 			return err
 		}
 		defer os.RemoveAll(filepath.Dir(downloaded))
+		info, err := os.Lstat(downloaded)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: downloaded provider artifact %q is not a regular file", artifact.ErrManifestInvalid, downloaded)
+		}
 		if artifact.IsArchive(downloaded) {
 			return artifact.ExtractTarGz(downloaded, stage)
 		}
