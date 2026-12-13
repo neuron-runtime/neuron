@@ -575,7 +575,6 @@ func TestCopyDirPreservesExecutableBit(t *testing.T) {
 	}
 }
 
-
 func TestDigestTreeDoesNotIncludeExecutableModeInLegacyIdentity(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "runtime")
