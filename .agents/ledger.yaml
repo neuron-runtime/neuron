@@ -507,6 +507,7 @@ tasks:
     scope:
       - ".agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md"
       - ".agents/reports/v1-schema-contract-coverage-review.md"
+      - ".agents/reports/executor-operation-table-decision-brief.md"
       - "todos/NEURON_V1.md"
       - "schemas/neuron.module.schema.json"
       - "schemas/neuron.module.package.schema.json"
@@ -532,12 +533,13 @@ tasks:
       - "Drafted ADR-006 with proposed identities, dependency boundaries, SemVer/Registry rules, digest domains, lockfile semantics, Assembly scopes, fixed Capability policy, Executor protocol V1, migration and security invariants."
       - "Added draft JSON Schema 2020-12 contracts for source Module, packaged Module and neuron.modules.lock. Ajv strict Draft 2020-12 validation and 14 positive/negative fixtures passed in CI run 49110192778; these remain proposals and are not production-integrated or approved."
       - "Issue #20 remains open; Architect, Reviewer and Security sign-off are outstanding. CI run 49110192778 passed all six main jobs and .NET run 49110192740 passed."
+      - "Operation-table decision brief records the mismatch between ADR-006 and current schemas/validator, compares three designs, and recommends deriving expected operation sets from Export declarations then enforcing exact Executor handshake equality. This is a recommendation only; no schema or runtime change is authorized before approval."
     reports:
       - ".agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md"
       - ".agents/reports/v1-schema-contract-coverage-review.md"
     open_risks:
       - "Do not implement Phase 1+ until Architect, Reviewer and Security approve ADR-006 and schemas."
-      - "The current 14 schema fixtures and route validator do not validate Export operation IDs against an Executor-advertised operation table; ADR-006 does not yet define where that table is authoritative."
+      - "The current route validator checks only Executor existence; no protocol operation-table handshake contract or runtime activation check exists in the proposed schemas/code. Architect approval is required to settle the source of truth and conformance boundary."
       - "Assembly IR, Executor protocol-envelope and Capability-policy schemas are still absent; dependency requirement grammar, remote entrypoint semantics, provenance allowlisting and cross-language canonicalization remain review gaps."
       - "Module ID grammar, digest tree encoding, Registry conflict policy, retry bounds and existing runtime compatibility mapping require review."
 
