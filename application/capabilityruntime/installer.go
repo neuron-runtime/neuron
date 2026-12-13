@@ -362,28 +362,10 @@ func placeBinary(src, stage, name string) error {
 }
 
 func copyDirStage(src, stage string) error {
-	info, err := os.Lstat(src)
-	if err != nil {
-		return err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return fmt.Errorf("%w: artifact payload is not a real directory", artifact.ErrManifestInvalid)
-	}
-
-	// The downloaded directory is nested under stage/.artifact. Move it to a
-	// sibling temporary directory before copying so a package entry named
-	// ".artifact" cannot collide with its own staging source directory.
-	temp, err := os.MkdirTemp(filepath.Dir(stage), ".neuron-artifact-input-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(temp)
-
-	payload := filepath.Join(temp, "payload")
-	if err := os.Rename(src, payload); err != nil {
-		return err
-	}
-	return artifact.CopyDir(payload, stage)
+	// Keep the downloaded .artifact tree in the staging directory. It is part
+	// of the established V1 installed-tree path/content digest, so materialize
+	// its contents without moving or removing the transport copy.
+	return artifact.CopyDir(src, stage)
 }
 
 func fileNameOf(pkg *Package) string {
