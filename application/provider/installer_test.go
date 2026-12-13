@@ -340,7 +340,6 @@ func (d fixedPathDownloader) Download(context.Context, string, string) (string, 
 	return d.path, nil
 }
 
-
 func TestInstallRejectsSymlinkFromCustomDownloader(t *testing.T) {
 	installer, _ := newInstaller(t)
 	source := writeSource(t, "acme:proc", "1.0.0", map[string]string{})
@@ -376,4 +375,3 @@ func TestInstallRejectsSymlinkFromCustomDownloader(t *testing.T) {
 		t.Fatalf("symlink target changed to %q", got)
 	}
 }
-
