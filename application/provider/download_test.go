@@ -121,7 +121,6 @@ func TestInstallFromArtifactFileURL(t *testing.T) {
 	}
 }
 
-
 func TestHTTPDownloaderStreamsUnknownLengthResponse(t *testing.T) {
 	payload := bytes.Repeat([]byte("provider-artifact-v1"), 1<<15)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
