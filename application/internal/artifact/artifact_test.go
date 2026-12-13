@@ -612,7 +612,6 @@ func TestCopyDirRejectsSymlinkedRoot(t *testing.T) {
 	}
 }
 
-
 func TestCopyFileStreamsRegularContent(t *testing.T) {
 	sourceDir := t.TempDir()
 	destinationDir := t.TempDir()
