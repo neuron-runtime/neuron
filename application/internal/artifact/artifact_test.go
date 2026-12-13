@@ -500,6 +500,9 @@ func TestDigestTreeRejectsSymlinkedRoot(t *testing.T) {
 	if _, err := DigestTree(link); !errors.Is(err, ErrManifestInvalid) {
 		t.Fatalf("DigestTree error = %v, want ErrManifestInvalid", err)
 	}
+	if _, err := DigestTree(link + string(os.PathSeparator)); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("DigestTree with trailing separator error = %v, want ErrManifestInvalid", err)
+	}
 }
 
 func TestCopyDirRejectsSymlinkedFileAndDirectory(t *testing.T) {
