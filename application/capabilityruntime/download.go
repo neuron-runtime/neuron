@@ -118,16 +118,27 @@ func copyLocal(source, dst string) error {
 
 func copyDir(source, dst string) error {
 	info, err := os.Lstat(dst)
+	created := false
 	if errors.Is(err, os.ErrNotExist) {
 		if err := os.Mkdir(dst, 0o755); err != nil {
 			return err
 		}
+		created = true
 	} else if err != nil {
 		return err
 	} else if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return fmt.Errorf("%w: local artifact destination %q is not a real directory", artifact.ErrManifestInvalid, dst)
 	}
-	return artifact.CopyDir(source, dst)
+
+	if err := artifact.CopyDir(source, dst); err != nil {
+		if created {
+			if cleanupErr := os.RemoveAll(dst); cleanupErr != nil {
+				return fmt.Errorf("%w (clean partial local copy: %v)", err, cleanupErr)
+			}
+		}
+		return err
+	}
+	return nil
 }
 
 // copyRegularFile copies a checked regular file to a new destination without
