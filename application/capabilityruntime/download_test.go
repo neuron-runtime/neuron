@@ -123,7 +123,6 @@ func TestPlaceBinaryRejectsSymlinkSource(t *testing.T) {
 	}
 }
 
-
 func TestCopyDirStageHandlesPackageArtifactDirectory(t *testing.T) {
 	stage := t.TempDir()
 	source := filepath.Join(stage, ".artifact")
