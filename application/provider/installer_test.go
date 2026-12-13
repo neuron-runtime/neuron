@@ -1,6 +1,7 @@
 package provider_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -262,5 +263,71 @@ func TestTamperedInstallNoLongerMatchesDigest(t *testing.T) {
 	}
 	if got == res.Installed.Digest {
 		t.Fatal("tampered tree must not reproduce the recorded digest")
+	}
+}
+
+
+func TestInstallFromSingleBinaryArtifactURLStreamsPayload(t *testing.T) {
+	installer, _ := newInstaller(t)
+	source := writeSource(t, "acme:proc", "1.0.0", map[string]string{})
+	manifest, err := os.ReadFile(filepath.Join(source, provider.ManifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := bytes.Repeat([]byte("provider-single-binary-v1"), 1<<15)
+	binary := filepath.Join(t.TempDir(), "runtime.bin")
+	if err := os.WriteFile(binary, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := installer.Install(context.Background(), &provider.Package{
+		Name:     "acme:proc",
+		Version:  "1.0.0",
+		Registry: "local",
+		Manifest: manifest,
+		Artifact: provider.Artifact{
+			URL:  "file://" + binary,
+			Name: "runtime.bin",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Install: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(result.Installed.RootDir, "runtime.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("installed %d bytes, want %d", len(got), len(payload))
+	}
+	info, err := os.Stat(filepath.Join(result.Installed.RootDir, "runtime.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o777 != 0o644 {
+		t.Fatalf("installed binary mode = %v, want 0644", info.Mode().Perm())
+	}
+}
+
+func TestInstallRejectsUnsafeSingleBinaryArtifactName(t *testing.T) {
+	installer, _ := newInstaller(t)
+	source := writeSource(t, "acme:proc", "1.0.0", map[string]string{})
+	manifest, err := os.ReadFile(filepath.Join(source, provider.ManifestFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(t.TempDir(), "runtime.bin")
+	if err := os.WriteFile(binary, []byte("runtime"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = installer.Install(context.Background(), &provider.Package{
+		Name:     "acme:proc",
+		Version:  "1.0.0",
+		Manifest: manifest,
+		Artifact: provider.Artifact{URL: "file://" + binary, Name: "../outside.bin"},
+	})
+	if !errors.Is(err, artifact.ErrManifestInvalid) {
+		t.Fatalf("Install error = %v, want artifact.ErrManifestInvalid", err)
 	}
 }
