@@ -744,24 +744,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 // that declaration is an explicit, reviewable act rather than ambient
 // inheritance.
 func (p *workerPool) workerEnv() []string {
-	allowlist := []string{
-		"PATH",
-		"HOME",
-		"LANG",
-		"LC_ALL",
-		"TZ",
-		"TMPDIR",
-		"SSL_CERT_FILE",
-		"SSL_CERT_DIR",
-	}
-
-	env := make([]string, 0, len(allowlist)+8)
-	for _, key := range allowlist {
-		if val, ok := os.LookupEnv(key); ok {
-			env = append(env, key+"="+val)
-		}
-	}
-	return env
+	return allowlistedEnvironment()
 }
 
 // worker represents a single capability runtime process.
