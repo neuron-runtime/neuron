@@ -123,7 +123,7 @@ func TestPlaceBinaryRejectsSymlinkSource(t *testing.T) {
 	}
 }
 
-func TestCopyDirStageHandlesPackageArtifactDirectory(t *testing.T) {
+func TestCopyDirStagePreservesArtifactStagingTree(t *testing.T) {
 	stage := t.TempDir()
 	source := filepath.Join(stage, ".artifact")
 	nested := filepath.Join(source, ".artifact")
@@ -144,5 +144,12 @@ func TestCopyDirStageHandlesPackageArtifactDirectory(t *testing.T) {
 	}
 	if !bytes.Equal(got, payload) {
 		t.Fatalf("materialized payload = %q, want %q", got, payload)
+	}
+	original, err := os.ReadFile(filepath.Join(source, ".artifact", "payload.bin"))
+	if err != nil {
+		t.Fatalf("downloaded .artifact tree was not retained: %v", err)
+	}
+	if !bytes.Equal(original, payload) {
+		t.Fatalf("retained artifact payload = %q, want %q", original, payload)
 	}
 }
