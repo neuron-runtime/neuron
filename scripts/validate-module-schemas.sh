@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-validator=(pnpm dlx ajv-cli@5.0.0 test --spec=draft2020 --all-errors)
+validator=(pnpm dlx ajv-cli@5.0.0 test --spec=draft2020 --strict=true --all-errors)
 
 check() {
   local schema="$1" data="$2" expected="$3"
