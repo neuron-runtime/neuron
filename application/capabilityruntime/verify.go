@@ -62,6 +62,9 @@ func Verify(opts VerifyOptions) (*VerifyResult, error) {
 		root = opts.Path
 		digest, err = artifact.DigestTree(root)
 		if err != nil {
+			if errors.Is(err, artifact.ErrManifestInvalid) {
+				return nil, ErrManifestInvalid
+			}
 			return nil, err
 		}
 	} else if info.Mode().IsRegular() {
