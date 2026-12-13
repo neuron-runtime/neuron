@@ -215,6 +215,34 @@ func TestGRPCWorkerPoolRoundTrip(t *testing.T) {
 	}
 }
 
+func TestGRPCWorkerEnvironmentIsAllowlisted(t *testing.T) {
+	t.Setenv("NEURON_TEST_SECRET", "must-not-be-inherited")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "must-not-be-inherited")
+
+	rt := New(nil)
+	defer rt.Close(context.Background())
+
+	inst, err := rt.Start(context.Background(), newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close(context.Background())
+
+	resp, err := inst.Execute(context.Background(), &capabilityrt.Request{})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if resp.Result["neuron_test_secret"] != "" {
+		t.Errorf("gRPC worker inherited NEURON_TEST_SECRET = %v", resp.Result["neuron_test_secret"])
+	}
+	if resp.Result["aws_secret_access_key"] != "" {
+		t.Errorf("gRPC worker inherited AWS_SECRET_ACCESS_KEY = %v", resp.Result["aws_secret_access_key"])
+	}
+	if got := resp.Result["path"]; got == "" {
+		t.Error("gRPC worker is missing the allowlisted PATH variable")
+	}
+}
+
 func TestGRPCWorkerPoolReusesWorker(t *testing.T) {
 	rt := New(nil)
 	defer rt.Close(context.Background())
