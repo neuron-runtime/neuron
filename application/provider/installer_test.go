@@ -266,7 +266,6 @@ func TestTamperedInstallNoLongerMatchesDigest(t *testing.T) {
 	}
 }
 
-
 func TestInstallFromSingleBinaryArtifactURLStreamsPayload(t *testing.T) {
 	installer, _ := newInstaller(t)
 	source := writeSource(t, "acme:proc", "1.0.0", map[string]string{})
