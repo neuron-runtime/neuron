@@ -1,0 +1,36 @@
+{
+  "lockVersion": 1,
+  "project": {
+    "name": "release-automation",
+    "version": "1.0.0"
+  },
+  "modules": {
+    "@acme/release-automation": {
+      "requested": "^1.2.0",
+      "version": "1.2.3-rc.1+build.7",
+      "source": {
+        "type": "github",
+        "identity": "acme/release-automation",
+        "repository": "acme/release-automation",
+        "release": "v1.2.3-rc.1"
+      },
+      "archive": {
+        "sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "manifest": {
+        "sha256": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "dependencies": {},
+      "executors": {
+        "Bad Executor": {
+          "protocol": "neuron/executor/v1",
+          "runtime": "process",
+          "artifacts": {
+            "linux-x64": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "windows-arm64": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        }
+      }
+    }
+  }
+}
