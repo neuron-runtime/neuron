@@ -130,3 +130,70 @@ func ensureCopyDirectory(root *os.Root, rel string) error {
 	}
 	return root.Mkdir(rel, 0o755)
 }
+
+
+// CopyFile copies one regular source file to a new destination using rooted
+// opens and streaming I/O. The destination parent must already exist and the
+// destination leaf must not exist. mode supplies the destination permissions;
+// all source metadata other than its bytes is deliberately ignored.
+func CopyFile(src, dst string, mode os.FileMode) error {
+	sourceRoot, err := openTreeRoot(filepath.Dir(src))
+	if err != nil {
+		return err
+	}
+	defer sourceRoot.Close()
+
+	sourceName := filepath.Base(src)
+	in, _, err := openTreeFile(sourceRoot, sourceName)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	destinationRoot, err := openTreeRoot(filepath.Dir(dst))
+	if err != nil {
+		return err
+	}
+	defer destinationRoot.Close()
+
+	destinationName := filepath.Base(dst)
+	if destinationName == "" || destinationName == "." || destinationName == ".." {
+		return invalidTreePath(destinationName, "destination file name is invalid")
+	}
+	if _, err := destinationRoot.Lstat(destinationName); err == nil {
+		return invalidTreePath(destinationName, "destination entry already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	out, err := destinationRoot.OpenFile(destinationName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode.Perm())
+	if err != nil {
+		return err
+	}
+	complete := false
+	defer func() {
+		if !complete {
+			_ = destinationRoot.Remove(destinationName)
+		}
+	}()
+
+	_, copyErr := io.Copy(out, in)
+	inputCloseErr := in.Close()
+	if copyErr != nil {
+		_ = out.Close()
+		return copyErr
+	}
+	if inputCloseErr != nil {
+		_ = out.Close()
+		return inputCloseErr
+	}
+	if err := out.Chmod(mode.Perm()); err != nil {
+		_ = out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	complete = true
+	return nil
+}
