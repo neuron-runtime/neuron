@@ -131,7 +131,6 @@ func ensureCopyDirectory(root *os.Root, rel string) error {
 	return root.Mkdir(rel, 0o755)
 }
 
-
 // CopyFile copies one regular source file to a new destination using rooted
 // opens and streaming I/O. The destination parent must already exist and the
 // destination leaf must not exist. mode supplies the destination permissions;
