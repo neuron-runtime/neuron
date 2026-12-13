@@ -78,13 +78,16 @@ func (s *server) Execute(ctx context.Context, req *v1.ExecuteRequest) (*v1.Execu
 			}
 		}
 	}
-	out := make(map[string]*v1.Value, len(req.Params)+3)
+	out := make(map[string]*v1.Value, len(req.Params)+6)
 	for k, v := range req.Params {
 		out[k] = v
 	}
 	out["type"] = toValue(s.typeName)
 	out["protocol"] = toValue("grpc-test")
 	out["version"] = toValue("1.0.0")
+	out["neuron_test_secret"] = toValue(os.Getenv("NEURON_TEST_SECRET"))
+	out["aws_secret_access_key"] = toValue(os.Getenv("AWS_SECRET_ACCESS_KEY"))
+	out["path"] = toValue(os.Getenv("PATH"))
 	return &v1.ExecuteResponse{Result: out}, nil
 }
 
