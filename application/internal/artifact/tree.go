@@ -18,6 +18,13 @@ type treeFile struct {
 // The root's opened identity is compared with the initial Lstat result so a
 // path replacement between inspection and open fails closed.
 func openTreeRoot(path string) (*os.Root, error) {
+	if path == "" {
+		return nil, invalidTreePath(path, "tree root path is empty")
+	}
+	// Clean trailing separators before Lstat: on several platforms a path
+	// ending in a separator can cause the final symlink component to be
+	// resolved as a directory rather than reported as a symlink.
+	path = filepath.Clean(path)
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
