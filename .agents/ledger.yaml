@@ -474,6 +474,64 @@ tasks:
       - "Ordinary Unix shutdown now kills process-group descendants, but abrupt N.O.R.E. termination can still leave them alive; Windows remains direct-child-only. Do not connect pins to collection until crash-safe containment or independently retained child pins are verified on Linux and Windows."
       - "Inactive generations consume disk space by design; do not add age-based or active-pointer-only deletion."
 
+
+  - id: T-213
+    objective: Inventory the current v1 implementation and convert the new Neuron v2 roadmap into evidence-backed architecture decision inputs.
+    scope:
+      - ".agents/reports/T-213-v2-contract-inventory.md"
+      - ".agents/ledger.yaml"
+    owner: coordinator
+    reviewer: reviewer
+    signoff: []
+    dependencies: []
+    acceptance:
+      - "The report maps the current package, manifest, protocol, SDK, resolver and store boundaries to the proposed v2 concepts using exact repository paths."
+      - "The report separates verified current behavior from proposed v2 behavior and records unresolved contract decisions."
+      - "The report records the user-added roadmap commits and the latest CI evidence."
+    verification:
+      - "GitHub API inspection at branch HEAD a8fb14f60d93488c25c2298e28053bead6740d7d."
+      - "CI run 49032456059 and .NET run 49032456111."
+    status: done
+    lease: null
+    evidence:
+      - "Compared d3330b508ce9583ff375a952a7d4bd356d1fafb4..a8fb14f60d93488c25c2298e28053bead6740d7d: three user-authored commits add only todos/NEURON_V2.md (1,395 lines); no source files changed."
+      - "Inspected current manifest and protocol types, application resolver boundary, Assembly TypeScript SDK, runtime store lease code, ADR-005, AGENTS.md, ownership map, and issue #20."
+      - "Latest branch CI run 49032456059 and .NET run 49032456111 both completed successfully."
+    reports:
+      - ".agents/reports/T-213-v2-contract-inventory.md"
+    open_risks:
+      - "Architecture contract approval remains open in issue #20; this inventory does not approve the proposed v2 design."
+
+  - id: T-214
+    objective: Freeze the Neuron v2 Module, Export, Capability, Executor, Executor Runtime, lockfile, protocol, Assembly IR, policy and migration contracts before implementation.
+    scope:
+      - ".agents/decisions/ADR-006-neuron-v2-module-executor-contracts.md"
+      - "todos/NEURON_V2.md"
+      - "schemas/neuron.module.schema.json"
+      - "schemas/neuron.module.package.schema.json"
+      - "schemas/neuron.modules.lock.schema.json"
+    owner: architect
+    reviewer: reviewer
+    signoff: [security]
+    dependencies: [T-213]
+    acceptance:
+      - "Every identity and dependency concept has one canonical definition and normalization rule."
+      - "SemVer selection, registry precedence, digest identity and same-version/different-digest conflicts are deterministic."
+      - "Module source/package manifests and lockfile have versioned schemas with one source of truth for export params/results."
+      - "Assembly DAG scopes, explicit references, fan-out, fan-in and detached execution constraints are specified."
+      - "Per-Capability policy is distinct from Executor params and deployment-level wait/timer policy."
+      - "Protocol v2, compatibility adapters, migration matrix and supply-chain/runtime security boundaries are specified."
+      - "Issue #20 acceptance criteria are reviewed; no v2 implementation phase begins before the contract gate is approved."
+    verification:
+      - "Architectural review against AGENTS.md and current implementation."
+      - "Schema validation fixtures and deterministic serialization tests after contract approval."
+    status: not_started
+    lease: null
+    evidence: []
+    reports: []
+    open_risks:
+      - "Issue #20 is open; the architecture contract and schema decisions are not yet approved."
+
 research:
   - id: R-101
     scope: "TypeScript Assembly SDK surface"
