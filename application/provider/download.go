@@ -16,7 +16,7 @@ import (
 
 // Downloader fetches a package artifact into a local temporary file. It is
 // the provider-side equivalent of the capability runtime downloader: sources
-// describe *where* an artifact lives, the installer owns fetching and
+// describe where an artifact lives, the installer owns fetching and
 // verifying it before anything becomes visible in the store.
 type Downloader interface {
 	// Download fetches url. When expectSHA256 is non-empty, the downloaded
@@ -35,36 +35,64 @@ func NewHTTPDownloader() *HTTPDownloader {
 	return &HTTPDownloader{Client: &http.Client{Timeout: 5 * time.Minute}}
 }
 
-// Download fetches rawURL into a temporary file inside dir. file:// URLs are
-// copied; http(s) URLs are downloaded. The SHA-256 digest of the saved bytes
-// is verified when expectSHA256 is declared.
+// Download streams rawURL into a temporary file inside dir. file:// URLs are
+// copied from a checked regular file; http(s) response bodies are streamed
+// directly to disk. The SHA-256 digest of the saved bytes is verified when
+// expectSHA256 is declared.
 func (d *HTTPDownloader) Download(ctx context.Context, rawURL, expectSHA256 string) (string, error) {
-	dir, err := os.MkdirTemp("", "neuron-provider-*")
+	source, err := d.fetch(ctx, rawURL)
 	if err != nil {
 		return "", err
 	}
 
-	data, err := d.fetch(ctx, rawURL)
+	dir, err := os.MkdirTemp("", "neuron-provider-*")
 	if err != nil {
-		os.RemoveAll(dir)
+		_ = source.Close()
 		return "", err
+	}
+	cleanup := func() {
+		_ = os.RemoveAll(dir)
 	}
 
 	name := downloadName(rawURL)
+	if name == "." || name == ".." || filepath.IsAbs(name) || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) {
+		_ = source.Close()
+		cleanup()
+		return "", fmt.Errorf("%w: invalid provider artifact file name %q", artifact.ErrManifestInvalid, name)
+	}
+
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		os.RemoveAll(dir)
+	out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		_ = source.Close()
+		cleanup()
 		return "", err
+	}
+
+	_, copyErr := io.Copy(out, source)
+	sourceCloseErr := source.Close()
+	outCloseErr := out.Close()
+	if copyErr != nil {
+		cleanup()
+		return "", copyErr
+	}
+	if sourceCloseErr != nil {
+		cleanup()
+		return "", sourceCloseErr
+	}
+	if outCloseErr != nil {
+		cleanup()
+		return "", outCloseErr
 	}
 
 	if expectSHA256 != "" {
 		got, err := artifact.DigestFile(path)
 		if err != nil {
-			os.RemoveAll(dir)
+			cleanup()
 			return "", err
 		}
 		if got != expectSHA256 {
-			os.RemoveAll(dir)
+			cleanup()
 			return "", fmt.Errorf("%w: %s digest %s, want %s", artifact.ErrChecksumMismatch, name, got, expectSHA256)
 		}
 	}
@@ -72,24 +100,65 @@ func (d *HTTPDownloader) Download(ctx context.Context, rawURL, expectSHA256 stri
 	return path, nil
 }
 
-func (d *HTTPDownloader) fetch(ctx context.Context, rawURL string) ([]byte, error) {
-	if strings.HasPrefix(rawURL, "file://") {
-		return os.ReadFile(strings.TrimPrefix(rawURL, "file://"))
+func (d *HTTPDownloader) fetch(ctx context.Context, rawURL string) (io.ReadCloser, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse provider artifact URL: %w", err)
+	}
+	if u.Scheme == "file" {
+		path := u.Path
+		if u.Host != "" && u.Host != "localhost" {
+			path = filepath.Join(string(filepath.Separator)+string(filepath.Separator)+u.Host, filepath.FromSlash(u.Path))
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: provider artifact source %q is not a regular file", artifact.ErrManifestInvalid, path)
+		}
+		source, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		openedInfo, err := source.Stat()
+		if err != nil {
+			_ = source.Close()
+			return nil, err
+		}
+		if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+			_ = source.Close()
+			return nil, fmt.Errorf("%w: provider artifact source %q changed while opening", artifact.ErrManifestInvalid, path)
+		}
+		return source, nil
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := d.Client.Do(req)
+	client := d.Client
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Minute}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("download %s: %w", rawURL, err)
+		return nil, fmt.Errorf("download %s: %w", scrubProviderURL(rawURL), err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("download %s: %s", rawURL, resp.Status)
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("download %s: %s", scrubProviderURL(rawURL), resp.Status)
 	}
-	return io.ReadAll(resp.Body)
+	return resp.Body, nil
+}
+
+func scrubProviderURL(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+	u.User = nil
+	return u.String()
 }
 
 // downloadName derives a local file name from the URL path, falling back to
