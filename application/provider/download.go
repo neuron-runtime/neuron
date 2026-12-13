@@ -107,8 +107,17 @@ func (d *HTTPDownloader) fetch(ctx context.Context, rawURL string) (io.ReadClose
 	}
 	if u.Scheme == "file" {
 		path := u.Path
-		if u.Host != "" && u.Host != "localhost" {
-			path = filepath.Join(string(filepath.Separator)+string(filepath.Separator)+u.Host, filepath.FromSlash(u.Path))
+		switch {
+		case filepath.Separator == '\\\\' && len(u.Host) == 2 && u.Host[1] == ':':
+			// file://C:/path is parsed with the drive letter as URL host.
+			path = filepath.FromSlash(u.Host + u.Path)
+		case filepath.Separator == '\\\\' && u.Host == "" && len(path) >= 3 && path[0] == '/' && path[2] == ':':
+			// file:///C:/path is the canonical drive-qualified form.
+			path = filepath.FromSlash(path[1:])
+		case u.Host != "" && u.Host != "localhost":
+			path = string(filepath.Separator) + string(filepath.Separator) + u.Host + filepath.FromSlash(u.Path)
+		default:
+			path = filepath.FromSlash(path)
 		}
 		info, err := os.Lstat(path)
 		if err != nil {
