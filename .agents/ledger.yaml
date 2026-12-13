@@ -734,3 +734,11 @@ research:
 # The Module/Executor architecture work is V1 evolution, not a separate major-version track.
 # Existing CapabilityRuntime packages/protocols and durable artifacts require an
 # explicit in-V1 migration/compatibility path; do not infer a major-version boundary.
+
+# V1 schema contract hardening on branch v1-schema.
+# Added Draft 2020-12 validation to CI using pinned ajv-cli 5.0.0 and positive/
+# negative fixtures for source manifests, packaged manifests and lockfiles.
+# Tightened SemVer prerelease validation, Module-local export/Executor key
+# constraints, and relative-path safety for source/build/runtime/artifact paths.
+# CI evidence is pending for the new branch; no production loader or runtime
+# behavior consumes these proposal schemas yet.
