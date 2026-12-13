@@ -6,7 +6,7 @@ validator=(pnpm dlx ajv-cli@5.0.0 test --spec=draft2020 --all-errors)
 check() {
   local schema="$1" data="$2" expected="$3"
   echo "Validating $data against $schema (expected: $expected)"
-  "\${validator[@]}" -s "$schema" -d "$data" "$expected"
+  "${validator[@]}" -s "$schema" -d "$data" "$expected"
 }
 
 check schemas/neuron.module.schema.json schemas/fixtures/module.valid.json --valid
