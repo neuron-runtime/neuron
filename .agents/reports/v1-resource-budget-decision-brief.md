@@ -207,3 +207,20 @@ Existing archive path confinement, two-pass validation, install staging, worker 
 The security findings in this brief are based on repository source and test inspection at commit 53e00b2400c158686178791635c6cdfd91d1683c. No performance benchmark, fuzz run, adversarial exploit test or production resource measurement was performed.
 
 Neuron remains V1. ADR-006 remains proposed and issue #20 remains the approval gate.
+
+
+## 10. Follow-up measurement implementation (2026-12-14)
+
+The first sequence item now has an executable, read-only measurement path in the repository:
+
+- `scripts/measure_resource_corpus.py` accepts labelled files, directories, tar archives and ZIP packages. It streams regular payload contents without extracting archives, refuses symlink roots, does not follow directory symlinks, and records regular/dir/link/special entry counts, compressed/source bytes, expanded regular-file bytes, maximum file size, path length/depth, traversal/absolute path occurrences and payload-expansion ratio.
+- It emits per-sample results plus p50, p95, p99 and maximum summaries using nearest-rank percentiles, grouped by caller-supplied release/platform/runtime/workload labels. Local source paths are omitted from the report.
+- Optional entry and expanded-byte cutoffs stop the audit run. These are operator-selected measurement cutoffs only; they are not proposed runtime defaults, approved host ceilings or proof of input safety.
+- `scripts/test_measure_resource_corpus.py` covers tar and ZIP packages, regular files, nested directory trees, symlink roots and entries, hardlinks/special entries, traversal paths, non-extraction, optional cutoffs, summary percentiles, input parsing and JSON output.
+- The CI workflow has a dedicated Python 3.12 unit/smoke-test job. The release-validation job also runs the tool against every archive produced by the five-target release build and uploads a separate `neuron-ci-resource-measurements` JSON artifact. The measurement report remains distinct from the `neuron-ci-preview` package artifact.
+
+**What is measured now:** the CI release workflow can produce a reproducible, commit-specific package candidate dataset for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64 (ZIP where the runner has `zip`, otherwise the release script's tar.gz fallback). The report is a build-candidate baseline, not a published-release percentile claim.
+
+**What remains unmeasured:** the repository's GitHub Releases listing was empty on 2026-12-14, so no published V1 release corpus was available for collection. Tracked fixture files used by the audit-tool smoke test are not representative Assembly traffic. Real Request/Response distributions by transport, WASM module/memory/cache observations, process stdout/stderr distributions and supported-host concurrency/disk/memory profiles still require representative workload collection or dedicated load tests.
+
+The tool deliberately does not choose numeric values or introduce runtime enforcement. In particular, ZIP central-directory metadata is loaded by Python's standard library into memory, so ZIP measurement is for trusted CI/release candidates and is not a hostile-archive validation path. CI package measurements must be reviewed alongside actual workloads and host profiles before Security/Architect/Reviewer approve any V1 resource ceilings. Issue #20 remains open.
