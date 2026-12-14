@@ -224,3 +224,24 @@ The first sequence item now has an executable, read-only measurement path in the
 **What remains unmeasured:** the repository's GitHub Releases listing was empty on 2026-12-14, so no published V1 release corpus was available for collection. Tracked fixture files used by the audit-tool smoke test are not representative Assembly traffic. Real Request/Response distributions by transport, WASM module/memory/cache observations, process stdout/stderr distributions and supported-host concurrency/disk/memory profiles still require representative workload collection or dedicated load tests.
 
 The tool deliberately does not choose numeric values or introduce runtime enforcement. In particular, ZIP central-directory metadata is loaded by Python's standard library into memory, so ZIP measurement is for trusted CI/release candidates and is not a hostile-archive validation path. CI package measurements must be reviewed alongside actual workloads and host profiles before Security/Architect/Reviewer approve any V1 resource ceilings. Issue #20 remains open.
+
+
+## 11. First five-platform CI candidate measurement (2026-12-14)
+
+The exact release-candidate build on commit `5b44d52deec52a16ea631040780b1455aab7ca0f` was measured by the new CI release job. Its machine-readable report is the `neuron-ci-resource-measurements` artifact (GitHub artifact ID `16738836254`) from workflow run `49261898850`. The matching package bundle is `neuron-ci-preview` (artifact ID `16737139473`).
+
+| CI candidate | Archive bytes | Expanded regular-file bytes | Largest file bytes | Payload/archive ratio |
+|---|---:|---:|---:|---:|
+| darwin/amd64 tar.gz | 15,497,764 | 41,178,912 | 27,743,040 | 2.6571 |
+| darwin/arm64 tar.gz | 14,395,831 | 38,895,348 | 26,444,642 | 2.7018 |
+| linux/amd64 tar.gz | 15,226,015 | 40,165,700 | 27,000,994 | 2.6380 |
+| linux/arm64 tar.gz | 13,824,598 | 37,749,060 | 25,624,738 | 2.7306 |
+| windows/amd64 ZIP | 15,584,814 | 41,395,200 | 27,759,616 | 2.6561 |
+
+Across these five archives, compressed archive bytes have nearest-rank p50 15,226,015, p95 15,584,814 and max 15,584,814. Expanded regular-file bytes have p50 38,895,348, p95 41,395,200 and max 41,395,200. Largest-file bytes have p50 26,444,642, p95/max 27,759,616. The expansion ratio has p50 2.6571, p95/max 2.7306. The package entries each contained two regular files and one directory entry; the auditor observed no symlinks, hardlinks, special entries or traversal/absolute paths in these candidates.
+
+The overall six-input CI group also includes the 511-byte `SHA256SUMS` file. The package-only values above are taken from the five archive sample rows, not the combined six-input aggregate.
+
+**Interpretation boundary:** five platform builds from a single CI commit are not a production corpus, published-release population or statistically stable percentile sample. These values describe the current release packaging output on the CI runner, not arbitrary user Modules, Assembly payloads, runtime stdout/stderr, WASI growth/cache, concurrent installs or supported host profiles. They are useful as a baseline for regression detection across future release builds; they are not proposed byte ceilings or a basis for enabling enforcement.
+
+The current evidence supports only a repeatable package-build measurement path. Published V1 release assets, representative invocation payloads, WASI memory/cache/output and host concurrency/disk/memory observations remain required before numeric defaults can be reviewed. Issue #20 remains open.
