@@ -15,15 +15,15 @@ import (
 )
 
 type wasiResourceProfileReport struct {
-	SchemaVersion int                    `json:"schema_version"`
-	CollectedAt   string                 `json:"collected_at_utc"`
-	CommitSHA     string                 `json:"commit_sha,omitempty"`
-	RunID         string                 `json:"workflow_run_id,omitempty"`
-	Platform      wasiProfilePlatform    `json:"platform"`
-	Scope         string                 `json:"scope"`
-	Cache         wasiProfileCache       `json:"compiled_module_cache"`
-	Samples       []wasiResourceSample   `json:"samples"`
-	Caveats       []string               `json:"caveats"`
+	SchemaVersion int                  `json:"schema_version"`
+	CollectedAt   string               `json:"collected_at_utc"`
+	CommitSHA     string               `json:"commit_sha,omitempty"`
+	RunID         string               `json:"workflow_run_id,omitempty"`
+	Platform      wasiProfilePlatform  `json:"platform"`
+	Scope         string               `json:"scope"`
+	Cache         wasiProfileCache     `json:"compiled_module_cache"`
+	Samples       []wasiResourceSample `json:"samples"`
+	Caveats       []string             `json:"caveats"`
 }
 
 type wasiProfilePlatform struct {
@@ -34,30 +34,30 @@ type wasiProfilePlatform struct {
 }
 
 type wasiProfileCache struct {
-	Entries             int   `json:"entries"`
-	SourceModuleBytes   int64 `json:"source_module_bytes"`
+	Entries              int    `json:"entries"`
+	SourceModuleBytes    int64  `json:"source_module_bytes"`
 	MemoryInterpretation string `json:"memory_interpretation"`
 }
 
 type wasiResourceSample struct {
-	Name                      string `json:"name"`
-	WorkloadClass             string `json:"workload_class"`
-	ConcurrentExecutions      int    `json:"concurrent_executions"`
-	Outcome                   string `json:"outcome"`
-	ModuleSHA256              string `json:"module_sha256"`
-	ModuleBytes               int64  `json:"module_bytes"`
-	RequestBytes              int64  `json:"request_bytes"`
-	StdoutBytes               int64  `json:"stdout_bytes"`
-	StderrBytes               int64  `json:"stderr_bytes"`
-	InitialLinearMemoryBytes  uint64 `json:"initial_linear_memory_bytes"`
-	SampledPeakLinearMemoryBytes uint64 `json:"sampled_peak_linear_memory_bytes"`
-	MemorySampleIntervalNanos int64  `json:"memory_sample_interval_ns"`
-	CompileDurationNanos      int64  `json:"compile_duration_ns"`
-	ExecutionDurationNanos    int64  `json:"execution_duration_ns"`
-	CompileCacheHit           bool   `json:"compile_cache_hit"`
+	Name                          string `json:"name"`
+	WorkloadClass                 string `json:"workload_class"`
+	ConcurrentExecutions          int    `json:"concurrent_executions"`
+	Outcome                       string `json:"outcome"`
+	ModuleSHA256                  string `json:"module_sha256"`
+	ModuleBytes                   int64  `json:"module_bytes"`
+	RequestBytes                  int64  `json:"request_bytes"`
+	StdoutBytes                   int64  `json:"stdout_bytes"`
+	StderrBytes                   int64  `json:"stderr_bytes"`
+	InitialLinearMemoryBytes      uint64 `json:"initial_linear_memory_bytes"`
+	SampledPeakLinearMemoryBytes  uint64 `json:"sampled_peak_linear_memory_bytes"`
+	MemorySampleIntervalNanos     int64  `json:"memory_sample_interval_ns"`
+	CompileDurationNanos          int64  `json:"compile_duration_ns"`
+	ExecutionDurationNanos        int64  `json:"execution_duration_ns"`
+	CompileCacheHit               bool   `json:"compile_cache_hit"`
 	GuestRequestedAllocationBytes uint64 `json:"guest_requested_allocation_bytes,omitempty"`
-	GuestHeapAllocBytes          uint64 `json:"guest_heap_alloc_bytes,omitempty"`
-	GuestHeapSysBytes            uint64 `json:"guest_heap_sys_bytes,omitempty"`
+	GuestHeapAllocBytes           uint64 `json:"guest_heap_alloc_bytes,omitempty"`
+	GuestHeapSysBytes             uint64 `json:"guest_heap_sys_bytes,omitempty"`
 }
 
 func TestEmitRuntimeResourceProfile(t *testing.T) {
@@ -115,14 +115,14 @@ func TestEmitRuntimeResourceProfile(t *testing.T) {
 			Name: name, WorkloadClass: workloadClass,
 			ConcurrentExecutions: concurrency, Outcome: outcome,
 			ModuleSHA256: hex.EncodeToString(digest[:]),
-			ModuleBytes: metrics.ModuleBytes, RequestBytes: metrics.RequestBytes,
+			ModuleBytes:  metrics.ModuleBytes, RequestBytes: metrics.RequestBytes,
 			StdoutBytes: metrics.StdoutBytes, StderrBytes: metrics.StderrBytes,
-			InitialLinearMemoryBytes: metrics.InitialLinearMemoryBytes,
+			InitialLinearMemoryBytes:     metrics.InitialLinearMemoryBytes,
 			SampledPeakLinearMemoryBytes: metrics.SampledPeakLinearMemoryBytes,
-			MemorySampleIntervalNanos: metrics.LinearMemorySampleIntervalNanos,
-			CompileDurationNanos: metrics.CompileDurationNanos,
-			ExecutionDurationNanos: metrics.ExecutionDurationNanos,
-			CompileCacheHit: metrics.CompileCacheHit,
+			MemorySampleIntervalNanos:    metrics.LinearMemorySampleIntervalNanos,
+			CompileDurationNanos:         metrics.CompileDurationNanos,
+			ExecutionDurationNanos:       metrics.ExecutionDurationNanos,
+			CompileCacheHit:              metrics.CompileCacheHit,
 		}
 		if response != nil {
 			if value, ok := response.Result["allocation_bytes"].(float64); ok && value > 0 {
@@ -252,9 +252,9 @@ func TestEmitRuntimeResourceProfile(t *testing.T) {
 	cacheEntries, cacheSourceBytes := profileCacheSnapshot(rt.shared)
 	report := wasiResourceProfileReport{
 		SchemaVersion: 1,
-		CollectedAt: time.Now().UTC().Format(time.RFC3339Nano),
-		CommitSHA: os.Getenv("GITHUB_SHA"),
-		RunID: os.Getenv("GITHUB_RUN_ID"),
+		CollectedAt:   time.Now().UTC().Format(time.RFC3339Nano),
+		CommitSHA:     os.Getenv("GITHUB_SHA"),
+		RunID:         os.Getenv("GITHUB_RUN_ID"),
 		Platform: wasiProfilePlatform{
 			OS: runtime.GOOS, Architecture: runtime.GOARCH,
 			GoVersion: runtime.Version(), WazeroVersion: "v1.12.0",
