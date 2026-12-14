@@ -3,8 +3,10 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import stat
 import sys
 import tarfile
+import zipfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,6 +96,51 @@ class ResourceCorpusMeasurementTests(unittest.TestCase):
             sample["expanded_file_bytes"] / sample["archive_bytes"],
         )
         self.assertFalse(outside.exists(), "measurement must never extract archive entries")
+
+    def test_zip_measurement_counts_windows_package_contents(self) -> None:
+        zip_path = self.root / "neuron-windows.zip"
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            cli = zipfile.ZipInfo("neuron/neuron.exe")
+            cli.external_attr = (stat.S_IFREG | 0o755) << 16
+            archive.writestr(cli, b"cli-binary")
+
+            nore = zipfile.ZipInfo("neuron/nore.exe")
+            nore.external_attr = (stat.S_IFREG | 0o755) << 16
+            archive.writestr(nore, b"nore-binary")
+
+            directory = zipfile.ZipInfo("neuron/share/")
+            directory.external_attr = (stat.S_IFDIR | 0o755) << 16
+            archive.writestr(directory, b"")
+
+            symbolic = zipfile.ZipInfo("neuron/runtime-link")
+            symbolic.create_system = 3
+            symbolic.external_attr = (stat.S_IFLNK | 0o777) << 16
+            archive.writestr(symbolic, "neuron.exe")
+
+            fifo = zipfile.ZipInfo("neuron/pipe")
+            fifo.create_system = 3
+            fifo.external_attr = (stat.S_IFIFO | 0o644) << 16
+            archive.writestr(fifo, b"")
+
+            traversal = zipfile.ZipInfo("../escape")
+            traversal.external_attr = (stat.S_IFREG | 0o644) << 16
+            archive.writestr(traversal, b"path-escape")
+
+        sample = measure_input("release", "windows-amd64", zip_path)
+
+        self.assertEqual(sample["kind"], "zip")
+        self.assertEqual(sample["archive_bytes"], zip_path.stat().st_size)
+        self.assertEqual(sample["entry_count"], 6)
+        self.assertEqual(sample["regular_file_count"], 3)
+        self.assertEqual(sample["directory_entry_count"], 1)
+        self.assertEqual(sample["symlink_entry_count"], 1)
+        self.assertEqual(sample["special_entry_count"], 1)
+        self.assertEqual(
+            sample["expanded_file_bytes"],
+            len(b"cli-binary") + len(b"nore-binary") + len(b"path-escape"),
+        )
+        self.assertGreater(sample["compressed_entry_bytes"], 0)
+        self.assertEqual(sample["traversal_path_entry_count"], 1)
 
     def test_directory_measurement_never_follows_symlinks(self) -> None:
         directory = self.root / "package"
