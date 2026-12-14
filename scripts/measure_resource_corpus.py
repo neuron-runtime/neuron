@@ -15,14 +15,16 @@ import os
 import stat
 import sys
 import tarfile
+import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterable
 
 CHUNK_SIZE = 1024 * 1024
-ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar", ".tar.bz2", ".tar.xz")
+ARCHIVE_SUFFIXES = (".tar.gz", ".tgz", ".tar", ".tar.bz2", ".tar.xz", ".zip")
 METRICS = (
     "source_bytes",
     "archive_bytes",
+    "compressed_entry_bytes",
     "expanded_file_bytes",
     "entry_count",
     "regular_file_count",
@@ -91,6 +93,7 @@ def _empty_sample(group: str, label: str, path: Path, kind: str) -> dict[str, An
         "kind": kind,
         "source_bytes": 0,
         "archive_bytes": None,
+        "compressed_entry_bytes": None,
         "expanded_file_bytes": 0,
         "entry_count": 0,
         "regular_file_count": 0,
@@ -258,6 +261,86 @@ def _measure_tar(
     return sample
 
 
+def _measure_zip(
+    group: str,
+    label: str,
+    path: Path,
+    archive_bytes: int,
+    max_entries: int | None,
+    max_expanded_bytes: int | None,
+) -> dict[str, Any]:
+    """Measure a ZIP package by streaming regular member contents.
+
+    zipfile reads the ZIP central directory into memory. This is appropriate
+    for measuring trusted CI/release candidates, not for validating hostile ZIPs.
+    """
+    sample = _empty_sample(group, label, path, "zip")
+    sample["source_bytes"] = archive_bytes
+    sample["archive_bytes"] = archive_bytes
+    sample["compressed_entry_bytes"] = 0
+
+    try:
+        with zipfile.ZipFile(path, mode="r") as archive:
+            for member in archive.infolist():
+                name = member.filename
+                sample["entry_count"] += 1
+                _record_path(sample, name)
+                _check_limits(
+                    sample["entry_count"],
+                    sample["expanded_file_bytes"],
+                    max_entries,
+                    max_expanded_bytes,
+                    label,
+                )
+
+                mode = (member.external_attr >> 16) & 0xFFFF
+                file_type = stat.S_IFMT(mode)
+                if member.is_dir():
+                    sample["directory_entry_count"] += 1
+                elif file_type == stat.S_IFLNK:
+                    sample["symlink_entry_count"] += 1
+                elif file_type in (0, stat.S_IFREG):
+                    actual_size = 0
+                    with archive.open(member, mode="r") as stream:
+                        while True:
+                            read_size = CHUNK_SIZE
+                            if max_expanded_bytes is not None:
+                                remaining = max_expanded_bytes - sample["expanded_file_bytes"]
+                                read_size = max(1, min(CHUNK_SIZE, remaining + 1))
+                            chunk = stream.read(read_size)
+                            if not chunk:
+                                break
+                            actual_size += len(chunk)
+                            sample["expanded_file_bytes"] += len(chunk)
+                            _check_limits(
+                                sample["entry_count"],
+                                sample["expanded_file_bytes"],
+                                max_entries,
+                                max_expanded_bytes,
+                                label,
+                            )
+                    if actual_size != member.file_size:
+                        raise MeasurementError(
+                            f"{label}: ZIP entry {name!r} yielded {actual_size} bytes, "
+                            f"directory declared {member.file_size}"
+                        )
+                    sample["regular_file_count"] += 1
+                    sample["compressed_entry_bytes"] += member.compress_size
+                    sample["max_file_bytes"] = max(sample["max_file_bytes"], actual_size)
+                else:
+                    sample["special_entry_count"] += 1
+    except MeasurementError:
+        raise
+    except (OSError, EOFError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as exc:
+        raise MeasurementError(f"{label}: cannot read ZIP archive {path.name}: {exc}") from exc
+
+    if archive_bytes:
+        sample["payload_expansion_ratio"] = (
+            sample["expanded_file_bytes"] / archive_bytes
+        )
+    return sample
+
+
 def measure_input(
     group: str,
     label: str,
@@ -279,7 +362,11 @@ def measure_input(
         raise MeasurementError(f"{label}: input is not a regular file or directory")
 
     lowered = path.name.lower()
-    if lowered.endswith(ARCHIVE_SUFFIXES):
+    if lowered.endswith(".zip"):
+        return _measure_zip(
+            group, label, path, info.st_size, max_entries, max_expanded_bytes
+        )
+    if lowered.endswith(ARCHIVE_SUFFIXES[:-1]):
         return _measure_tar(
             group, label, path, info.st_size, max_entries, max_expanded_bytes
         )
@@ -352,6 +439,13 @@ def build_report(samples: list[dict[str, Any]]) -> dict[str, Any]:
                 "Actual bytes read from regular file entries; excludes tar headers, "
                 "padding, links, and directory records."
             ),
+            "zip_expanded_file_bytes": (
+                "Actual bytes read from regular ZIP file entries; excludes directory "
+                "records, links, and special entries."
+            ),
+            "compressed_entry_bytes": (
+                "Sum of compressed sizes reported for regular ZIP members; unavailable for tar inputs."
+            ),
             "directory_bytes": (
                 "Sum of logical sizes for regular files; symlinks are counted but never followed."
             ),
@@ -373,6 +467,7 @@ def build_report(samples: list[dict[str, Any]]) -> dict[str, Any]:
             "Logical file sizes do not measure allocated disk blocks or staging overhead.",
             "It does not measure CPU time, peak memory, protocol payloads, WASI growth/cache, or concurrency.",
             "Measurements describe only the inputs supplied by the operator; they are not a release-corpus claim.",
+            "ZIP measurement reads the central directory into memory; use it for trusted build candidates, not hostile-input validation.",
             "The tool selects no runtime defaults or safety ceilings.",
         ],
     }
