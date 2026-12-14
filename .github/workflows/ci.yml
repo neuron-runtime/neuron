@@ -346,6 +346,31 @@ jobs:
       - name: Build and package all release targets
         run: ./scripts/release.sh --version v0.0.0-ci --out "$RUNNER_TEMP/dist"
 
+      - name: Measure CI release candidate corpus
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dist/v0.0.0-ci"
+          args=()
+          while IFS= read -r -d '' file; do
+            relative="${file#"$root"/}"
+            label="${relative//\//__}"
+            args+=(--input "ci-release:${label}=${file}")
+          done < <(find "$root" -maxdepth 1 -type f -print0 | sort -z)
+          if [[ ${#args[@]} -lt 10 ]]; then
+            echo "expected at least five release archives (two CLI arguments each)" >&2
+            exit 1
+          fi
+          python scripts/measure_resource_corpus.py "${args[@]}" \
+            --output "$RUNNER_TEMP/resource-corpus-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); group=report["groups"]["ci-release"]; assert group["sample_count"] >= 5; assert group["metrics"]["archive_bytes"]["count"] >= 5' "$RUNNER_TEMP/resource-corpus-report.json"
+
+      - name: Upload resource measurement report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuron-ci-resource-measurements
+          path: ${{ runner.temp }}/resource-corpus-report.json
+          if-no-files-found: error
+
       - name: Upload packaged artifacts (CI preview)
         uses: actions/upload-artifact@v4
         with:
