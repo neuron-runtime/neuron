@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	echoSourceDir = "../../../../examples/capability-runtimes/echo"
-	spinSourceDir = "../../plugin/testdata/spin"
+	echoSourceDir    = "../../../../examples/capability-runtimes/echo"
+	spinSourceDir    = "../../plugin/testdata/spin"
 	profileSourceDir = "testdata/profile"
 )
 
