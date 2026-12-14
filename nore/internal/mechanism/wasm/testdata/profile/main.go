@@ -40,9 +40,9 @@ func main() {
 
 	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
 		"result": map[string]any{
-			"allocation_bytes": allocationBytes,
+			"allocation_bytes":    allocationBytes,
 			"go_heap_alloc_bytes": stats.HeapAlloc,
-			"go_heap_sys_bytes": stats.HeapSys,
+			"go_heap_sys_bytes":   stats.HeapSys,
 		},
 	})
 	runtime.KeepAlive(payload)
