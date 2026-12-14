@@ -191,6 +191,13 @@ def _measure_tar(
                 name = member.name
                 sample["entry_count"] += 1
                 _record_path(sample, name)
+                _check_limits(
+                    sample["entry_count"],
+                    sample["expanded_file_bytes"],
+                    max_entries,
+                    max_expanded_bytes,
+                    label,
+                )
 
                 if member.isdir():
                     sample["directory_entry_count"] += 1
