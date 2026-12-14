@@ -1346,6 +1346,17 @@ Do not claim that the new package manager is faster without measurements. Record
 
 The key performance acceptance is not merely a short command duration: verified content already present by digest must not be downloaded, extracted or copied again.
 
+### V1 resource-budget evidence collection
+
+- [ ] Validate the read-only corpus measurement tool and its CI release-candidate report job.
+- [ ] Collect published V1 package archive and installed-tree measurements for every supported platform when release assets exist.
+- [ ] Collect representative Assembly Request/Response sizes by transport and workload shape; do not substitute schema fixtures for workload distributions.
+- [ ] Collect WASM module sizes, memory growth, output and compiled-cache observations.
+- [ ] Measure supported-host install/download/worker/WASI concurrency, disk and memory profiles.
+- [ ] Review p50/p95/p99/maximum results with Security, Architect and Reviewer before selecting any default or absolute host ceiling.
+
+CI release candidates are useful repeatable build evidence, but they are not a published release corpus or a supported production workload envelope. The audit tool does not select limits and does not authorize runtime enforcement.
+
 ---
 
 ## 10. Explicit current-state findings this roadmap must address
