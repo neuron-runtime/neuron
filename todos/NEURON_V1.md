@@ -1351,7 +1351,8 @@ The key performance acceptance is not merely a short command duration: verified 
 - [x] Validate the read-only corpus measurement tool and its CI release-candidate report job. Exact code head 5b44d52deec52a16ea631040780b1455aab7ca0f passed 11 Python audit tests and both push/PR CI workflows; both .NET workflows passed. Release CI measured the five platform candidates and uploaded the JSON report artifact 16738836254. This completes the measurement-tool/CI integration only, not the published-release or workload evidence below.
 - [ ] Collect published V1 package archive and installed-tree measurements for every supported platform when release assets exist.
 - [ ] Collect representative Assembly Request/Response sizes by transport and workload shape; do not substitute schema fixtures for workload distributions.
-- [ ] Collect WASM module sizes, memory growth, output and compiled-cache observations.
+- [x] Add and validate a reproducible CI WASI fixture profile: module/request/stdout/stderr bytes, initial and sampled linear memory, compilation/execution timings, cache presence and four-way fixture concurrency. The first artifact (16748360608, run 49277935133) covers a checked-in release example plus clearly separated synthetic stress cases; it is not a production workload profile.
+- [ ] Collect the same WASI measurements from representative application modules and supported host deployments; profile samples must not be treated as production distributions or memory ceilings.
 - [ ] Measure supported-host install/download/worker/WASI concurrency, disk and memory profiles.
 - [ ] Review p50/p95/p99/maximum results with Security, Architect and Reviewer before selecting any default or absolute host ceiling.
 
