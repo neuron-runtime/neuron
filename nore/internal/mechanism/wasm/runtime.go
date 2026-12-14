@@ -235,27 +235,19 @@ type instance struct {
 	compiled wazero.CompiledModule // cached on first use, shared across executions
 }
 
-// Execute instantiates a fresh module from the shared compiled module, feeds
-// it the protocol request, and returns the parsed response output.
-//
-// The call is synchronous: wazero's WithCloseOnContextDone interrupts a
-// still-running _start when execCtx reaches its deadline and closes the module
-// automatically, so a runaway capability runtime can never leak a goroutine or block
-// forever. Concurrent executions are safe: instantiating from a compiled
-// module is guarded by the runtime and each execution isolates its own module.
 // executionProfile contains opt-in measurements for the internal CI workload
 // profiler. It is deliberately not part of the provider or Executor protocol API.
 type executionProfile struct {
-	ModuleBytes                         int64  `json:"module_bytes"`
-	RequestBytes                        int64  `json:"request_bytes"`
-	StdoutBytes                         int64  `json:"stdout_bytes"`
-	StderrBytes                         int64  `json:"stderr_bytes"`
-	InitialLinearMemoryBytes             uint64 `json:"initial_linear_memory_bytes"`
-	SampledPeakLinearMemoryBytes         uint64 `json:"sampled_peak_linear_memory_bytes"`
-	LinearMemorySampleIntervalNanos      int64  `json:"linear_memory_sample_interval_ns"`
-	CompileDurationNanos                 int64  `json:"compile_duration_ns"`
-	ExecutionDurationNanos               int64  `json:"execution_duration_ns"`
-	CompileCacheHit                      bool   `json:"compile_cache_hit"`
+	ModuleBytes                     int64  `json:"module_bytes"`
+	RequestBytes                    int64  `json:"request_bytes"`
+	StdoutBytes                     int64  `json:"stdout_bytes"`
+	StderrBytes                     int64  `json:"stderr_bytes"`
+	InitialLinearMemoryBytes        uint64 `json:"initial_linear_memory_bytes"`
+	SampledPeakLinearMemoryBytes    uint64 `json:"sampled_peak_linear_memory_bytes"`
+	LinearMemorySampleIntervalNanos int64  `json:"linear_memory_sample_interval_ns"`
+	CompileDurationNanos            int64  `json:"compile_duration_ns"`
+	ExecutionDurationNanos          int64  `json:"execution_duration_ns"`
+	CompileCacheHit                 bool   `json:"compile_cache_hit"`
 }
 
 // Execute instantiates a fresh module from the shared compiled module, feeds
