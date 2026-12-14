@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 440" role="img" aria-labelledby="title desc">
+  <title id="title">AI-enabled application composition</title>
+  <desc id="desc">An assistant application Assembly groups three separately contracted capabilities: a model API, tools and services, and deterministic validation or policy code. The Assembly defines their inputs, outputs, and relationships.</desc>
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#69737e"/><stop offset=".5" stop-color="#f0f2f5"/><stop offset="1" stop-color="#75808b"/></linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6f5c99"/><stop offset=".55" stop-color="#b29add"/><stop offset="1" stop-color="#685889"/></linearGradient>
+    <linearGradient id="violetPanel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#201a2b"/><stop offset="1" stop-color="#111018"/></linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c5ccd4"/></marker>
+    <style>
+      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;fill:#8f99a5}
+      .headline{font-size:31px;font-weight:680;fill:#edf0f3}
+      .h{font-size:23px;font-weight:650;fill:#e6e9ee}
+      .copy{font-size:18px;fill:#adb6c0}
+      .meta{font-size:15px;font-weight:700;letter-spacing:1.2px;fill:#a4aeba}
+      .panel{fill:#11151a;stroke:#3c444e;stroke-width:1.4}
+      .wire{fill:none;stroke:url(#metal);stroke-width:2.1;stroke-linecap:round}
+      .motion{stroke-dasharray:8 15;animation:trace 7s linear infinite}
+      .violetMotion{stroke:url(#violet);stroke-dasharray:8 13;animation:trace 7s linear infinite}
+      @keyframes trace{to{stroke-dashoffset:-138}}
+      @media(prefers-reduced-motion:reduce){.motion,.violetMotion{animation:none!important}}
+      @media(max-width:600px){.h{font-size:27px}.copy{font-size:22px}.headline{font-size:35px}.meta{font-size:18px}}
+    </style>
+  </defs>
+  <rect width="960" height="440" rx="22" fill="#07080c"/>
+  <rect x="1" y="1" width="958" height="438" rx="21" fill="none" stroke="#303640"/>
+  <text x="38" y="42" class="eyebrow">APPLICATION PATTERN / AI SYSTEMS</text>
+  <text x="38" y="86" class="headline">Models, tools, and deterministic code share one contract model.</text>
+
+  <rect x="40" y="185" width="190" height="128" rx="15" class="panel"/>
+  <text x="63" y="220" class="meta">APPLICATION INPUT</text>
+  <text x="63" y="260" class="h">Context + task</text>
+  <text x="63" y="289" class="copy">typed request</text>
+
+  <path d="M230 250H272" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="278" y="112" width="642" height="274" rx="18" fill="#0e1115" stroke="#4b5560" stroke-width="1.4"/>
+  <text x="304" y="149" class="meta">ASSISTANT ASSEMBLY</text>
+  <text x="304" y="176" class="copy">The Assembly declares which capabilities participate and how results are bound.</text>
+  <path d="M360 211H830" stroke="#68727e" stroke-width="1.6" fill="none"/>
+  <path d="M395 211V235M595 211V235M795 211V235" class="wire"/>
+  <circle cx="395" cy="211" r="4" fill="#dce1e6"/>
+  <circle cx="595" cy="211" r="4" fill="#dce1e6"/>
+  <circle cx="795" cy="211" r="4" fill="#dce1e6"/>
+
+  <rect x="310" y="235" width="170" height="119" rx="12" fill="url(#violetPanel)" stroke="#8f79bc" stroke-width="1.6"/>
+  <text x="330" y="268" class="meta" fill="#c5b4e8">MODEL CAPABILITY</text>
+  <text x="330" y="303" class="h">Model API</text>
+  <text x="330" y="330" class="copy">inference contract</text>
+  <path d="M326 239H464" stroke="url(#violet)" stroke-width="2.3" class="violetMotion" fill="none"/>
+
+  <rect x="510" y="235" width="170" height="119" rx="12" class="panel"/>
+  <text x="530" y="268" class="meta">TOOL CAPABILITY</text>
+  <text x="530" y="303" class="h">Tools / APIs</text>
+  <text x="530" y="330" class="copy">service operations</text>
+
+  <rect x="710" y="235" width="180" height="119" rx="12" class="panel"/>
+  <text x="730" y="268" class="meta">DETERMINISTIC</text>
+  <text x="730" y="303" class="h">Policy + code</text>
+  <text x="730" y="330" class="copy">validation / rules</text>
+
+  <text x="598" y="414" text-anchor="middle" class="copy">The model is one capability boundary, not the application runtime itself.</text>
+</svg>

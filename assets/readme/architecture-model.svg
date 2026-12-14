@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1000 590" role="img" aria-labelledby="title desc">
+  <title id="title">Neuron composition and execution model</title>
+  <desc id="desc">Capability runtimes provide independent capability execution and the implementations used by Assemblies. An Assembly composes capabilities into a larger application. The Neuron project runtime coordinates both independent execution and Assembly execution.</desc>
+  <defs>
+    <linearGradient id="silver" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6d7680"/>
+      <stop offset=".48" stop-color="#eef1f4"/>
+      <stop offset="1" stop-color="#7d8792"/>
+    </linearGradient>
+    <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#15191e"/>
+      <stop offset="1" stop-color="#0c0f13"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10Z" fill="#c4cbd3"/>
+    </marker>
+    <style>
+      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2.4px;fill:#8d98a4}
+      .heading{font-size:26px;font-weight:650;fill:#eef1f4}
+      .body{font-size:19px;fill:#aeb6c0}
+      .micro{font-size:16px;font-weight:650;letter-spacing:1.3px;fill:#aab3bd}
+      .card{fill:url(#panel);stroke:#333a43;stroke-width:1.4}
+      .wire{fill:none;stroke:url(#silver);stroke-width:2.2;stroke-linecap:round}
+      .motion{stroke-dasharray:9 15;animation:trace 7s linear infinite}
+      .dotted{fill:none;stroke:#87919c;stroke-width:1.8;stroke-dasharray:3 8;stroke-linecap:round}
+      @keyframes trace{to{stroke-dashoffset:-144}}
+      @media(prefers-reduced-motion:reduce){.motion{animation:none!important}}
+    </style>
+  </defs>
+  <rect width="1000" height="590" rx="24" fill="#07090c"/>
+  <rect x="1" y="1" width="998" height="588" rx="23" fill="none" stroke="#30363e"/>
+  <text x="42" y="48" class="eyebrow">NEURON / COMPOSITION MODEL</text>
+  <text x="42" y="91" class="heading" font-size="32">Composition stays separate from execution.</text>
+  <text x="42" y="119" class="body">One capability model supports individual execution and complete application composition.</text>
+
+  <rect x="350" y="148" width="300" height="118" rx="15" class="card"/>
+  <text x="500" y="182" text-anchor="middle" class="micro">IMPLEMENTATION BOUNDARY</text>
+  <text x="500" y="216" text-anchor="middle" class="heading">Capability Runtime</text>
+  <text x="500" y="245" text-anchor="middle" font-size="15" fill="#b8c0c9">PROCESS  ·  WEBASSEMBLY  ·  BUILT-IN</text>
+
+  <path d="M430 266C390 276 250 262 230 286" class="wire motion" marker-end="url(#arrow)"/>
+  <path d="M570 266C610 276 735 262 765 286" class="wire motion" marker-end="url(#arrow)"/>
+
+  <rect x="55" y="286" width="350" height="134" rx="16" class="card"/>
+  <text x="82" y="322" class="micro">SINGLE CAPABILITY</text>
+  <text x="82" y="359" class="heading">Independent execution</text>
+  <text x="82" y="389" class="body">A capability runs behind its own</text>
+  <text x="82" y="412" class="body">runtime boundary and contract.</text>
+
+  <rect x="590" y="286" width="355" height="134" rx="16" class="card"/>
+  <text x="617" y="322" class="micro">COMPOSITION</text>
+  <text x="617" y="359" class="heading">Assembly</text>
+  <rect x="617" y="377" width="78" height="25" rx="6" fill="#20262d" stroke="#49515b"/>
+  <rect x="710" y="377" width="78" height="25" rx="6" fill="#20262d" stroke="#49515b"/>
+  <rect x="803" y="377" width="112" height="25" rx="6" fill="#20262d" stroke="#49515b"/>
+  <path d="M695 389H710M788 389H803" stroke="#aeb7c1" stroke-width="1.5"/>
+  <text x="656" y="394" text-anchor="middle" font-size="13" fill="#e1e5e9">Capability</text>
+  <text x="749" y="394" text-anchor="middle" font-size="13" fill="#e1e5e9">Capability</text>
+  <text x="859" y="394" text-anchor="middle" font-size="13" fill="#e1e5e9">Capability</text>
+
+  <path d="M767 420V455" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="590" y="458" width="355" height="78" rx="15" class="card"/>
+  <text x="617" y="489" class="micro">RESULTING SYSTEM</text>
+  <text x="617" y="519" class="heading">Larger application</text>
+
+  <rect x="55" y="458" width="350" height="78" rx="15" fill="#11151a" stroke="#505964" stroke-width="1.4"/>
+  <text x="82" y="489" class="micro">COORDINATION</text>
+  <text x="82" y="519" class="heading">Neuron project runtime</text>
+  <path d="M230 458V420" class="dotted"/>
+  <path d="M405 498C480 498 512 455 590 420" class="dotted"/>
+  <text x="465" y="487" text-anchor="middle" font-size="14" fill="#aab3bd">executes</text>
+  <text x="500" y="565" text-anchor="middle" font-size="15" fill="#7f8994">The Assembly describes composition. The project runtime coordinates its execution.</text>
+</svg>

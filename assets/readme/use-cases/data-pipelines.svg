@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 430" role="img" aria-labelledby="title desc">
+  <title id="title">Data processing and decision pipeline</title>
+  <desc id="desc">A structured input record moves through capability contracts for validation, transformation, and enrichment with a routing decision. Each stage receives mapped data and returns a defined result.</desc>
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#69737e"/><stop offset=".5" stop-color="#eff2f5"/><stop offset="1" stop-color="#77828d"/></linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171c22"/><stop offset="1" stop-color="#0d1014"/></linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c5ccd4"/></marker>
+    <style>
+      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;fill:#8d98a4}
+      .headline{font-size:31px;font-weight:680;fill:#edf0f3}
+      .h{font-size:22px;font-weight:650;fill:#e5e9ed}
+      .copy{font-size:17px;fill:#adb6c0}
+      .meta{font-size:14px;font-weight:700;letter-spacing:1.1px;fill:#9da8b3}
+      .panel{fill:url(#surface);stroke:#3a424c;stroke-width:1.4}
+      .wire{fill:none;stroke:url(#metal);stroke-width:2.3;stroke-linecap:round}
+      .motion{stroke-dasharray:8 15;animation:trace 6.5s linear infinite}
+      @keyframes trace{to{stroke-dashoffset:-138}}
+      @media(prefers-reduced-motion:reduce){.motion{animation:none!important}}
+      @media(max-width:600px){.h{font-size:26px}.copy{font-size:21px}.headline{font-size:35px}.meta{font-size:17px}}
+    </style>
+  </defs>
+  <rect width="960" height="430" rx="22" fill="#080a0d"/>
+  <rect x="1" y="1" width="958" height="428" rx="21" fill="none" stroke="#303741"/>
+  <text x="38" y="42" class="eyebrow">APPLICATION PATTERN / DATA PROCESSING</text>
+  <text x="38" y="86" class="headline">Make each transformation an explicit capability.</text>
+
+  <rect x="40" y="165" width="184" height="164" rx="14" class="panel"/>
+  <text x="62" y="200" class="meta">INPUT RECORD</text>
+  <text x="62" y="236" class="h">Order payload</text>
+  <rect x="62" y="252" width="138" height="26" rx="6" fill="#20262d" stroke="#46505b"/>
+  <text x="75" y="270" font-size="14" fill="#d9dfe5">orderId</text>
+  <rect x="62" y="288" width="138" height="26" rx="6" fill="#20262d" stroke="#46505b"/>
+  <text x="75" y="306" font-size="14" fill="#d9dfe5">totalCents</text>
+
+  <path d="M224 247H278" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="284" y="118" width="636" height="248" rx="17" fill="#0e1115" stroke="#4a545f" stroke-width="1.4"/>
+  <text x="310" y="153" class="meta">DATA ASSEMBLY</text>
+  <text x="310" y="181" class="copy">Bindings map one capability result into the next capability input.</text>
+
+  <rect x="310" y="210" width="170" height="118" rx="12" class="panel"/>
+  <text x="331" y="244" class="meta">01 / VALIDATE</text>
+  <text x="331" y="278" class="h">Check schema</text>
+  <text x="331" y="305" class="copy">shape + invariants</text>
+
+  <path d="M480 269H510" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="514" y="210" width="170" height="118" rx="12" class="panel"/>
+  <text x="535" y="244" class="meta">02 / TRANSFORM</text>
+  <text x="535" y="278" class="h">Normalize</text>
+  <text x="535" y="305" class="copy">derive fields</text>
+
+  <path d="M684 269H714" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="718" y="210" width="170" height="118" rx="12" class="panel"/>
+  <text x="739" y="244" class="meta">03 / DECIDE</text>
+  <text x="739" y="278" class="h">Enrich + route</text>
+  <text x="739" y="305" class="copy">mapped result</text>
+
+  <text x="480" y="404" text-anchor="middle" class="copy">Typed inputs and outputs make each boundary inspectable and reusable.</text>
+</svg>
