@@ -176,9 +176,12 @@ func (i *Installer) Install(ctx context.Context, pkg *Package) (*InstallResult, 
 
 func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string) error {
 	if pkg.Source != "" {
-		info, err := os.Stat(pkg.Source)
+		info, err := os.Lstat(pkg.Source)
 		if err != nil {
 			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || (!info.IsDir() && !info.Mode().IsRegular()) {
+			return fmt.Errorf("%w: provider source %q is not a real directory or regular file", artifact.ErrManifestInvalid, pkg.Source)
 		}
 		if info.IsDir() {
 			return artifact.CopyDir(pkg.Source, stage)
@@ -198,6 +201,13 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 			return err
 		}
 		defer os.RemoveAll(filepath.Dir(downloaded))
+		info, err := os.Lstat(downloaded)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: downloaded provider artifact %q is not a regular file", artifact.ErrManifestInvalid, downloaded)
+		}
 		if artifact.IsArchive(downloaded) {
 			return artifact.ExtractTarGz(downloaded, stage)
 		}
@@ -205,11 +215,10 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 		if name == "" {
 			name = filepath.Base(downloaded)
 		}
-		data, err := os.ReadFile(downloaded)
-		if err != nil {
-			return err
+		if name == "." || name == ".." || filepath.IsAbs(name) || filepath.Base(name) != name || strings.ContainsAny(name, `/\\`) {
+			return fmt.Errorf("%w: invalid provider artifact file name %q", artifact.ErrManifestInvalid, name)
 		}
-		return os.WriteFile(filepath.Join(stage, name), data, 0o644)
+		return artifact.CopyFile(downloaded, filepath.Join(stage, name), 0o644)
 	}
 
 	return fmt.Errorf("provider source is required")

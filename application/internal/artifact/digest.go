@@ -43,44 +43,47 @@ func DigestBytes(data []byte) string {
 
 // DigestTree returns a deterministic sha256:... digest of a directory tree.
 //
-// Every regular file contributes its slash-separated path relative to root and
-// its contents, in sorted path order, each length-prefixed so that no two
+// Every regular file contributes its slash-separated path relative to root
+// and its contents, in sorted path order, each length-prefixed so that no two
 // distinct trees can hash to the same value. This makes the digest sensitive
 // to the layout as well as the bytes, so two trees that merely concatenate to
-// the same byte stream are still distinguished, and a directory and an archive
-// that expand to the same tree produce the same digest.
-func DigestTree(root string) (string, error) {
-	var files []string
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		files = append(files, filepath.ToSlash(rel))
-		return nil
-	})
+// the same byte stream are still distinguished, and a directory and an
+// archive that expand to the same tree produce the same digest.
+//
+// The existing digest format intentionally remains path-and-content based:
+// executable mode and empty directories do not contribute. Symbolic links and
+// special files are rejected rather than followed or silently omitted.
+func DigestTree(rootPath string) (string, error) {
+	root, err := openTreeRoot(rootPath)
 	if err != nil {
 		return "", err
 	}
-	sort.Strings(files)
+	defer root.Close()
+
+	var files []treeFile
+	if err := collectTreeFiles(root, ".", &files); err != nil {
+		return "", err
+	}
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].path < files[j].path
+	})
 
 	h := sha256.New()
 	var length [8]byte
-	for _, rel := range files {
-		binary.BigEndian.PutUint64(length[:], uint64(len(rel)))
-		h.Write(length[:])
-		h.Write([]byte(rel))
+	for _, entry := range files {
+		binary.BigEndian.PutUint64(length[:], uint64(len(entry.path)))
+		_, _ = h.Write(length[:])
+		_, _ = h.Write([]byte(entry.path))
 
-		f, err := os.Open(filepath.Join(root, filepath.FromSlash(rel)))
+		f, observed, err := openTreeFile(root, filepath.FromSlash(entry.path))
 		if err != nil {
 			return "", err
 		}
+		if !os.SameFile(entry.info, observed) {
+			_ = f.Close()
+			return "", invalidTreePath(entry.path, "tree file changed during digest calculation")
+		}
+
 		counter := &countingWriter{w: h}
 		_, copyErr := io.Copy(counter, f)
 		closeErr := f.Close()
@@ -92,7 +95,7 @@ func DigestTree(root string) (string, error) {
 		}
 
 		binary.BigEndian.PutUint64(length[:], uint64(counter.n))
-		h.Write(length[:])
+		_, _ = h.Write(length[:])
 	}
 	return fmt.Sprintf("sha256:%s", hex.EncodeToString(h.Sum(nil))), nil
 }

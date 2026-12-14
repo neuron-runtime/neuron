@@ -54,6 +54,24 @@ const (
 	// EnvVersion is the exact resolved version of the capability runtime.
 	EnvVersion = "NEURON_CAPABILITY_RUNTIME_VERSION"
 
+	// EnvDigest is the immutable artifact digest for the exact installed generation.
+	EnvDigest = "NEURON_CAPABILITY_RUNTIME_DIGEST"
+
+	// EnvGenerationPinFD identifies the inherited generation-pin file descriptor.
+	// The process provider sets it only for a worker whose artifact generation is pinned.
+	EnvGenerationPinFD = "NEURON_GENERATION_PIN_FD"
+
+	// EnvGenerationPinType, EnvGenerationPinVersion, and EnvGenerationPinDigest
+	// describe the immutable generation associated with EnvGenerationPinFD.
+	EnvGenerationPinType    = "NEURON_GENERATION_PIN_TYPE"
+	EnvGenerationPinVersion = "NEURON_GENERATION_PIN_VERSION"
+	EnvGenerationPinDigest  = "NEURON_GENERATION_PIN_DIGEST"
+
+	// EnvGenerationPinStoreRoot is the trusted capability-runtime store root.
+	// SDK workers use it to independently acquire the exact generation lock
+	// when the operating system does not support descriptor lock transfer.
+	EnvGenerationPinStoreRoot = "NEURON_GENERATION_PIN_STORE_ROOT"
+
 	// EnvSocket is the Unix domain socket path a gRPC capability runtime must
 	// bind. The runtime creates the socket directory, so the capability runtime
 	// never chooses this path itself.

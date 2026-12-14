@@ -32,34 +32,38 @@ func currentOwnerProcessIdentity() ownerProcessIdentity {
 }
 
 func ownerProcessExited(lease OwnerLeaseModel) bool {
-	if runtime.GOOS != "linux" || lease.ProcessPID <= 0 ||
-		lease.ProcessMachineID == "" || lease.ProcessBootID == "" ||
+	if runtime.GOOS != "linux" {
+		return false
+	}
+	return ownerProcessExitedWithIdentity(lease, currentOwnerProcessIdentity(), processStartTicks)
+}
+
+// ownerProcessExitedWithIdentity separates the identity comparison from /proc
+// access so container environments without /etc/machine-id can still prove
+// process death. Linux boot ID is unique per kernel boot, and the PID namespace
+// plus process start ticks disambiguate a PID from a different namespace or a
+// reused PID. When a machine ID was recorded, it remains an additional required
+// consistency check.
+func ownerProcessExitedWithIdentity(
+	lease OwnerLeaseModel,
+	current ownerProcessIdentity,
+	readStartTicks func(int) (uint64, error),
+) bool {
+	if lease.ProcessPID <= 0 || lease.ProcessBootID == "" ||
 		lease.ProcessPIDNamespace == "" || lease.ProcessStartTicks == 0 {
 		return false
 	}
-	machineID := readFirstNonEmpty("/etc/machine-id", "/var/lib/dbus/machine-id")
-	if machineID == "" || machineID != lease.ProcessMachineID {
+	if lease.ProcessMachineID != "" &&
+		(current.MachineID == "" || current.MachineID != lease.ProcessMachineID) {
 		return false
 	}
-	bootData, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
-	if err != nil {
+	if current.BootID == "" || current.BootID != lease.ProcessBootID {
 		return false
 	}
-	bootID := strings.TrimSpace(string(bootData))
-	if bootID == "" {
+	if current.PIDNamespace == "" || current.PIDNamespace != lease.ProcessPIDNamespace {
 		return false
 	}
-	if bootID != lease.ProcessBootID {
-		// A different boot ID could be a different machine sharing the same
-		// storage, not necessarily a reboot of this host. Keep the lease
-		// protected until its TTL expires.
-		return false
-	}
-	pidNamespace, err := os.Readlink("/proc/self/ns/pid")
-	if err != nil || pidNamespace != lease.ProcessPIDNamespace {
-		return false
-	}
-	startTicks, err := processStartTicks(lease.ProcessPID)
+	startTicks, err := readStartTicks(lease.ProcessPID)
 	if os.IsNotExist(err) {
 		return true
 	}

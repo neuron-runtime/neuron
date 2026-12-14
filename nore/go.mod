@@ -8,6 +8,7 @@ require (
 	github.com/lib/pq v1.10.9
 	github.com/neuron-runtime/neuron/shared v0.0.0-20260905200234-63564fa7a003
 	github.com/tetratelabs/wazero v1.12.0
+	golang.org/x/sys v0.47.0
 	google.golang.org/grpc v1.83.2
 	modernc.org/sqlite v1.56.0
 )
@@ -23,7 +24,6 @@ require (
 	go.yaml.in/yaml/v3 v3.0.4 // indirect
 	golang.org/x/exp v0.0.0-20240823005443-9b4947da3948 // indirect
 	golang.org/x/net v0.58.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/text v0.41.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260526163538-3dc84a4a5aaa // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa // indirect

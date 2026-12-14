@@ -167,8 +167,9 @@ export interface CapabilityComposition {
   /**
    * Capability refs this node's bindings/conditions reference. Each distinct
    * entry becomes an incoming binding's `from` (the reference supplies the
-   * source identity the runtime evaluates `source.result` through). More than
-   * one entry is execution fan-in and is rejected.
+   * source identity the runtime evaluates `source.result` through). Multiple
+   * entries are execution fan-in and lower to separate incoming bindings.
+   * Each individual target mapping may still reference only one source.
    */
   sources: string[];
   /**

@@ -1,0 +1,832 @@
+version: 1
+objective: >
+  Consolidate the example surface into one flagship, fully documented multi-assembly
+  TypeScript project that exercises the Assembly SDK, project configuration, built-in
+  capabilities, local capability runtimes, durability, and the public REST API; remove the
+  obsolete hello/ecommerce_order/ecommerce_order_ts examples; and close the actionable
+  PRIORITY.md follow-ups (#3 deeper casing tests, #5 archive/raw checksum tests), while
+  fixing defects surfaced by the R-105/R-106 research.
+branch: feature/flagship-example-and-runtime-hardening
+base_commit: 707b937
+constraints:
+  - Preserve architectural boundaries from AGENTS.md.
+  - No GitHub registry dependency; local registry only.
+  - Durability claims remain at-least-once.
+  - One mutating owner per task; disjoint leases only for parallel mutating work.
+  - Full ./scripts/script.sh validation before completion.
+  - The flagship example's tests must pass in ./scripts/script.sh and in CI.
+  - Commit completed work and push it to the current feature branch after verification; never push to main.
+out_of_scope:
+  - GitHub registry verification (no credentials/network assumption).
+  - Changing public SDK contracts without explicit approval.
+  - SDK package version bump/release tagging (PRIORITY.md #6 is a release task).
+  - WASI end-to-end execution (PRIORITY.md #2); artifact verification only.
+tasks:
+  - id: T-201
+    objective: Decide and record the assembly-result casing contract (R-105 gap 1) so tests pin a deliberate behavior.
+    scope: [".agents/decisions/**", ".agents/reports/**"]
+    owner: architect
+    reviewer: coordinator
+    signoff: []
+    dependencies: []
+    acceptance:
+      - "Decision record states whether assembly result lookup normalizes declared port names, and why."
+      - "Decision record lists the exact code paths and tests that must change."
+    verification:
+      - "Read .agents/decisions/ADR-001-assembly-result-casing.md"
+    status: done
+    lease: null
+    evidence:
+      - "ADR-001 Review 2 decides lookup-level normalization (exact match first, then CamelToSnake match, payload never rewritten)."
+      - "Coordinator Review 3 amendment replaces nondeterministic first-match on ambiguous keys with an explicit ambiguity error and adds TestPathValue_AmbiguousSnakeCaseKeys."
+    reports: [".agents/decisions/ADR-001-assembly-result-casing.md"]
+    open_risks: []
+
+  - id: T-202
+    objective: Fix assembly-result casing lookup and extend casing coverage to acronyms, digits, deep objects/arrays, and mapping paths.
+    scope:
+      - "nore/internal/execution/execution.go"
+      - "nore/internal/execution/execution_result_test.go"
+      - "nore/internal/execution/scheduler/transition_test.go"
+      - "shared/types/core/case_test.go"
+      - "nore/internal/data/snake_test.go"
+      - "application/compiler/manifest/canonical_test.go"
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect]
+    dependencies: [T-201]
+    acceptance:
+      - "pathValue resolves snake_case source paths against camelCase result/param keys with exact-key precedence."
+      - "Ambiguous normalized keys return a deterministic error naming the keys; no map-iteration-dependent pick."
+      - "Payload keys are never rewritten."
+      - "New tests cover acronym, digit, nested object, nested array, ambiguous-key and mapping-path casing cases."
+      - "No production behavior changes outside ADR-001."
+    verification:
+      - "cd shared && go test -count=1 ./types/core/..."
+      - "cd nore && go test -count=1 ./internal/data/... ./internal/execution/..."
+      - "cd application && go test -count=1 ./compiler/manifest/..."
+    status: done
+    lease: null
+    evidence:
+      - "pathValue in nore/internal/execution/execution.go performs exact-key-first lookup, then compares core.CamelToSnake(key) against the compiler-canonicalized snake_case path; it never rewrites the payload."
+      - "Ambiguous normalized keys are sorted and return a deterministic error naming all matches."
+      - "Coverage includes acronym/digit keys, nested object paths, nested arrays, array traversal rejection, exact-key precedence, ambiguous collisions, preserved user keys, assembly-result resolution, and scheduler transition environment mapping."
+      - "ADR-001-assembly-result-casing.md records the lookup-level contract, collision semantics, and exact test coverage."
+      - "CI run 47886030015 passed Go workspace tests/vet and the full development validation script."
+    reports: [".agents/reports/T-202-casing.md"]
+    open_risks:
+      - "Scheduler-side data.SnakeMap remains last-wins for colliding keys; this separate normalization boundary is recorded and was not changed under ADR-001."
+
+
+  - id: T-203
+    objective: Pin archive vs raw checksum semantics with tests and keep the ExtractTarGz handle-leak fix (R-106).
+    scope:
+      - "application/capabilityruntime/source/local/registry_test.go"
+      - "application/capabilityruntime/installer_test.go"
+      - "application/internal/artifact/archive.go"
+      - "application/internal/artifact/artifact_test.go"
+      - "application/internal/artifact/writer_test.go"
+    owner: bugfixer
+    reviewer: reviewer
+    signoff: [security]
+    dependencies: []
+    acceptance:
+      - "Raw platform artifact selection uses the manifest platform digest; test proves it."
+      - "Archive selection uses the archive bytes digest; a corrupt gzip archive still yields the byte digest and installation rejects it."
+      - "Installer rejects corrupted archive and wrong raw checksum in tests."
+      - "Extractor accepts a canonical flat archive and rejects dot/dot-dot traversal entries, including ./-prefixed names."
+      - "Repeated build replaces the stale archive and the digest tracks the new bytes."
+      - "No test is weakened or deleted to pass; tests assert the real contract."
+    verification:
+      - "cd application && go test -count=1 ./capabilityruntime/... ./internal/artifact/..."
+      - "cd application && go vet ./capabilityruntime/... ./internal/artifact/..."
+    status: done
+    lease: null
+    evidence:
+      - "Raw platform selection is pinned by TestPackageRawPlatformArtifactUsesManifestChecksum; it asserts the package artifact checksum equals the manifest's host-platform SHA-256."
+      - "Archive selection is pinned by TestPackageArchiveUsesArchiveChecksum and TestPackageCorruptArchiveUsesArchiveBytesChecksum; the corrupt gzip case asserts the archive-byte digest is selected rather than the platform digest."
+      - "Installer tests cover archive checksum mismatch, raw payload checksum mismatch, and corrupt gzip rejection after the supplied archive-byte checksum has passed."
+      - "Extractor tests cover a canonical flat archive and reject absolute, parent, current-directory, and ./-prefixed paths; symlink and non-regular entry protections remain covered."
+      - "TestWriteTarGzReplacesStaleArchiveAndDigestTracksNewBytes writes two versions to the same destination, verifies changed bytes and digest, then extracts the replacement payload."
+      - "CI run 47886030015 passed the Go workspace tests/vet and full ./scripts/script.sh validation, including the new artifact, registry, and installer tests."
+      - "The earlier invalid installer fixture digest was corrected to derive the manifest platform SHA-256 from the actual runtime-bin payload; the archive mismatch remains intentionally wrong to test the installer branch."
+    reports: [".agents/reports/T-010-checksum-tests.md"]
+    open_risks: []
+
+
+  - id: T-204
+    objective: Build the flagship release-pipeline project (multi-assembly TypeScript SDK, built-ins, local Go runtimes, detached publish, opt-in REST API) with tests and docs.
+    scope:
+      - "examples/release_pipeline/**"
+      - ".gitignore"
+      - "pnpm-lock.yaml"
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security, documenter]
+    dependencies: [T-203]
+    acceptance:
+      - "Three named TypeScript Assemblies are registered in one TypeScript project: release-gate, release-publish, and opt-in upstream-status."
+      - "Four non-echo local Go capability runtimes implement the documented capability-runtime JSON protocol, are packaged with checksums/archives, and resolve from the local catalog only."
+      - "Fan-out, guarded bind, typed connect() mapping, detached execution with retry, and assembly-param/capability-result/literal result sources are demonstrated."
+      - "pnpm typecheck, manifest tests, local runtime build, and neuron build pass without a GitHub registry; REST smoke remains opt-in."
+      - "README and per-assembly/per-runtime docs state only verified behaviour."
+    verification:
+      - "cd examples/release_pipeline && pnpm typecheck && pnpm test && pnpm build"
+      - "cd examples/release_pipeline/runtimes && GOWORK=off go vet ./... && GOWORK=off go test ./..."
+      - "README runbook executed with a CLI built from this tree"
+      - "CI run 47878158533: offline release gate, simulated publish, opt-in public REST request, local-only registration, and forced-restart durability harness passed."
+    status: done
+    lease: null
+    evidence:
+      - "Brief and architecture review: .agents/reports/T-204-brief.md and .agents/reports/R-113-flagship-review.md."
+      - "R-114 implements three TypeScript Assemblies, four local Go runtimes, checksum/archive packaging, local-only catalog registration, fixture, tests, docs, HTTP host allowlist, and project runbook."
+      - "Artifact SHA-256 declarations are validated for shape and aggregated canonically; the implementation explicitly does not claim to hash artifact bytes. Deploy runtime is simulation-only and returns a stable idempotency key."
+      - "CI run 47878158533 completed successfully: SDK tests (148), typechecks, manifest tests, local runtime packaging, local-only registration, Go vet/tests, module integrity, and release build matrix passed."
+      - "Live release-gate returned approved=true, release ID neuron-2026.12.07, three passing validation checks, aggregate digest, and workspace exit code 0."
+      - "Live release-publish returned deployment_dispatched for staging; the parent result is correctly documented as a dispatch acknowledgement rather than child completion."
+      - "Live upstream-status request returned HTTP 200 and repository identity neuron-runtime/neuron."
+      - "The separate SDK durable-work harness recovered a detached execution after forcibly terminating and restarting Neuron/N.O.R.E. against the same store; the result was completed with output recovered-once, success=true, and exitCode=0."
+      - "Live execution exposed unsupported approval fan-in; the approval capability now depends on the validation branch only, while the aggregate artifact digest remains in the Assembly result."
+    reports: [".agents/reports/T-204-brief.md", ".agents/reports/R-113-flagship-review.md", ".agents/reports/R-114-flagship-implementation.md"]
+    open_risks:
+      - "The build script assumes Bash, tar, install, and sha256sum or shasum; the command built-in allowlists the Unix absolute path /usr/bin/env."
+      - "Fixture SHA-256 values are illustrative shape-valid declarations and are not verified against real artifact files."
+
+  - id: T-205
+    objective: Rewrite docs and references around the flagship example and remove stale tutorial steps.
+    scope:
+      - "docs/**"
+      - "README.md"
+      - "application/README.md"
+      - "examples/README.md"
+      - "todos/**"
+    owner: documenter
+    reviewer: reviewer
+    signoff: []
+    dependencies: [T-204]
+    acceptance:
+      - "No documentation references examples/hello, examples/ecommerce_order, or examples/ecommerce_order_ts."
+      - "Getting Started walks through the flagship example end to end."
+      - "Every documented command was executed and its result recorded."
+    verification:
+      - "grep -rn 'examples/hello\\|ecommerce_order' docs README.md application/README.md examples/README.md"
+      - "Run the Getting Started commands through CI's full validation and live Assembly smoke steps."
+    status: done
+    lease: null
+    evidence:
+      - "README.md was professionally restructured to position Neuron as a software composition framework and runtime, explain concrete application categories it can be used to build, retain the brand image and architecture diagram, remove stale task references, and place CLI run instructions under Run a project."
+      - "docs/GETTING_STARTED.md is an end-to-end flagship walkthrough: workspace install, SDK and CLI/N.O.R.E. builds, runtime packaging, local provider bootstrap, local-only Assembly registration, offline release gate, simulated publish, opt-in public REST, and full validation."
+      - "docs/INSTALLATION.md smoke test now uses the flagship project and explicit N.O.R.E. path; docs/ARCHITECTURE.md and application/README.md describe YAML authoring without linking obsolete example projects."
+      - "examples/README.md lists the flagship and focused SDK/runtime test harnesses; obsolete hello/ecommerce tutorial inventory was removed."
+      - "Scanned README.md, docs/GETTING_STARTED.md, docs/INSTALLATION.md, docs/ARCHITECTURE.md, application/README.md, and examples/README.md on the feature branch; none contain examples/hello, examples/ecommerce_order, or examples/ecommerce_order_ts."
+      - "CI run 47880571884 passed the full development validation script and all live example checks; its outputs verify the documented build/register/run flow, including release-gate, simulated publish, REST HTTP 200, and durable restart recovery."
+    reports: [".agents/reports/R-114-flagship-implementation.md"]
+    open_risks: []
+
+  - id: T-206
+    objective: Remove the three obsolete example directories and regenerate workspace lockfile importers.
+    scope:
+      - "examples/hello/**"
+      - "examples/ecommerce_order/**"
+      - "examples/ecommerce_order_ts/**"
+      - "pnpm-lock.yaml"
+    owner: coder
+    reviewer: reviewer
+    signoff: []
+    dependencies: [T-205]
+    acceptance:
+      - "Directories are gone and no code or config imports them."
+      - "Lockfile regenerated by pnpm, not hand-edited."
+      - "pnpm install --frozen-lockfile succeeds."
+    verification:
+      - "grep -rn 'ecommerce_order\\|examples/hello' --include='*.json' --include='*.yaml' --include='*.ts' --include='*.md' ."
+      - "pnpm install --frozen-lockfile"
+    status: done
+    lease: null
+    evidence:
+      - "Removed all 30 tracked files under examples/hello, examples/ecommerce_order, and examples/ecommerce_order_ts in one tree commit; a recursive tree check confirms all three paths are absent."
+      - "pnpm-lock.yaml was regenerated by pnpm 10.33.0 using pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts in GitHub Actions. The generated file was committed by the lockfile workflow; the resulting importers contain only the remaining workspace projects."
+      - "Verified pnpm-lock.yaml has no examples/hello, examples/ecommerce_order, or examples/ecommerce_order_ts importer entries."
+      - "Removed the obsolete ecommerce-order TypeScript typecheck from .github/workflows/ci.yml."
+      - "Scanned all docs Markdown files, README.md, application/README.md, examples/README.md, pnpm-workspace.yaml, root package.json, and CI/release workflow files; no obsolete example path references remain."
+      - "CI run 47883145913 passed all four jobs. Its pnpm install --frozen-lockfile step reported: Lockfile is up to date, resolution step is skipped."
+    reports: [".agents/reports/R-114-flagship-implementation.md"]
+    open_risks: []
+
+  - id: T-207
+    objective: Wire the flagship example's build and tests into scripts/script.sh and CI.
+    scope: ["scripts/script.sh", ".github/workflows/**"]
+    owner: foundation
+    reviewer: reviewer
+    signoff: [security]
+    dependencies: [T-204]
+    acceptance:
+      - "scripts/script.sh builds and tests the example in an environment without a GitHub registry."
+      - "CI runs the same example validation."
+      - "Failure of the example test fails the script."
+    verification:
+      - "./scripts/script.sh"
+    status: done
+    lease: null
+    evidence:
+      - "scripts/script.sh checks standalone Go formatting/vet/test/build, iterates pnpm packages, builds the CLI and N.O.R.E. from this checkout, registers the flagship project using only the generated local catalog, and exercises the SDK durable restart harness."
+      - "The script defers assembly_sdk_e2e registration until after CLI/N.O.R.E. compilation; it builds that example's local runtime catalog, registers with the checkout-built CLI, stops the background build daemon after each project registration, and runs the forced-restart harness."
+      - "CI runs the live offline gate, simulated publish, public REST request, forced-restart recovery, and the full development validation script."
+      - "CI run 47880571884 passed all four jobs: TypeScript SDK (including ./scripts/script.sh), Go workspace, module integrity, and release build matrix. The full script printed: All modules built and tested successfully."
+      - "The durable restart inside the full script returned completed with output=recovered-once, success=true, and exitCode=0."
+      - "A flaky result-handler test was fixed by polling asynchronous execution to terminal state with a five-second deadline; the subsequent Go workspace job passed."
+    reports: [".agents/reports/R-114-flagship-implementation.md"]
+    open_risks:
+      - "Three unchanged baseline Go files remain unformatted and are explicitly excluded from this feature gate rather than modified."
+
+  - id: T-208
+    objective: Independent review of the full change set against acceptance criteria and boundaries.
+    scope: [".agents/reports/T-208-review.md", ".agents/ledger.yaml"]
+    owner: reviewer
+    reviewer: coordinator
+    signoff: []
+    dependencies: [T-202, T-203, T-204, T-205, T-206, T-207]
+    acceptance:
+      - "Findings are recorded with file:line evidence and either fixed in scope or added to todos/."
+    verification:
+      - ".agents/reports/T-208-review.md"
+    status: done
+    lease: null
+    evidence:
+      - "Reviewed the feature branch source, ledger, artifact extraction, local build/cache, installer/store, flagship publish Assembly, and CI state."
+      - "Recorded T-208-01 at application/internal/runtimectl/build.go:190-212: replacement removes the last-known-good installed runtime before package resolution and installer validation, so a failed replacement can leave the runtime unavailable."
+      - "Tracked the cross-cutting transactional replacement fix as T-209 rather than attempting an unsafe rollback patch inside the review task."
+      - "At review time, tip bd067d7 Executor .NET passed, while the tip's main CI workflow remained in progress; the previous full CI run at 8bc42c3 passed."
+      - "Branch comparison reported 207 commits ahead and 1 behind main; base reconciliation is left explicit rather than silently rebasing."
+    reports: [".agents/reports/T-208-review.md"]
+    open_risks:
+      - "T-209: runtime replacement is not transactional; failed candidate installation can delete the previous working runtime."
+
+  - id: T-209
+    objective: Make local capability-runtime replacement transactional so failed builds or installs preserve the last-known-good installed version.
+    scope:
+      - ".agents/decisions/ADR-004-transactional-runtime-replacement.md"
+      - "application/internal/runtimectl/build.go"
+      - "application/capabilityruntime/installer.go"
+      - "application/capabilityruntime/store/**"
+      - "application/internal/runtimectl/build_test.go"
+      - "application/capabilityruntime/installer_test.go"
+      - "application/capabilityruntime/store/**_test.go"
+    owner: coder
+    reviewer: reviewer
+    signoff: [architect, security]
+    dependencies: [T-208]
+    acceptance:
+      - "Candidate package materialization, manifest validation, runtime consistency checks, and digest calculation complete before the previous installed version is removed or replaced."
+      - "A failed candidate build, package resolution, install validation, or store commit leaves the prior installed runtime retrievable and executable."
+      - "A successful replacement makes the new digest the single unambiguous installed version for (type, version); old immutable generations remain until a separate garbage-collection operation can prove they are no longer in use."
+      - "Concurrent readers never observe a missing runtime during replacement; concurrent writers are serialized or rejected deterministically."
+      - "Tests inject failures before and during commit and prove last-known-good preservation; existing idempotent install and content-addressed store tests remain intact."
+    verification:
+      - "cd application && go test -count=1 ./internal/runtimectl/... ./capabilityruntime/..."
+      - "cd application && go test -race -count=1 ./internal/runtimectl/... ./capabilityruntime/..."
+      - "./scripts/script.sh"
+    status: in_progress
+    lease: null
+    evidence:
+      - "ADR-004 defines an additive active.json pointer per (type, version), immutable digest directories, validation-before-activation, atomic pointer replacement, legacy migration, explicit replacement semantics, per-version cross-process serialization, and separate garbage collection."
+      - "The design explicitly avoids eagerly deleting old digest directories during activation so already-started runtimes are not invalidated."
+      - "ADR-004 now specifies platform-specific atomic pointer replacement (including Windows), durable publication, symlink/reparse-point defenses, crash states, and conservative cross-process lock recovery; remove-then-rename is explicitly forbidden."
+      - "FileassemblyStore now serializes Commit, Replace, Get migration, and Remove with OS-backed cancellable per-version locks; Unix uses flock and Windows uses LockFileEx."
+      - "Installer.Install and Installer.Replace share the same staging, manifest identity checks, entrypoint/runtime consistency checks, and digest calculation; Replace selects the store activation path only after the candidate is complete."
+      - "BuildLocal no longer removes the installed version before package materialization and validation; forced/rebuilt candidates use Installer.Replace while the current generation remains active until pointer publication."
+      - "The store now validates staged install identity before moving it into the immutable digest namespace, publishes active.json through platform-specific primitives (POSIX rename+directory sync; Windows MoveFileExW replacement+write-through), retains old digest directories, and returns only the active generation from List."
+      - "Added store transaction tests for successful activation with retained previous generation, ordinary Commit conflict, invalid candidate preserving the active digest, cancellable lock acquisition, and symlink/reparse-point rejection for version paths, active pointers, digest directories, install records, staging directories, and legacy digest entries."
+      - "Added Installer.Replace validation-failure coverage proving the prior digest and payload remain retrievable."
+      - "Added BuildLocal failed-rebuild coverage proving a failed local build leaves the last-known-good installed runtime active."
+      - "Added concurrent-reader coverage across 20 alternating digest activations; readers must observe only complete A/B generations and never a missing or malformed active install."
+      - "Store.Commit now validates that its staging directory is a real direct child of the store root with a regular install record; symlinked staging directories are rejected before commit."
+      - "Promoted golang.org/x/sys to a direct application module dependency because the Windows atomic pointer publisher and OS lock implementation import it directly."
+      - "Vercel sandbox verification on Go 1.26.5: gofmt clean for the touched runtime packages, go test -count=1 ./capabilityruntime/... ./internal/runtimectl/... passed, go vet on those packages passed, go test -race passed, and Windows/amd64 cross-compilation of the store/runtime packages passed."
+      - "Fixed the durable-suspend restart owner-lease failure under T-210: Linux container environments without /etc/machine-id now use matching boot ID, PID namespace, and process start ticks to prove local process exit; machine ID remains an additional check when present."
+      - "Go workspace go vet and go test -race passed across ./nore/..., ./application/..., ./shared/..., and ./packages/executor-sdks/golang/..., including the previously failing durable-suspend acceptance test."
+      - "The full ./scripts/script.sh passed in the Vercel sandbox after pnpm install --frozen-lockfile; it completed with 'All modules built and tested successfully' and the durable restart harness recovered the detached execution to completed with output recovered-once."
+      - "GitHub CI run 47918401338 passed all five jobs, including Windows capability runtime store, Go workspace, TypeScript SDK, module integrity, and release build matrix. Executor .NET run 47918401082 also passed."
+    reports: [".agents/reports/T-208-review.md", ".agents/decisions/ADR-004-transactional-runtime-replacement.md"]
+    open_risks:
+      - "Old digest generations are intentionally retained. A safe garbage collector requires cross-process generation pins/leases that span the lifetime of runtime processes; the current Get lock ends before the consumer is finished using the resolved directory."
+      - "Architect and security sign-off remains required before T-209 is closed."
+  - id: T-210
+    objective: Make Linux owner-process lease recovery reliable in container environments without a machine ID.
+    scope:
+      - "nore/internal/storage/owner_process.go"
+      - "nore/internal/storage/owner_process_test.go"
+      - ".agents/reports/T-210-owner-lease-container-recovery.md"
+      - ".agents/ledger.yaml"
+    owner: coder
+    reviewer: reviewer
+    signoff: []
+    dependencies: []
+    acceptance:
+      - "When machine ID is absent, local process death can still be proven using matching Linux boot ID, PID namespace, and process start ticks."
+      - "When a machine ID was recorded, a mismatch or inability to verify it remains fail-closed."
+      - "PID reuse is distinguished by process start ticks; unverifiable process metadata does not cause premature lease reclamation."
+      - "The durable suspend/restart acceptance test passes after killing and restarting the project runtime."
+    verification:
+      - "go test -count=1 ./nore/internal/storage/..."
+      - "go test -count=1 -run TestR5_22_SuspendRestartDeliverSignalResumesWithPayload ./application/internal/acceptance"
+      - "go test -race ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/..."
+      - "./scripts/script.sh"
+    status: done
+    lease: null
+    evidence:
+      - "Root cause: the previous owner lease had an empty ProcessMachineID in the Vercel container; ownerProcessExited returned false before checking boot ID/PID namespace/process start ticks, leaving the restarted runtime read-only."
+      - "ownerProcessExited now delegates to a testable identity comparator. Boot ID and PID namespace are required; a recorded machine ID is checked when present; process start ticks distinguish PID reuse; permission or metadata errors retain the lease."
+      - "Added tests for missing machine ID, mismatched machine/boot/PID namespace, PID reuse, and unverifiable process metadata."
+      - "The previously failing TestR5_22_SuspendRestartDeliverSignalResumesWithPayload passes in isolation and in the full acceptance package."
+      - "Full Go workspace vet and race tests passed; ./scripts/script.sh passed after frozen-lockfile dependency installation."
+      - "GitHub CI run 47918401338 and Executor .NET run 47918401082 both passed."
+    reports: [".agents/reports/T-210-owner-lease-container-recovery.md"]
+    open_risks: []
+
+  - id: T-211
+    objective: Design and implement safe reclamation of inactive capability-runtime digest generations without invalidating live consumers.
+    scope:
+      - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
+      - "application/capabilityruntime/store/**"
+      - "application/capabilityruntime/**"
+      - "nore/internal/plugin/**"
+      - "nore/internal/mechanism/process/**"
+      - "application/internal/runtimectl/**"
+      - ".agents/decisions/**"
+      - "shared/runtimepin/**"
+      - ".agents/ledger.yaml"
+    owner: architect
+    reviewer: security
+    signoff: [architect, security]
+    dependencies: [T-209]
+    acceptance:
+      - "A runtime consumer acquires an explicit generation pin before using a resolved digest directory and releases it only after execution/runtime shutdown."
+      - "Pins are process-crash-safe and cross-process; stale-pin recovery is conservative and cannot mistake a live process or reused PID for a dead consumer."
+      - "Garbage collection serializes with activation and pin acquisition, never deletes the active digest, and deletes only generations with no live pins."
+      - "A crash between pin acquisition, runtime start, and release cannot cause an in-use generation to be reclaimed."
+      - "Tests cover concurrent activation, long-lived consumers, crashed consumers, PID reuse, Windows semantics, and GC interruption."
+    verification:
+      - "Linux and Windows store/runtime tests, including race tests."
+      - "A multi-process test holds an old digest while replacement activates a new digest and proves GC preserves the old generation until the consumer releases its pin."
+      - "Full ./scripts/script.sh and CI."
+    status: in_progress
+    lease: null
+    evidence:
+      - "Deferred intentionally: FileassemblyStore.Get serializes pointer resolution only; runtime consumers can continue using the returned RootDir after the lock is released. A directory-pruning policy based only on active.json or age would invalidate live consumers."
+      - "ADR-005 proposes persistent per-generation OS shared/exclusive locks under a stable store-level pin namespace, a single version-lock-then-pin lock order, explicit dry-run collection, and pin-aware Remove semantics."
+      - "ADR-005 makes process containment a hard prerequisite: a process runtime child must not outlive the N.O.R.E. process holding its pin, or it must independently retain a pin handle. GC stays disabled on any platform where this cannot be proven."
+      - "ADR-005 specifies Linux flock and Windows LockFileEx semantics, persistent lock-file inodes, crash behavior, fail-closed path validation, and required multiprocess/abrupt-termination tests."
+      - "Added shared/runtimepin with stable SHA-256 identity-to-lock-path mapping, cancellable shared/exclusive OS locks, persistent lock files, Unix O_NOFOLLOW handling, Windows reparse-point checks, and idempotent release."
+      - "Added FileassemblyStore.GenerationPinPath so store callers share the same validated store-level .pins namespace."
+      - "Linux subprocess contention tests and application store pin-path tests pass, including race tests and Windows cross-compilation for the shared pin package."
+      - "Unix process-provider launches now isolate runtime commands into process groups; cancellation and legacy JSON timeouts terminate descendants in the group."
+      - "Worker shutdown now calls exec.Cmd.Wait so the CommandContext watcher completes cleanup; bypassing Cmd.Wait with os.Process.Wait could strand its watcher goroutine."
+      - "Process-provider and plugin tests, race tests, go vet, and Windows amd64 plus macOS arm64 cross-compilation pass after the lifecycle hardening."
+      - "Full ./scripts/script.sh passed after the lifecycle hardening; all modules built and tested, including durable restart recovery."
+      - "Windows runtime descendant termination remains direct-child-only; Job Object assignment must be made race-free before claiming containment."
+      - "Unix process groups improve ordinary shutdown but do not provide parent-death cleanup and can be escaped. Consumer pin wiring and GC therefore remain disabled until abrupt-host-crash containment is proven on every supported platform."
+      - "Added a Linux negative conformance test that SIGKILLs a N.O.R.E.-like parent and verifies its isolated worker and a shell-launched descendant survive; this pins the current process-group limitation in CI and does not relax the GC gate."
+      - "GitHub CI run 48148221881 exposed a test-harness PID publication failure: the shell printf format emitted a literal escaped newline. Replaced it with shell echo so the helper reliably publishes both PIDs; the failure was in the conformance harness, not in the process-group behavior. The Go workspace test and the SDK full-validation step both failed because they execute this same test."
+      - "The first echo-based correction still depended on shell-side publication of both process IDs and failed identically in CI. Reworked the helper so Go publishes the worker PID after Start and the shell writes only the descendant PID to a separate file; the test now waits for both files independently and reports their availability on timeout."
+      - "Added the ADR-005 worker-owned generation lease contract: worker pin ownership before artifact access, explicit descendant lease transfer or proven containment, race-free Windows Job Object assignment, explicit Unix descriptor inheritance, and per-platform GC eligibility gates. Updated T-211 report to designate GitHub Actions as the current verification authority; earlier sandbox test results are historical only."
+      - "GitHub CI run 48280122541 failed in the abrupt-parent conformance test because the helper test binary did not publish either PID file. Replaced the nested Go test-binary helper with a shell parent and a setsid-isolated worker process group; the parent publishes the worker PID and the worker publishes its descendant PID. The failure was isolated to the test harness; production containment behavior remains unchanged and GC remains disabled."
+      - "GitHub CI run 48283516020 confirmed the shell-parent test topology proceeds past formatting but Go vet found the timeout diagnostic still referenced the removed fileExists helper. Restored the small os.Stat diagnostic helper; the corrected test now needs another full CI run."
+      - "GitHub CI run 48283774394 caught the next harness contract error: configureProcessCommand sets exec.Cmd.Cancel, which requires a CommandContext-created command. Changed the helper parent to exec.CommandContext(context.Background(), ...). This keeps cancellation behavior inert during the test while satisfying os/exec validation; no production process code changed."
+      - "GitHub CI run 48284317240 passed all five main CI jobs on 30b4b1a, and .NET executor SDK run 48284317554 also passed."
+      - "Added FileassemblyStore.Acquire and GenerationLease: active digest resolution and shared pin acquisition occur under the per-version lock, closing the activation-to-pin race for lease-aware consumers."
+      - "FileassemblyStore.Remove now acquires exclusive pins for every retained generation before deletion and fails closed when a shared lease is held or the generation layout is malformed."
+      - "Added a transaction test proving a leased old generation survives replacement, blocks Remove without partial deletion, and is removable after lease release."
+      - "The first consumer-integration attempt correctly exposed that nore and application are separate standalone Go modules; direct application imports from nore are prohibited. Replaced that dependency with a shared runtimepin generation-lease API that coordinates through the same .locks and .pins paths."
+      - "Main CI run 48287162713 passed all five jobs on 95b84dc; .NET executor SDK also passed on that head."
+      - "Added AcquireGeneration for exact frozen digests, including retained non-active generations; validation and shared pin acquisition are serialized against Remove by the shared per-version lock."
+      - "N.O.R.E. plugin adapters now retain the exact generation lease from shared/runtimepin across provider instance lifetime and release it after provider close; process and WASM adapters share this ownership boundary."
+      - "Added platform-aware reparse-point rejection to the shared lease path validation so Windows junctions cannot redirect generation or install-record validation."
+      - "Adapter Close now prevents new executions, closes the provider, waits for all in-flight Execute calls, and only then releases the generation lease; this also protects legacy one-shot processes whose provider Close is a no-op."
+      - "CI run 48290276222 caught gofmt-only issues in the new lease test and helpers; corrected formatting and added an explicit test that the shared per-version lock path uses the application store exact identity encoding."
+      - "Release build matrix run 48290544913 exposed a stale FileassemblyStore construction left behind after switching N.O.R.E. to shared/runtimepin; removed the unused application-store reference so nore remains a standalone module."
+      - "Windows plugin integration run 48290905815 showed provider selection errors were masked by lease acquisition for malformed/incomplete frozen specs; moved provider compatibility selection ahead of store lookup and lease acquisition."
+      - "Adapter close now retains the generation lease when provider shutdown returns an error, because worker termination is then unconfirmed; an integration test verifies exclusive collection remains blocked in that failure case."
+      - "Hardened failed-shutdown lease retention: a package-level process-lifetime quarantine keeps a strong reference to the lease so os.File finalization cannot eventually drop the cross-process lock after the adapter becomes unreachable. The integration test forces GC and confirms exclusive acquisition remains blocked."
+      - "Added shared runtimepin.ResolveEntrypoint and wired N.O.R.E. to it. Frozen entrypoints must now resolve to regular files inside the leased generation; absolute paths, traversal, symlinked/reparse parent components, and non-regular targets fail closed."
+      - "CI run 48295529091 caught only gofmt spacing in the new resolver and tests; corrected before the next full validation run."
+      - "Entrypoint validation also rejects Windows volume-qualified relative paths (for example, drive-relative C: paths), which are not covered by filepath.IsAbs alone."
+      - "Strengthened the failed-close quarantine test to drop both adapter and local lease references before forcing GC; it now proves the process quarantine, not the test stack, keeps the OS pin alive."
+      - "Direct-invocation E2E fixtures were updated to include the install.json identity records now required by exact generation validation; the previous fixtures only contained artifact binaries and correctly failed closed."
+      - "CI run 48292254333 caught two gofmt-only alignment/spacing issues in the provider-close failure test; corrected them before rerunning the full gate."
+      - "Removed the superseded path-only installed-directory resolver; exact lease acquisition is now the single source of truth. Lease acquisition is bounded by a 30-second context so version-lock contention cannot block adapter creation indefinitely."
+      - "Added integration coverage that proves an adapter-held lease blocks exclusive generation access until adapter close. Child-process inheritance and crash containment remain unresolved; collection stays disabled."
+      - "CI run 48287005416 identified one formatting-only failure in the appended transaction test; removed the extra blank line and committed the correction for a fresh full CI run."
+      - "GitHub CI run 48342443951 on 43b2c3e1 found a gofmt-only alignment issue in runtimepin sentinel declarations; corrected the formatting before the next validation run."
+      - "Worker-pool keys use NUL-delimited identity components rather than printable separators, preventing ambiguous key collisions if a version or type contains punctuation."
+      - "GitHub CI run 48342983313 found two formatting-only issues before test execution: alignment of runtimepin sentinel declarations and one extra blank line before the new digest-isolation test. Both were corrected."
+      - "Process-provider worker-pool identity now includes the frozen artifact digest in addition to type and version. This prevents two immutable generations published under the same logical version from sharing a long-lived worker pool; the digest is also included in the worker Initialize metadata."
+      - "GitHub CI run 48343335836 passed all five jobs on 65b8140bc7231821b47fb0c32913c660433a97d0: Go workspace including race tests, standalone module integrity, TypeScript SDK full validation, release build matrix, and Windows store/runtime lookup. Executor .NET run 48343335963 also passed."
+      - "The added closed-lock transfer regression initially introduced an extra blank line in pin_test.go; normalized the spacing before the full CI run."
+      - "Expanded the Windows CI job to run go test ./runtimepin directly, so LockFileEx cross-process behavior and the explicit unsupported-transfer contract are executed rather than merely compiled."
+      - "Added Unix-only Lock.DetachForTransfer and GenerationLease.DetachForTransfer APIs. They duplicate a held pin descriptor with close-on-exec semantics and relinquish the host copy without LOCK_UN, enabling explicit os/exec ExtraFiles handoff. Windows fails closed with ErrTransferUnsupported until suspended launch and Job Object containment exist."
+      - "This is a transport primitive only: worker identity validation, pooled-worker ownership, descendant propagation, and abrupt-host-crash containment remain unimplemented. It is not wired into process startup and does not enable generation GC."
+      - "GitHub Actions run 48339719794 passed all five main CI jobs on 8e38f92f7e2b67e733dd392e20f840cfcb2d0319 before the descriptor-transfer implementation."
+      - "GitHub Actions run 48345055965 passed all five main CI jobs on 7503ba33ea8519c0dcd6ffd615991b3207525a56; Executor .NET run 48345055970 also passed."
+      - "The process provider now returns a distinct per-Start handle over shared workers. Per-handle Close is idempotent, and Execute/Health reject reuse after that handle closes; this prevents duplicate Close calls from decrementing another caller's holder reference."
+      - "Final-holder release marks a pool closed under its mutex before index deregistration. Provider.Start rejects/replaces a closed indexed pool, and pointer-identity cleanup prevents the old shutdown callback from evicting the replacement."
+      - "Worker capacity reservations now track in-flight launches. Shutdown closes admission under the same mutex and waits for every previously reserved start to finish or clean up before returning."
+      - "Added deterministic regressions for repeated close, Start racing the shutdown/index-removal window, and shutdown waiting for an outstanding worker-start reservation. The complete CI result for this implementation is pending."
+      - "CI run 48363372908 reported two extra blank lines before TestStartReplacesPoolClosingBeforeDeregistration; this was a formatting-only failure before compilation or tests. The spacing was corrected without changing behavior."
+      - "GitHub Actions CI run 48363664986 passed all five jobs on 8b5d7a04092cdf9f4a55b9ec8ef0eac00a5359cc, including Go workspace, full TypeScript development validation, Windows runtime/store tests, standalone module integrity, and release packaging. Executor .NET run 48363665064 also passed."
+      - "Further lifecycle review identified that leaseWorker could dequeue idle capacity after shutdown began, while requests waiting at max capacity had no close notification. Added a pool-closed channel and serialized idle checkout/return with the close transition; waiting leases now wake immediately on pool shutdown."
+      - "Added regressions for rejecting an idle worker after shutdown and waking a capacity waiter on close. CI verification for this follow-up is pending."
+      - "Corrected the availability-channel synchronization comment to distinguish the mutex-protected fast path/return path from the blocking receive path, which rechecks pool state after wakeup."
+      - "CI run 48365053440 reported only gofmt differences in the new shutdown-waiter tests: one blank line at the context helper, extra blank lines before the new pool tests, and one struct-field alignment. Corrected these formatting issues; the run did not reach compilation or tests."
+      - "GitHub Actions CI run 48365357407 passed all five main jobs on 47d19122bea563dd9224bf70cf2bef5cc99a907e, including Go workspace, full TypeScript development validation, Windows pin/store/runtime lookup, standalone module integrity, and release packaging. Executor .NET run 48365357378 also passed."
+      - "Provider-level lifecycle review identified that Provider.Close detached the pool index without making shutdown terminal, allowing concurrent or subsequent Start calls to create pools outside the shutdown snapshot."
+      - "Provider.Close now marks the provider terminally closed before pool detachment, both gRPC and legacy JSON Start reject after closure, and concurrent Close callers join the same completion channel and result; joining callers may still honor their own context deadlines."
+      - "Added deterministic regressions for post-close Start rejection on both protocols, Start rejection while shutdown is blocked, and concurrent Close joining. Verification for this provider-lifecycle increment is pending."
+      - "Follow-up review clarified the process provider's terminal lifecycle documentation and moved the TestStartReplacesPoolClosingBeforeDeregistration documentation back onto its matching test. Added an assertion that a cancelled concurrent Close wait returns its own context error without interrupting the original shutdown. The latest full CI run is pending."
+      - "GitHub Actions CI run 48517033035 passed all five main jobs on 1c260993eb30999e8188c6f16cfb945d6ce8d134. Go workspace, full TypeScript development validation, Windows runtime/store, standalone module integrity, and release packaging all passed. Executor .NET run 48517032888 also passed."
+      - "Post-verification review found that in-flight worker startup was detached from request cancellation but not linked to a pool lifetime, so shutdown could wait through the full 30-second startup deadline."
+      - "Pools now own a lifetime context. Child processes and startup readiness/handshake observe pool cancellation; shutdown cancels the pool lifetime before waiting for reserved starts, and failed startup paths cancel children before reaping."
+      - "Added a delayed-readiness process fixture and regression test proving shutdown cancels an already-started worker that never publishes readiness, and both the startup goroutine and shutdown complete promptly. CI verification for this increment is pending."
+      - "GitHub Actions run 48518247892 stopped at Go formatting and reported only alignment/spacing differences in worker.go and runtime_test.go: worker lifetime fields, fixture constants/fields, and extra blank lines before the readiness helper. Corrected the formatter diff; this run did not reach compilation or tests."
+      - "Hardened the delayed-readiness regression fixture after review: it now writes its start marker in a test-specific worker working directory, and the test polls only that directory. This avoids collisions with stale temporary directories or parallel test activity."
+      - "The 8792fdb CI attempt confirmed the delayed-readiness test file now passes gofmt; the remaining formatter diff was limited to the new workerPool constructor literal alignment after adding lifetime context fields. Corrected the exact gofmt alignment in the current head."
+      - "GitHub Actions CI run 48518776347 passed all five main jobs on b698460525e3e9fddf92ed7857fe8ee1b4396655. Go workspace including delayed-start shutdown cancellation, TypeScript full development validation, Windows runtime/store, standalone module integrity, and release packaging all passed. Executor .NET run 48518776321 also passed."
+      - "Added a second startup-lifecycle regression: cancelling the request that initiated an unready worker must reap its child, release the reserved slot, leave the pool open, and return context.Canceled. This verifies that a single holder's request deadline does not cancel shared pool lifetime. Verified by GitHub Actions CI run 48520003020 on 7cf08ab6e8146f1c87234ab109092f85d1959c5f; Go workspace tests passed, including the caller-cancellation regression."
+      - "The first caller-cancellation test commit introduced extra blank lines before its test comment. Removed the excess spacing as a formatting-only correction; CI for the intermediate commit was already triggered."
+      - "Added Lock.ForkShared and Lock.ForkForTransfer plus GenerationLease.ForkForTransfer. The new pin is acquired through a separate open file description, so closing the host lock with LOCK_UN cannot release the worker's forked pin. Added a Unix subprocess regression that passes the descriptor through ExtraFiles, closes the parent lease, proves exclusive collection remains blocked until the child exits, and then acquires the exclusive lock. The primitive is not yet wired into process startup; descendant ownership remains unresolved and GC remains disabled."
+      - "Added cross-platform coverage that a forked shared lock continues blocking exclusive acquisition after the host lock closes, plus Unix coverage that closing the forked descriptor after a failed child start releases the independent pin. CI verification for these tests is pending."
+      - "GitHub Actions CI run 48523168998 passed all five main jobs on ff2261735da20a7db67b73e2ed31796a574b8e06: Go workspace, TypeScript full development validation, Windows runtime/store, standalone module integrity, and release packaging. Executor .NET run 48523168997 also passed."
+      - "Added GenerationLease.ForkShared(ctx), returning an independent lease with the same RootDir. GenerationLease.ForkForTransfer now uses this higher-level operation and closes the temporary fork if detachment fails. Added cross-platform regressions for retaining the fork after host Close and rejecting a closed source lease. Verification for this lease-level API increment is pending."
+      - "CI run 48524101120 passed module integrity, Windows runtime/store, and release build matrix. Go workspace formatting failed on excess blank lines in shared/runtimepin/pin_test.go; TypeScript validation passed durable recovery and Go ./nore tests before stopping on the same formatting check. No behavioral test failure was reported."
+      - "Normalized the excess blank lines before the new GenerationLease fork test. Full CI and .NET rerun pending."
+      - "GitHub Actions run 48522763519 stopped at Formatting and reported excess blank lines before the two new independent-fork tests. Normalized both test-file gaps; the run did not reach vet or test execution."
+      - "A final formatter review normalized the error-sentinel alignment in shared/runtimepin/pin.go; no behavior or test assertions changed."
+      - "The preceding alignment adjustment still left each new sentinel one space beyond gofmt's group alignment. Corrected both to the exact formatter diff; no behavior or test semantics changed."
+      - "CI run 48522336728 showed that ErrInvalidMode is separated by its own comment and therefore remains unaligned, while the following sentinel declarations form a separate aligned group. Restored that exact grouping and gofmt column widths; the run stopped at Formatting before vet/tests."
+    reports:
+      - ".agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md"
+      - ".agents/reports/T-211-generation-pin-foundation.md"
+      - "Added a true cross-process runtimepin test: a child process acquires a shared pin, an independent collector is blocked while it lives, and abrupt child termination releases the OS lock so exclusive collection can proceed. This validates kernel lock lifetime independently of in-process references on the CI platforms."
+      - "The subprocess helper uses runtime.KeepAlive while blocked so compiler liveness and finalization cannot release the test pin before the parent kills the process."
+      - "GitHub CI run 48338828775 caught one formatting-only failure: an extra blank line before the new subprocess test. Removed it; no test or production logic failed in that run."
+      - "GitHub CI run 48339048400 exposed a helper ordering bug: the liveness loop was placed before readiness publication, making the subprocess test time out; vet also correctly flagged the later readiness code as unreachable. Moved readiness publication before the keep-alive loop. The SDK validation failure was the same shared-module vet failure, not an SDK regression."
+    open_risks:
+      - "Ordinary Unix shutdown now kills process-group descendants, but abrupt N.O.R.E. termination can still leave them alive; Windows remains direct-child-only. Do not connect pins to collection until crash-safe containment or independently retained child pins are verified on Linux and Windows."
+      - "Inactive generations consume disk space by design; do not add age-based or active-pointer-only deletion."
+
+
+  - id: T-213
+    objective: Inventory the current V1 implementation and convert the new Neuron V1 roadmap into evidence-backed architecture decision inputs.
+    scope:
+      - ".agents/reports/T-213-v1-contract-inventory.md"
+      - ".agents/ledger.yaml"
+    owner: coordinator
+    reviewer: reviewer
+    signoff: []
+    dependencies: []
+    acceptance:
+      - "The report maps the current package, manifest, protocol, SDK, resolver and store boundaries to the proposed V1 concepts using exact repository paths."
+      - "The report separates verified current behavior from proposed V1 behavior and records unresolved contract decisions."
+      - "The report records the user-added roadmap commits and the latest CI evidence."
+    verification:
+      - "GitHub API inspection at branch HEAD a8fb14f60d93488c25c2298e28053bead6740d7d."
+      - "CI run 49032456059 and .NET run 49032456111."
+    status: needs_review
+    lease: null
+    evidence:
+      - "Compared d3330b508ce9583ff375a952a7d4bd356d1fafb4..a8fb14f60d93488c25c2298e28053bead6740d7d: three user-authored commits add only todos/NEURON_V1.md (1,395 lines); no source files changed."
+      - "Inspected current manifest and protocol types, application resolver boundary, Assembly TypeScript SDK, runtime store lease code, ADR-005, AGENTS.md, ownership map, and issue #20."
+      - "Latest branch CI run 49032456059 and .NET run 49032456111 both completed successfully."
+    reports:
+      - ".agents/reports/T-213-v1-contract-inventory.md"
+    open_risks:
+      - "Architecture contract approval remains open in issue #20; this inventory does not approve the proposed V1 design."
+
+  - id: T-214
+    objective: Freeze the Neuron V1 Module, Export, Capability, Executor, Executor Runtime, lockfile, protocol, Assembly IR, policy and migration contracts before implementation.
+    scope:
+      - ".agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md"
+      - ".agents/reports/v1-schema-contract-coverage-review.md"
+      - ".agents/reports/executor-operation-table-decision-brief.md"
+      - ".agents/reports/v1-compatibility-migration-matrix.md"
+      - ".agents/reports/v1-contract-closure-plan.md"
+      - ".agents/reports/v1-executor-security-control-review.md"
+      - ".agents/reports/v1-resource-budget-decision-brief.md"
+      - "packages/assembly-sdks/typescript/src/capability.ts"
+      - "nore/internal/mechanism/process/environment.go"
+      - "nore/internal/mechanism/process/worker.go"
+      - "nore/internal/mechanism/process/legacy.go"
+      - "nore/internal/mechanism/process/runtime_test.go"
+      - "nore/internal/mechanism/process/testdata/envprobe/main.go"
+      - "nore/internal/mechanism/process/testdata/grpcecho/main.go"
+      - "application/internal/artifact/tree.go"
+      - "application/internal/artifact/digest.go"
+      - "application/internal/artifact/copy.go"
+      - "application/internal/artifact/fileurl.go"
+      - "application/internal/artifact/artifact_test.go"
+      - "application/internal/artifact/fileurl_test.go"
+      - "application/capabilityruntime/verify.go"
+      - "application/capabilityruntime/verify_test.go"
+      - "application/capabilityruntime/download.go"
+      - "application/capabilityruntime/installer.go"
+      - "application/capabilityruntime/download_test.go"
+      - "application/provider/download.go"
+      - "application/provider/installer.go"
+      - "application/provider/download_test.go"
+      - "application/provider/installer_test.go"
+      - "scripts/measure_resource_corpus.py"
+      - "scripts/test_measure_resource_corpus.py"
+      - "scripts/RESOURCE_CORPUS_AUDIT.md"
+      - ".github/workflows/ci.yml"
+      - "todos/NEURON_V1.md"
+      - "schemas/neuron.module.schema.json"
+      - "schemas/neuron.module.package.schema.json"
+      - "schemas/neuron.modules.lock.schema.json"
+    owner: architect
+    reviewer: reviewer
+    signoff: [security]
+    dependencies: [T-213]
+    acceptance:
+      - "Every identity and dependency concept has one canonical definition and normalization rule."
+      - "SemVer selection, registry precedence, digest identity and same-version/different-digest conflicts are deterministic."
+      - "Module source/package manifests and lockfile have versioned schemas with one source of truth for export params/results."
+      - "Assembly DAG scopes, explicit references, fan-out, fan-in and detached execution constraints are specified."
+      - "Per-Capability policy is distinct from Executor params and deployment-level wait/timer policy."
+      - "Protocol V1, compatibility adapters, migration matrix and supply-chain/runtime security boundaries are specified."
+      - "Issue #20 acceptance criteria are reviewed; no V1 implementation phase begins before the contract gate is approved."
+    verification:
+      - "Architectural review against AGENTS.md and current implementation."
+      - "Schema validation fixtures and deterministic serialization tests after contract approval."
+    status: in_progress
+    lease: null
+    evidence:
+      - "Drafted ADR-006 with proposed identities, dependency boundaries, SemVer/Registry rules, digest domains, lockfile semantics, Assembly scopes, fixed Capability policy, Executor protocol V1, migration and security invariants."
+      - "Added draft JSON Schema 2020-12 contracts for source Module, packaged Module and neuron.modules.lock. Ajv strict Draft 2020-12 validation and 14 positive/negative fixtures passed in CI run 49110192778; these remain proposals and are not production-integrated or approved."
+      - "Issue #20 remains open; Architect, Reviewer and Security sign-off are outstanding. CI run 49110192778 passed all six main jobs and .NET run 49110192740 passed."
+      - "Operation-table decision brief records the mismatch between ADR-006 and current schemas/validator, compares three designs, and recommends deriving expected operation sets from Export declarations then enforcing exact Executor handshake equality. This is a recommendation only; no schema or runtime change is authorized before approval."
+      - "V1 compatibility matrix inventories current CapabilityRuntime manifest, archive, operation dispatch, Go/.NET SDK, transports, frozen deployment records, Assembly graph, schemas, runtimeConfig, built-ins and generation-pin behavior against proposed Module/Export/Executor contracts. It classifies safe preservation, explicit mappings, conditional single-handler adapters and prohibited implicit conversions; no production code changed."
+      - "Current concrete blockers include legacy Execute lacking a named operation ID, multi-capability manifests not proving independent operation dispatch, type-only schemas losing runtime constraints, and distinct legacy/new digest domains. The current Assembly SDK does support multi-source fan-in through separate incoming bindings while rejecting a single target mapping that combines multiple sources; a stale internal comment claiming otherwise was corrected in this branch."
+      - "For commit 94f600f7a540613aac174853ed092c8ea6073559, CI run 49138077590 passed all six jobs and .NET run 49138077544 passed. These runs cover the contract-map baseline and preceding schema branch, not the new documentation commit."
+      - "Contract closure plan maps every issue #20 deliverable and acceptance criterion to current artifacts, classifies drafted/partial/missing/review-pending work, records the normative decision register, evidence/test layers, review-role accountability and a gated closure sequence. It confirms Assembly IR, Executor protocol-envelope and Capability-policy schemas are missing, and Export schema source-of-truth/refinement conformance and security sign-off remain partial. This is a plan, not approval or authorization to implement Phase 1."
+      - "Security source review identifies verified controls and concrete boundaries: archive extraction uses two-pass validation and os.Root path confinement; GitHub installs require SHA-256 checksums; stage/validate/digest/atomic-commit is used; exact generations are pinned; pooled gRPC workers get an environment allowlist; Windows pooled workers use kill-on-close Job Objects; WASI executes through wazero with context cancellation and no configured filesystem preopens in the inspected path."
+      - "Security review identifies source-confirmed gaps or unproven guarantees: legacy JSON child processes inherit os.Environ while pooled workers use an allowlist; HTTP download and archive extraction lack visible byte/entry/decompression ceilings; legacy JSON and WASI I/O use unbounded buffers; process backend does not apply a restricted OS permission profile in inspected paths; Unix process groups do not contain all descendants across parent crash (negative test confirms a separate-session child survives); legacy tree digest omits executable mode; SHA256SUMS from the same GitHub release is integrity, not publisher authenticity; WASI has no explicit memory/output ceiling in inspected configuration."
+      - "Security review is source/test inspection only. No exploit reproduction, penetration test, production configuration review or runtime change was performed. Remaining findings require Security/Architect decisions and cross-platform evidence."
+      - "Branch env-guard extracts the existing pooled-worker environment allowlist into one shared helper and applies it to legacy JSON subprocesses, preserving the protocol/type/version variables added explicitly for the invocation. Adds an envprobe native fixture and TestLegacyJSONEnvironmentIsAllowlisted to assert daemon sentinel secrets are absent while PATH remains available. This is a narrow runtime security fix, not a public contract change; CI and Security/Reviewer review are pending."
+      - "PR #35 exact head bf9f4ae013d290a0551eaeed385e88de0065fd0a passed all six main CI jobs in run 49154879258 and the separate .NET workflow in run 49154879248. The initial Go formatting failure on the preceding head was corrected; the successful runs validate the corrected PR #35 head."
+      - "Branch env-proof adds end-to-end coverage for the pooled gRPC path as well: the existing test worker returns two sentinel environment variables and PATH, and TestGRPCWorkerEnvironmentIsAllowlisted proves that ambient secrets are filtered while PATH remains available. This complements TestLegacyJSONEnvironmentIsAllowlisted; exact head 53e00b2400c158686178791635c6cdfd91d1683c passed all six main CI jobs in run 49156495774 and the separate .NET workflow in run 49156495779."
+      - "Resource-budget decision brief maps download, local copy, archive preflight/extraction, install staging, legacy JSON, gRPC, WASI compilation/execution and aggregate concurrency boundaries. It distinguishes existing timeouts/worker counts/path confinement from missing byte, entry, expansion, output, memory, cache and process-wide quotas. It proposes host-owned hard ceilings, lower-only package/Executor requests, common cross-transport envelope semantics, stable non-retryable resource-exhausted failures, and an evidence-first method for selecting numeric defaults. No limits or runtime behavior changed."
+      - "PR #37 exact head 4a49892148875621b950605b70c9f4c43600a533 passed all six main CI jobs in run 49156681775 and the .NET workflow in run 49156681796."
+      - "Branch tree-guard adds root-confined directory traversal shared by DigestTree and CopyDir. Tree hashing and local source copies reject nested/root symlinks and special files rather than following or skipping them. CopyDir streams file bytes and derives normalized executable permissions from FileInfo.Mode(). The capability-runtime file:// downloader now rejects symlink/special roots, routes directory copies through the shared rooted copier, streams regular files and removes a newly created partial destination on validation failure. Its file:// path resolution is shared with the provider downloader through artifact.LocalFileURLPath, including Windows drive-qualified and UNC URL forms. Installer materialization rejects symlink/special download roots, uses the shared rooted copier for directory payloads while retaining the existing staged .artifact transport tree (and its contribution to current V1 tree identity), and streams single-binary placement with source identity checks and exclusive destination creation. Regression tests cover root/nested symlinks, unlisted links during Verify, binary and local-copy link rejection, partial-copy cleanup, executable-bit behavior, legacy digest stability and a payload containing its own .artifact directory. No digest format, public schema, protocol or V1 contract changed."
+      - "The follow-up also hardens provider artifact paths. Shared artifact.CopyFile opens a checked regular source through os.Root and streams to an exclusive destination. The shared artifact.LocalFileURLPath decodes POSIX, Windows drive-qualified (host and path-segment forms), localhost and network-authority file URLs for both downloader packages. Provider HTTPDownloader streams HTTP and file URL bodies directly to temporary storage with io.Copy rather than buffering the response in []byte; it rejects symlink/non-regular local sources, validates URL-derived filenames and checks the completed file digest. Provider Installer rejects symlink/special local roots and downloaded payloads, rejects unsafe single-file artifact names, and stages raw binaries via artifact.CopyFile. Tests cover chunked unknown-length HTTP responses, file URL symlink rejection, large single-binary installation content/mode, traversal-name rejection, and custom-Downloader symlink rejection without modifying its external target. Shared file URL tests cover native path round-tripping, Windows drive-in-host and drive-in-path forms (including localhost), and network-authority/UNC paths. Streaming reduces per-file memory buffering but does not impose a byte/disk quota."
+      - "Provider source and provider downloaded payload roots are now Lstat-checked before copy/extraction. This stops a custom Downloader from handing the installer a symlink or special file even when the built-in HTTPDownloader is not the source. Existing provider raw-binary staging mode remains 0644; no executable-mode or digest semantics were altered."
+
+      - "Intermediate tree-guard CI runs exposed formatting-only issues before vet/tests: run 49163320111 reported import order in application/provider/download_test.go (fixed at 12e010d3244cc3318690a8be2bc23fec004ea1ce); run 49163595098 then reported an extra blank line in application/provider/installer_test.go (fixed at 519426ee3706f9582dec4ff341293ada8d407c58). These failures stopped at formatting and are not behavioral test failures. Earlier tree-only attempts on heads d5208187ad06692783fc2c26261294688c2f0183 and 652aeb7b133708ab7824e191331e38d575db6f77 also stopped at formatting-only issues that were corrected. Main CI run 49162498698 and .NET run 49162498565 covered code head d842efea5b258bcc1084f9fad260ac14dadae8f5 before provider streaming; runs on head 519426ee3706f9582dec4ff341293ada8d407c58 preceded the shared cross-platform file URL additions. Current head and final validation evidence must be recorded after the new workflow completes."
+      - "On exact head daa8ff3470377de3a7ef73a2ffcfb5f4abb6d508, formatting and go vet passed, but the full Go test run failed only at TestVerifyDirectoryRejectsUnlistedSymlink: the shared tree walker correctly rejected the link, while Verify returned artifact.ErrManifestInvalid instead of capabilityruntime.ErrManifestInvalid. All other listed Go packages, including artifact and provider, passed in that run; TypeScript SDK job also surfaced the same application test failure. The fix translates the shared artifact sentinel at the Verify API boundary to preserve its established public error. This is a real regression failure and correction, not a formatting failure."
+      - "After the Verify error-sentinel correction, exact head 446f833f39c7d25a79064c690c1fca82988d2e60 has fresh push CI run 49164820894, pull-request CI run 49164832040, push .NET run 49164820911, and pull-request .NET run 49164832069. At ledger update, the main CI runs were in progress and pull-request .NET run 49164832069 passed; exact-head final outcomes remain pending."
+      - "Final validation for PR #38: exact head 41084ca33bc07ef0b45cc0330bc75844a3132db3 passed all six main CI jobs in push run 49165017733: Go workspace (formatting, vet, race-enabled tests, build and standalone flagship runtime tests), TypeScript SDK, Release build matrix, Module integrity (outside the workspace), Windows capability runtime store, and V1 Module schema contracts. Separate Executor .NET workflow run 49165017702 passed on the same exact head. The Verify error-sentinel regression found on prior head daa8ff3470377de3a7ef73a2ffcfb5f4abb6d508 is fixed on the validated head. PR #38 remains draft and stacked on quota-plan; it has not been merged."
+      - "Numeric resource ceilings are intentionally not guessed: release-corpus package sizes, expanded archive statistics, representative payload sizes, WASI memory/cache profiles and supported-host concurrency envelopes must be measured before Security/Architect approve defaults."
+      - "Branch budget-audit adds a standard-library-only read-only resource corpus measurement tool for regular files, directories, tar and ZIP packages. It streams regular payloads without extraction, records source/archive/expanded bytes, compressed ZIP member bytes, entry types/counts, maximum file size and path shape, and produces grouped p50/p95/p99/maximum nearest-rank summaries. It refuses symlink roots, does not follow directory symlinks, detects traversal/absolute archive paths, and supports optional operator-specified audit cutoffs that are explicitly not runtime limits. Tests cover tar/ZIP entry types, non-extraction, directory symlink handling, path traversal accounting, percentile semantics, CLI parsing/output and cutoff behavior."
+      - "Branch budget-audit adds a dedicated Python 3.12 CI job for measurement-tool unit/smoke tests and extends Release build matrix validation to measure all generated five-platform CI release candidates, uploading a separate neuron-ci-resource-measurements JSON artifact. CI candidate data is intentionally distinguished from published-release and representative production workload data. No runtime policy, numeric ceiling, Module schema, protocol or Executor behavior changed."
+      - "As of 2026-12-14, the repository GitHub Releases listing returned no published releases. Five-platform CI package candidates can be measured by CI, but representative Assembly Request/Response distributions, WASI memory/cache/output observations and supported-host concurrency/disk/memory profiles are still not available. Runtime defaults remain unselected pending those measurements and Architect/Security/Reviewer approval."
+      - "PR #39 exact code head 5b44d52deec52a16ea631040780b1455aab7ca0f passed all seven main CI jobs in push run 49261898850 and pull-request run 49261965468. The Go workspace passed formatting, vet, race-enabled tests, build and standalone flagship runtime tests; TypeScript SDK including full development validation passed; release matrix, Windows capability runtime store, module integrity, V1 schema contracts and the dedicated V1 resource corpus audit tooling job passed. Executor .NET push run 49261898801 and pull-request run 49261965560 passed."
+      - "The PR #39 release-validation job measured five archives from its exact CI candidate build and uploaded neuron-ci-resource-measurements artifact 16738836254 (1,962 bytes) and neuron-ci-preview artifact 16737139473 (74,213,717 bytes), both from run 49261898850. Per-platform archive/expanded/largest-file bytes and expansion ratios are recorded in v1-resource-budget-decision-brief.md. Archive sizes ranged 13,824,598–15,584,814 bytes; expanded regular-file payloads ranged 37,749,060–41,395,200 bytes; largest individual files ranged 25,624,738–27,759,616 bytes; expansion ratios ranged 2.6380–2.7306. Each candidate contained two regular files and one directory entry; the tool observed no links, special entries or traversal paths."
+      - "The above is five release-target build samples from one CI run, not published V1 release or representative workload evidence. It is useful as a reproducible package-build regression baseline only. The combined group summary also includes the 511-byte SHA256SUMS file; package-only metrics are read from the individual archive samples. No runtime defaults are inferred or implemented."
+
+      - "PR #34 exact head 040e2b67266bb22bcc00f91cc444c415148ce0b1 passed all six main CI jobs in run 49154557625 and the separate .NET workflow in run 49154557649."
+      - "PR #32 head 36c3c2d14c9d74f02abfaa73d34af04fc76b61e1 passed all six main CI jobs in run 49153477545 and the separate .NET workflow run 49153477514. This evidence covers PR #32 exact head only."
+      - "PR #33 head ba741ad808e5a7f1de5e693180393efff0cab355 main CI run 49153881549 was still in progress at the time of this ledger update; schema, module-integrity and Windows jobs had passed, while TypeScript, Go and release-matrix jobs were still running. The separate .NET workflow run 49153881576 was also still running."
+    reports:
+      - ".agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md"
+      - ".agents/reports/v1-schema-contract-coverage-review.md"
+      - ".agents/reports/v1-compatibility-migration-matrix.md"
+      - ".agents/reports/v1-contract-closure-plan.md"
+      - ".agents/reports/v1-executor-security-control-review.md"
+      - ".agents/reports/v1-resource-budget-decision-brief.md"
+    open_risks:
+      - "Do not implement Phase 1+ until Architect, Reviewer and Security approve ADR-006 and schemas."
+      - "The current route validator checks only Executor existence; no protocol operation-table handshake contract or runtime activation check exists in the proposed schemas/code. Architect approval is required to settle the source of truth and conformance boundary."
+      - "Assembly IR, Executor protocol-envelope and Capability-policy schemas are still absent; dependency requirement grammar, remote entrypoint semantics, provenance allowlisting and cross-language canonicalization remain review gaps."
+      - "Module ID grammar, digest tree encoding, Registry conflict policy, retry bounds and existing runtime compatibility mapping require review."
+      - "The compatibility matrix is a proposed migration analysis only. The single-handler adapter operation, multi-capability conversion policy, legacy support window, schema recovery rules and exact old-lock import requirements still need Architect, Reviewer and Security decisions; no converter or adapter exists."
+      - "Existing Assembly fan-in is represented by separate incoming bindings and one-source-per-target-mapping validation; migration must preserve this exact behavior. Schema type-erasure cases still prevent assuming every existing Capability definition can be mechanically lowered into a canonical Export schema."
+      - "Issue #20 must remain open until Architect, Reviewer and Security sign-offs are explicitly recorded. The contract-closure plan is coordinator guidance and cannot substitute for those approvals."
+      - "The new corpus audit tool is an evidence collector, not a resource limiter. The CI release-candidate dataset is not a published-release corpus or representative workload profile; do not select hard ceilings from it alone. ZIP central-directory metadata is loaded by the Python standard library, so ZIP audit is intended for trusted CI/release candidates and is not a hostile-archive validation mechanism."
+      - "The Assembly IR, Executor protocol-envelope and fixed Capability-policy schemas are missing. The canonical Export schema generation/runtime validation pipeline and schema-refinement compatibility proof are partial; structural schema CI is not evidence of complete contract conformance."
+      - "The security control review is a source-backed coordinator assessment only and is not Security approval or a penetration test. Native process execution currently lacks an enforced restricted OS permission profile in the inspected backend; classify it as lifecycle/process isolation, not a security sandbox, until an approved profile is implemented."
+      - "The legacy JSON ambient-environment inheritance finding is fixed on PR #35 branch env-guard and CI passed on exact head bf9f4ae013d290a0551eaeed385e88de0065fd0a. Branch env-proof adds equivalent end-to-end gRPC coverage. Keep the fix draft until Security/Reviewer sign-off is recorded. The allowlist still grants HOME and PATH and is not an OS privilege sandbox."
+      - "HTTPDownloader streams without a maximum byte count; archive extraction has no visible aggregate expanded-byte, per-file, entry-count, compression-ratio or duration caps; JSON stdin, legacy process stdout/stderr and WASI stdout/stderr are unbounded in inspected paths."
+      - "Unix process groups do not prove descendant containment after abrupt daemon termination or setsid escape. The existing Linux test documents a surviving separate-session worker/descendant, and runtimepin explicitly states descriptor transfer does not establish descendant containment. Keep generation GC disabled unless every consumer lifetime is proved."
+      - "The existing V1 installed-tree digest remains path/content-only and intentionally does not include executable mode or empty directories. Cross-language golden vectors and the execution-metadata policy require Architect/Reviewer/Security approval; do not change the digest identity format as part of this hardening increment."
+      - "The tree-guard tree traversal, capability-runtime directory materialization and streaming binary/local-file copies are on a draft branch pending exact-head CI and Security/Reviewer review. Remote HTTP downloads, archive extraction, protocol I/O, WASI memory/output/cache and aggregate concurrency still need explicit resource ceilings; streaming reduces per-file buffering but does not provide a byte or disk quota."
+      - "GitHub SHA256SUMS is retrieved from the same release channel; it verifies bytes but not publisher authenticity. The V1 security decision must explicitly choose an operator-trust model or signature/attestation trust root."
+      - "WASI configuration has no explicit memory cap or bounded output buffers in inspected code; native process/Windows Job Object paths likewise do not constitute explicit memory/CPU quotas."
+      - "Resource-exhaustion controls are incomplete across download bytes, local copy bytes, archive entry/expanded-byte totals, install staging disk, JSON/gRPC envelope sizes, process output, WASI memory/output/cache growth and aggregate concurrency. Existing operation deadlines and per-pool worker limits are partial controls, not a complete host budget."
+      - "Do not introduce arbitrary numeric quotas before measuring the current release corpus and supported workload envelope. Host ceilings must be independent of package/Executor requests; package metadata may only lower them. Cross-transport envelope and resource-exhausted semantics require Architect/Security approval."
+      - "Local Unix gRPC relies on temporary directory filesystem permissions and has no explicit peer-credential authentication or socket chmod assertion in the inspected path; define and test the local IPC trust boundary."
+      - "Do not imply issue #20 security closure until Security has reviewed threat model, control owners, residual risk and adversarial test evidence; coordinator report is not sign-off."
+
+research:
+  - id: R-101
+    scope: "TypeScript Assembly SDK surface"
+    report: .agents/reports/R-101-typescript-sdk.md
+  - id: R-102
+    scope: "neuron.config / project configuration surface"
+    report: .agents/reports/R-102-project-config.md
+  - id: R-103
+    scope: "examples, docs references, local capability-runtime packaging"
+    report: .agents/reports/R-103-examples-runtimes.md
+  - id: R-104
+    scope: "public runtime API and built-in capability runtimes"
+    report: .agents/reports/R-104-public-api-builtins.md
+  - id: R-105
+    scope: "casing normalization pipeline and gaps"
+    report: .agents/reports/R-105-casing.md
+  - id: R-106
+    scope: "local registry archive/raw checksum semantics and gaps"
+    report: .agents/reports/R-106-archive-checksum.md
+  - id: R-107
+    scope: "validation and CI surface"
+    report: .agents/reports/R-107-validation-ci.md
+    status: complete
+  - id: R-108
+    scope: "capability-runtime authoring paths and built-in contracts"
+    report: .agents/reports/R-108-runtimes-builtins.md
+    status: complete
+  - id: R-109
+    scope: "TypeScript SDK API map and existing example inventory"
+    report: .agents/reports/R-109-sdk-examples.md
+    status: complete
+  - id: R-110
+    scope: "YAML authoring schema captured before examples/ecommerce_order deletion"
+    report: .agents/reports/R-110-yaml-schema.md
+    status: complete
+  - id: R-111
+    scope: "example/workspace/CI/validation wiring"
+    report: .agents/reports/R-111-example-wiring.md
+    status: complete
+  - id: R-112
+    scope: "built-in http/command/filesystem policy and configuration surface"
+    report: .agents/reports/R-112-builtin-policy.md
+    status: complete
+
+# T-211 update: GenerationLease.ForkShared(ctx) is implemented; ForkForTransfer now detaches an independently acquired fork while preserving the original lease. Cross-platform lifecycle tests cover independent ownership and closed-source rejection. CI run 48524101120 passed module integrity, Windows runtime/store, and release matrix; Go workspace and TypeScript full validation stopped on the same gofmt failure in shared/runtimepin/pin_test.go. Durable recovery and Go ./nore tests had passed before the TypeScript script reached the formatting gate. The extra blank line has been normalized; full rerun pending.
+
+# Verification note: ./scripts/script.sh passed on the current feature branch.
+
+
+# T-211 update: process gRPC worker pools now acquire one independent generation
+# lease from the plugin-supplied factory and own it across all per-Start holders.
+# The pool releases it only after worker shutdown; uncertain teardown or lease
+# release retains the pin in a process-lifetime quarantine. Regression coverage
+# verifies one acquisition for shared instances and release only at final close.
+# This improves graceful pool ownership but does not survive abrupt host exit;
+# worker descriptor handoff, descendant containment, Windows Job Objects, and
+# per-platform crash tests remain required. Generation GC stays disabled.
+
+# T-211 update: Unix gRPC worker startup now forks an independent generation
+# pin from the shared pool lease and passes it through exec.Cmd.ExtraFiles
+# before entrypoint execution. The worker receives the descriptor number and
+# frozen type/version/digest identity, validates them in the CI fixture, and
+# retains the handle until process exit. Parent and failed-start descriptor
+# cleanup are explicit. A process integration test proves the child pin blocks
+# exclusive acquisition after host/pool references close and releases after
+# worker exit. Descendant propagation/containment is not established; Windows
+# remains host-pin-only pending suspended launch + Job Objects; GC stays off.
+# T-211 follow-up: the worker's frozen artifact digest is now exposed through
+# capabilityruntime.EnvDigest and injected into the gRPC worker environment.
+# The worker fixture compares the inherited pin's type/version/digest against
+# the process identity. An additional regression verifies a failed executable
+# start closes the detached descriptor and does not strand a shared pin.
+
+# T-211 follow-up: the Go executor SDK now validates and retains the inherited
+# generation pin automatically during gRPC Serve startup. It checks that the
+# descriptor is a regular file and that pinned type/version/digest metadata
+# matches the runtime identity; malformed or partial metadata fails closed.
+# Shared environment constants are used by the provider and SDK. SDK tests
+# cover retention, each identity mismatch, malformed descriptors, and metadata
+# without a descriptor. This covers Go SDK direct workers only; it does not
+# propagate pins to handler-created subprocesses. GC remains disabled.
+
+# T-211 Go SDK lock semantics test: transferred a real runtimepin shared lock
+# into the SDK's inherited-pin retention path, closed the original manager
+# lease and transfer wrapper, proved exclusive acquisition times out while the
+# SDK retains the descriptor, then released the SDK reference and proved
+# exclusive acquisition succeeds. This validates kernel lock lifetime in
+# addition to descriptor wrapping and identity checks.
+
+# T-211 CI recovery: restored .github/workflows/ci.yml from the last known-good
+# workflow revision after a malformed Windows-job insertion made GitHub Actions
+# parse no jobs. Re-added Windows worker process-containment and Go SDK generation
+# pin lifecycle test steps. The restored workflow is verified from the committed
+# blob (12,605 bytes; malformed stanza absent). CI run 48997336404 was queued at
+# commit 1959049e9a29d531bfa0cdc369682f3a2ee08fdb; all platform validation remains
+# pending until the run completes. Generation GC remains disabled.
+
+# T-211 CI follow-up: run 48997702488 exposed that the Windows process package
+# is not a Windows-compatible end-to-end transport suite yet: its existing
+# tests bind Unix-domain sockets and its Go test fixtures omit the .exe suffix.
+# The Windows CI lane is narrowed to the explicit Job Object descendant
+# containment regression, while the full process suite remains exercised on
+# Unix CI. The same run found gofmt drift in the Windows containment files,
+# plugin initialization, and Go SDK generation-pin code, plus a go.mod tidy
+# ordering diff; these are corrected in the follow-up commit. The Windows SDK
+# generation-pin lifecycle suite remains a separate full-package test.
+
+# T-211 CI correction: the first Windows-lane narrowing commit accidentally
+# left the YAML run command unterminated because of nested single-quote
+# handling in the GitHub content write. The command is now expressed with
+# double quotes and its full -count=1 argument; workflow parsing is rechecked.
+
+# T-211 workflow syntax correction: avoid embedded quote characters in the
+# Windows test command's plain YAML scalar. The selector is a valid unquoted Go
+# test regular expression; the next Actions run must produce jobs before any
+# test result is considered.
+
+# T-211 CI workflow restoration: the Windows-lane edit was made against an
+# expanded workflow snapshot and caused the committed CI file to grow from the
+# known-good 12,299-byte workflow to 22,324 bytes; GitHub Actions created zero
+# jobs for that revision. Restored the complete workflow from immutable commit
+# 0c5c95e05fe52d63e84ead552c93915e1eb5cbc7, then inserted only two targeted
+# Windows regressions: Job Object descendant containment and the Windows SDK
+# generation-pin lifetime test. The full process suite remains covered on Unix,
+# where its Unix-domain socket transport and fixtures are supported. This avoids
+# treating unsupported Windows transport tests as a Job Object regression.
+
+# T-211 Windows pin semantics clarification: Windows worker Job Objects now
+# provide process-tree containment, but LockFileEx byte-range locks are explicitly
+# not inherited by child processes, even when a file handle is inherited. The
+# Windows SDK therefore reacquires an independent shared lock from the canonical
+# store root and frozen type/version/digest during startup. Descriptor transfer
+# remains Unix-only; the host pool keeps its pin until graceful worker reaping.
+# Generation GC remains disabled because an abrupt daemon crash can race the
+# child's startup-time reacquisition despite Job Object kill-on-close semantics.
+
+# T-211 Windows crash-containment regression: added a subprocess test that
+# creates a worker and grandchild under a kill-on-job-close Job Object, opens
+# wait handles from an external observer, then exits the Job Object owner without
+# running cleanup. The observer asserts both descendants terminate. This
+# complements the explicit Job.Close test and verifies the OS-level crash path.
+# Windows CI now selects both Job Object containment regressions; verification
+# is pending on the current feature branch.
+
+# T-211 formatting correction: CI run 49002948815 reported one remaining
+# gofmt-only alignment mismatch in the provider.Spec literal in plugin.go. The
+# field columns now match the formatter's exact output; no behavior changed.
+
+# T-211 test formatting correction: CI run 49003012820 stopped at gofmt only.
+# Aligned the new Windows Job Object crash-test environment constants and
+# removed one excess blank line. The run did not reach compilation or tests.
+
+# T-212 Windows SDK generation-pin validation: the Windows fallback previously
+# acquired a shared lock by lock-file path alone. It now calls
+# runtimepin.AcquireGeneration, which takes the per-version coordination lock,
+# validates the installed generation directory and install-record identity,
+# then acquires the generation pin. The Windows subprocess regression now
+# creates a real SHA-256-shaped generation/install record and holds a validated
+# GenerationLease. Its exclusive-lock timeout assertion uses errors.Is because
+# runtimepin.Acquire wraps context.DeadlineExceeded with operation context.
+# Prior CI 49003140357: Go workspace, TypeScript SDK, release build matrix and
+# module integrity passed; Windows Job Object tests passed; Windows SDK test
+# failed only on the wrapped-error comparison. Revalidation pending.
+
+# T-212 runtimepin validation coverage: added platform-neutral tests for
+# AcquireGeneration. They verify the returned immutable generation root, shared
+# lease exclusion of an exclusive collector, collector eligibility after lease
+# close, and rejection of missing, mismatched-request, and mismatched-record
+# install identities. These tests exercise the same validation now used by the
+# Windows SDK worker reacquisition path.
+
+# T-212 cross-platform SDK fallback test alignment: the shared path-based SDK
+# pin test still used an empty lock-file fixture and would no longer satisfy
+# AcquireGeneration's install-record validation. Updated it to create a real
+# SHA-256 generation directory and matching install record, and to hold the
+# host lease through AcquireGeneration. This keeps Unix and Windows fallback
+# tests aligned with the production validation contract.
+
+# T-212 compile review: removed the now-obsolete lock-path-only setup from the
+# SDK path fallback test after switching its host fixture to AcquireGeneration.
+# The test now depends only on the public capability runtime identity helpers
+# and validates the actual generation lease path.
+
+# T-212 import correction: the generation lease constructor belongs to the
+# shared/runtimepin package, not the capabilityruntime identity package. The
+# SDK test imports runtimepin for AcquireGeneration and uses capabilityruntime
+# only for the canonical type path and install-record filename.
+
+# T-212 formatting follow-up: CI run 49020850642 reached the Go formatting
+# gate and found only one extra blank line before the new runtimepin fixture
+# helper. Removed it; no test compilation had run in that CI attempt.
+
+# Product versioning: this repository remains Neuron V1 during active development.
+# The Module/Executor architecture work is V1 evolution, not a separate major-version track.
+# Existing CapabilityRuntime packages/protocols and durable artifacts require an
+# explicit in-V1 migration/compatibility path; do not infer a major-version boundary.
+
+# V1 schema contract hardening on branch v1-schema.
+# Added Draft 2020-12 validation to CI using pinned ajv-cli 5.0.0 and positive/
+# negative fixtures for source manifests, packaged manifests and lockfiles.
+# Tightened SemVer prerelease validation, Module-local export/Executor key
+# constraints, and relative-path safety for source/build/runtime/artifact paths.
+# CI run 49138077590 on contract-map passed the schema-contract job and all
+# five other main CI jobs; .NET run 49138077544 passed. No production loader or
+# runtime behavior consumes these proposal schemas yet.

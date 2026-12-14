@@ -1,0 +1,247 @@
+# Neuron V1 resource-budget decision brief
+
+- Branch: quota-plan
+- Inspected baseline: 53e00b2400c158686178791635c6cdfd91d1683c
+- Tracking gate: https://github.com/neuron-runtime/neuron/issues/20
+- Related evidence: v1-executor-security-control-review.md; v1-contract-closure-plan.md; ADR-006
+- Status: implementation-ready decision brief for Security, Architect and Reviewer; not an approved resource policy.
+- Product version: Neuron V1.
+- Scope: source/test audit and proposed budget architecture. No production limits or runtime behavior changed.
+
+## 1. Executive decision
+
+Neuron already has some useful resource controls:
+
+- HTTP package download has a five-minute client timeout.
+- Archive extraction streams file bodies instead of buffering complete entries and uses two-pass validation.
+- The install pipeline stages, validates and cleans failed installs before atomically committing the immutable generation.
+- Pooled process execution has a default worker count of one, supports a configured worker count, and has startup, shutdown and execution deadlines.
+- WASI execution has a ten-minute default execution timeout, a separate two-minute compile timeout and context-driven interruption.
+
+These controls do not yet form a complete resource budget. A timeout is not a byte limit; path confinement is not a decompression limit; one worker per package is not a process-wide concurrency limit; and a WASM execution deadline is not a linear-memory or output ceiling.
+
+The inspected paths have no explicit Neuron-owned ceilings for several important dimensions:
+
+1. HTTP/local artifact bytes copied into staging.
+2. Number of tar entries and aggregate uncompressed bytes in archive extraction.
+3. Per-file expansion, archive path length/depth and decompression work.
+4. Legacy JSON request size and child-process stdout/stderr capture.
+5. WASI request/stdout/stderr size, memory growth and compiled-module cache growth.
+6. Aggregate concurrency and memory/disk budgets across multiple Executor identities.
+
+The first required decision is not a numeric constant. It is the shape of a **host-enforced, layered resource policy** that has one canonical budget model across package installation and all Executor transports. Security should own the maximum resource exposure; Architect should approve where those limits belong in the V1 contract; Reviewer should verify that enforcement and failure semantics are consistent.
+
+**Recommendation:** define hard host ceilings for every externally controlled resource, allow a package/Executor to request only a lower limit, and never permit manifest metadata or an Executor handshake to raise a host ceiling. Derive initial numeric defaults from a measured corpus of current release packages and representative real workloads, with documented safety margins. Do not invent values in the schema before collecting that evidence.
+
+Issue #20 should remain open until the budget model, failure semantics and adversarial test evidence are approved. This brief does not authorize implementing arbitrary defaults.
+
+## 2. Evidence baseline: current controls and their limits
+
+| Boundary | Current implementation | Existing protection | Remaining resource gap |
+|---|---|---|---|
+| HTTP artifact download | application/capabilityruntime/download.go:23-78 | Five-minute http.Client timeout; context-aware request; status validation; response streamed to disk. | io.Copy has no byte ceiling; Content-Length is not checked; unknown/chunked bodies are not bounded; no explicit download concurrency or aggregate staging-disk budget. |
+| Local file/directory copy | application/capabilityruntime/download.go:92-149 | Direct file copy; directory traversal visits files recursively; non-regular entries are skipped by the current local copy helper. | Single-file copy has no size limit; directory copy uses os.ReadFile per regular file (whole-file memory allocation); no per-file/aggregate-byte/count/depth limit. |
+| Tar preflight | application/internal/artifact/archive.go:75-80,171-219 | Two-pass validation stores headers, not file bodies; path and entry type validation runs before writes. | Every entry produces an in-memory metadata record; there is no visible entry-count, total declared size, per-entry size, path length/depth or total expanded-byte limit. |
+| Tar extraction | application/internal/artifact/archive.go:83-150 | Rewinds the same descriptor; confirms metadata is unchanged; streams each file with io.CopyN; uses os.Root confinement and exclusive creation; rejects unsafe entry types and paths. | No aggregate expansion budget or deadline is passed to extraction; a very large declared body or many tiny entries can consume disk, CPU and metadata memory. |
+| Install staging | application/capabilityruntime/installer.go:59-75,127-197 | A stage is created; errors trigger deferred RemoveAll; staged content is validated and digested before immutable commit. | No explicit per-install staging byte quota or process-wide quota is visible. Concurrent installs can consume independent disk resources. |
+| Legacy process transport | nore/internal/mechanism/process/legacy.go:48-95 | Context timeout; process lifecycle cancellation; JSON parsing after child exits. | stdout and stderr are accumulated in bytes.Buffer with no explicit cap; large output can consume memory before JSON parsing. |
+| Go SDK stdin/stdout JSON | packages/executor-sdks/golang/stdio.go:12-23,48-63 | JSON decoding and encoding produce explicit transport responses. | io.ReadAll reads all stdin; output encoding is not bounded by the SDK; host-side child output collection is unbounded on legacy process path. |
+| gRPC process worker | nore/internal/mechanism/process/worker.go:790-835,844 onward | Handshake timeout; worker pool defaultMaxWorkers is one when manifest omits maxWorkers; request uses gRPC transport. | The host code does not define one shared Neuron-specific request/response byte budget in the inspected client/server setup. Underlying gRPC library defaults may impose limits, but they are not a reviewed cross-transport contract and must not be treated as such. |
+| WASI compilation | nore/internal/mechanism/wasm/runtime.go:38-51,90-120 | Separate two-minute compilation deadline; compiled modules are cached to avoid repeated compilation. | The cache is a map keyed by entrypoint with no visible entry/byte/age limit or eviction; module bytes are read in full with os.ReadFile. |
+| WASI execution | nore/internal/mechanism/wasm/runtime.go:70-80,240-337 | Ten-minute default execution timeout; caller deadlines can shorten it; wazero closes a module on context cancellation; no filesystem preopens or sockets are configured in the inspected module config. | No explicit linear-memory ceiling or per-module output quota is configured in the inspected runtime; stdout/stderr are unbounded bytes.Buffer values; there is no explicit aggregate concurrent-WASI memory budget. |
+| Process concurrency/lifecycle | nore/internal/mechanism/process/runtime.go:40-53 and process worker pool | Default one worker per runtime pool; start/shutdown timeouts; pool reservations bound each pool. | A per-runtime pool limit is not a process-wide or tenant-wide ceiling across many different runtime identities. WASI concurrency has no corresponding visible global admission budget in the inspected implementation. |
+
+## 3. Required budget dimensions
+
+The V1 policy should define each limit with a stable name, unit, scope, default source, enforcement point, failure code and test. Avoid one opaque "max size" value that mixes compressed bytes, expanded bytes, memory and protocol payloads.
+
+| Budget dimension | What it bounds | Enforcement point | Scope |
+|---|---|---|---|
+| Download bytes | Total bytes accepted from remote or local package source. | Downloader, before accepting each chunk; reject Content-Length above ceiling early but still enforce streaming count for absent/incorrect length. | Per package and aggregate concurrent downloads. |
+| Compressed archive bytes | Bytes in the downloaded archive before decompression. | Downloader plus verifier for already-local archives. | Per archive. |
+| Archive entry count | Number of tar headers retained during preflight and processed during extraction. | inspectArchive before appending each metadata record. | Per archive. |
+| Expanded total bytes | Sum of regular-file payload sizes after decompression. Use overflow-safe accumulation. | Archive preflight and rechecked during extraction. | Per archive and aggregate concurrent extractions. |
+| Per-file bytes | Maximum expanded size for one file. | Header preflight and bounded body copy. | Per entry. |
+| Compression expansion | Excessive decompressed-to-compressed ratio and decompression work. | Streaming decompressor, coordinated with total-expanded-byte and time limits. | Per archive. Ratio is supplementary; it must not replace an absolute expanded-byte ceiling. |
+| Archive path shape | Path byte length, segment count/depth, and canonical segment rules. | Header preflight before metadata retention and filesystem operations. | Per entry. |
+| Local source-tree bytes | Regular-file bytes read while copying/verifying a local directory. | Safe tree walker and bounded file copier. | Per tree and aggregate staging operations. |
+| Install staging disk | Total temporary bytes written before commit. | Stage writer/quota manager with cleanup on failure. | Per install and global store. |
+| JSON request bytes | Maximum serialized stdin request read by a legacy Executor. | SDK bounded reader; host must also control request size before process launch. | Per invocation. |
+| JSON response bytes | Maximum stdout response accepted from a legacy process or WASI module. | Bounded writer/reader that terminates or interrupts execution on overflow. | Per invocation. |
+| stderr/error bytes | Maximum diagnostic bytes retained and logged. | Bounded, truncating diagnostic writer; do not retain unbounded attacker output. | Per invocation and log record. |
+| gRPC message bytes | Maximum request and response envelope size. | Explicit host client/server receive/send settings and compatible SDK configuration. | Per RPC and per Executor. |
+| WASI memory | Maximum linear-memory pages per instantiated module. | Wazero runtime/module configuration. | Per module instance, plus aggregate runtime admission. |
+| WASI compilation memory/cache | Number/weight of compiled modules and bytes read/compiled. | Shared compiled-module cache admission and eviction/retirement. | Per N.O.R.E. process. |
+| CPU/wall-clock | Maximum time for download, extraction, compile and execution. | Context deadlines and bounded algorithm work. | Per operation; aggregate CPU/concurrency remains a host concern. |
+| Concurrency | Number of simultaneous downloads, installs, native workers, WASI instances and compilations. | Shared host admission controller, separate from per-package worker preference. | Process-wide; optionally tenant/project scoped. |
+
+## 4. Recommended policy architecture
+
+### 4.1 Hard ceiling plus lower requested budget
+
+Use a two-level policy:
+
+- **Host ceiling:** non-overridable maximum owned by the host/operator. It is always enforced.
+- **Requested budget:** optional package/Executor/operation request that can only lower the effective ceiling.
+
+The effective budget for a dimension is the minimum of the host ceiling and every applicable lower-level request. An Executor must never negotiate a higher ceiling in Initialize, supply an unbounded value, or convert an absent value into permission to consume arbitrary resources.
+
+For installation, package-supplied metadata must not be able to increase download, expansion or staging limits. For execution, the runtime policy applies independently of Export schema and Executor params.
+
+### 4.2 Separate resource domains
+
+Do not conflate these boundaries:
+
+1. **Distribution and installation:** network bytes, local source bytes, archive bytes, expanded bytes, entry count and staging disk.
+2. **Invocation protocol:** request/response envelope bytes and diagnostic output bytes.
+3. **Execution runtime:** memory, CPU/wall-clock, processes, file descriptors, network/filesystem permissions and concurrency.
+4. **Host-wide admission:** simultaneous downloads, active installs, worker processes, WASI instances and compile jobs.
+5. **Persistence and observability:** log retention, durable payload size and cached compiled-module retention.
+
+A package that satisfies its own per-archive ceiling can still exhaust the host through many concurrent downloads. Per-invocation and per-package limits therefore require an aggregate admission budget.
+
+### 4.3 One logical envelope limit across transports
+
+The same logical Request/Response payload should have a documented maximum independent of transport:
+
+- Legacy JSON: bound stdin bytes before JSON decode and response stdout before JSON decode.
+- gRPC: set explicit maximum receive/send message sizes on the host client and SDK server; configure both directions consistently.
+- WASI: bound JSON input before module start and stdout/stderr while the guest writes.
+
+The protocol specification should define whether the limit applies to serialized bytes before or after transport framing. Prefer the serialized envelope byte length as the cross-transport semantic measure, with implementation-specific transport framing headroom.
+
+The Go SDK and N.O.R.E. must reject oversized envelopes with the same stable error category. An SDK-side cap is defense in depth; the host must still limit the bytes it collects.
+
+### 4.4 Fail closed and stop work on overflow
+
+When a hard limit is crossed:
+
+- Abort the current install/extraction and remove the incomplete stage.
+- Stop reading/accepting more download bytes; cancel the HTTP body and delete the partial file.
+- Terminate or interrupt a process/guest that continues to emit output after the cap.
+- Do not parse truncated JSON as if it were a complete response.
+- Do not mark a worker ready or reuse it after a protocol-output limit violation unless the protocol/runtime explicitly guarantees the worker has returned to a clean state.
+- Return a stable non-retryable resource-exhausted classification by default. A caller can retry only after changing the budget, input or artifact; retrying the same oversized payload is not a remediation.
+- Retain only a bounded diagnostic excerpt; never include the full untrusted output in an error string.
+
+Limit enforcement must be independent of whether Content-Length is present and must remain correct for chunked transfer encoding, local files and custom Downloader implementations.
+
+### 4.5 Time and concurrency remain separate controls
+
+The current five-minute download timeout, two-minute WASI compile timeout, ten-minute WASI execution timeout, per-worker startup/shutdown timeouts and process-pool worker count are useful. Keep them, but express them alongside byte/memory/CPU/concurrency budgets.
+
+A maximum of one worker per runtime identity does not prevent a project from starting many different identities. A global admission controller must bound aggregate active work. Compilation should have separate concurrency from execution so several cold modules cannot exhaust the host before invocation begins.
+
+## 5. Numeric default selection: evidence required before approval
+
+Do not choose numeric ceilings by intuition alone. Collect:
+
+1. Compressed package sizes and installed tree sizes for all currently supported release packages/platforms.
+2. Expanded archive bytes, largest individual file, entry count, maximum path depth and compressed-to-expanded ratio for the release corpus.
+3. Peak request and response sizes from representative Assemblies, including legitimate binary/base64 or large structured payload cases.
+4. Current WASM module sizes, linear-memory declarations/observed growth, output sizes and compiled-cache footprint.
+5. Expected maximum concurrent projects, installs, downloads, native workers, WASI instances and simultaneous cold compiles for the supported host deployment profiles.
+6. Host disk/memory budgets and acceptable contention/eviction behavior.
+7. Compatibility requirements for existing V1 users whose packages or payloads exceed a proposed default.
+
+The measurement output should report at least p50, p95, p99 and maximum, split by package/runtime/transport and platform. Choose an initial default above the documented supported workload envelope but below the point where one artifact or a small concurrency burst can destabilize the host. Require explicit operator override for deployments that need larger values, still bounded by a hard safety ceiling.
+
+Any default should include:
+- A stable name and unit.
+- A default value and absolute maximum.
+- A documented compatibility rationale.
+- Whether it is host-wide, per package, per invocation or per instance.
+- A metric and bounded diagnostic when it is approached/exceeded.
+- A version/evolution policy so raising a default does not silently lower safety.
+
+This report intentionally leaves numeric values undecided because no release-corpus measurements or supported-host resource envelope were produced during this source review.
+
+## 6. Test and verification matrix
+
+| Test class | Required cases | Expected invariant |
+|---|---|---|
+| Downloader | Content-Length below/at/above; unknown length; chunked stream; body exceeds after valid Content-Length; slow body; local file over cap; local directory with one over-limit file and aggregate overflow. | The cap is enforced by bytes actually read, not only metadata; partial file/stage is removed. |
+| Archive metadata | Entry count at/over limit; negative/overflowing sizes where accepted by parser; oversized path/name; excessive depth; many empty files; duplicate paths. | Reject before unbounded metadata growth or filesystem writes. |
+| Archive expansion | Expanded total exactly at/one byte over; per-file at/over; high expansion ratio; gzip stream with excessive padding/work; cancellation between preflight and extraction. | Enforce totals during preflight and recheck while extracting; never exceed stage quota. |
+| Installer | Many concurrent installs; disk quota failure; cancellation; malformed archive after partial extraction; commit failure. | Stage cleanup is complete, old active generation remains intact and no partial artifact is visible. |
+| Legacy JSON | Request exactly at/over; response exactly at/over; unbounded stdout; unbounded stderr; malformed JSON after reaching cap; cancellation on output overflow. | Memory retained by host is bounded; child is stopped; truncated response is never accepted. |
+| gRPC | Request/response just under/over the explicit message budget; server and client limits disagree; concurrent large responses. | Host and SDK reject consistently; message framing cannot bypass semantic envelope limit. |
+| WASI | Guest grows memory to/over the page cap; writes stdout/stderr to/over cap; infinite compute; large stdin; repeated unique module loads; simultaneous cold compiles; cache eviction while instance is active. | Memory/output/concurrency/cache are bounded; module interruption is prompt; active compiled module remains valid until all instances release it. |
+| Aggregate admission | Concurrent installs of distinct packages; many package identities; pooled process workers across identities; WASI invocations across identities; all dimensions saturated together. | Process-wide totals cannot exceed host ceilings; requests are rejected or queued with bounded wait and cancellation. |
+| Error semantics | Every resource dimension fails at the boundary and one unit over; transport-specific paths map to common error category. | Stable non-retryable classification, bounded diagnostics, no secret/raw output leakage. |
+| Compatibility | Golden existing packages and representative Assembly payloads under selected defaults; explicit larger operator override. | Defaults preserve supported workloads or document the precise opt-in needed; no silent unbounded fallback. |
+
+## 7. Decisions required from contract owners
+
+| Decision | Recommendation for review | Owner |
+|---|---|---|
+| Policy ownership | Host owns absolute ceilings; Module/Executor may only request lower budgets; invocation policy may further lower them. | Architect; Security |
+| Numeric defaults | Derive from current release-corpus and workload measurements, then add a documented safety margin. | Security; performance reviewer |
+| Process-wide quotas | Require a shared admission controller in addition to per-runtime worker limits. | Architect; Security |
+| Protocol payload semantics | Define one serialized Request/Response byte budget, explicitly applied by JSON, gRPC and WASI. | Architect; Reviewer |
+| Archive semantics | Separate compressed-byte, expanded-byte, per-file, entry-count, path and ratio ceilings. | Security; Reviewer |
+| WASI memory/cache | Approve linear-memory page limit, aggregate execution admission and compiled-cache lifecycle/eviction model. | Security; Architect |
+| Failure behavior | Stable resource-exhausted error, non-retryable by default, stop work, clean stage and bounded diagnostics. | Architect; Security |
+| Operator overrides | Permit lowering and bounded, explicit increases only within an absolute host safety ceiling; never allow package metadata to raise the host limit. | Security; Architect |
+| Telemetry | Emit per-dimension counters/histograms and bounded rejection reasons without logging payloads or secrets. | Security; Reviewer |
+
+## 8. Implementation sequence after approval
+
+1. **Measure and baseline:** add a read-only corpus report for current release artifacts, representative request/response payloads and supported deployment profiles.
+2. **Define policy types:** add a single host-owned resource-budget structure with units, defaults, maxima and scope; do not add a second ad hoc set of limit constants in each subsystem.
+3. **Protect installation:** implement bounded remote/local copy, archive preflight and extraction totals, stage quota and cleanup tests.
+4. **Protect protocol I/O:** implement bounded JSON input/output, bounded child stdout/stderr and explicit gRPC message size configuration.
+5. **Protect WASI:** add explicit memory and output budgets, compilation admission and bounded cache lifecycle.
+6. **Protect aggregate usage:** add process-wide admission across package downloads, installation, native workers and WASI instances.
+7. **Prove compatibility:** run adversarial boundary tests and golden existing workloads on Linux, Windows and macOS where those backends are supported.
+8. **Security review:** approve numeric ceilings, residual risks, override controls, metrics and failure semantics before enabling the limits for all installations.
+
+No hard-coded values should ship until step 1 produces measurements and Security/Architect approve the selected defaults.
+
+## 9. Scope and approval boundary
+
+This brief records current code behavior, existing partial controls, missing enforcement points, a shared budget architecture, the evidence required to choose numerical defaults and the verification matrix. It does not implement a limiter, alter package acceptance, change SDK behavior or declare any current numeric limit.
+
+Existing archive path confinement, two-pass validation, install staging, worker deadlines, process-pool capacity and WASI timeout behavior must be preserved when resource ceilings are introduced. Resource limits are additional protections, not replacements for those controls.
+
+The security findings in this brief are based on repository source and test inspection at commit 53e00b2400c158686178791635c6cdfd91d1683c. No performance benchmark, fuzz run, adversarial exploit test or production resource measurement was performed.
+
+Neuron remains V1. ADR-006 remains proposed and issue #20 remains the approval gate.
+
+
+## 10. Follow-up measurement implementation (2026-12-14)
+
+The first sequence item now has an executable, read-only measurement path in the repository:
+
+- `scripts/measure_resource_corpus.py` accepts labelled files, directories, tar archives and ZIP packages. It streams regular payload contents without extracting archives, refuses symlink roots, does not follow directory symlinks, and records regular/dir/link/special entry counts, compressed/source bytes, expanded regular-file bytes, maximum file size, path length/depth, traversal/absolute path occurrences and payload-expansion ratio.
+- It emits per-sample results plus p50, p95, p99 and maximum summaries using nearest-rank percentiles, grouped by caller-supplied release/platform/runtime/workload labels. Local source paths are omitted from the report.
+- Optional entry and expanded-byte cutoffs stop the audit run. These are operator-selected measurement cutoffs only; they are not proposed runtime defaults, approved host ceilings or proof of input safety.
+- `scripts/test_measure_resource_corpus.py` covers tar and ZIP packages, regular files, nested directory trees, symlink roots and entries, hardlinks/special entries, traversal paths, non-extraction, optional cutoffs, summary percentiles, input parsing and JSON output.
+- The CI workflow has a dedicated Python 3.12 unit/smoke-test job. The release-validation job also runs the tool against every archive produced by the five-target release build and uploads a separate `neuron-ci-resource-measurements` JSON artifact. The measurement report remains distinct from the `neuron-ci-preview` package artifact.
+
+**What is measured now:** the CI release workflow can produce a reproducible, commit-specific package candidate dataset for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64 (ZIP where the runner has `zip`, otherwise the release script's tar.gz fallback). The report is a build-candidate baseline, not a published-release percentile claim.
+
+**What remains unmeasured:** the repository's GitHub Releases listing was empty on 2026-12-14, so no published V1 release corpus was available for collection. Tracked fixture files used by the audit-tool smoke test are not representative Assembly traffic. Real Request/Response distributions by transport, WASM module/memory/cache observations, process stdout/stderr distributions and supported-host concurrency/disk/memory profiles still require representative workload collection or dedicated load tests.
+
+The tool deliberately does not choose numeric values or introduce runtime enforcement. In particular, ZIP central-directory metadata is loaded by Python's standard library into memory, so ZIP measurement is for trusted CI/release candidates and is not a hostile-archive validation path. CI package measurements must be reviewed alongside actual workloads and host profiles before Security/Architect/Reviewer approve any V1 resource ceilings. Issue #20 remains open.
+
+
+## 11. First five-platform CI candidate measurement (2026-12-14)
+
+The exact release-candidate build on commit `5b44d52deec52a16ea631040780b1455aab7ca0f` was measured by the new CI release job. Its machine-readable report is the `neuron-ci-resource-measurements` artifact (GitHub artifact ID `16738836254`) from workflow run `49261898850`. The matching package bundle is `neuron-ci-preview` (artifact ID `16737139473`).
+
+| CI candidate | Archive bytes | Expanded regular-file bytes | Largest file bytes | Payload/archive ratio |
+|---|---:|---:|---:|---:|
+| darwin/amd64 tar.gz | 15,497,764 | 41,178,912 | 27,743,040 | 2.6571 |
+| darwin/arm64 tar.gz | 14,395,831 | 38,895,348 | 26,444,642 | 2.7018 |
+| linux/amd64 tar.gz | 15,226,015 | 40,165,700 | 27,000,994 | 2.6380 |
+| linux/arm64 tar.gz | 13,824,598 | 37,749,060 | 25,624,738 | 2.7306 |
+| windows/amd64 ZIP | 15,584,814 | 41,395,200 | 27,759,616 | 2.6561 |
+
+Across these five archives, compressed archive bytes have nearest-rank p50 15,226,015, p95 15,584,814 and max 15,584,814. Expanded regular-file bytes have p50 38,895,348, p95 41,395,200 and max 41,395,200. Largest-file bytes have p50 26,444,642, p95/max 27,759,616. The expansion ratio has p50 2.6571, p95/max 2.7306. The package entries each contained two regular files and one directory entry; the auditor observed no symlinks, hardlinks, special entries or traversal/absolute paths in these candidates.
+
+The overall six-input CI group also includes the 511-byte `SHA256SUMS` file. The package-only values above are taken from the five archive sample rows, not the combined six-input aggregate.
+
+**Interpretation boundary:** five platform builds from a single CI commit are not a production corpus, published-release population or statistically stable percentile sample. These values describe the current release packaging output on the CI runner, not arbitrary user Modules, Assembly payloads, runtime stdout/stderr, WASI growth/cache, concurrent installs or supported host profiles. They are useful as a baseline for regression detection across future release builds; they are not proposed byte ceilings or a basis for enabling enforcement.
+
+The current evidence supports only a repeatable package-build measurement path. Published V1 release assets, representative invocation payloads, WASI memory/cache/output and host concurrency/disk/memory observations remain required before numeric defaults can be reviewed. Issue #20 remains open.

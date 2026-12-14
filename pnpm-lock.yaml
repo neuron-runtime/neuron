@@ -8,30 +8,14 @@ importers:
 
   .: {}
 
-  examples/ecommerce_order_ts:
+  examples/assembly_sdk_e2e:
     dependencies:
       '@neuronruntime/sdk':
         specifier: workspace:*
         version: link:../../packages/assembly-sdks/typescript
     devDependencies:
-      tsx:
-        specifier: ^4.19.2
-        version: 4.23.13
       typescript:
         specifier: 5.9.2
-        version: 5.9.2
-
-  examples/hello:
-    dependencies:
-      '@neuronruntime/sdk':
-        specifier: file:../../packages/assembly-sdks/typescript
-        version: link:../../packages/assembly-sdks/typescript
-    devDependencies:
-      tsx:
-        specifier: ^4.19.2
-        version: 4.23.13
-      typescript:
-        specifier: ^5.9.2
         version: 5.9.2
 
   examples/durable_execution_ts:
@@ -44,12 +28,15 @@ importers:
         specifier: ^5.9.2
         version: 5.9.2
 
-  examples/assembly_sdk_e2e:
+  examples/release_pipeline:
     dependencies:
       '@neuronruntime/sdk':
         specifier: workspace:*
         version: link:../../packages/assembly-sdks/typescript
     devDependencies:
+      tsx:
+        specifier: ^4.19.2
+        version: 4.23.13
       typescript:
         specifier: 5.9.2
         version: 5.9.2

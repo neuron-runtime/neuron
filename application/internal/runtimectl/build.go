@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/neuron-runtime/neuron/application/capabilityruntime"
 	"github.com/neuron-runtime/neuron/application/capabilityruntime/source/local"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
@@ -187,34 +188,30 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 		}
 	}
 
-	// A cache miss is explicit authorization to replace the installed copy:
-	// the fingerprint says local inputs changed. The installer still verifies
-	// the new package and computes its digest; removing the old immutable entry
-	// here is what allows a changed prebuilt artifact to be installed instead
-	// of failing with an integrity conflict.
+	// A cache miss authorizes replacement, but the current installed runtime
+	// remains active until the Installer has staged, validated, and committed
+	// the candidate and atomically switched the store's active pointer.
 	replaceInstalled := opts.Force || built || (cacheEnabled && !cached)
-	if replaceInstalled {
-		if err := c.Store.Remove(ctx, spec.Type, spec.Version); err != nil && !isStoreNotFound(err) {
-			verb := "reinstall"
-			if opts.Force {
-				verb = "force-reinstall"
-			}
-			return result, fmt.Errorf("%s capability runtime %s@%s: %w", verb, spec.Type, spec.Version, err)
-		}
-	}
 
 	pkg, err := local.PackageFromSpec(spec)
 	if err != nil {
 		return result, fmt.Errorf("resolve local capability runtime package %s@%s: %w", spec.Type, spec.Version, err)
 	}
-	installResult, err := c.Installer.Install(ctx, pkg)
+	var installResult *capabilityruntime.InstallResult
+	if replaceInstalled {
+		installResult, err = c.Installer.Replace(ctx, pkg)
+	} else {
+		installResult, err = c.Installer.Install(ctx, pkg)
+	}
 	if err != nil {
 		return result, fmt.Errorf("install capability runtime %s@%s: %w", spec.Type, spec.Version, err)
 	}
-	if installResult.AlreadyPresent {
+	if installResult.AlreadyPresent && !replaceInstalled {
 		notifyStatus(opts.Status, spec.Type, spec.Version, "using cached version")
 		result.Action = RuntimeBuildActionCached
 	} else {
+		// An identical digest does not make a forced or stale-source build a
+		// cache hit: the build action still ran and must be reported accurately.
 		notifyStatus(opts.Status, spec.Type, spec.Version, "installed")
 		switch {
 		case built && payloadPresent:
@@ -244,6 +241,26 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 	return result, nil
 }
 
+// versionDirToTypVersion maps a local version directory path to its logical
+// (type, version) pair. A type must satisfy the capability-runtime type grammar,
+// and the version must be a safe single path segment. Invalid or unrelated
+// directories return empty strings so archive discovery can ignore them.
+func versionDirToTypVersion(relPath string) (typ, version string) {
+	segments := strings.Split(filepath.ToSlash(relPath), "/")
+	if len(segments) < 2 {
+		return "", ""
+	}
+	version = segments[len(segments)-1]
+	typ = strings.Join(segments[:len(segments)-1], ":")
+	if _, err := capabilityrt.TypePath(typ); err != nil {
+		return "", ""
+	}
+	if err := capabilityrt.ValidatePathSegment(version); err != nil {
+		return "", ""
+	}
+	return typ, version
+}
+
 // collectLocalJobs walks every local root for version directories and derives
 // their logical (type, version) from the directory layout. Duplicate
 // (type, version) pairs across roots collapse to the first root (implicit
@@ -260,12 +277,38 @@ func collectLocalJobs(roots []string) ([]localJob, error) {
 			if err != nil {
 				return nil, err
 			}
-			segments := strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/")
-			if len(segments) < 2 {
+			typ, version := versionDirToTypVersion(filepath.Dir(rel))
+			if typ == "" {
 				continue
 			}
-			version := segments[len(segments)-1]
-			typ := strings.Join(segments[:len(segments)-1], ":")
+
+			key := typ + "@" + version
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+
+			spec, err := local.DiscoverVersion(root, typ, version)
+			if err != nil {
+				return nil, fmt.Errorf("discover capability runtime %s@%s: %w", typ, version, err)
+			}
+			jobs = append(jobs, localJob{root: root, spec: spec})
+		}
+
+		// Also discover archive-only version directories — directories that
+		// ship a canonical package archive but no runtime.json. These are
+		// processed after the manifest loop so that manifest-discovered entries
+		// take priority via the existing `seen` dedup by typ@version.
+		archiveDirs := findLocalArchiveDirs(root)
+		for _, adir := range archiveDirs {
+			rel, err := filepath.Rel(root, adir)
+			if err != nil {
+				return nil, err
+			}
+			typ, version := versionDirToTypVersion(rel)
+			if typ == "" {
+				continue
+			}
 
 			key := typ + "@" + version
 			if seen[key] {
@@ -292,6 +335,67 @@ func findLocalManifests(root string) []string {
 			return nil
 		}
 		out = append(out, path)
+		return nil
+	})
+	return out
+}
+
+// findLocalArchiveDirs walks root and returns every valid version directory
+// that ships a canonical package archive (a file whose name ends with
+// PackageArchiveSuffix) but no runtime.json. Invalid parent directories are
+// not pruned: a valid nested version directory may still exist beneath them.
+// These directories are discovered after the manifest loop so that
+// manifest-discovered entries take priority via the existing seen dedup.
+func findLocalArchiveDirs(root string) []string {
+	var out []string
+	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		if !info.IsDir() {
+			return nil
+		}
+		// Skip the root itself and directories whose relative layout cannot
+		// resolve to a valid capability runtime type/version pair.
+		if path == root {
+			return nil
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return nil
+		}
+		if typ, version := versionDirToTypVersion(rel); typ == "" || version == "" {
+			return nil
+		}
+		// Check if this dir has a runtime.json — if so, skip (already handled
+		// by findLocalManifests in the manifest loop).
+		hasManifest := false
+		entries, readErr := os.ReadDir(path)
+		if readErr == nil {
+			for _, e := range entries {
+				if e.Name() == capabilityrt.ManifestFile {
+					hasManifest = true
+					break
+				}
+			}
+		}
+		if hasManifest {
+			return nil // already handled by findLocalManifests
+		}
+		// Check if this dir has a canonical package archive.
+		hasArchive := false
+		if readErr == nil {
+			for _, e := range entries {
+				if strings.HasSuffix(e.Name(), capabilityrt.PackageArchiveSuffix) {
+					hasArchive = true
+					break
+				}
+			}
+		}
+		if hasArchive {
+			out = append(out, path)
+			return filepath.SkipDir // don't walk into this dir further
+		}
 		return nil
 	})
 	return out

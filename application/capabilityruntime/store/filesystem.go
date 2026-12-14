@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/neuron-runtime/neuron/application/capabilityruntime"
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
@@ -41,141 +44,366 @@ func (s *FileassemblyStore) InstalledDir(typ, version, digest string) (string, e
 	return s.installedDir(typ, version, digest)
 }
 
+// GenerationPinPath returns the stable coordination file for an exact
+// (type, version, digest). The file is outside version directories so
+// reclamation cannot unlink a lock while another process is waiting on it.
+// Callers must use runtimepin.Acquire and must never remove the returned file.
+func (s *FileassemblyStore) GenerationPinPath(typ, version, digest string) (string, error) {
+	if _, err := s.installedDir(typ, version, digest); err != nil {
+		return "", err
+	}
+	return runtimepin.LockPath(s.root, typ, version, digest)
+}
+
+// AcquireGenerationPin creates the store-level pin directory safely and
+// acquires a shared or exclusive cross-process pin for an exact generation.
+// The persistent lock file is never removed by this method or by Lock.Close.
+func (s *FileassemblyStore) AcquireGenerationPin(ctx context.Context, typ, version, digest string, mode runtimepin.Mode) (*runtimepin.Lock, error) {
+	path, err := s.GenerationPinPath(typ, version, digest)
+	if err != nil {
+		return nil, err
+	}
+	pinDir := filepath.Dir(path)
+	if err := s.ensureSafeDirectoryPath(pinDir); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(pinDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create capability runtime pin directory: %w", err)
+	}
+	if err := s.ensureSafeDirectoryPath(pinDir); err != nil {
+		return nil, err
+	}
+	return runtimepin.Acquire(ctx, path, mode)
+}
+
 func (s *FileassemblyStore) Stage() (string, error) {
+	if err := s.ensureSafeDirectoryPath(s.root); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(s.root, 0o755); err != nil {
 		return "", fmt.Errorf("create capability runtime store root: %w", err)
 	}
 	return os.MkdirTemp(s.root, ".tmp-*")
 }
 
-// Commit atomically renames a fully-populated staging directory into its
-// final content-addressed location. The staging directory must already
-// contain a complete install.json with final paths; the committed directory
-// is never rewritten in place.
+// Commit installs a new version only when no different digest is active.
+// The immutable candidate directory is committed first, then active.json is
+// atomically switched to the new digest.
 func (s *FileassemblyStore) Commit(ctx context.Context, stage, typ, version, digest string) (*capabilityruntime.Installed, error) {
+	return s.commit(ctx, stage, typ, version, digest, false)
+}
+
+// Replace activates a new immutable digest after the candidate has been fully
+// staged and validated. The previous digest remains on disk for existing readers.
+func (s *FileassemblyStore) Replace(ctx context.Context, stage, typ, version, digest string) (*capabilityruntime.Installed, error) {
+	return s.commit(ctx, stage, typ, version, digest, true)
+}
+
+func (s *FileassemblyStore) commit(ctx context.Context, stage, typ, version, digest string, replace bool) (*capabilityruntime.Installed, error) {
+	if !validActiveDigest(digest) {
+		return nil, fmt.Errorf("%w: invalid capability runtime digest %q", capabilityruntime.ErrManifestInvalid, digest)
+	}
+	stage, err := s.validateStageDirectory(stage)
+	if err != nil {
+		return nil, err
+	}
 	final, err := s.installedDir(typ, version, digest)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.ensureSafeDirectoryPath(filepath.Dir(final)); err != nil {
+		return nil, err
+	}
+	var installed *capabilityruntime.Installed
+	err = s.withVersionLock(ctx, typ, version, func() error {
+		if err := s.ensureSafeDirectoryPath(filepath.Dir(final)); err != nil {
+			return err
+		}
+		current, currentErr := s.getActiveLocked(ctx, typ, version)
+		switch {
+		case currentErr == nil:
+			if current.Digest == digest {
+				installed = current
+				return capabilityruntime.ErrAlreadyInstalled
+			}
+			if !replace {
+				return fmt.Errorf("%w: %s@%s already installed with digest %s, refusing to replace with %s", capabilityruntime.ErrIntegrityConflict, typ, version, current.Digest, digest)
+			}
+		case errors.Is(currentErr, capabilityruntime.ErrNotFound):
+		default:
+			return currentErr
+		}
 
-	if _, err := os.Stat(stage); err != nil {
-		return nil, fmt.Errorf("staging dir missing: %w", err)
-	}
-	if _, err := os.Stat(final); err == nil {
-		return nil, fmt.Errorf("%w: %s@%s@%s", capabilityruntime.ErrAlreadyInstalled, typ, version, digest)
-	}
+		// Validate the staged record before moving anything into the immutable
+		// content-addressed namespace. A malformed stage must never become a
+		// committed orphan or an activation candidate.
+		if err := s.ensureSafeDirectoryPath(stage); err != nil {
+			return err
+		}
+		stageInfo, err := os.Lstat(stage)
+		if err != nil || isPathSymlinkOrReparse(stage, stageInfo) || !stageInfo.IsDir() {
+			return fmt.Errorf("%w: capability runtime stage is not a regular directory", capabilityruntime.ErrManifestInvalid)
+		}
+		stageRecordPath := filepath.Join(stage, capabilityrt.InstallFile)
+		stageRecordInfo, err := os.Lstat(stageRecordPath)
+		if err != nil || isPathSymlinkOrReparse(stageRecordPath, stageRecordInfo) || !stageRecordInfo.Mode().IsRegular() {
+			return fmt.Errorf("%w: staged capability runtime record is not a regular file", capabilityruntime.ErrManifestInvalid)
+		}
+		record, err := capabilityruntime.ReadInstallRecord(stageRecordPath)
+		if err != nil {
+			return fmt.Errorf("read staged capability runtime record: %w", err)
+		}
+		candidate := record.Installed()
+		if candidate.Type != typ || candidate.Version != version || candidate.Digest != digest {
+			return fmt.Errorf("%w: staged install identity does not match %s@%s@%s", capabilityruntime.ErrManifestInvalid, typ, version, digest)
+		}
 
-	if err := os.MkdirAll(filepath.Dir(final), 0o755); err != nil {
-		return nil, fmt.Errorf("create capability runtime parent directory: %w", err)
-	}
+		versionDir := filepath.Dir(final)
+		if err := os.MkdirAll(versionDir, 0o755); err != nil {
+			return fmt.Errorf("create capability runtime version directory: %w", err)
+		}
+		finalInfo, statErr := os.Lstat(final)
+		if errors.Is(statErr, os.ErrNotExist) {
+			if err := os.Rename(stage, final); err != nil {
+				return fmt.Errorf("commit capability runtime %s@%s@%s: %w", typ, version, digest, err)
+			}
+		} else if statErr != nil {
+			return statErr
+		} else {
+			if isPathSymlinkOrReparse(final, finalInfo) || !finalInfo.IsDir() {
+				return fmt.Errorf("%w: existing digest path is not a regular directory", capabilityruntime.ErrManifestInvalid)
+			}
+			// A previous interrupted attempt may already have published this
+			// digest directory. Reuse it only when its record proves the exact
+			// requested identity.
+			recordPath := filepath.Join(final, capabilityrt.InstallFile)
+			recordInfo, err := os.Lstat(recordPath)
+			if err != nil || isPathSymlinkOrReparse(recordPath, recordInfo) || !recordInfo.Mode().IsRegular() {
+				_ = os.RemoveAll(final)
+				return fmt.Errorf("%w: existing digest directory has an unsafe install record", capabilityruntime.ErrManifestInvalid)
+			}
+			existing, err := capabilityruntime.ReadInstallRecord(recordPath)
+			if err != nil {
+				_ = os.RemoveAll(final)
+				return fmt.Errorf("read existing committed capability runtime record: %w", err)
+			}
+			if existing.Type != typ || existing.Version != version || existing.Digest != digest {
+				_ = os.RemoveAll(final)
+				return fmt.Errorf("%w: existing digest directory does not match %s@%s@%s", capabilityruntime.ErrManifestInvalid, typ, version, digest)
+			}
+			candidate = existing.Installed()
+		}
 
-	if err := os.Rename(stage, final); err != nil {
-		return nil, fmt.Errorf("commit capability runtime %s@%s@%s: %w", typ, version, digest, err)
-	}
-
-	// Read the install record from the committed directory. The record was
-	// written with final paths before the rename, so no rewrite is needed.
-	rec, err := capabilityruntime.ReadInstallRecord(filepath.Join(final, capabilityrt.InstallFile))
-	if err != nil {
-		return nil, fmt.Errorf("read install record: %w", err)
-	}
-	return rec.Installed(), nil
+		if err := writeActiveInstall(versionDir, digest); err != nil {
+			if errors.Is(currentErr, capabilityruntime.ErrNotFound) {
+				_ = os.RemoveAll(final)
+			}
+			return err
+		}
+		candidate.RootDir = final
+		candidate.ManifestPath = filepath.Join(final, capabilityrt.ManifestFile)
+		candidate.ArtifactPath = final
+		installed = candidate
+		return nil
+	})
+	return installed, err
 }
 
-// Get returns the installed capability runtime for an exact version. The
-// store layout is content-addressed (<type>/<version>/<digest>/), so Get
-// scans the version directory for any committed install.json. A stale
-// flat-layout install found under the version directory is migrated before
-// the scan; if it cannot be migrated and no content-addressed copy exists,
-// the migration error is surfaced instead of a misleading not-found.
+// withVersionLock serializes activation and removal across processes. Lock files
+// live outside version directories so removal never unlinks a held lock.
+func (s *FileassemblyStore) withVersionLock(ctx context.Context, typ, version string, fn func() error) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := s.ensureSafeDirectoryPath(s.root); err != nil {
+		return err
+	}
+	lockDir := filepath.Join(s.root, ".locks")
+	if err := s.ensureSafeDirectoryPath(lockDir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(lockDir, 0o700); err != nil {
+		return fmt.Errorf("create capability runtime lock directory: %w", err)
+	}
+	key := sha256.Sum256([]byte(typ + "\x00" + version))
+	lockPath := filepath.Join(lockDir, hex.EncodeToString(key[:])+".lock")
+	if lockInfo, err := os.Lstat(lockPath); err == nil && isPathSymlinkOrReparse(lockPath, lockInfo) {
+		return fmt.Errorf("%w: capability runtime lock path is a reparse point", capabilityruntime.ErrManifestInvalid)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	file, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("open capability runtime version lock: %w", err)
+	}
+	defer file.Close()
+	unlock, err := acquireVersionFileLock(ctx, file)
+	if err != nil {
+		return fmt.Errorf("acquire capability runtime version lock: %w", err)
+	}
+	defer unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return fn()
+}
+
+// Get returns the active installed capability runtime for an exact version.
+// A present active pointer is authoritative and is never bypassed by scanning
+// another digest directory. Reads share the per-version OS lock with activation
+// so Windows can replace active.json without racing open reader handles.
 func (s *FileassemblyStore) Get(ctx context.Context, typ, version string) (*capabilityruntime.Installed, error) {
 	versionDir, err := s.versionDir(typ, version)
 	if err != nil {
 		return nil, err
 	}
-	_, migrateErr := migrateFlatInstall(versionDir)
-	entries, err := os.ReadDir(versionDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("%w: %s@%s", capabilityruntime.ErrNotFound, typ, version)
-		}
+	if err := s.ensureSafeDirectoryPath(versionDir); err != nil {
 		return nil, err
 	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		recPath := filepath.Join(versionDir, e.Name(), capabilityrt.InstallFile)
-		if _, err := os.Stat(recPath); err != nil {
-			continue
-		}
-		rec, err := capabilityruntime.ReadInstallRecord(recPath)
+	var installed *capabilityruntime.Installed
+	err = s.withVersionLock(ctx, typ, version, func() error {
+		var err error
+		installed, err = s.getActiveLocked(ctx, typ, version)
+		return err
+	})
+	return installed, err
+}
+
+// getActiveLocked resolves an active pointer or upgrades a single legacy
+// install. The caller must hold the version lock.
+func (s *FileassemblyStore) getActiveLocked(ctx context.Context, typ, version string) (*capabilityruntime.Installed, error) {
+	versionDir, err := s.versionDir(typ, version)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureSafeDirectoryPath(versionDir); err != nil {
+		return nil, err
+	}
+	if installed, found, err := readActiveInstall(versionDir, typ, version); err != nil {
+		return nil, err
+	} else if found {
+		return installed, nil
+	}
+	_, migrateErr := migrateFlatInstall(versionDir)
+	entries, err := os.ReadDir(versionDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%w: %s@%s", capabilityruntime.ErrNotFound, typ, version)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var candidates []*capabilityruntime.Installed
+	seenDigests := make(map[string]struct{})
+	for _, entry := range entries {
+		digestDir := filepath.Join(versionDir, entry.Name())
+		entryInfo, err := entry.Info()
 		if err != nil {
+			return nil, err
+		}
+		if isPathSymlinkOrReparse(digestDir, entryInfo) {
+			return nil, fmt.Errorf("%w: digest entry %q is a symlink or reparse point", capabilityruntime.ErrManifestInvalid, entry.Name())
+		}
+		if !entryInfo.IsDir() {
 			continue
 		}
-		return rec.Installed(), nil
+		digest, ok := digestFromDirectoryName(entry.Name())
+		if !ok {
+			return nil, fmt.Errorf("%w: digest directory %q has an invalid portable name", capabilityruntime.ErrManifestInvalid, entry.Name())
+		}
+		if _, exists := seenDigests[digest]; exists {
+			return nil, fmt.Errorf("%w: digest %q has multiple on-disk directory encodings", capabilityruntime.ErrManifestInvalid, digest)
+		}
+		seenDigests[digest] = struct{}{}
+		recordPath := filepath.Join(digestDir, capabilityrt.InstallFile)
+		recordInfo, err := os.Lstat(recordPath)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: digest directory %q has no install record", capabilityruntime.ErrManifestInvalid, entry.Name())
+		}
+		if err != nil || isPathSymlinkOrReparse(recordPath, recordInfo) || !recordInfo.Mode().IsRegular() {
+			return nil, fmt.Errorf("%w: digest directory %q has an unsafe install record", capabilityruntime.ErrManifestInvalid, entry.Name())
+		}
+		record, err := capabilityruntime.ReadInstallRecord(recordPath)
+		if err != nil {
+			return nil, fmt.Errorf("%w: digest directory %q has an unreadable install record: %v", capabilityruntime.ErrManifestInvalid, entry.Name(), err)
+		}
+		candidate := record.Installed()
+		if candidate.Type != typ || candidate.Version != version || candidate.Digest != digest {
+			return nil, fmt.Errorf("%w: digest directory %q has mismatched install identity", capabilityruntime.ErrManifestInvalid, entry.Name())
+		}
+		candidate.RootDir = digestDir
+		candidate.ManifestPath = filepath.Join(digestDir, capabilityrt.ManifestFile)
+		candidate.ArtifactPath = digestDir
+		candidates = append(candidates, candidate)
 	}
-	if migrateErr != nil {
-		return nil, migrateErr
+	switch len(candidates) {
+	case 0:
+		if migrateErr != nil {
+			return nil, migrateErr
+		}
+		return nil, fmt.Errorf("%w: %s@%s", capabilityruntime.ErrNotFound, typ, version)
+	case 1:
+		if err := writeActiveInstall(versionDir, candidates[0].Digest); err != nil {
+			return nil, fmt.Errorf("activate migrated capability runtime %s@%s: %w", typ, version, err)
+		}
+		return candidates[0], nil
+	default:
+		return nil, fmt.Errorf("%w: capability runtime %s@%s has %d digests but no active pointer", capabilityruntime.ErrManifestInvalid, typ, version, len(candidates))
 	}
-	return nil, fmt.Errorf("%w: %s@%s", capabilityruntime.ErrNotFound, typ, version)
 }
 
 func (s *FileassemblyStore) List(ctx context.Context, typ string) ([]capabilityruntime.Installed, error) {
-	var out []capabilityruntime.Installed
-
+	keys := make(map[string][2]string)
 	if strings.TrimSpace(typ) == "" {
-		// List everything: find every install.json under the store root.
-		// Stale flat-layout records are migrated in place first; a record that
-		// cannot be migrated is skipped rather than failing the whole
-		// inventory, matching the lenient scan below.
-		seen := make(map[string]bool)
-		for _, dir := range s.walkInstallDirs(s.root) {
-			finalDir, err := migrateFlatInstall(dir)
-			if err != nil || seen[finalDir] {
-				continue
+		// Include active pointers as well as install records so a dangling
+		// pointer cannot disappear from inventory.
+		_ = filepath.Walk(s.root, func(path string, info os.FileInfo, walkErr error) error {
+			if walkErr != nil || info.IsDir() {
+				return nil
 			}
-			seen[finalDir] = true
-			rec, err := capabilityruntime.ReadInstallRecord(filepath.Join(finalDir, capabilityrt.InstallFile))
-			if err != nil {
-				continue
+			switch info.Name() {
+			case activeInstallFile:
+				rel, err := filepath.Rel(s.root, filepath.Dir(path))
+				if err == nil {
+					parts := strings.Split(filepath.ToSlash(rel), "/")
+					if len(parts) >= 2 {
+						version := parts[len(parts)-1]
+						name := strings.Join(parts[:len(parts)-1], ":")
+						keys[name+"@"+version] = [2]string{name, version}
+					}
+				}
+			case capabilityrt.InstallFile:
+				record, err := capabilityruntime.ReadInstallRecord(path)
+				if err == nil {
+					keys[record.Type+"@"+record.Version] = [2]string{record.Type, record.Version}
+				}
 			}
-			rec.Installed().RootDir = finalDir
-			out = append(out, *rec.Installed())
-		}
+			return nil
+		})
 	} else {
 		base, err := s.typeDir(typ)
 		if err != nil {
 			return nil, err
 		}
 		for _, versionDir := range s.listVersionDirs(base) {
-			// Migrate a stale flat install first so typed listings and the
-			// content-addressed scan see the same layout. An unmigratable
-			// version is skipped: it is unusable either way, and an exact
-			// lookup surfaces the precise migration error from Get.
-			if _, err := migrateFlatInstall(versionDir); err != nil {
-				continue
-			}
-			entries, err := os.ReadDir(versionDir)
-			if err != nil {
-				continue
-			}
-			for _, e := range entries {
-				if !e.IsDir() {
-					continue
-				}
-				recPath := filepath.Join(versionDir, e.Name(), capabilityrt.InstallFile)
-				rec, err := capabilityruntime.ReadInstallRecord(recPath)
-				if err != nil {
-					continue
-				}
-				rec.Installed().RootDir = filepath.Join(versionDir, e.Name())
-				out = append(out, *rec.Installed())
-			}
+			version := filepath.Base(versionDir)
+			keys[typ+"@"+version] = [2]string{typ, version}
 		}
 	}
-
+	out := make([]capabilityruntime.Installed, 0, len(keys))
+	for _, key := range keys {
+		installed, err := s.Get(ctx, key[0], key[1])
+		if errors.Is(err, capabilityruntime.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list capability runtime %s@%s: %w", key[0], key[1], err)
+		}
+		out = append(out, *installed)
+	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].Version == out[j].Version {
+			return out[i].Type < out[j].Type
+		}
 		return out[i].Version > out[j].Version
 	})
 	return out, nil
@@ -198,36 +426,135 @@ func (s *FileassemblyStore) walkInstallDirs(root string) []string {
 	return out
 }
 
-// Remove deletes every committed digest directory for an exact version,
-// making removal a cache/garbage-collection operation rather than an update.
-// Stale flat-layout files (pre-content-addressed installs) are deleted along
-// with the digest directories so removal always empties the version.
+// Remove deletes an installed version and all retained content-addressed
+// generations. Replacement switches active.json and deliberately retains old
+// generations for readers that already resolved them.
 func (s *FileassemblyStore) Remove(ctx context.Context, typ, version string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	versionDir, err := s.versionDir(typ, version)
 	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(versionDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("%w: %s@%s", capabilityruntime.ErrNotFound, typ, version)
-		}
+	if err := s.ensureSafeDirectoryPath(versionDir); err != nil {
 		return err
 	}
-	for _, e := range entries {
-		target := filepath.Join(versionDir, e.Name())
-		if e.IsDir() {
-			if err := os.RemoveAll(target); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := os.Remove(target); err != nil {
+	return s.withVersionLock(ctx, typ, version, func() error {
+		if err := s.ensureSafeDirectoryPath(versionDir); err != nil {
 			return err
 		}
+		if _, err := os.Stat(versionDir); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("%w: %s@%s", capabilityruntime.ErrNotFound, typ, version)
+			}
+			return err
+		}
+		// Resolve/migrate under the version lock before enumerating generations.
+		// Every generation must be exclusively pinned before RemoveAll so a
+		// consumer holding a GenerationLease cannot lose its artifact directory.
+		if _, err := s.getActiveLocked(ctx, typ, version); err != nil {
+			return fmt.Errorf("resolve capability runtime %s@%s before removal: %w", typ, version, err)
+		}
+		entries, err := os.ReadDir(versionDir)
+		if err != nil {
+			return fmt.Errorf("enumerate capability runtime generations: %w", err)
+		}
+		pins := make([]*runtimepin.Lock, 0, len(entries))
+		defer func() {
+			for i := len(pins) - 1; i >= 0; i-- {
+				_ = pins[i].Close()
+			}
+		}()
+		for _, entry := range entries {
+			if entry.Name() == activeInstallFile {
+				continue
+			}
+			if !entry.IsDir() {
+				return fmt.Errorf("%w: unexpected file %q in capability runtime version directory", capabilityruntime.ErrManifestInvalid, entry.Name())
+			}
+			digest, ok := digestFromDirectoryName(entry.Name())
+			if !ok {
+				return fmt.Errorf("%w: invalid generation directory %q", capabilityruntime.ErrManifestInvalid, entry.Name())
+			}
+			pin, err := s.AcquireGenerationPin(ctx, typ, version, digest, runtimepin.Exclusive)
+			if err != nil {
+				return fmt.Errorf("generation %s is still in use or could not be pinned: %w", digest, err)
+			}
+			pins = append(pins, pin)
+		}
+		if err := os.RemoveAll(versionDir); err != nil {
+			return fmt.Errorf("remove capability runtime %s@%s: %w", typ, version, err)
+		}
+		return nil
+	})
+}
+
+// validateStageDirectory accepts only a real staging directory directly beneath
+// the configured store root. Commit must never follow a caller-supplied symlink
+// or rename content from outside the store into the immutable namespace.
+func (s *FileassemblyStore) validateStageDirectory(stage string) (string, error) {
+	abs, err := filepath.Abs(stage)
+	if err != nil {
+		return "", fmt.Errorf("resolve capability runtime staging directory: %w", err)
 	}
-	// Remove the version directory itself if it is now empty.
-	_ = os.Remove(versionDir)
+	abs = filepath.Clean(abs)
+	if filepath.Dir(abs) != s.root {
+		return "", fmt.Errorf("%w: staging directory must be a direct child of the capability runtime store root", capabilityruntime.ErrManifestInvalid)
+	}
+	info, err := os.Lstat(abs)
+	if err != nil {
+		return "", fmt.Errorf("inspect capability runtime staging directory: %w", err)
+	}
+	if isPathSymlinkOrReparse(abs, info) || !info.IsDir() {
+		return "", fmt.Errorf("%w: capability runtime staging path is not a regular directory", capabilityruntime.ErrManifestInvalid)
+	}
+	recordPath := filepath.Join(abs, capabilityrt.InstallFile)
+	recordInfo, err := os.Lstat(recordPath)
+	if err != nil || isPathSymlinkOrReparse(recordPath, recordInfo) || !recordInfo.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: staging directory has no regular install record", capabilityruntime.ErrManifestInvalid)
+	}
+	return abs, nil
+}
+
+// ensureSafeDirectoryPath rejects existing symlink or non-directory components
+// between the store root and a version directory. It checks only existing
+// components so callers can safely create a new version beneath a valid root.
+func (s *FileassemblyStore) ensureSafeDirectoryPath(path string) error {
+	rootInfo, err := os.Lstat(s.root)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("inspect capability runtime store root: %w", err)
+	}
+	if isPathSymlinkOrReparse(s.root, rootInfo) || !rootInfo.IsDir() {
+		return fmt.Errorf("%w: capability runtime store root is not a regular directory", capabilityruntime.ErrManifestInvalid)
+	}
+	rel, err := filepath.Rel(s.root, path)
+	if err != nil {
+		return fmt.Errorf("resolve capability runtime store path: %w", err)
+	}
+	if rel == "." {
+		return nil
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("%w: capability runtime path escapes store root", capabilityruntime.ErrManifestInvalid)
+	}
+	current := s.root
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("inspect capability runtime directory %s: %w", current, err)
+		}
+		if isPathSymlinkOrReparse(current, info) || !info.IsDir() {
+			return fmt.Errorf("%w: capability runtime path component %s is not a regular directory", capabilityruntime.ErrManifestInvalid, current)
+		}
+	}
 	return nil
 }
 
@@ -242,12 +569,11 @@ func (s *FileassemblyStore) installedDir(typ, version, digest string) (string, e
 	if err != nil {
 		return "", err
 	}
-	trimmedDigest := strings.TrimSpace(digest)
-	// The digest prefix is part of the digest format, not a path component.
-	if _, err := validateStoreSegment("digest", strings.TrimPrefix(trimmedDigest, "sha256:")); err != nil {
+	digestName, err := digestDirectoryName(strings.TrimSpace(digest))
+	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, versionPart, trimmedDigest), nil
+	return filepath.Join(base, versionPart, digestName), nil
 }
 
 // versionDir returns the store path for one exact version. The version is a

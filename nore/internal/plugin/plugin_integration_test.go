@@ -3,17 +3,23 @@ package plugin
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/neuron-runtime/neuron/nore/internal/contracts"
 	"github.com/neuron-runtime/neuron/nore/internal/registry"
+	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	core "github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/neuron-runtime/neuron/shared/types/provider"
 )
 
 const (
@@ -23,6 +29,8 @@ const (
 
 // fixtures are compiled exactly once per test binary (see TestMain) so the
 // suite spends most of its time executing, not rebuilding modules.
+const pluginTestDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
 var fixtures struct {
 	native, wasm, spin string
 }
@@ -46,12 +54,16 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	nativeName := "echo"
+	if filepath.Separator == '\\' {
+		nativeName += ".exe"
+	}
 	steps := []struct {
 		src string
 		out string
 		env []string
 	}{
-		{echoSourceDir, filepath.Join(dir, "echo"), nil},
+		{echoSourceDir, filepath.Join(dir, nativeName), nil},
 		{echoSourceDir, filepath.Join(dir, "echo.wasm"), []string{"GOOS=wasip1", "GOARCH=wasm"}},
 		{spinSourceDir, filepath.Join(dir, "spin.wasm"), []string{"GOOS=wasip1", "GOARCH=wasm"}},
 	}
@@ -62,31 +74,51 @@ func TestMain(m *testing.M) {
 		}
 	}
 
-	fixtures.native = filepath.Join(dir, "echo")
+	fixtures.native = filepath.Join(dir, nativeName)
 	fixtures.wasm = filepath.Join(dir, "echo.wasm")
 	fixtures.spin = filepath.Join(dir, "spin.wasm")
 
 	// Create a mock capability runtime store layout for tests.
 	// Layout: <storeRoot>/<type-path>/<version>/<digest>/<entrypoint>
-	const testDigest = "sha256:test"
+	testDigestDir := strings.TrimPrefix(pluginTestDigest, "sha256:")
 	storeRoot := filepath.Join(dir, "store")
+	writeFixtureInstallRecord := func(dir, typ string) error {
+		record := struct {
+			Type    string `json:"type"`
+			Version string `json:"version"`
+			Digest  string `json:"digest"`
+		}{Type: typ, Version: "1.0.0", Digest: pluginTestDigest}
+		data, err := json.Marshal(record)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(dir, capabilityrt.InstallFile), data, 0o644)
+	}
 	// Process runtime: example:echo -> example/echo
-	processDir := filepath.Join(storeRoot, "example", "echo", "1.0.0", testDigest)
+	processDir := filepath.Join(storeRoot, "example", "echo", "1.0.0", testDigestDir)
 	if err := os.MkdirAll(processDir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if err := copyFile(fixtures.native, filepath.Join(processDir, "echo")); err != nil {
+	if err := copyFile(fixtures.native, filepath.Join(processDir, nativeName)); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := writeFixtureInstallRecord(processDir, "example:echo"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	// WASM runtime: example:echo-wasm -> example/echo-wasm
-	wasmDir := filepath.Join(storeRoot, "example", "echo-wasm", "1.0.0", testDigest)
+	wasmDir := filepath.Join(storeRoot, "example", "echo-wasm", "1.0.0", testDigestDir)
 	if err := os.MkdirAll(wasmDir, 0o755); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	if err := copyFile(fixtures.wasm, filepath.Join(wasmDir, "echo.wasm")); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if err := writeFixtureInstallRecord(wasmDir, "example:echo-wasm"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -124,7 +156,7 @@ func resolvedCapabilityRuntime(t *testing.T, typ, entrypoint, runtimeKind string
 		RequestedVersion: "1.0.0",
 		ResolvedVersion:  "1.0.0",
 		Registry:         "local",
-		Digest:           "sha256:test",
+		Digest:           pluginTestDigest,
 		Runtime: capabilityrt.RuntimeInfo{
 			Type:       runtimeKind,
 			Protocol:   capabilityrt.ProtocolJSONV1,
@@ -333,4 +365,186 @@ func closeIfCloser(t *testing.T, ex any) {
 	if err := closer.Close(); err != nil {
 		t.Errorf("Close: %v", err)
 	}
+}
+
+func mustPinPath(t *testing.T) string {
+	t.Helper()
+	path, err := runtimepin.LockPath(storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestAdapterRetainsGenerationLeaseUntilClose(t *testing.T) {
+	adapter, err := NewAdapter(echoResolved(t, "example:echo", capabilityrt.RuntimeKindProcess))
+	if err != nil {
+		t.Fatalf("NewAdapter: %v", err)
+	}
+	instance, ok := adapter.(*instanceAdapter)
+	if !ok {
+		t.Fatalf("adapter type = %T, want *instanceAdapter", adapter)
+	}
+	if instance.lease == nil || instance.lease.RootDir == "" {
+		t.Fatal("adapter did not retain the exact frozen generation lease")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if pin, err := runtimepin.Acquire(ctx, mustPinPath(t), runtimepin.Exclusive); err == nil {
+		_ = pin.Close()
+		t.Fatal("exclusive generation pin succeeded while adapter lease was held")
+	}
+
+	if err := adapter.(contracts.CapabilityRuntimeCloser).Close(); err != nil {
+		t.Fatalf("Close adapter: %v", err)
+	}
+	pin, err := runtimepin.Acquire(context.Background(), mustPinPath(t), runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive generation pin after adapter close: %v", err)
+	}
+	if err := pin.Close(); err != nil {
+		t.Fatalf("close exclusive generation pin: %v", err)
+	}
+}
+
+type blockingProviderInstance struct {
+	started     chan struct{}
+	release     chan struct{}
+	closeCalled chan struct{}
+	closeErr    error
+}
+
+func (b *blockingProviderInstance) Execute(ctx context.Context, req *capabilityrt.Request) (*capabilityrt.Response, error) {
+	close(b.started)
+	<-b.release
+	return &capabilityrt.Response{Result: map[string]any{"done": true}}, nil
+}
+
+func (b *blockingProviderInstance) Health(ctx context.Context) error { return nil }
+
+func (b *blockingProviderInstance) Close(ctx context.Context) error {
+	close(b.closeCalled)
+	return b.closeErr
+}
+
+var _ provider.Instance = (*blockingProviderInstance)(nil)
+
+func TestAdapterCloseWaitsForActiveExecutionBeforeReleasingLease(t *testing.T) {
+	lease, err := runtimepin.AcquireGeneration(context.Background(), storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil {
+		t.Fatalf("AcquireGeneration: %v", err)
+	}
+	instance := &blockingProviderInstance{
+		started: make(chan struct{}), release: make(chan struct{}), closeCalled: make(chan struct{}),
+	}
+	adapter := &instanceAdapter{instance: instance, typ: "example:echo", lease: lease}
+
+	executeDone := make(chan error, 1)
+	go func() {
+		_, err := adapter.Execute(context.Background(), executionContext(map[string]any{"value": "hold"}))
+		executeDone <- err
+	}()
+	<-instance.started
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- adapter.Close() }()
+	<-instance.closeCalled
+
+	pinPath, err := runtimepin.LockPath(storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if pin, err := runtimepin.Acquire(waitCtx, pinPath, runtimepin.Exclusive); err == nil {
+		_ = pin.Close()
+		t.Fatal("exclusive pin succeeded while an adapter execution was still active")
+	}
+
+	close(instance.release)
+	if err := <-executeDone; err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if err := <-closeDone; err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	pin, err := runtimepin.Acquire(context.Background(), pinPath, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive pin after Close: %v", err)
+	}
+	if err := pin.Close(); err != nil {
+		t.Fatalf("close exclusive pin: %v", err)
+	}
+}
+
+func TestAdapterRetainsLeaseWhenProviderCloseFails(t *testing.T) {
+	lease, err := runtimepin.AcquireGeneration(context.Background(), storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil {
+		t.Fatalf("AcquireGeneration: %v", err)
+	}
+	closeErr := errors.New("worker termination unconfirmed")
+	instance := &blockingProviderInstance{
+		started: make(chan struct{}), release: make(chan struct{}),
+		closeCalled: make(chan struct{}), closeErr: closeErr,
+	}
+	adapter := &instanceAdapter{instance: instance, typ: "example:echo", lease: lease}
+	if err := adapter.Close(); !errors.Is(err, closeErr) {
+		t.Fatalf("Close error = %v, want %v", err, closeErr)
+	}
+
+	pinPath, err := runtimepin.LockPath(storeRoot, "example:echo", "1.0.0", pluginTestDigest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if pin, err := runtimepin.Acquire(ctx, pinPath, runtimepin.Exclusive); err == nil {
+		_ = pin.Close()
+		t.Fatal("exclusive pin succeeded after provider close failed")
+	}
+
+	// The package quarantine must keep the lock reachable even if the adapter
+	// itself is collected; otherwise os.File's finalizer could release it.
+	failedCloseLeases.Lock()
+	retained := len(failedCloseLeases.leases)
+	if retained == 0 || failedCloseLeases.leases[retained-1].typ != "example:echo" || failedCloseLeases.leases[retained-1].err != closeErr {
+		failedCloseLeases.Unlock()
+		t.Fatal("failed-close lease was not retained by the process quarantine")
+	}
+	failedCloseLeases.Unlock()
+	adapter = nil
+	lease = nil
+	runtime.GC()
+
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel2()
+	if pin, err := runtimepin.Acquire(ctx2, pinPath, runtimepin.Exclusive); err == nil {
+		_ = pin.Close()
+		t.Fatal("exclusive pin succeeded after adapter and local lease references became unreachable")
+	}
+
+	// Remove the test lease from the process-lifetime quarantine and release it
+	// explicitly to avoid contaminating other tests in this process.
+	var retainedLease *runtimepin.GenerationLease
+	failedCloseLeases.Lock()
+	for i := range failedCloseLeases.leases {
+		if failedCloseLeases.leases[i].typ == "example:echo" && failedCloseLeases.leases[i].err == closeErr {
+			retainedLease = failedCloseLeases.leases[i].lease
+			failedCloseLeases.leases = append(failedCloseLeases.leases[:i], failedCloseLeases.leases[i+1:]...)
+			break
+		}
+	}
+	failedCloseLeases.Unlock()
+	if retainedLease == nil {
+		t.Fatal("failed-close lease disappeared from process quarantine")
+	}
+	if err := retainedLease.Close(); err != nil {
+		t.Fatalf("release retained test lease: %v", err)
+	}
+	pin, err := runtimepin.Acquire(context.Background(), pinPath, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive pin after explicit lease release: %v", err)
+	}
+	_ = pin.Close()
 }

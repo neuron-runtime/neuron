@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -101,6 +102,49 @@ func TestExtractTarGzStripsCommonPrefix(t *testing.T) {
 	}
 }
 
+func TestExtractTarGzAcceptsCanonicalFlatArchive(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "flat.tar.gz")
+	writeArchiveEntries(t, archive, []archiveEntry{
+		{header: tar.Header{Name: "runtime.json", Mode: 0o644, Size: 2}, body: "{}"},
+		{header: tar.Header{Name: "bin/runtime", Mode: 0o755, Size: 3}, body: "run"},
+	})
+
+	dst := filepath.Join(dir, "out")
+	if err := ExtractTarGz(archive, dst); err != nil {
+		t.Fatalf("ExtractTarGz flat archive: %v", err)
+	}
+	manifest, err := os.ReadFile(filepath.Join(dst, "runtime.json"))
+	if err != nil || string(manifest) != "{}" {
+		t.Fatalf("flat manifest = %q, err %v", manifest, err)
+	}
+	payload, err := os.ReadFile(filepath.Join(dst, "bin", "runtime"))
+	if err != nil || string(payload) != "run" {
+		t.Fatalf("flat payload = %q, err %v", payload, err)
+	}
+}
+
+func TestExtractTarGzStreamsLargeFile(t *testing.T) {
+	dir := t.TempDir()
+	archive := filepath.Join(dir, "large.tar.gz")
+	body := bytes.Repeat([]byte("neuron-runtime-payload-"), 1<<18)
+	writeArchiveEntries(t, archive, []archiveEntry{
+		{header: tar.Header{Name: "package/bin/runtime", Mode: 0o755}, body: string(body)},
+	})
+
+	dst := filepath.Join(dir, "out")
+	if err := ExtractTarGz(archive, dst); err != nil {
+		t.Fatalf("ExtractTarGz large file: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dst, "bin", "runtime"))
+	if err != nil {
+		t.Fatalf("read extracted file: %v", err)
+	}
+	if !bytes.Equal(got, body) {
+		t.Fatalf("extracted payload differs: got %d bytes, want %d", len(got), len(body))
+	}
+}
+
 func TestExtractTarGzRejectsTraversal(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "evil.tar.gz")
@@ -182,6 +226,9 @@ func TestExtractTarGzRejectsNamesOutsideDestination(t *testing.T) {
 	names := []string{
 		"/absolute/escape",
 		"../escape",
+		"./escape",
+		"./pkg/file",
+		"pkg/./escape",
 		"pkg/../escape",
 		"pkg/sub/../../escape",
 	}
@@ -411,4 +458,223 @@ func writeTarGz(t *testing.T, path string, files map[string]string) {
 	if err := f.Close(); err != nil {
 		t.Fatalf("close file: %v", err)
 	}
+}
+
+func TestDigestTreeRejectsSymlinkedFile(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linked.txt")); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if _, err := DigestTree(root); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("DigestTree error = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestDigestTreeRejectsSymlinkedDirectory(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "payload.txt"), []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "linked")); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if _, err := DigestTree(root); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("DigestTree error = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestDigestTreeRejectsSymlinkedRoot(t *testing.T) {
+	target := t.TempDir()
+	link := filepath.Join(t.TempDir(), "root-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if _, err := DigestTree(link); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("DigestTree error = %v, want ErrManifestInvalid", err)
+	}
+	if _, err := DigestTree(link + string(os.PathSeparator)); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("DigestTree with trailing separator error = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestCopyDirRejectsSymlinkedFileAndDirectory(t *testing.T) {
+	t.Run("file", func(t *testing.T) {
+		source := t.TempDir()
+		destination := t.TempDir()
+		outside := filepath.Join(t.TempDir(), "outside.txt")
+		if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(source, "linked.txt")); err != nil {
+			t.Skipf("symbolic links are unavailable: %v", err)
+		}
+
+		if err := CopyDir(source, destination); !errors.Is(err, ErrManifestInvalid) {
+			t.Fatalf("CopyDir error = %v, want ErrManifestInvalid", err)
+		}
+		if _, err := os.Lstat(filepath.Join(destination, "linked.txt")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("copier materialized a symbolic-link target: %v", err)
+		}
+	})
+
+	t.Run("directory", func(t *testing.T) {
+		source := t.TempDir()
+		destination := t.TempDir()
+		outside := t.TempDir()
+		if err := os.WriteFile(filepath.Join(outside, "payload.txt"), []byte("outside"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, filepath.Join(source, "linked")); err != nil {
+			t.Skipf("symbolic links are unavailable: %v", err)
+		}
+
+		if err := CopyDir(source, destination); !errors.Is(err, ErrManifestInvalid) {
+			t.Fatalf("CopyDir error = %v, want ErrManifestInvalid", err)
+		}
+		if _, err := os.Lstat(filepath.Join(destination, "linked")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("copier materialized a symbolic-link directory: %v", err)
+		}
+	})
+}
+
+func TestCopyDirPreservesExecutableBit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not expose Unix executable permission bits")
+	}
+	source := t.TempDir()
+	destination := t.TempDir()
+	payload := []byte("executable payload")
+	sourcePath := filepath.Join(source, "runtime")
+	if err := os.WriteFile(sourcePath, payload, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := CopyDir(source, destination); err != nil {
+		t.Fatalf("CopyDir: %v", err)
+	}
+	copiedPath := filepath.Join(destination, "runtime")
+	got, err := os.ReadFile(copiedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("copied content = %q, want %q", got, payload)
+	}
+	info, err := os.Stat(copiedPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("copied file mode %v lost its executable bit", info.Mode().Perm())
+	}
+}
+
+func TestDigestTreeDoesNotIncludeExecutableModeInLegacyIdentity(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "runtime")
+	if err := os.WriteFile(path, []byte("runtime-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := DigestTree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	after, err := DigestTree(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("executable-mode change altered legacy tree identity: before %s, after %s", before, after)
+	}
+}
+
+func TestCopyDirRejectsSymlinkedRoot(t *testing.T) {
+	target := t.TempDir()
+	destination := t.TempDir()
+	link := filepath.Join(t.TempDir(), "source-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if err := CopyDir(link, destination); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("CopyDir error = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestCopyFileStreamsRegularContent(t *testing.T) {
+	sourceDir := t.TempDir()
+	destinationDir := t.TempDir()
+	source := filepath.Join(sourceDir, "large.bin")
+	destination := filepath.Join(destinationDir, "copied.bin")
+	payload := bytes.Repeat([]byte("neuron-v1-streamed-artifact"), 1<<15)
+	if err := os.WriteFile(source, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := CopyFile(source, destination, 0o644); err != nil {
+		t.Fatalf("CopyFile: %v", err)
+	}
+	got, err := os.ReadFile(destination)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("copied %d bytes, want %d", len(got), len(payload))
+	}
+}
+
+func TestCopyFileRejectsSymlinkedSourceAndDestination(t *testing.T) {
+	t.Run("source", func(t *testing.T) {
+		outside := filepath.Join(t.TempDir(), "payload.bin")
+		if err := os.WriteFile(outside, []byte("outside"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(t.TempDir(), "source-link")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Skipf("symbolic links are unavailable: %v", err)
+		}
+		destination := filepath.Join(t.TempDir(), "destination.bin")
+		if err := CopyFile(link, destination, 0o644); !errors.Is(err, ErrManifestInvalid) {
+			t.Fatalf("CopyFile error = %v, want ErrManifestInvalid", err)
+		}
+		if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("destination was created after source rejection: %v", err)
+		}
+	})
+
+	t.Run("destination", func(t *testing.T) {
+		source := filepath.Join(t.TempDir(), "source.bin")
+		if err := os.WriteFile(source, []byte("source"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		outside := filepath.Join(t.TempDir(), "outside.bin")
+		if err := os.WriteFile(outside, []byte("unchanged"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(t.TempDir(), "destination-link")
+		if err := os.Symlink(outside, link); err != nil {
+			t.Skipf("symbolic links are unavailable: %v", err)
+		}
+		if err := CopyFile(source, link, 0o644); !errors.Is(err, ErrManifestInvalid) {
+			t.Fatalf("CopyFile error = %v, want ErrManifestInvalid", err)
+		}
+		got, err := os.ReadFile(outside)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != "unchanged" {
+			t.Fatalf("symlink target changed to %q", got)
+		}
+	})
 }

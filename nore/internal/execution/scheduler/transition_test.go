@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	exec "github.com/neuron-runtime/neuron/nore/internal/execution"
 	"github.com/neuron-runtime/neuron/nore/internal/resolver"
 	"github.com/neuron-runtime/neuron/nore/internal/types"
 	core "github.com/neuron-runtime/neuron/shared/types/core"
@@ -204,5 +205,69 @@ func TestResolveReferenceRejectsMalformedCompositeBeforeTraversal(t *testing.T) 
 	badLiteral := core.ValueRef{Kind: core.ValueRefLiteral, Value: "x", Path: []string{"unexpected"}}
 	if _, err := resolveReference(resolver.Environment{}, badLiteral); err == nil {
 		t.Fatal("malformed literal reference was resolved")
+	}
+}
+
+// TestBuildTransitionEnvironmentSnakeCasesCamelCaseKeys pins the binding side
+// of the casing contract: the scheduler environment is snake_cased before a
+// binding reference walks it, so a snake_case path resolves against the
+// author's camelCase result and param keys without any lookup normalization in
+// transition.go.
+func TestBuildTransitionEnvironmentSnakeCasesCamelCaseKeys(t *testing.T) {
+	e, err := exec.NewExecution(&types.ExecutionBlueprint{
+		Metadata:           core.Metadata{ID: "bp", Name: "bp", Version: "1"},
+		Nodes:              map[core.ID]types.ExecutionNode{"up": {Capability: core.Capability{Metadata: core.Metadata{ID: "up", Name: "up"}}}},
+		EntryCapabilityIDs: []core.ID{"up"},
+	}, "corr", "inst", "", "", "", "")
+	if err != nil {
+		t.Fatalf("NewExecution: %v", err)
+	}
+	if err := e.Start(map[string]any{"orderId": "o1"}, 1); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := e.MarkCapabilityReady("up", map[string]any{"amountCents": 100}); err != nil {
+		t.Fatalf("MarkCapabilityReady: %v", err)
+	}
+	if err := e.MarkCapabilityRunning("up"); err != nil {
+		t.Fatalf("MarkCapabilityRunning: %v", err)
+	}
+	if err := e.MarkCapabilityCompleted("up", map[string]any{"amountCents": 100, "nestedObj": map[string]any{"userID": "u1"}}); err != nil {
+		t.Fatalf("MarkCapabilityCompleted: %v", err)
+	}
+
+	node := types.ExecutionNode{Capability: core.Capability{Metadata: core.Metadata{ID: "up", Name: "up"}}}
+	// Read the payload production actually stores instead of a hand-built map:
+	// recorded capability results are canonicalized, so every number is float64
+	// even when the capability wrote an int literal.
+	env := buildTransitionEnvironment(e, node, e.Results()["up"])
+
+	source := env.Source["result"].(map[string]any)
+	if source["amount_cents"] != float64(100) {
+		t.Fatalf("result amount_cents = %#v, want 100", source["amount_cents"])
+	}
+	nested := source["nested_obj"].(map[string]any)
+	if nested["user_id"] != "u1" {
+		t.Fatalf("nested user_id = %#v, want u1", nested["user_id"])
+	}
+	params := env.Source["params"].(map[string]any)
+	if params["amount_cents"] != float64(100) {
+		t.Fatalf("params amount_cents = %#v, want 100", params["amount_cents"])
+	}
+	execParams := env.Execution["params"].(map[string]any)
+	if execParams["order_id"] != "o1" {
+		t.Fatalf("execution params order_id = %#v, want o1", execParams["order_id"])
+	}
+	// Pin that the scheduler-side environment is already normalized, so a
+	// snake_case binding reference resolves without changing transition code.
+	got, err := resolveReference(env, core.ValueRef{Kind: core.ValueRefCapabilityResult, Capability: "up", Path: []string{"amount_cents"}})
+	if err != nil {
+		t.Fatalf("resolveReference: %v", err)
+	}
+	if got != float64(100) {
+		t.Fatalf("resolved = %#v, want 100", got)
+	}
+	// Normalization happens on the environment copy, not on stored results.
+	if _, ok := e.Results()["up"]["amountCents"]; !ok {
+		t.Fatalf("production result keys were rewritten: %#v", e.Results()["up"])
 	}
 }

@@ -2,6 +2,7 @@ package capabilityruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/neuron-runtime/neuron/application/internal/artifact"
 )
 
 // Downloader fetches package artifacts. Implementations must be safe for
@@ -40,14 +43,21 @@ func (d *HTTPDownloader) Download(ctx context.Context, rawURL, dst string) error
 	}
 
 	switch u.Scheme {
-	case "", "file":
+	case "":
 		return copyLocal(u.Path, dst)
+	case "file":
+		path, err := artifact.LocalFileURLPath(rawURL)
+		if err != nil {
+			return err
+		}
+		return copyLocal(path, dst)
 	case "http", "https":
 		return d.downloadRemote(ctx, rawURL, dst)
 	default:
 		return fmt.Errorf("unsupported artifact url scheme %q", u.Scheme)
 	}
 }
+
 func (d *HTTPDownloader) downloadRemote(ctx context.Context, rawURL, dst string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -90,13 +100,64 @@ func scrubURL(rawURL string) string {
 }
 
 func copyLocal(source, dst string) error {
-	info, err := os.Stat(source)
+	info, err := os.Lstat(source)
 	if err != nil {
 		return fmt.Errorf("artifact %s: %w", source, err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: local artifact %q is a symbolic link", artifact.ErrManifestInvalid, source)
 	}
 
 	if info.IsDir() {
 		return copyDir(source, dst)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: local artifact %q is not a regular file or directory", artifact.ErrManifestInvalid, source)
+	}
+
+	mode := os.FileMode(0o644)
+	if info.Mode().Perm()&0o111 != 0 {
+		mode = 0o755
+	}
+	return copyRegularFile(source, dst, mode)
+}
+
+func copyDir(source, dst string) error {
+	info, err := os.Lstat(dst)
+	created := false
+	if errors.Is(err, os.ErrNotExist) {
+		if err := os.Mkdir(dst, 0o755); err != nil {
+			return err
+		}
+		created = true
+	} else if err != nil {
+		return err
+	} else if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+		return fmt.Errorf("%w: local artifact destination %q is not a real directory", artifact.ErrManifestInvalid, dst)
+	}
+
+	if err := artifact.CopyDir(source, dst); err != nil {
+		if created {
+			if cleanupErr := os.RemoveAll(dst); cleanupErr != nil {
+				return fmt.Errorf("%w (clean partial local copy: %v)", err, cleanupErr)
+			}
+		}
+		return err
+	}
+	return nil
+}
+
+// copyRegularFile copies a checked regular file to a new destination without
+// buffering the complete payload. Existing destination files are replaced
+// only after rejecting links and non-regular entries; creation is exclusive
+// after removal so a raced-in symlink cannot be followed.
+func copyRegularFile(source, dst string, mode os.FileMode) error {
+	info, err := os.Lstat(source)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: artifact source %q is not a regular file", artifact.ErrManifestInvalid, source)
 	}
 
 	in, err := os.Open(source)
@@ -104,48 +165,55 @@ func copyLocal(source, dst string) error {
 		return err
 	}
 	defer in.Close()
-
-	out, err := os.Create(dst)
+	openedInfo, err := in.Stat()
 	if err != nil {
 		return err
 	}
-	defer out.Close()
+	if !openedInfo.Mode().IsRegular() || !os.SameFile(info, openedInfo) {
+		return fmt.Errorf("%w: artifact source %q changed while opening", artifact.ErrManifestInvalid, source)
+	}
 
-	_, err = io.Copy(out, in)
-	return err
-}
-
-func copyDir(source, dst string) error {
-	if err := os.MkdirAll(dst, 0o755); err != nil {
+	if existing, err := os.Lstat(dst); err == nil {
+		if existing.Mode()&os.ModeSymlink != 0 || !existing.Mode().IsRegular() {
+			return fmt.Errorf("%w: artifact destination %q is not a regular file", artifact.ErrManifestInvalid, dst)
+		}
+		if err := os.Remove(dst); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return filepath.Walk(source, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
+
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	complete := false
+	defer func() {
+		if !complete {
+			_ = os.Remove(dst)
 		}
-		rel, err := filepath.Rel(source, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel)
-		if info.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		if !info.Mode().IsRegular() {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		mode := info.Mode()
-		if mode&0o111 != 0 {
-			mode = 0o755
-		} else {
-			mode = 0o644
-		}
-		return os.WriteFile(target, data, mode)
-	})
+	}()
+
+	_, copyErr := io.Copy(out, in)
+	inputCloseErr := in.Close()
+	if copyErr != nil {
+		_ = out.Close()
+		return copyErr
+	}
+	if inputCloseErr != nil {
+		_ = out.Close()
+		return inputCloseErr
+	}
+	if err := out.Chmod(mode); err != nil {
+		_ = out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
+	complete = true
+	return nil
 }
 
 // FileName returns the base file name of a URL path.

@@ -25,6 +25,11 @@ type Store interface {
 	// final paths; the committed directory is never rewritten in place.
 	Commit(ctx context.Context, stage, typ, version, digest string) (*Installed, error)
 
+	// Replace activates a fully validated candidate digest for an existing
+	// (type, version). The old immutable digest remains available to readers
+	// that already resolved it; activation is an atomic pointer update.
+	Replace(ctx context.Context, stage, typ, version, digest string) (*Installed, error)
+
 	// Get returns the installed capability runtime for an exact version. Not-found is
 	// signaled with ErrNotFound.
 	Get(ctx context.Context, typ, version string) (*Installed, error)

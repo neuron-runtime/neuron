@@ -63,7 +63,8 @@ func (l *legacyInstance) Execute(ctx context.Context, req *capabilityrt.Request)
 	defer cancel()
 
 	cmd := exec.CommandContext(execCtx, l.entrypoint)
-	cmd.Env = append(os.Environ(),
+	configureProcessCommand(cmd)
+	cmd.Env = append(allowlistedEnvironment(),
 		capabilityrt.EnvProtocol+"="+l.protocol,
 		capabilityrt.EnvType+"="+l.type_,
 		capabilityrt.EnvVersion+"="+l.version,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -21,8 +22,25 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// retainedWorkerGenerationPins is a process-lifetime quarantine. If worker
+// teardown cannot be confirmed, dropping the pool's last reference could let
+// an os.File finalizer release the generation lock while a worker still runs.
+var retainedWorkerGenerationPins struct {
+	sync.Mutex
+	pins []io.Closer
+}
+
+func retainWorkerGenerationPin(pin io.Closer) {
+	if pin == nil {
+		return
+	}
+	retainedWorkerGenerationPins.Lock()
+	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, pin)
+	retainedWorkerGenerationPins.Unlock()
+}
+
 // workerPool manages a pool of long-lived gRPC worker processes for one
-// capability runtime type. Requests are leased to available workers.
+// immutable capability runtime generation. Requests are leased to available workers.
 //
 // The pool owns the lifetime of its worker processes, which is deliberately
 // independent of any individual request: a worker is started once, reused
@@ -30,17 +48,29 @@ import (
 // are therefore never bound to a request context, because a caller that
 // disconnects must not take down a worker that other requests are queued on.
 type workerPool struct {
-	type_      string
-	version    string
-	entrypoint string
-	protocol   string
-	maxWorkers int
-	rootDir    string
-	logger     *slog.Logger
+	type_               string
+	version             string
+	digest              string
+	entrypoint          string
+	protocol            string
+	maxWorkers          int
+	rootDir             string
+	generationStoreRoot string
+	logger              *slog.Logger
 
-	// available is created by newWorkerPool and is never reassigned, so it can
-	// be read without holding mu.
+	// available is fixed for the pool lifetime. Fast-path checkout and worker
+	// returns coordinate through mu; a capacity waiter receives without mu and
+	// rechecks pool state before admitting the worker.
 	available chan *worker
+
+	// closedCh wakes requests that are waiting for a worker when shutdown
+	// closes admission. It is closed exactly once while mu is held.
+	closedCh chan struct{}
+
+	// lifetimeCtx owns child process lifetime independently of an Execute
+	// request. Shutdown cancels it before joining in-flight worker starts.
+	lifetimeCtx    context.Context
+	cancelLifetime context.CancelFunc
 
 	// mu guards the worker set, the reserved slot count, and the holder
 	// refcount. It is never held across a worker start, a network call, or any
@@ -51,12 +81,80 @@ type workerPool struct {
 	closed   bool
 	holders  int
 
+	// starts counts reserved worker launches. Shutdown closes admission under mu
+	// before waiting on this group, so no Add can race with Wait.
+	starts sync.WaitGroup
+
+	// shutdownOnce makes forced provider teardown and final-holder release share
+	// one complete teardown operation and one stable error result.
+	shutdownOnce sync.Once
+	shutdownErr  error
+
+	// generationPin is owned by this shared pool, not by any individual
+	// provider.Instance handle. It remains held until every worker has stopped.
+	generationPin io.Closer
+
+	// transferGenerationPin creates an independent descriptor-backed lease for
+	// each worker process. Unix launch helpers attach it before the entrypoint
+	// executes. Windows LockFileEx locks cannot be inherited, so the Go worker SDK
+	// reacquires an independent shared pin from the canonical store identity
+	// during startup instead of receiving this descriptor. The host pool retains
+	// its own pin until the worker is reaped; crash-safe GC remains disabled.
+	transferGenerationPin func(context.Context) (*os.File, error)
+
 	// onShutdown deregisters this pool from its owner when the pool is torn
 	// down. Without it a closed pool would stay reachable through the owner's
 	// index, and the next Start would hand back a pool whose workers are gone.
 	//
 	// It is invoked after mu is released, so it may take the owner's lock.
 	onShutdown func()
+}
+
+// workerPoolInstance is the per-Start ownership handle for a shared workerPool.
+// Every Start receives a distinct handle, even when the underlying workers are
+// shared. This makes Close idempotent per caller instead of decrementing the
+// shared holder count every time the same pointer is closed.
+type workerPoolInstance struct {
+	pool *workerPool
+
+	mu        sync.Mutex
+	closed    bool
+	closeOnce sync.Once
+	closeErr  error
+}
+
+func newWorkerPoolInstance(pool *workerPool) *workerPoolInstance {
+	return &workerPoolInstance{pool: pool}
+}
+
+func (i *workerPoolInstance) Execute(ctx context.Context, req *capabilityrt.Request) (*capabilityrt.Response, error) {
+	i.mu.Lock()
+	closed := i.closed
+	i.mu.Unlock()
+	if closed {
+		return nil, errors.New("capability runtime instance is closed")
+	}
+	return i.pool.Execute(ctx, req)
+}
+
+func (i *workerPoolInstance) Health(ctx context.Context) error {
+	i.mu.Lock()
+	closed := i.closed
+	i.mu.Unlock()
+	if closed {
+		return errors.New("capability runtime instance is closed")
+	}
+	return i.pool.Health(ctx)
+}
+
+func (i *workerPoolInstance) Close(ctx context.Context) error {
+	i.closeOnce.Do(func() {
+		i.mu.Lock()
+		i.closed = true
+		i.mu.Unlock()
+		i.closeErr = i.pool.release(ctx)
+	})
+	return i.closeErr
 }
 
 // newWorkerPool constructs a pool with its availability channel sized to the
@@ -66,26 +164,57 @@ type workerPool struct {
 // A pool starts with one holder, the Start call that created it. Each
 // additional Start returning the same pool adds a holder, and each release
 // removes one.
-func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *slog.Logger) *workerPool {
-	return &workerPool{
-		type_:      spec.Type,
-		version:    spec.Version,
-		entrypoint: spec.Entrypoint,
-		protocol:   protocol,
-		maxWorkers: maxWorkers,
-		rootDir:    spec.RootDir,
-		available:  make(chan *worker, maxWorkers),
-		holders:    1,
-		logger:     logger,
+func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *slog.Logger, generationPins ...io.Closer) *workerPool {
+	lifetimeCtx, cancelLifetime := context.WithCancel(context.Background())
+	var generationPin io.Closer
+	if len(generationPins) > 0 {
+		generationPin = generationPins[0]
+	}
+	pool := &workerPool{
+		type_:               spec.Type,
+		version:             spec.Version,
+		digest:              spec.Digest,
+		entrypoint:          spec.Entrypoint,
+		protocol:            protocol,
+		maxWorkers:          maxWorkers,
+		rootDir:             spec.RootDir,
+		generationStoreRoot: spec.GenerationStoreRoot,
+		available:           make(chan *worker, maxWorkers),
+		closedCh:            make(chan struct{}),
+		lifetimeCtx:         lifetimeCtx,
+		cancelLifetime:      cancelLifetime,
+		holders:             1,
+		logger:              logger,
+		generationPin:       generationPin,
+	}
+	if transferable, ok := generationPin.(interface {
+		ForkForTransfer(context.Context) (*os.File, error)
+	}); ok {
+		pool.transferGenerationPin = transferable.ForkForTransfer
+	}
+	return pool
+}
+
+// markClosedLocked closes worker admission and wakes capacity waiters. The
+// caller must hold p.mu. Every pool is constructed with a non-nil closedCh.
+func (p *workerPool) markClosedLocked() {
+	if !p.closed {
+		p.closed = true
+		close(p.closedCh)
 	}
 }
 
-// acquire records an additional holder of this pool. It is called when Start
-// hands an already-running pool to another instance.
-func (p *workerPool) acquire() {
+// tryAcquire records an additional holder unless the pool has already begun
+// shutdown. The caller holds the provider index lock, so a failed acquisition
+// can be replaced in the index without handing out a closed pool.
+func (p *workerPool) tryAcquire() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed || p.holders == 0 {
+		return false
+	}
 	p.holders++
+	return true
 }
 
 // release drops one holder and terminates the pool's workers once the last
@@ -99,6 +228,12 @@ func (p *workerPool) release(ctx context.Context) error {
 		p.holders--
 	}
 	last := p.holders == 0
+	if last {
+		// Close admission and wake queued requests before dropping mu. A
+		// concurrent Start must not reacquire a pool whose last holder has
+		// already begun releasing it.
+		p.markClosedLocked()
+	}
 	p.mu.Unlock()
 
 	if !last {
@@ -107,47 +242,62 @@ func (p *workerPool) release(ctx context.Context) error {
 	return p.shutdown(ctx)
 }
 
-// Close implements the provider.Instance contract, which is per-holder: it
-// releases this caller's claim on the shared pool. The underlying workers are
-// terminated only when no other instance still holds the pool. Use Provider.Close
-// to force teardown of every pool regardless of holders.
-func (p *workerPool) Close(ctx context.Context) error {
-	return p.release(ctx)
-}
-
-// shutdown terminates every worker in the pool. It is idempotent.
+// shutdown terminates every worker in the pool. It is idempotent across
+// provider-level forced teardown and per-instance final-holder release.
 func (p *workerPool) shutdown(ctx context.Context) error {
-	p.mu.Lock()
-	if p.closed {
+	p.shutdownOnce.Do(func() {
+		p.mu.Lock()
+		p.markClosedLocked()
+		p.holders = 0
+		workers := make([]*worker, len(p.workers))
+		copy(workers, p.workers)
+		p.workers = nil
+		onShutdown := p.onShutdown
 		p.mu.Unlock()
-		return nil
-	}
-	p.closed = true
-	p.holders = 0
-	workers := make([]*worker, len(p.workers))
-	copy(workers, p.workers)
-	p.workers = nil
-	p.reserved = 0
-	onShutdown := p.onShutdown
-	p.mu.Unlock()
 
-	// Deregister before reaping, and outside the lock: the owner takes its own
-	// lock here, and Start takes the owner's lock before a pool's own.
-	if onShutdown != nil {
-		onShutdown()
-	}
+		// Cancel processes that are already running and startup attempts that
+		// have not yet registered a worker. This happens before the wait so
+		// shutdown does not sit through the full startup deadline.
+		p.cancelLifetime()
 
-	var errs []error
-	for _, w := range workers {
-		if err := w.close(ctx); err != nil {
-			errs = append(errs, err)
+		// Deregister before waiting for in-flight starts or reaping workers.
+		// The owner takes its own lock here; Start takes the owner lock before
+		// attempting to acquire a pool.
+		if onShutdown != nil {
+			onShutdown()
 		}
-	}
 
-	if len(errs) > 0 {
-		return fmt.Errorf("close capability runtime %s workers: %v", p.type_, errs)
-	}
-	return nil
+		// A reserved worker may still be launching or completing Initialize.
+		// Since closed is set under mu, no new reservation can be added after
+		// this Wait begins. A start that observes closed must tear down its
+		// child and release its reservation before shutdown proceeds.
+		p.starts.Wait()
+
+		p.mu.Lock()
+		p.reserved = 0
+		p.mu.Unlock()
+
+		var errs []error
+		for _, w := range workers {
+			if err := w.close(ctx); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if len(errs) > 0 {
+			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %v", p.type_, errs)
+			retainWorkerGenerationPin(p.generationPin)
+			p.generationPin = nil
+			return
+		}
+		if p.generationPin != nil {
+			if err := p.generationPin.Close(); err != nil {
+				p.shutdownErr = fmt.Errorf("release capability runtime %s worker-pool generation pin: %w", p.type_, err)
+				retainWorkerGenerationPin(p.generationPin)
+			}
+			p.generationPin = nil
+		}
+	})
+	return p.shutdownErr
 }
 
 // Execute leases an available worker, sends the request, and returns the worker
@@ -271,6 +421,7 @@ func (p *workerPool) reserveSlot() bool {
 		return false
 	}
 	p.reserved++
+	p.starts.Add(1)
 	return true
 }
 
@@ -280,6 +431,7 @@ func (p *workerPool) releaseSlot() {
 	defer p.mu.Unlock()
 	if p.reserved > 0 {
 		p.reserved--
+		p.starts.Done()
 	}
 }
 
@@ -319,15 +471,23 @@ func (p *workerPool) removeWorkerLocked(w *worker) {
 // a capability runtime that never answers cannot block its peers indefinitely.
 func (p *workerPool) leaseWorker(ctx context.Context) (*worker, error) {
 	// Prefer an idle worker, but drain the channel fully so a crashed worker
-	// at the head does not mask healthy workers behind it.
+	// at the head does not mask healthy workers behind it. Check closed and
+	// receive under one lock so shutdown cannot close admission between them.
 	for {
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			return nil, fmt.Errorf("capability runtime %s: pool is closed", p.type_)
+		}
 		select {
 		case w := <-p.available:
+			p.mu.Unlock()
 			if w.healthy.Load() {
 				return w, nil
 			}
 			p.discardWorker(w)
 		default:
+			p.mu.Unlock()
 			goto drainDone
 		}
 	}
@@ -344,11 +504,23 @@ drainDone:
 
 	select {
 	case w := <-p.available:
+		// The worker may have been returned just before shutdown closed the
+		// pool. Recheck after receiving it; the worker is admitted only if
+		// the pool is still open under the same lifecycle mutex.
+		p.mu.Lock()
+		closed := p.closed
+		p.mu.Unlock()
+		if closed {
+			p.discardWorker(w)
+			return nil, fmt.Errorf("capability runtime %s: pool is closed", p.type_)
+		}
 		if w.healthy.Load() {
 			return w, nil
 		}
 		p.discardWorker(w)
 		return p.leaseWorker(ctx)
+	case <-p.closedCh:
+		return nil, fmt.Errorf("capability runtime %s: pool is closed", p.type_)
 	case <-ctx.Done():
 		return nil, fmt.Errorf("pool at capacity (%d workers) and no worker became available: %w", p.maxWorkers, ctx.Err())
 	}
@@ -363,19 +535,19 @@ func (p *workerPool) returnWorker(w *worker) {
 	}
 
 	p.mu.Lock()
-	closed := p.closed
-	p.mu.Unlock()
-
-	if closed || !w.healthy.Load() {
+	if p.closed || !w.healthy.Load() {
+		p.mu.Unlock()
 		p.discardWorker(w)
 		return
 	}
 
 	select {
 	case p.available <- w:
+		p.mu.Unlock()
 	default:
 		// The channel is sized to the pool capacity, so reaching the default
 		// branch means the pool shrank under us. The worker is surplus.
+		p.mu.Unlock()
 		p.discardWorker(w)
 	}
 }
@@ -396,21 +568,33 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 
 	socketPath := filepath.Join(socketDir, "capability-runtime.sock")
 
-	// Strip cancellation from the request context: the process lifetime is
-	// owned by the pool, while readiness and the handshake below are still
-	// bounded by the caller's deadline.
-	//
+	// The process belongs to the pool, not to the request that happened to
+	// trigger its creation. The request still bounds readiness and handshake;
+	// pool shutdown cancels both the process context and that startup context.
+	startCtx, cancelStart := context.WithTimeout(ctx, defaultStartTimeout)
+	stopStartOnPoolClose := context.AfterFunc(p.lifetimeCtx, cancelStart)
+	defer func() {
+		stopStartOnPoolClose()
+		cancelStart()
+	}()
+
 	// On success ownership of stopProcess transfers to the worker, which
 	// invokes it from close. It must not be deferred here, or the worker would
-	// be killed the moment startWorker returned. Every failure path below
-	// therefore releases it explicitly before returning.
-	processCtx, stopProcess := context.WithCancel(context.WithoutCancel(ctx))
+	// be killed the moment startWorker returned.
+	processCtx, stopProcess := context.WithCancel(p.lifetimeCtx)
 
 	cmd := exec.CommandContext(processCtx, p.entrypoint)
+	configureProcessCommand(cmd)
+	if err := prepareWorkerCommand(cmd); err != nil {
+		stopProcess()
+		os.RemoveAll(socketDir)
+		return nil, fmt.Errorf("prepare capability runtime process: %w", err)
+	}
 	cmd.Env = append(p.workerEnv(),
 		capabilityrt.EnvProtocol+"="+p.protocol,
 		capabilityrt.EnvType+"="+p.type_,
 		capabilityrt.EnvVersion+"="+p.version,
+		capabilityrt.EnvDigest+"="+p.digest,
 		capabilityrt.EnvSocket+"="+socketPath,
 	)
 	if p.rootDir != "" {
@@ -421,38 +605,105 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	// gRPC server is accepting connections.
 	readyFile := filepath.Join(socketDir, "ready")
 	cmd.Env = append(cmd.Env, capabilityrt.EnvReady+"="+readyFile)
+	if p.generationPin != nil {
+		cmd.Env = append(cmd.Env,
+			capabilityrt.EnvGenerationPinType+"="+p.type_,
+			capabilityrt.EnvGenerationPinVersion+"="+p.version,
+			capabilityrt.EnvGenerationPinDigest+"="+p.digest,
+		)
+		if p.generationStoreRoot != "" {
+			cmd.Env = append(cmd.Env, capabilityrt.EnvGenerationPinStoreRoot+"="+p.generationStoreRoot)
+		}
+	}
 
-	if err := cmd.Start(); err != nil {
+	var transferredPin *os.File
+	if p.transferGenerationPin != nil && workerPinTransferSupported() {
+		transferredPin, err = p.transferGenerationPin(startCtx)
+		if err != nil {
+			stopProcess()
+			os.RemoveAll(socketDir)
+			return nil, fmt.Errorf("fork worker generation pin: %w", err)
+		}
+		if err := attachWorkerGenerationPin(cmd, transferredPin); err != nil {
+			_ = transferredPin.Close()
+			stopProcess()
+			os.RemoveAll(socketDir)
+			return nil, fmt.Errorf("attach worker generation pin: %w", err)
+		}
+		cmd.Env = append(cmd.Env, capabilityrt.EnvGenerationPinFD+"=3")
+	}
+
+	if err := startCtx.Err(); err != nil {
+		if transferredPin != nil {
+			_ = transferredPin.Close()
+		}
 		stopProcess()
 		os.RemoveAll(socketDir)
 		return nil, fmt.Errorf("start capability runtime process: %w", err)
 	}
-
-	w := &worker{
-		process:    cmd.Process,
-		cancelProc: stopProcess,
-		socketPath: socketPath,
-		socketDir:  socketDir,
-		readyFile:  readyFile,
-		type_:      p.type_,
-		version:    p.version,
-		logger:     p.logger.With("pid", cmd.Process.Pid),
+	if err := cmd.Start(); err != nil {
+		if transferredPin != nil {
+			_ = transferredPin.Close()
+		}
+		stopProcess()
+		os.RemoveAll(socketDir)
+		return nil, fmt.Errorf("start capability runtime process: %w", err)
+	}
+	containment, err := containWorkerProcess(cmd)
+	if err != nil {
+		if transferredPin != nil {
+			_ = transferredPin.Close()
+		}
+		stopProcess()
+		_ = cmd.Wait()
+		os.RemoveAll(socketDir)
+		return nil, fmt.Errorf("establish capability runtime process containment: %w", err)
+	}
+	// The child now owns its inherited descriptor. Close the parent copy so
+	// the worker process is the independent pin holder after launch.
+	if transferredPin != nil {
+		if err := transferredPin.Close(); err != nil {
+			stopProcess()
+			if containment != nil {
+				_ = containment.Close()
+			}
+			_ = cmd.Wait()
+			os.RemoveAll(socketDir)
+			return nil, fmt.Errorf("close parent worker pin descriptor: %w", err)
+		}
 	}
 
-	startCtx, cancel := context.WithTimeout(ctx, defaultStartTimeout)
-	defer cancel()
+	w := &worker{
+		process: cmd.Process,
+		wait: func() (*os.ProcessState, error) {
+			err := cmd.Wait()
+			return cmd.ProcessState, err
+		},
+		cancelProc:  stopProcess,
+		containment: containment,
+		socketPath:  socketPath,
+		socketDir:   socketDir,
+		readyFile:   readyFile,
+		type_:       p.type_,
+		version:     p.version,
+		digest:      p.digest,
+		logger:      p.logger.With("pid", cmd.Process.Pid),
+	}
 
 	if err := w.waitForReady(startCtx); err != nil {
+		stopProcess()
 		w.close(context.Background())
 		return nil, fmt.Errorf("wait for capability runtime ready: %w", err)
 	}
 
 	if err := w.connect(startCtx); err != nil {
+		stopProcess()
 		w.close(context.Background())
 		return nil, fmt.Errorf("connect to capability runtime: %w", err)
 	}
 
 	if err := w.initialize(startCtx, p.protocol); err != nil {
+		stopProcess()
 		w.close(context.Background())
 		return nil, fmt.Errorf("initialize capability runtime: %w", err)
 	}
@@ -461,12 +712,14 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
+		stopProcess()
 		w.close(context.Background())
 		return nil, fmt.Errorf("capability runtime %s: pool closed while starting worker", p.type_)
 	}
 	p.workers = append(p.workers, w)
 	if p.reserved > 0 {
 		p.reserved--
+		p.starts.Done()
 	}
 	p.mu.Unlock()
 
@@ -491,41 +744,27 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 // that declaration is an explicit, reviewable act rather than ambient
 // inheritance.
 func (p *workerPool) workerEnv() []string {
-	allowlist := []string{
-		"PATH",
-		"HOME",
-		"LANG",
-		"LC_ALL",
-		"TZ",
-		"TMPDIR",
-		"SSL_CERT_FILE",
-		"SSL_CERT_DIR",
-	}
-
-	env := make([]string, 0, len(allowlist)+8)
-	for _, key := range allowlist {
-		if val, ok := os.LookupEnv(key); ok {
-			env = append(env, key+"="+val)
-		}
-	}
-	return env
+	return allowlistedEnvironment()
 }
 
 // worker represents a single capability runtime process.
 type worker struct {
-	process    *os.Process
-	cancelProc context.CancelFunc
-	socketPath string
-	socketDir  string
-	readyFile  string
-	type_      string
-	version    string
-	conn       *grpc.ClientConn
-	client     v1.CapabilityRuntimeServiceClient
-	features   []string // features negotiated during Initialize; immutable after start
-	healthy    atomic.Bool
-	closeOnce  sync.Once
-	logger     *slog.Logger
+	process     *os.Process
+	wait        func() (*os.ProcessState, error)
+	cancelProc  context.CancelFunc
+	containment io.Closer
+	socketPath  string
+	socketDir   string
+	readyFile   string
+	type_       string
+	version     string
+	digest      string
+	conn        *grpc.ClientConn
+	client      v1.CapabilityRuntimeServiceClient
+	features    []string // features negotiated during Initialize; immutable after start
+	healthy     atomic.Bool
+	closeOnce   sync.Once
+	logger      *slog.Logger
 }
 
 // waitForReady blocks until the capability runtime signals readiness or the context
@@ -571,6 +810,7 @@ func (w *worker) initialize(ctx context.Context, protocol string) error {
 		Metadata: map[string]string{
 			"capability_runtime_type":    w.type_,
 			"capability_runtime_version": w.version,
+			"capability_runtime_digest":  w.digest,
 		},
 	})
 	if err != nil {
@@ -678,6 +918,7 @@ func (w *worker) close(ctx context.Context) error {
 
 func (w *worker) shutdown(ctx context.Context) error {
 	w.healthy.Store(false)
+	var shutdownErr error
 
 	if w.client != nil {
 		shutdownCtx, cancel := context.WithTimeout(ctx, defaultShutdownTimeout)
@@ -704,7 +945,13 @@ func (w *worker) shutdown(ctx context.Context) error {
 			// killing a worker that ignored the graceful stop, so a wait error
 			// that skipped this close would hang shutdown forever.
 			defer close(done)
-			state, waitErr := w.process.Wait()
+			var state *os.ProcessState
+			var waitErr error
+			if w.wait != nil {
+				state, waitErr = w.wait()
+			} else {
+				state, waitErr = w.process.Wait()
+			}
 			if waitErr != nil {
 				w.logger.Debug("capability runtime worker wait failed", "error", waitErr)
 				return
@@ -717,13 +964,21 @@ func (w *worker) shutdown(ctx context.Context) error {
 		select {
 		case <-done:
 		case <-time.After(defaultShutdownTimeout):
-			_ = w.process.Kill()
+			_ = killProcessTree(w.process)
 			<-done
+		}
+	}
+
+	// Close process containment after reaping the primary worker. Windows
+	// Job Object cleanup terminates and joins descendants still in the job.
+	if w.containment != nil {
+		if err := w.containment.Close(); err != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("close worker process containment: %w", err))
 		}
 	}
 
 	_ = os.RemoveAll(w.socketDir)
 
 	w.logger.Info("stopped capability runtime worker")
-	return nil
+	return shutdownErr
 }

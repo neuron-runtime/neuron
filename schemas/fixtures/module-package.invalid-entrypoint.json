@@ -1,0 +1,53 @@
+{
+  "apiVersion": "neuron/module-package/v1",
+  "kind": "ModulePackage",
+  "metadata": {
+    "name": "@acme/release-automation",
+    "version": "1.2.3-rc.1+build.7"
+  },
+  "exports": {
+    "publish": {
+      "executor": "node",
+      "operation": "publish",
+      "params": {
+        "type": "object"
+      },
+      "results": {
+        "type": "object"
+      }
+    },
+    "inspect": {
+      "executor": "node",
+      "operation": "inspect",
+      "params": {
+        "type": "object"
+      },
+      "results": {
+        "type": "object"
+      }
+    }
+  },
+  "executors": {
+    "node": {
+      "runtime": {
+        "kind": "process",
+        "protocol": "neuron/executor/v1",
+        "entrypoint": "../escape"
+      },
+      "artifacts": {
+        "linux-x64": {
+          "path": "artifacts/linux-x64/worker",
+          "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "windows-arm64": {
+          "path": "artifacts/windows-arm64/worker.exe",
+          "sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+      }
+    }
+  },
+  "provenance": {
+    "builder": "neuron-build",
+    "sourceRevision": "abc123"
+  }
+}

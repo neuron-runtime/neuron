@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 460" role="img" aria-labelledby="title desc">
+  <title id="title">Event-driven and long-running execution</title>
+  <desc id="desc">A running Assembly enters a declared waiting state, then resumes when a signal or timer delivery arrives. The logical operation identity remains stable while the resumed attempt receives a new attempt identity. Delivery is at-least-once.</desc>
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#68727d"/><stop offset=".5" stop-color="#eff2f5"/><stop offset="1" stop-color="#77828d"/></linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#74618f"/><stop offset=".5" stop-color="#c3afea"/><stop offset="1" stop-color="#76618f"/></linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c7ced6"/></marker>
+    <style>
+      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;fill:#8f99a5}
+      .headline{font-size:31px;font-weight:680;fill:#edf0f3}
+      .h{font-size:22px;font-weight:650;fill:#e6e9ed}
+      .copy{font-size:17px;fill:#adb6c0}
+      .meta{font-size:14px;font-weight:700;letter-spacing:1.1px;fill:#9da8b3}
+      .panel{fill:#11151a;stroke:#3c444e;stroke-width:1.4}
+      .waiting{fill:#191522;stroke:#927db8;stroke-width:1.6}
+      .wire{fill:none;stroke:url(#metal);stroke-width:2.3;stroke-linecap:round}
+      .motion{stroke-dasharray:8 14;animation:trace 7s linear infinite}
+      .violetMotion{stroke:url(#violet);stroke-dasharray:7 12;animation:trace 5s linear infinite}
+      .pulse{transform-box:fill-box;transform-origin:center;animation:pulse 2.8s ease-in-out infinite}
+      @keyframes trace{to{stroke-dashoffset:-138}}
+      @keyframes pulse{0%,100%{opacity:.45;transform:scale(.88)}50%{opacity:1;transform:scale(1.14)}}
+      @media(prefers-reduced-motion:reduce){.motion,.violetMotion,.pulse{animation:none!important}}
+      @media(max-width:600px){.h{font-size:26px}.copy{font-size:21px}.headline{font-size:35px}.meta{font-size:17px}}
+    </style>
+  </defs>
+  <rect width="960" height="460" rx="22" fill="#08090d"/>
+  <rect x="1" y="1" width="958" height="458" rx="21" fill="none" stroke="#303741"/>
+  <text x="38" y="42" class="eyebrow">APPLICATION PATTERN / DURABLE EXECUTION</text>
+  <text x="38" y="86" class="headline">Waiting is a state, not a lost execution.</text>
+
+  <rect x="42" y="178" width="184" height="130" rx="14" class="panel"/>
+  <text x="63" y="214" class="meta">ATTEMPT 01</text>
+  <text x="63" y="252" class="h">Running</text>
+  <text x="63" y="282" class="copy">capability active</text>
+
+  <path d="M226 243H287" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="292" y="178" width="196" height="130" rx="14" class="waiting"/>
+  <text x="314" y="214" class="meta" fill="#c4b4e1">SUSPENDED</text>
+  <text x="314" y="252" class="h">Waiting</text>
+  <text x="314" y="282" class="copy">signal or timer</text>
+  <circle cx="463" cy="198" r="5" fill="#c0a9e9" class="pulse"/>
+
+  <rect x="365" y="93" width="245" height="60" rx="12" fill="#15121d" stroke="#786594" stroke-width="1.4"/>
+  <text x="487" y="118" text-anchor="middle" class="meta" fill="#c7b7e4">DELIVERY ARRIVES</text>
+  <text x="487" y="141" text-anchor="middle" class="copy">declared signal / timer</text>
+  <path d="M487 153V177" class="violetMotion" fill="none" stroke-width="2.2"/>
+  <circle cx="487" cy="163" r="4" fill="#c4afe9" class="pulse"/>
+
+  <path d="M488 243H560" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="565" y="178" width="190" height="130" rx="14" class="panel"/>
+  <text x="587" y="214" class="meta">ATTEMPT 02</text>
+  <text x="587" y="252" class="h">Resumed</text>
+  <text x="587" y="282" class="copy">new attempt identity</text>
+
+  <path d="M755 243H815" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="820" y="178" width="100" height="130" rx="14" class="panel"/>
+  <text x="870" y="214" text-anchor="middle" class="meta">RESULT</text>
+  <path d="M850 247L863 260L891 229" fill="none" stroke="#d8dee5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="42" y="347" width="878" height="72" rx="12" fill="#101318" stroke="#343c46"/>
+  <text x="65" y="376" class="meta">LOGICAL OPERATION ID</text>
+  <text x="65" y="401" class="h">op-7f2a stays the same</text>
+  <path d="M465 360V406" stroke="#39424c" stroke-width="1"/>
+  <text x="495" y="376" class="meta">ATTEMPT ID</text>
+  <text x="495" y="401" class="h">attempt-01  →  attempt-02</text>
+  <text x="480" y="445" text-anchor="middle" font-size="15" fill="#9ba5b0">At-least-once delivery: side-effecting capabilities must implement idempotency.</text>
+</svg>

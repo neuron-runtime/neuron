@@ -2,9 +2,12 @@ package provider_test
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -115,5 +118,57 @@ func TestInstallFromArtifactFileURL(t *testing.T) {
 	}
 	if res.Installed.Version != "1.0.0" {
 		t.Fatalf("installed = %+v", res.Installed)
+	}
+}
+
+func TestHTTPDownloaderStreamsUnknownLengthResponse(t *testing.T) {
+	payload := bytes.Repeat([]byte("provider-artifact-v1"), 1<<15)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		flusher, ok := w.(http.Flusher)
+		if !ok {
+			http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+			return
+		}
+		flusher.Flush()
+		const chunkSize = 4096
+		for offset := 0; offset < len(payload); offset += chunkSize {
+			end := offset + chunkSize
+			if end > len(payload) {
+				end = len(payload)
+			}
+			if _, err := w.Write(payload[offset:end]); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}))
+	defer server.Close()
+
+	downloaded, err := provider.NewHTTPDownloader().Download(context.Background(), server.URL+"/provider.bin", "")
+	if err != nil {
+		t.Fatalf("Download: %v", err)
+	}
+	defer os.RemoveAll(filepath.Dir(downloaded))
+	got, err := os.ReadFile(downloaded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("downloaded %d bytes, want %d", len(got), len(payload))
+	}
+}
+
+func TestHTTPDownloaderRejectsSymlinkedFileURL(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "source.bin")
+	if err := os.WriteFile(source, []byte("payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "source-link")
+	if err := os.Symlink(source, link); err != nil {
+		t.Skipf("symbolic links are unavailable: %v", err)
+	}
+
+	if _, err := provider.NewHTTPDownloader().Download(context.Background(), "file://"+link, ""); !errors.Is(err, artifact.ErrManifestInvalid) {
+		t.Fatalf("Download error = %v, want artifact.ErrManifestInvalid", err)
 	}
 }

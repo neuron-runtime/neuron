@@ -77,7 +77,7 @@ func writeFlatInstall(t *testing.T, root string, withDigest bool) string {
 // record paths rewritten, and no flat leftovers.
 func assertMigrated(t *testing.T, versionDir string) {
 	t.Helper()
-	digestDir := filepath.Join(versionDir, migrateDigest)
+	digestDir := filepath.Join(versionDir, strings.TrimPrefix(migrateDigest, "sha256:"))
 	rec, err := capabilityruntime.ReadInstallRecord(filepath.Join(digestDir, capabilityrt.InstallFile))
 	if err != nil {
 		t.Fatalf("read migrated record: %v", err)
@@ -102,8 +102,11 @@ func assertMigrated(t *testing.T, versionDir string) {
 		t.Fatalf("read version dir: %v", err)
 	}
 	for _, e := range entries {
+		if e.Name() == activeInstallFile {
+			continue
+		}
 		if e.IsDir() {
-			if e.Name() != migrateDigest {
+			if e.Name() != strings.TrimPrefix(migrateDigest, "sha256:") {
 				t.Errorf("unexpected directory %q under version dir", e.Name())
 			}
 			continue
@@ -132,6 +135,92 @@ func TestGetMigratesFlatInstall(t *testing.T) {
 	}
 	if again.RootDir != installed.RootDir {
 		t.Errorf("second Get RootDir = %q, want %q", again.RootDir, installed.RootDir)
+	}
+}
+
+func TestGetRejectsAmbiguousUnpointedDigests(t *testing.T) {
+	s := newStore(t)
+	versionDir := writeFlatInstall(t, s.Root(), true)
+	firstDir, err := migrateFlatInstall(versionDir)
+	if err != nil {
+		t.Fatalf("migrate first legacy digest: %v", err)
+	}
+
+	secondDigest := "sha256:" + strings.Repeat("f", 64)
+	secondDir := filepath.Join(versionDir, strings.TrimPrefix(secondDigest, "sha256:"))
+	if err := os.MkdirAll(secondDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"echo", capabilityrt.ManifestFile} {
+		data, err := os.ReadFile(filepath.Join(firstDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(secondDir, name), data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record, err := capabilityruntime.ReadInstallRecord(filepath.Join(firstDir, capabilityrt.InstallFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Digest = secondDigest
+	record.RootDir = secondDir
+	record.ManifestPath = filepath.Join(secondDir, capabilityrt.ManifestFile)
+	record.ArtifactPath = secondDir
+	if err := capabilityruntime.WriteInstallRecord(filepath.Join(secondDir, capabilityrt.InstallFile), *record); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Get(context.Background(), migrateType, migrateVersion); !errors.Is(err, capabilityruntime.ErrManifestInvalid) {
+		t.Fatalf("Get with multiple legacy digests = %v, want ErrManifestInvalid", err)
+	}
+}
+
+func TestGetReadsLegacyPrefixedDigestDirectory(t *testing.T) {
+	if filepath.Separator == '\\' {
+		t.Skip("Windows cannot represent the legacy colon-prefixed directory name")
+	}
+	s := newStore(t)
+	versionDir := writeFlatInstall(t, s.Root(), true)
+	portableDir, err := migrateFlatInstall(versionDir)
+	if err != nil {
+		t.Fatalf("migrate flat install: %v", err)
+	}
+	legacyDir := filepath.Join(versionDir, migrateDigest)
+	if err := os.Rename(portableDir, legacyDir); err != nil {
+		t.Fatal(err)
+	}
+
+	installed, err := s.Get(context.Background(), migrateType, migrateVersion)
+	if err != nil {
+		t.Fatalf("Get legacy digest directory: %v", err)
+	}
+	if installed.RootDir != legacyDir {
+		t.Fatalf("RootDir = %q, want legacy path %q", installed.RootDir, legacyDir)
+	}
+	if installed.Digest != migrateDigest {
+		t.Fatalf("Digest = %q, want %q", installed.Digest, migrateDigest)
+	}
+}
+
+func TestGetFailsClosedForDanglingActivePointer(t *testing.T) {
+	s := newStore(t)
+	typePath, err := capabilityrt.TypePath(migrateType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionDir := filepath.Join(s.Root(), typePath, migrateVersion)
+	if err := os.MkdirAll(versionDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(versionDir, activeInstallFile), []byte(
+		`{"schemaVersion":1,"digest":"sha256:`+strings.Repeat("a", 64)+`"}`,
+	), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(context.Background(), migrateType, migrateVersion); !errors.Is(err, capabilityruntime.ErrManifestInvalid) {
+		t.Fatalf("Get with dangling active pointer = %v, want ErrManifestInvalid", err)
 	}
 }
 
@@ -183,7 +272,7 @@ func TestListAllMigratesFlatInstallAndDedupes(t *testing.T) {
 	// Simulate a reinstall performed after the content-addressed migration
 	// while the stale flat files were still present: a complete digest copy
 	// exists next to the flat files.
-	digestDir := filepath.Join(versionDir, migrateDigest)
+	digestDir := filepath.Join(versionDir, strings.TrimPrefix(migrateDigest, "sha256:"))
 	if err := os.MkdirAll(digestDir, 0o755); err != nil {
 		t.Fatalf("mkdir digest dir: %v", err)
 	}
@@ -256,7 +345,7 @@ func TestMigrateConvergesAfterInterruption(t *testing.T) {
 
 	// Interrupted state: files moved into the digest directory, but the flat
 	// record was never rewritten or removed.
-	digestDir := filepath.Join(versionDir, migrateDigest)
+	digestDir := filepath.Join(versionDir, strings.TrimPrefix(migrateDigest, "sha256:"))
 	if err := os.MkdirAll(digestDir, 0o755); err != nil {
 		t.Fatalf("mkdir digest dir: %v", err)
 	}

@@ -1,38 +1,37 @@
 # Examples
 
-These examples show how Neuron assemblies and capability runtimes are defined and run.
+The examples directory is organized around one maintained end-to-end project and a small set of focused runtime test harnesses.
 
-## Authoring is language-neutral
+## Recommended starting point
 
-An assembly can be authored in any programming language that produces the **Neuron Assembly manifest** — the canonical representation that every authoring surface converges on. Neuron ships two first-class authoring surfaces today:
+- **[release_pipeline](./release_pipeline/README.md)** — the flagship multi-Assembly TypeScript project. It combines the Assembly SDK, filesystem/command/set/http built-ins, four local Go capability runtimes, local-only registry resolution, guarded/fan-out composition, typed `connect()`, detached retry configuration, and an opt-in public REST API. The deploy operation is explicitly a simulation.
 
-- **TypeScript** using the [Assembly SDK](../packages/assembly-sdks/typescript/README.md).
-- **YAML**, a zero-tooling surface.
+Follow the [Getting Started guide](../docs/GETTING_STARTED.md) to build the CLI and runtime from this checkout, register the project from its local catalog, and run all three Assemblies.
 
-The two examples below express the same composition in each surface. Adding another language is a matter of emitting the canonical manifest; the compiler and runtime do not change.
+## Focused runtime examples
 
-## Examples
+- **[assembly_sdk_e2e](./assembly_sdk_e2e/README.md)** — SDK execution tests, including a forced-restart durability harness. This is a validation project, not the primary user tutorial.
+- **[capability-runtimes](./capability-runtimes/README.md)** — reference Go capability runtime implementations and local package generation.
+- **[durable_execution_ts](./durable_execution_ts/README.md)** — TypeScript example focused on detached execution and durable execution configuration.
 
-- `hello` — the minimal TypeScript assembly. One capability, no bindings. Use this to verify an installation end to end.
-- `durable_execution_ts` — a TypeScript assembly plus runtime instructions for detached execution, durable recovery configuration, and result lookup scoped by instance and execution ID.
-- `ecommerce_order_ts` — an order-processing assembly authored in TypeScript.
-- `ecommerce_order` — the same order-processing assembly authored in YAML.
-- `capability-runtimes` — a reference capability runtime implemented in Go, together with a local registry catalog.
+## Run the flagship
 
-The order examples are intentionally more involved than a starting point needs to be; they exist to exercise bindings, conditions, and assembly result mappings across a realistic multi-step composition.
-
-## Running an example
-
-From an example directory:
+From the repository root:
 
 ```bash
-neuron build                       # compile the manifest and freeze dependencies
-neuron                             # start the project runtime (foreground)
-neuron run --params '{"name":"World"}'   # run the assembly in another terminal
+pnpm install --frozen-lockfile
+pnpm --filter @neuronruntime/sdk build
+pnpm --dir examples/release_pipeline typecheck
+pnpm --dir examples/release_pipeline test
+pnpm --dir examples/release_pipeline build:runtimes
 ```
 
-Each example declares a result contract, so `neuron run` prints what the assembly produced instead of `null` — for `hello`, `{"message": "Hello, Neuron!", "name": "World"}`.
+Build the CLI/runtime binaries as shown in the [Getting Started guide](../docs/GETTING_STARTED.md), then register and run the project from `examples/release_pipeline`.
 
-See [Durable execution](./durable_execution_ts/README.md) for the detached execution and result-retrieval workflow.
+## Validate the workspace
 
-See [Getting started](../docs/GETTING_STARTED.md) for a full walkthrough.
+```bash
+./scripts/script.sh
+```
+
+The full validation script builds and tests the Go modules and pnpm packages, registers the flagship project using the generated local catalog, and executes the durable restart harness. CI runs this same script.

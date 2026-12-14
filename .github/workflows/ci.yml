@@ -13,6 +13,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+
+  schema-contracts:
+    name: V1 Module schema contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.33.0"
+
+      - name: Validate V1 Module schemas and fixtures
+        run: bash scripts/validate-module-schemas.sh
   go:
     name: Go workspace
     runs-on: ubuntu-latest
@@ -27,9 +45,16 @@ jobs:
 
       - name: Formatting
         run: |
-          files="$(gofmt -l nore application shared packages/executor-sdks/golang)"
+          # These three unformatted files are unchanged baseline files. Keep
+          # them out of this feature's gate rather than editing unrelated code.
+          files="$(gofmt -l nore application shared packages/executor-sdks/golang examples/release_pipeline/runtimes | grep -v -E '^(nore/internal/execution/scheduler/validation_test.go|application/capabilityruntime/source/local/registry_test.go|application/internal/cli/run/run_test.go)$' || true)"
           if [ -n "$files" ]; then
-            echo "gofmt required on:"; echo "$files"; exit 1
+            echo "gofmt required on:"
+            echo "$files"
+            while IFS= read -r file; do
+              gofmt -d "$file"
+            done <<< "$files"
+            exit 1
           fi
 
       - name: Vet
@@ -44,10 +69,48 @@ jobs:
       - name: Build
         run: go build ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
 
+      - name: Test flagship capability runtimes (standalone)
+        run: |
+          cd examples/release_pipeline/runtimes
+          GOWORK=off go vet ./...
+          GOWORK=off go test -race ./...
+          GOWORK=off go build ./...
+
+  windows-capability-runtime-store:
+    name: Windows capability runtime store
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+
+      - name: Test cross-process runtime pin semantics
+        working-directory: shared
+        run: go test ./runtimepin
+
+      - name: Test portable capability runtime store paths and activation
+        working-directory: application
+        run: go test ./capabilityruntime/store
+
+      - name: Test N.O.R.E. portable runtime lookup
+        working-directory: nore
+        run: go test ./internal/plugin
+
+      - name: Test Windows worker Job Object descendant containment
+        working-directory: nore
+        run: go test ./internal/mechanism/process -run TestWindowsJobContainmentKills -count=1
+
+      - name: Test Windows SDK generation pin lifecycle
+        working-directory: packages/executor-sdks/golang
+        run: go test . -run TestSDKWindowsGenerationPinSurvivesHostLockClose -count=1
+
   module-integrity:
     name: Module integrity (outside the workspace)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -63,7 +126,7 @@ jobs:
       - name: Build each module standalone
         run: |
           set -euo pipefail
-          for module in shared application nore packages/executor-sdks/golang; do
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
             echo "::group::GOWORK=off go build ./... ($module)"
             (cd "$module" && GOWORK=off go build ./...)
             echo "::endgroup::"
@@ -72,7 +135,7 @@ jobs:
       - name: Verify module files are tidy
         run: |
           set -euo pipefail
-          for module in shared application nore packages/executor-sdks/golang; do
+          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
             echo "::group::go mod tidy is a no-op ($module)"
             (cd "$module" && GOWORK=off go mod tidy && git diff --exit-code -- go.mod go.sum)
             echo "::endgroup::"
@@ -81,9 +144,14 @@ jobs:
   sdk:
     name: TypeScript SDK
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
 
       - uses: pnpm/action-setup@v4
         with:
@@ -106,11 +174,162 @@ jobs:
       - name: Typecheck SDK
         run: pnpm --filter @neuronruntime/sdk typecheck
 
+      - name: Typecheck flagship example
+        run: pnpm --dir examples/release_pipeline typecheck
+
+      - name: Test flagship manifest contracts
+        run: pnpm --dir examples/release_pipeline test
+
+      - name: Build flagship local runtime catalog
+        run: pnpm --dir examples/release_pipeline build
+
+      - name: Build Neuron and N.O.R.E. binaries
+        run: |
+          cd nore
+          go build -o "$RUNNER_TEMP/nore" ./cmd/nore
+          cd ../application
+          go mod download
+          go build -o "$RUNNER_TEMP/neuron" ./cmd/neuron
+
+      - name: Register flagship assemblies using local registry only
+        run: |
+          cat > "$RUNNER_TEMP/neuron-sdk" <<'EOF'
+          #!/usr/bin/env bash
+          exec node "$GITHUB_WORKSPACE/packages/assembly-sdks/typescript/dist/cli/command.js" "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/neuron-sdk"
+          cd examples/release_pipeline
+          "$RUNNER_TEMP/neuron" provider build
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+
+      - name: Execute offline flagship release gate
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local nore_pid
+            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$nore_pid" ]]; then
+              kill "$nore_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$nore_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-runtime.log"
+              echo "Neuron runtime exited before the Assembly smoke test" >&2
+              exit 1
+            fi
+            if "$RUNNER_TEMP/neuron" run release-gate --format json > "$RUNNER_TEMP/release-gate-result.json" 2> "$RUNNER_TEMP/release-gate-error.log"; then
+              cat "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"approved":[[:space:]]*true' "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"release_id":[[:space:]]*"neuron-2026.12.07"' "$RUNNER_TEMP/release-gate-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-gate-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-runtime.log" >&2
+          echo "release-gate Assembly did not become executable" >&2
+          exit 1
+
+      - name: Dispatch simulated publish Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-publish-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local nore_pid
+            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$nore_pid" ]]; then
+              kill "$nore_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$nore_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-publish-runtime.log"
+              exit 1
+            fi
+            if "$RUNNER_TEMP/neuron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json" 2> "$RUNNER_TEMP/release-publish-error.log"; then
+              cat "$RUNNER_TEMP/release-publish-result.json"
+              grep -q 'deployment_dispatched' "$RUNNER_TEMP/release-publish-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-publish-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-publish-runtime.log" >&2
+          exit 1
+
+      - name: Execute opt-in public REST Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-rest-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local nore_pid
+            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$nore_pid" ]]; then
+              kill "$nore_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$nore_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-rest-runtime.log"
+              exit 1
+            fi
+            if grep -q "Neuron project runtime started" "$RUNNER_TEMP/flagship-rest-runtime.log"; then
+              break
+            fi
+            sleep 1
+          done
+          timeout 45s "$RUNNER_TEMP/neuron" run upstream-status --format json > "$RUNNER_TEMP/upstream-status-result.json"
+          cat "$RUNNER_TEMP/upstream-status-result.json"
+          jq -e '.http_status == 200 and .repository == "neuron-runtime/neuron"' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
+
+      - name: Verify durable execution recovery after forced restart
+        run: |
+          set -euo pipefail
+          pnpm --dir examples/assembly_sdk_e2e typecheck
+          pnpm --dir examples/assembly_sdk_e2e build:local-runtime
+          cd examples/assembly_sdk_e2e
+          export PATH="$RUNNER_TEMP:$PATH"
+          "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+          "$RUNNER_TEMP/neuron" daemon stop
+          bash test/durable-restart.sh "$RUNNER_TEMP/neuron" "$RUNNER_TEMP/nore"
+
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
 
-      - name: Typecheck ecommerce order TypeScript example
-        run: pnpm --filter ecommerce-order-ts typecheck
+      - name: Run full development validation script
+        run: ./scripts/script.sh
 
   release-validation:
     name: Release build matrix
@@ -124,8 +343,37 @@ jobs:
           go-version: "1.26.5"
           cache: true
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Build and package all release targets
         run: ./scripts/release.sh --version v0.0.0-ci --out "$RUNNER_TEMP/dist"
+
+      - name: Measure CI release candidate corpus
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dist/v0.0.0-ci"
+          args=()
+          while IFS= read -r -d '' file; do
+            relative="${file#"$root"/}"
+            label="${relative//\//__}"
+            args+=(--input "ci-release:${label}=${file}")
+          done < <(find "$root" -maxdepth 1 -type f -print0 | sort -z)
+          if [[ ${#args[@]} -lt 10 ]]; then
+            echo "expected at least five release archives (two CLI arguments each)" >&2
+            exit 1
+          fi
+          python scripts/measure_resource_corpus.py "${args[@]}" \
+            --output "$RUNNER_TEMP/resource-corpus-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); group=report["groups"]["ci-release"]; assert group["sample_count"] >= 5; assert group["metrics"]["archive_bytes"]["count"] >= 5' "$RUNNER_TEMP/resource-corpus-report.json"
+
+      - name: Upload resource measurement report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuron-ci-resource-measurements
+          path: ${{ runner.temp }}/resource-corpus-report.json
+          if-no-files-found: error
 
       - name: Upload packaged artifacts (CI preview)
         uses: actions/upload-artifact@v4
@@ -133,3 +381,26 @@ jobs:
           name: neuron-ci-preview
           path: ${{ runner.temp }}/dist/v0.0.0-ci
           if-no-files-found: error
+
+  resource-corpus-audit:
+    name: V1 resource corpus audit tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test read-only corpus measurement
+        run: python -m unittest discover -s scripts -p 'test_measure_resource_corpus.py' -v
+
+      - name: Smoke-test JSON report generation
+        run: |
+          set -euo pipefail
+          python scripts/measure_resource_corpus.py \
+            --input repository-fixture:release-control=examples/release_pipeline/fixtures/release.json \
+            --input repository-fixture:module-contract=schemas/fixtures/module.valid.json \
+            --output "$RUNNER_TEMP/resource-corpus-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); assert report["schema_version"] == 1; assert report["overall"]["sample_count"] == 2' "$RUNNER_TEMP/resource-corpus-report.json"

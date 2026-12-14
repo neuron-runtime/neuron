@@ -1,0 +1,65 @@
+{
+  "apiVersion": "neuron/module/v1",
+  "kind": "Module",
+  "metadata": {
+    "name": "@acme/release-automation",
+    "version": "1.2.3-01",
+    "description": "Release automation module"
+  },
+  "exports": {
+    "publish": {
+      "executor": "node",
+      "operation": "publish",
+      "params": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      },
+      "results": {
+        "type": "object",
+        "properties": {
+          "deploymentId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deploymentId"
+        ]
+      }
+    },
+    "inspect": {
+      "executor": "node",
+      "operation": "inspect",
+      "params": {
+        "type": "object"
+      },
+      "results": {
+        "type": "object"
+      }
+    }
+  },
+  "executors": {
+    "node": {
+      "source": "runtimes/node",
+      "build": {
+        "command": "pnpm",
+        "args": [
+          "build"
+        ],
+        "workingDirectory": "runtimes/node"
+      },
+      "runtime": {
+        "kind": "process",
+        "protocol": "neuron/executor/v1",
+        "entrypoint": "dist/worker.js"
+      }
+    }
+  }
+}

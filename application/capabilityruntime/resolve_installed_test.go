@@ -40,6 +40,10 @@ func (s *memStore) Commit(_ context.Context, _, typ, version, _ string) (*capabi
 	return s.entries[typ][version], nil
 }
 
+func (s *memStore) Replace(ctx context.Context, stage, typ, version, digest string) (*capabilityruntime.Installed, error) {
+	return s.Commit(ctx, stage, typ, version, digest)
+}
+
 func (s *memStore) Get(_ context.Context, typ, version string) (*capabilityruntime.Installed, error) {
 	if in, ok := s.entries[typ][version]; ok {
 		return in, nil

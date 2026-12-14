@@ -25,6 +25,7 @@ package process
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -54,9 +55,12 @@ const (
 // Provider hosts capability runtime processes and manages their lifecycle. It
 // implements provider.Provider and declares the "process" runtime kind.
 type Provider struct {
-	mu     sync.RWMutex
-	pools  map[string]*workerPool
-	logger *slog.Logger
+	mu        sync.RWMutex
+	pools     map[string]*workerPool
+	logger    *slog.Logger
+	closed    bool
+	closeDone chan struct{}
+	closeErr  error
 }
 
 // New returns a process provider ready to manage capability runtime workers.
@@ -65,8 +69,9 @@ func New(logger *slog.Logger) *Provider {
 		logger = slog.Default()
 	}
 	return &Provider{
-		pools:  make(map[string]*workerPool),
-		logger: logger,
+		pools:     make(map[string]*workerPool),
+		logger:    logger,
+		closeDone: make(chan struct{}),
 	}
 }
 
@@ -83,8 +88,9 @@ func (r *Provider) Descriptor() provider.Descriptor {
 	}
 }
 
-// Start launches an capability runtime instance backed by a pool of long-lived
-// worker processes. The pool is created lazily on the first request.
+// Start launches a capability runtime instance backed by a pool of long-lived
+// worker processes. The pool is created lazily on the first request. Start
+// rejects new instances after Provider.Close begins.
 func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Instance, error) {
 	if spec.Entrypoint == "" {
 		return nil, fmt.Errorf("capability runtime %s: no entrypoint", spec.Type)
@@ -103,7 +109,14 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		// Legacy stdin/stdout JSON transport: each execution spawns a fresh
 		// process. This is the transport used by WASI capability runtimes and by
 		// process capability runtimes that predate the gRPC protocol.
-		return newLegacyInstance(spec, r.logger)
+		r.mu.Lock()
+		if r.closed {
+			r.mu.Unlock()
+			return nil, fmt.Errorf("process runtime provider is closed")
+		}
+		instance, err := newLegacyInstance(spec, r.logger)
+		r.mu.Unlock()
+		return instance, err
 	case capabilityrt.ProtocolV1:
 		// Canonical gRPC transport over Unix domain sockets with a pool of
 		// long-lived worker processes.
@@ -112,9 +125,9 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			maxWorkers = defaultMaxWorkers
 		}
 
-		key := instanceKey(spec.Type, spec.Version)
+		key := instanceKey(spec.Type, spec.Version, spec.Digest)
 
-		// Pools are shared by capability runtime identity so that every instance
+		// Pools are shared by immutable capability runtime identity (type, version, digest) so that every instance
 		// of an assembly reuses the same warm workers instead of paying process
 		// startup per instance. Sharing makes the pool's lifetime a joint
 		// responsibility: it is refcounted by its holders and torn down only
@@ -122,13 +135,32 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		// outright here would terminate workers that other live instances are
 		// still executing on.
 		r.mu.Lock()
-		if existing, ok := r.pools[key]; ok {
-			existing.acquire()
+		if r.closed {
 			r.mu.Unlock()
-			return existing, nil
+			return nil, fmt.Errorf("process runtime provider is closed")
+		}
+		if existing, ok := r.pools[key]; ok {
+			if existing.tryAcquire() {
+				r.mu.Unlock()
+				return newWorkerPoolInstance(existing), nil
+			}
+			// The final holder may have begun shutdown before its onShutdown
+			// callback removes the pool from this index. Replace the stale entry
+			// now; the old callback checks identity and cannot delete this pool.
+			delete(r.pools, key)
+		}
+		var generationPin io.Closer
+		if spec.AcquireGenerationPin != nil {
+			pin, err := spec.AcquireGenerationPin(ctx)
+			if err != nil {
+				r.mu.Unlock()
+				return nil, fmt.Errorf("capability runtime %s: acquire worker-pool generation pin: %w", spec.Type, err)
+			}
+			generationPin = pin
 		}
 		pool := newWorkerPool(spec, protocol, maxWorkers,
-			r.logger.With("capability_runtime", spec.Type, "version", spec.Version))
+			r.logger.With("capability_runtime", spec.Type, "version", spec.Version, "digest", spec.Digest),
+			generationPin)
 		// Deregister the pool when it tears down, so the next Start for this
 		// capability runtime builds a fresh pool instead of receiving a closed
 		// one whose workers are already gone. The identity check matters: a
@@ -143,19 +175,39 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		r.pools[key] = pool
 		r.mu.Unlock()
 
-		return pool, nil
+		return newWorkerPoolInstance(pool), nil
 	default:
 		return nil, fmt.Errorf("capability runtime %s: unsupported protocol %q (supported: %q, %q)",
 			spec.Type, protocol, capabilityrt.ProtocolV1, capabilityrt.ProtocolJSONV1)
 	}
 }
 
-// Close shuts down every pool this provider manages, regardless of how many
-// holders each pool has. This is the provider-level teardown performed when the
-// runtime itself is shutting down; per-instance teardown goes through the
-// provider.Instance Close contract and only releases a single holder.
+// Close is terminal and shuts down every pool this provider manages, regardless
+// of how many holders each pool has. Concurrent callers join the same shutdown.
+// Per-instance teardown goes through provider.Instance.Close and only releases
+// one holder; it does not reopen the provider.
 func (r *Provider) Close(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
 	r.mu.Lock()
+	if r.closed {
+		done := r.closeDone
+		r.mu.Unlock()
+		select {
+		case <-done:
+			return r.closeErr
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	// Closing is terminal. Mark the provider closed before removing its pools
+	// from the index so a concurrent Start cannot create a pool that escapes
+	// this shutdown pass.
+	r.closed = true
+	done := r.closeDone
 	pools := make([]*workerPool, 0, len(r.pools))
 	for _, p := range r.pools {
 		pools = append(pools, p)
@@ -169,15 +221,15 @@ func (r *Provider) Close(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-
 	if len(errs) > 0 {
-		return fmt.Errorf("close process runtime: %v", errs)
+		r.closeErr = fmt.Errorf("close process runtime: %v", errs)
 	}
-	return nil
+	close(done)
+	return r.closeErr
 }
 
-func instanceKey(typ, version string) string {
-	return typ + "@" + version
+func instanceKey(typ, version, digest string) string {
+	return typ + "\x00" + version + "\x00" + digest
 }
 
 // resolveEntrypoint returns the absolute entrypoint for a frozen capability runtime,

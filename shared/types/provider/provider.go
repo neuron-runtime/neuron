@@ -22,6 +22,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
@@ -138,6 +139,11 @@ type Spec struct {
 	// Version is the exact resolved Capability Runtime version.
 	Version string
 
+	// Digest is the exact immutable artifact digest selected for this runtime.
+	// Providers must not share workers across different digests, even when type
+	// and version are equal.
+	Digest string
+
 	// RuntimeKind is the Capability Runtime kind to launch, matching the
 	// provider that was selected (for example "process", "wasm").
 	RuntimeKind string
@@ -157,6 +163,17 @@ type Spec struct {
 	// MaxWorkers bounds the concurrent workers the provider may run for this
 	// Capability Runtime. Zero means the provider's default.
 	MaxWorkers int
+
+	// GenerationStoreRoot is the trusted root containing the exact installed
+	// generation. It allows the child SDK to independently acquire the same
+	// shared generation pin on platforms without transferable lock handles.
+	GenerationStoreRoot string
+
+	// AcquireGenerationPin creates an independent shared pin for the immutable
+	// artifact generation. Long-lived providers should acquire one pin per
+	// shared worker pool and retain it until every worker has stopped. Providers
+	// that do not create long-lived processes may leave this nil.
+	AcquireGenerationPin func(context.Context) (io.Closer, error)
 
 	// Config is optional provider-specific configuration. It must not change
 	// the meaning of the Capability Runtime protocol.
