@@ -451,12 +451,12 @@ def build_report(samples: list[dict[str, Any]]) -> dict[str, Any]:
             ),
             "file_bytes": "The regular file's logical size.",
             "source_bytes": (
-                 "Compressed archive size for tar/ZIP inputs; otherwise regular-file bytes "
+                 "Compressed archive size for tar and ZIP inputs; otherwise regular-file bytes "
                 "for a directory or the file size for a single-file input."
             ),
             "payload_expansion_ratio": (
-                 "Regular-file payload bytes divided by compressed tar/ZIP archive bytes; "
-                "reported only for tar inputs."
+                "Regular-file payload bytes divided by compressed tar/ZIP archive bytes; "
+                "reported only for archive inputs."
             ),
         },
         "samples": sorted(samples, key=lambda item: (item["group"], item["label"])),
