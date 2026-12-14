@@ -348,7 +348,7 @@ def measure_input(
     max_entries: int | None = None,
     max_expanded_bytes: int | None = None,
 ) -> dict[str, Any]:
-    """Measure a regular file, tar archive, or directory without extraction."""
+    """Measure a regular file, tar/ZIP archive, or directory without extraction."""
     try:
         info = os.lstat(path)
     except OSError as exc:
@@ -451,11 +451,11 @@ def build_report(samples: list[dict[str, Any]]) -> dict[str, Any]:
             ),
             "file_bytes": "The regular file's logical size.",
             "source_bytes": (
-                "Compressed archive size for tar inputs; otherwise regular-file bytes "
+                 "Compressed archive size for tar/ZIP inputs; otherwise regular-file bytes "
                 "for a directory or the file size for a single-file input."
             ),
             "payload_expansion_ratio": (
-                "Regular-file payload bytes divided by compressed tar archive bytes; "
+                 "Regular-file payload bytes divided by compressed tar/ZIP archive bytes; "
                 "reported only for tar inputs."
             ),
         },
