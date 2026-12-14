@@ -43,6 +43,6 @@ A file corpus alone cannot measure peak memory, CPU/decompression time, request 
 
 ## Current evidence boundary
 
-The repository currently contains no published GitHub Releases, so there is not yet a published Neuron V1 release corpus to measure. CI preview artifacts are not substitutes for a supported-release corpus. The CI job exercises the tool against small tracked fixtures only; those smoke measurements must not be used to select production resource ceilings.
+The repository currently contains no published GitHub Releases, so there is not yet a published Neuron V1 release corpus to measure. CI preview artifacts are not substitutes for a supported-release corpus. A dedicated CI job tests the tool against small tracked fixtures. The release-validation job also measures the five current cross-platform CI release candidates and uploads a separate report artifact. Those CI candidates are useful build baselines, but they are not published releases or representative production workloads and must not be used alone to select production resource ceilings.
 
 The first collection pass should use the actual supported release artifacts and representative workloads. Security, Architect, and Reviewer must approve the budget model, compatibility envelope, numeric defaults, and failure semantics before runtime limit enforcement is introduced.
