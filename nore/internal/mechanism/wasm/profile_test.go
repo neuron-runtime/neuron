@@ -219,14 +219,14 @@ func TestEmitRuntimeResourceProfile(t *testing.T) {
 				Name: "release-fixture-concurrent", WorkloadClass: "checked_in_application_fixture",
 				ConcurrentExecutions: parallelism, Outcome: "completed",
 				ModuleSHA256: hex.EncodeToString(digest[:]),
-				ModuleBytes: metrics.ModuleBytes, RequestBytes: metrics.RequestBytes,
+				ModuleBytes:  metrics.ModuleBytes, RequestBytes: metrics.RequestBytes,
 				StdoutBytes: metrics.StdoutBytes, StderrBytes: metrics.StderrBytes,
-				InitialLinearMemoryBytes: metrics.InitialLinearMemoryBytes,
+				InitialLinearMemoryBytes:     metrics.InitialLinearMemoryBytes,
 				SampledPeakLinearMemoryBytes: metrics.SampledPeakLinearMemoryBytes,
-				MemorySampleIntervalNanos: metrics.LinearMemorySampleIntervalNanos,
-				CompileDurationNanos: metrics.CompileDurationNanos,
-				ExecutionDurationNanos: metrics.ExecutionDurationNanos,
-				CompileCacheHit: metrics.CompileCacheHit,
+				MemorySampleIntervalNanos:    metrics.LinearMemorySampleIntervalNanos,
+				CompileDurationNanos:         metrics.CompileDurationNanos,
+				ExecutionDurationNanos:       metrics.ExecutionDurationNanos,
+				CompileCacheHit:              metrics.CompileCacheHit,
 			}}
 		}(index, inst)
 	}
