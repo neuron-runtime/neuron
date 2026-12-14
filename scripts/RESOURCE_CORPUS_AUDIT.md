@@ -18,15 +18,15 @@ python3 scripts/measure_resource_corpus.py \
 
 Each `--input` has the form `GROUP:LABEL=PATH`. Repeat it for every sample. Use stable labels that identify package/runtime, platform, transport, and workload shape. Groups are summarized independently and together. The full local path is intentionally omitted from the report; only its basename is retained.
 
-Accepted inputs are regular files, directories, and tar archives (`.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, and `.tar.xz`). Tar inputs are streamed and are never extracted. Directory traversal does not follow symlinks. Symlinks, hardlinks, and special tar entries are counted separately.
+Accepted inputs are regular files, directories, tar archives (`.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, and `.tar.xz`), and ZIP archives (`.zip`). Tar inputs are streamed and are never extracted. Directory traversal does not follow symlinks. Symlinks, hardlinks, and special tar entries are counted separately. ZIP members are streamed without extraction; Python's ZIP reader loads the central directory into memory, so ZIP measurement is intended for trusted CI/release candidates rather than hostile-input validation.
 
 ## Measurements and interpretation
 
 The JSON report includes per-sample values and p50, p95, p99, and maximum summaries using the nearest-rank percentile method.
 
-For tar archives, `source_bytes` and `archive_bytes` are the compressed archive size. `expanded_file_bytes` is the number of actual bytes read from regular-file entries; it excludes tar headers, padding, directories, and links. `payload_expansion_ratio` is regular-file payload bytes divided by compressed archive bytes.
+For tar and ZIP archives, `source_bytes` and `archive_bytes` are the compressed archive size. `expanded_file_bytes` is the number of actual bytes read from regular-file entries; it excludes tar headers, padding, directories, and links. `payload_expansion_ratio` is regular-file payload bytes divided by compressed archive bytes.
 
-For a directory, byte totals are the sum of logical regular-file sizes. For an ordinary file, source and payload bytes are the file size. These logical sizes are not allocated disk usage. The tool records entry counts, file counts, maximum file size, path byte length/depth, symlink/hardlink/special-entry counts, and absolute/traversal path occurrences.
+For ZIP files, `compressed_entry_bytes` is the sum of compressed sizes reported for regular file members. For a directory, byte totals are the sum of logical regular-file sizes. For an ordinary file, source and payload bytes are the file size. These logical sizes are not allocated disk usage. The tool records entry counts, file counts, maximum file size, path byte length/depth, symlink/hardlink/special-entry counts, and absolute/traversal path occurrences.
 
 Optional `--max-entries` and `--max-expanded-bytes` arguments are audit cutoffs to stop a measurement run. They are not Neuron runtime budgets, recommended defaults, or evidence that an input is safe. No cutoff is applied by default.
 
