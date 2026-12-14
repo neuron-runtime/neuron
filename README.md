@@ -84,17 +84,17 @@ Start with the [Getting Started guide](./docs/GETTING_STARTED.md). It walks thro
 
 ### Run a project
 
-From a directory containing a \`neuron.config.*\` file, run:
+From a directory containing a `neuron.config.*` file, run:
 
-\`\`\`sh
+```sh
 neuron
-\`\`\`
+```
 
 The command builds and registers the project's declared assemblies, then starts the foreground project runtime. To build the assemblies without starting the runtime, use:
 
-\`\`\`sh
+```sh
 neuron build
-\`\`\`
+```
 
 ## Documentation
 
