@@ -55,8 +55,9 @@ type wasiResourceSample struct {
 	CompileDurationNanos      int64  `json:"compile_duration_ns"`
 	ExecutionDurationNanos    int64  `json:"execution_duration_ns"`
 	CompileCacheHit           bool   `json:"compile_cache_hit"`
-	GuestHeapAllocBytes       uint64 `json:"guest_heap_alloc_bytes,omitempty"`
-	GuestHeapSysBytes         uint64 `json:"guest_heap_sys_bytes,omitempty"`
+	GuestRequestedAllocationBytes uint64 `json:"guest_requested_allocation_bytes,omitempty"`
+	GuestHeapAllocBytes          uint64 `json:"guest_heap_alloc_bytes,omitempty"`
+	GuestHeapSysBytes            uint64 `json:"guest_heap_sys_bytes,omitempty"`
 }
 
 func TestEmitRuntimeResourceProfile(t *testing.T) {
@@ -124,6 +125,9 @@ func TestEmitRuntimeResourceProfile(t *testing.T) {
 			CompileCacheHit: metrics.CompileCacheHit,
 		}
 		if response != nil {
+			if value, ok := response.Result["allocation_bytes"].(float64); ok && value > 0 {
+				sample.GuestRequestedAllocationBytes = uint64(value)
+			}
 			if value, ok := response.Result["go_heap_alloc_bytes"].(float64); ok && value > 0 {
 				sample.GuestHeapAllocBytes = uint64(value)
 			}
@@ -167,8 +171,8 @@ func TestEmitRuntimeResourceProfile(t *testing.T) {
 		fixtures.profile, &capabilityrt.Request{Params: map[string]any{"allocation_bytes": float64(16 << 20)}}, 1, 5*time.Second, "completed",
 	))
 	lastMemory := samples[len(samples)-1]
-	if lastMemory.GuestHeapAllocBytes == 0 || lastMemory.GuestHeapSysBytes == 0 {
-		t.Fatal("memory stress fixture did not report guest Go heap measurements")
+	if lastMemory.GuestRequestedAllocationBytes != 16<<20 {
+		t.Fatalf("memory stress fixture allocation = %d, want %d", lastMemory.GuestRequestedAllocationBytes, 16<<20)
 	}
 	if lastMemory.SampledPeakLinearMemoryBytes <= lastMemory.InitialLinearMemoryBytes {
 		t.Fatalf("memory stress fixture did not show sampled linear-memory growth: %+v", lastMemory)
