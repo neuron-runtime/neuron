@@ -245,3 +245,25 @@ The overall six-input CI group also includes the 511-byte `SHA256SUMS` file. The
 **Interpretation boundary:** five platform builds from a single CI commit are not a production corpus, published-release population or statistically stable percentile sample. These values describe the current release packaging output on the CI runner, not arbitrary user Modules, Assembly payloads, runtime stdout/stderr, WASI growth/cache, concurrent installs or supported host profiles. They are useful as a baseline for regression detection across future release builds; they are not proposed byte ceilings or a basis for enabling enforcement.
 
 The current evidence supports only a repeatable package-build measurement path. Published V1 release assets, representative invocation payloads, WASI memory/cache/output and host concurrency/disk/memory observations remain required before numeric defaults can be reviewed. Issue #20 remains open.
+
+## 12. CI WASI fixture profile (2026-12-14)
+
+A fixture-only profiling path was added in the `runtime-profile` scope. It calls the same internal WASI execution path as normal provider requests; profile collection is opt-in and the normal `Execute` path does not start the memory sampler. The separate CI job writes `neuron-ci-wasi-resource-profiles` (artifact ID `16748360608`) from workflow run `49277935133`, profile job conclusion `success`, on commit `4421eac64f634d6e68f569aeb86c1680f2be631e`.
+
+The first run produced nine observations on `linux/amd64`, Go `1.26.5`, Wazero `v1.12.0`:
+
+| Fixture / workload class | WASM module bytes | Request bytes | Stdout bytes | Initial linear memory | 1 ms sampled peak |
+|---|---:|---:|---:|---:|---:|
+| Release pipeline checked-in fixture | 3,357,971 | 496 | 615 | 2,752,512 | 3,407,872 |
+| Small JSON echo fixture | 3,357,971 | 28 | 149 | 2,752,512 | 3,407,872 |
+| Synthetic 64 KiB payload | 3,357,971 | 65,559 | 131,216 | 2,752,512 | 4,718,592 |
+| Synthetic 16 MiB guest allocation | 3,370,086 | 40 | 101 | 2,818,048 | 20,709,376 |
+| CPU-bound timeout fixture | 1,854,851 | 30 | 0 | 2,097,152 | 2,424,832 |
+
+The release fixture also ran across four independent concurrent instances. Each request was 496 bytes and each instance sampled 3,407,872 bytes of WASI linear memory; execution durations ranged from approximately 6.17 ms to 8.18 ms in that CI run. The CPU fixture was interrupted at its 100 ms deadline (observed call duration about 100.68 ms). The synthetic memory fixture retained a 16,777,216-byte guest allocation; the host sampler observed 20,709,376 bytes of linear memory at its largest 1 ms sample.
+
+The shared compiled-module cache contained three entries. Their source WASM files totalled 8,582,908 bytes. This is source-module storage size, not compiled-code memory, process RSS or an eviction threshold. Cold compile measurements for the three distinct fixtures were approximately 1.21 s (echo), 1.16 s (memory fixture) and 650 ms (spin); warm echo execution used the compiled cache. These timings describe this one hosted runner and must not be generalized to other machines.
+
+**Interpretation boundary:** the report includes one checked-in application fixture, a small protocol fixture and explicitly synthetic payload, memory and CPU stress cases. It does not measure production Assembly distributions, real customer WASI modules, native process/gRPC transport, process RSS, supported-host concurrency, cache eviction or disk/memory envelopes. Linear-memory peak is sampled every 1 ms and is therefore a lower bound; it is not a safe maximum. No default or hard ceiling is derived from this report.
+
+The profiler job passed on its exact code commit. The broader Go workspace lane on that same commit was blocked at the repository's formatting gate before vet/tests/build; formatting corrections are being revalidated on the current branch head before this implementation is considered fully CI-validated.
