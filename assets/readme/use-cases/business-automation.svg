@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 450" role="img" aria-labelledby="title desc">
+  <title id="title">Guarded business process automation</title>
+  <desc id="desc">The release-gate reference Assembly evaluates release identity, artifact declarations, and workspace state. The checks fan out and converge on a guarded approval condition. Only a passing condition writes an approval record; otherwise the guarded bind fails.</desc>
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#69737e"/><stop offset=".5" stop-color="#eef1f4"/><stop offset="1" stop-color="#77828d"/></linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#766292"/><stop offset=".5" stop-color="#c0a9e9"/><stop offset="1" stop-color="#75608f"/></linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c7ced6"/></marker>
+    <style>
+      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;fill:#8f99a5}
+      .headline{font-size:31px;font-weight:680;fill:#edf0f3}
+      .h{font-size:22px;font-weight:650;fill:#e5e9ed}
+      .copy{font-size:17px;fill:#adb6c0}
+      .meta{font-size:14px;font-weight:700;letter-spacing:1.1px;fill:#9ca7b2}
+      .panel{fill:#11151a;stroke:#3c444e;stroke-width:1.4}
+      .wire{fill:none;stroke:url(#metal);stroke-width:2.2;stroke-linecap:round}
+      .motion{stroke-dasharray:8 14;animation:trace 7s linear infinite}
+      .gate{fill:#181420;stroke:#927db8;stroke-width:1.7}
+      .gateMotion{stroke:url(#violet);stroke-width:2.6;stroke-dasharray:9 12;fill:none;animation:trace 7s linear infinite}
+      @keyframes trace{to{stroke-dashoffset:-138}}
+      @media(prefers-reduced-motion:reduce){.motion,.gateMotion{animation:none!important}}
+      @media(max-width:600px){.h{font-size:26px}.copy{font-size:21px}.headline{font-size:35px}.meta{font-size:17px}}
+    </style>
+  </defs>
+  <rect width="960" height="450" rx="22" fill="#080a0d"/>
+  <rect x="1" y="1" width="958" height="448" rx="21" fill="none" stroke="#303741"/>
+  <text x="38" y="42" class="eyebrow">APPLICATION PATTERN / BUSINESS AUTOMATION</text>
+  <text x="38" y="86" class="headline">Checks fan out. Approval stays behind a guard.</text>
+  <text x="38" y="116" class="copy">Based on the release-gate Assembly in the flagship example.</text>
+
+  <rect x="43" y="168" width="190" height="112" rx="13" class="panel"/>
+  <text x="64" y="202" class="meta">CHECK 01</text>
+  <text x="64" y="237" class="h">Release identity</text>
+  <text x="64" y="261" class="copy">version + metadata</text>
+
+  <rect x="43" y="304" width="190" height="92" rx="13" class="panel"/>
+  <text x="64" y="338" class="meta">CHECK 02</text>
+  <text x="64" y="371" class="h">Artifact digests</text>
+
+  <rect x="270" y="236" width="190" height="112" rx="13" class="panel"/>
+  <text x="291" y="270" class="meta">CHECK 03</text>
+  <text x="291" y="305" class="h">Workspace state</text>
+  <text x="291" y="329" class="copy">inspect + record</text>
+
+  <path d="M233 224C335 224 366 184 546 224" class="wire motion"/>
+  <path d="M233 350C355 350 405 300 546 274" class="wire motion"/>
+  <path d="M460 292H546" class="wire motion"/>
+  <path d="M546 224L592 270L546 316L500 270Z" class="gate"/>
+  <path d="M519 270L538 289L573 248" class="gateMotion"/>
+  <text x="546" y="352" text-anchor="middle" class="meta">GUARDED CONDITION</text>
+  <text x="546" y="376" text-anchor="middle" class="copy">all required checks pass?</text>
+
+  <path d="M592 270H655V194H710" class="wire motion" marker-end="url(#arrow)"/>
+  <path d="M592 270H655V342H710" class="wire motion" marker-end="url(#arrow)"/>
+  <text x="665" y="180" class="meta">YES</text>
+  <text x="665" y="330" class="meta">NO</text>
+
+  <rect x="715" y="151" width="204" height="94" rx="13" fill="#151a1f" stroke="#77828e" stroke-width="1.5"/>
+  <text x="738" y="187" class="meta">APPROVED</text>
+  <text x="738" y="221" class="h">Approval record</text>
+
+  <rect x="715" y="294" width="204" height="94" rx="13" class="panel"/>
+  <text x="738" y="330" class="meta">REJECTED</text>
+  <text x="738" y="364" class="h">Guarded failure</text>
+
+  <text x="480" y="425" text-anchor="middle" class="copy">The Assembly expresses the checks and condition; the runtime enforces the declared binding.</text>
+</svg>

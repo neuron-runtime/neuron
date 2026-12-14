@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 450" role="img" aria-labelledby="title desc">
+  <title id="title">Internal platform and developer tooling composition</title>
+  <desc id="desc">An operator selects from Neuron's built-in filesystem, command, HTTP, and set capabilities. A runbook Assembly composes those operations into a repeatable task, and the project runtime returns a structured result.</desc>
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#69737e"/><stop offset=".5" stop-color="#eff2f5"/><stop offset="1" stop-color="#77828d"/></linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171c22"/><stop offset="1" stop-color="#0c0f13"/></linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c5ccd4"/></marker>
+    <style>
+      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;fill:#8d98a4}
+      .headline{font-size:31px;font-weight:680;fill:#edf0f3}
+      .h{font-size:22px;font-weight:650;fill:#e5e9ed}
+      .copy{font-size:17px;fill:#adb6c0}
+      .meta{font-size:14px;font-weight:700;letter-spacing:1.1px;fill:#9da8b3}
+      .panel{fill:url(#surface);stroke:#3a424c;stroke-width:1.4}
+      .wire{fill:none;stroke:url(#metal);stroke-width:2.3;stroke-linecap:round}
+      .motion{stroke-dasharray:8 15;animation:trace 7s linear infinite}
+      @keyframes trace{to{stroke-dashoffset:-138}}
+      @media(prefers-reduced-motion:reduce){.motion{animation:none!important}}
+      @media(max-width:600px){.h{font-size:26px}.copy{font-size:21px}.headline{font-size:35px}.meta{font-size:17px}}
+    </style>
+  </defs>
+  <rect width="960" height="450" rx="22" fill="#080a0d"/>
+  <rect x="1" y="1" width="958" height="448" rx="21" fill="none" stroke="#303741"/>
+  <text x="38" y="42" class="eyebrow">APPLICATION PATTERN / INTERNAL PLATFORMS</text>
+  <text x="38" y="86" class="headline">Turn operational building blocks into repeatable tools.</text>
+
+  <rect x="38" y="126" width="258" height="274" rx="16" class="panel"/>
+  <text x="61" y="161" class="meta">BUILT-IN CAPABILITY PALETTE</text>
+  <rect x="59" y="184" width="98" height="77" rx="10" fill="#1a2026" stroke="#4a535e"/>
+  <text x="108" y="215" text-anchor="middle" class="h">fs</text>
+  <text x="108" y="242" text-anchor="middle" class="copy">filesystem</text>
+  <rect x="174" y="184" width="98" height="77" rx="10" fill="#1a2026" stroke="#4a535e"/>
+  <text x="223" y="215" text-anchor="middle" class="h">&gt;_</text>
+  <text x="223" y="242" text-anchor="middle" class="copy">command</text>
+  <rect x="59" y="280" width="98" height="77" rx="10" fill="#1a2026" stroke="#4a535e"/>
+  <text x="108" y="311" text-anchor="middle" class="h">HTTP</text>
+  <text x="108" y="338" text-anchor="middle" class="copy">http</text>
+  <rect x="174" y="280" width="98" height="77" rx="10" fill="#1a2026" stroke="#4a535e"/>
+  <text x="223" y="311" text-anchor="middle" class="h">{ }</text>
+  <text x="223" y="338" text-anchor="middle" class="copy">set</text>
+
+  <path d="M296 263H337" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="343" y="126" width="365" height="274" rx="16" fill="#0e1115" stroke="#4b5560" stroke-width="1.4"/>
+  <text x="367" y="161" class="meta">RUNBOOK ASSEMBLY</text>
+  <text x="367" y="192" class="h">Workspace inspection</text>
+  <rect x="367" y="214" width="317" height="44" rx="9" fill="#191e24" stroke="#48515c"/>
+  <circle cx="387" cy="236" r="5" fill="#d4dae1"/>
+  <text x="405" y="243" class="copy">Read project configuration</text>
+  <rect x="367" y="270" width="317" height="44" rx="9" fill="#191e24" stroke="#48515c"/>
+  <circle cx="387" cy="292" r="5" fill="#d4dae1"/>
+  <text x="405" y="299" class="copy">Run an approved command</text>
+  <rect x="367" y="326" width="317" height="44" rx="9" fill="#191e24" stroke="#48515c"/>
+  <circle cx="387" cy="348" r="5" fill="#d4dae1"/>
+  <text x="405" y="355" class="copy">Map a structured result</text>
+
+  <path d="M708 263H748" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="754" y="157" width="168" height="212" rx="15" class="panel"/>
+  <text x="777" y="194" class="meta">EXECUTION</text>
+  <text x="777" y="230" class="h">Neuron</text>
+  <text x="777" y="258" class="h">runtime</text>
+  <path d="M778 284H898" stroke="#414a55" stroke-width="1"/>
+  <text x="777" y="316" class="copy">structured</text>
+  <text x="777" y="341" class="copy">result</text>
+
+  <text x="480" y="430" text-anchor="middle" class="copy">The palette supplies operations. The Assembly supplies the repeatable task.</text>
+</svg>

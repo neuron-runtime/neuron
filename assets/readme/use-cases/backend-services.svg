@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 430" role="img" aria-labelledby="title desc">
+  <title id="title">Backend service composition</title>
+  <desc id="desc">An API request enters an Order Service Assembly. The Assembly coordinates request validation, domain logic, and an external service adapter through explicit capability contracts.</desc>
+  <defs>
+    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#68727d"/><stop offset=".5" stop-color="#eff2f5"/><stop offset="1" stop-color="#77828e"/></linearGradient>
+    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171c22"/><stop offset="1" stop-color="#0d1014"/></linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c5ccd4"/></marker>
+    <style>
+      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;fill:#8d98a4}
+      .headline{font-size:31px;font-weight:680;fill:#edf0f3}
+      .h{font-size:23px;font-weight:650;fill:#e4e8ed}
+      .copy{font-size:18px;fill:#aab3bd}
+      .meta{font-size:15px;font-weight:700;letter-spacing:1.2px;fill:#9da8b3}
+      .panel{fill:url(#surface);stroke:#343c46;stroke-width:1.4}
+      .wire{fill:none;stroke:url(#metal);stroke-width:2.3;stroke-linecap:round}
+      .motion{stroke-dasharray:8 15;animation:trace 6.5s linear infinite}
+      @keyframes trace{to{stroke-dashoffset:-138}}
+      @media(prefers-reduced-motion:reduce){.motion{animation:none!important}}
+      @media(max-width:600px){.h{font-size:27px}.copy{font-size:22px}.headline{font-size:35px}.meta{font-size:18px}}
+    </style>
+  </defs>
+  <rect width="960" height="430" rx="22" fill="#080a0d"/>
+  <rect x="1" y="1" width="958" height="428" rx="21" fill="none" stroke="#303741"/>
+  <text x="38" y="42" class="eyebrow">APPLICATION PATTERN / BACKEND SERVICES</text>
+  <text x="38" y="86" class="headline">A service boundary built from contracts.</text>
+
+  <rect x="42" y="153" width="190" height="166" rx="15" class="panel"/>
+  <text x="65" y="188" class="meta">ENTRY POINT</text>
+  <text x="65" y="229" class="h">API request</text>
+  <text x="65" y="261" class="copy">HTTP / RPC</text>
+  <rect x="65" y="276" width="140" height="25" rx="7" fill="#20262d" stroke="#46505c"/>
+  <text x="135" y="294" text-anchor="middle" font-size="14" fill="#d8dee5">typed payload</text>
+
+  <path d="M232 236H286" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="292" y="113" width="626" height="249" rx="18" fill="#0e1115" stroke="#4b5560" stroke-width="1.5"/>
+  <text x="319" y="149" class="meta">ORDER SERVICE ASSEMBLY</text>
+  <text x="319" y="178" class="copy">One application composition, three explicit capability boundaries.</text>
+
+  <rect x="316" y="204" width="174" height="128" rx="12" class="panel"/>
+  <text x="336" y="237" class="meta">01 / CONTRACT</text>
+  <text x="336" y="271" class="h">Validate</text>
+  <text x="336" y="300" class="copy">request shape</text>
+
+  <path d="M490 268H516" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="520" y="204" width="174" height="128" rx="12" class="panel"/>
+  <text x="540" y="237" class="meta">02 / DOMAIN</text>
+  <text x="540" y="271" class="h">Apply rules</text>
+  <text x="540" y="300" class="copy">business logic</text>
+
+  <path d="M694 268H720" class="wire motion" marker-end="url(#arrow)"/>
+  <rect x="724" y="204" width="170" height="128" rx="12" class="panel"/>
+  <text x="744" y="237" class="meta">03 / ADAPTER</text>
+  <text x="744" y="271" class="h">Call service</text>
+  <text x="744" y="300" class="copy">external system</text>
+
+  <text x="480" y="399" text-anchor="middle" class="copy">Capabilities can use different implementation technologies without changing the Assembly contract.</text>
+  <path d="M320 378H894" stroke="#333b45" stroke-width="1"/>
+</svg>

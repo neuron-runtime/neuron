@@ -2,6 +2,13 @@
 
 ![Neuron](https://raw.githubusercontent.com/neuron-runtime/.github/main/profile/brand.png)
 
+<p align="center">
+  <a href="./docs/GETTING_STARTED.md"><img src="./assets/readme/buttons/getting-started.svg" alt="Getting started" height="46" /></a>
+  <a href="./docs/ARCHITECTURE.md"><img src="./assets/readme/buttons/architecture.svg" alt="Architecture" height="46" /></a>
+  <a href="./examples/README.md"><img src="./assets/readme/buttons/examples.svg" alt="Examples" height="46" /></a>
+  <a href="./application/README.md"><img src="./assets/readme/buttons/cli.svg" alt="CLI reference" height="46" /></a>
+</p>
+
 **Neuron is an open-source framework for building and operating software systems from composable, executable capabilities.**
 
 It gives developers a consistent way to define how software components work together, compile that composition into an execution plan, and run it through a managed runtime. The framework separates application design from the mechanisms used to execute each component, so systems can combine different languages and execution technologies without coupling their architecture to one implementation.
@@ -19,6 +26,34 @@ Neuron is intended for applications whose behavior is best expressed as cooperat
 
 These are application categories, not predefined Neuron products. You define the capabilities and their contracts, describe how they compose, and let the Neuron runtime coordinate their execution. A capability can encapsulate a service call, a business rule, a model interaction, a data transformation, or another operation your system needs.
 
+### Application patterns
+
+The illustrations below show how the same composition model can support different application categories. They are examples, not packaged products or fixed templates.
+
+#### Backend services and API-driven applications
+
+![A service Assembly coordinates request validation, domain logic, and an external service behind explicit capability contracts.](./assets/readme/use-cases/backend-services.svg)
+
+#### AI-enabled applications and agent systems
+
+![An AI application Assembly composes a model capability with tool and deterministic policy capabilities.](./assets/readme/use-cases/ai-enabled-systems.svg)
+
+#### Business process automation and integrations
+
+![A guarded release process fans out validation checks and records approval only when the conditions pass.](./assets/readme/use-cases/business-automation.svg)
+
+#### Event-driven and long-running systems
+
+![A running execution waits for a signal or timer and resumes with a new attempt identity while preserving its logical operation identity.](./assets/readme/use-cases/event-driven-systems.svg)
+
+#### Data processing and decision pipelines
+
+![A data Assembly validates, transforms, enriches, and routes a record through typed capability boundaries.](./assets/readme/use-cases/data-pipelines.svg)
+
+#### Internal platforms and developer tooling
+
+![An operator assembles repeatable operational tasks from Neuron built-in capabilities and receives a structured result.](./assets/readme/use-cases/internal-platforms.svg)
+
 ## What Neuron is
 
 Neuron is both a **software composition framework** and an **execution runtime**.
@@ -35,22 +70,7 @@ Neuron is not limited to workflow automation. A workflow can be represented as a
 
 ## How it works
 
-```mermaid
-flowchart TD
-    A["Capability Runtime"]
-    A --> B["Independent Execution"]
-    A --> C["Assembly"]
-    C --> D["Larger Application"]
-
-    E["Neuron Runtime"] -. "executes" .-> B
-    E -. "executes" .-> C
-
-    style A fill:#171717,stroke:#888,color:#fff
-    style B fill:#171717,stroke:#666,color:#fff
-    style C fill:#171717,stroke:#666,color:#fff
-    style D fill:#171717,stroke:#888,color:#fff
-    style E fill:#252525,stroke:#aaa,color:#fff
-```
+![Neuron composition model: capability runtimes provide independent execution and assembly composition, while the Neuron project runtime coordinates both.](./assets/readme/architecture-model.svg)
 
 An assembly can be authored in any language that produces the canonical Neuron Assembly manifest. TypeScript and YAML are the first-class authoring surfaces today. Other authoring tools can integrate by emitting the same manifest.
 
@@ -64,17 +84,17 @@ Start with the [Getting Started guide](./docs/GETTING_STARTED.md). It walks thro
 
 ### Run a project
 
-From a directory containing a `neuron.config.*` file, run:
+From a directory containing a \`neuron.config.*\` file, run:
 
-```sh
+\`\`\`sh
 neuron
-```
+\`\`\`
 
 The command builds and registers the project's declared assemblies, then starts the foreground project runtime. To build the assemblies without starting the runtime, use:
 
-```sh
+\`\`\`sh
 neuron build
-```
+\`\`\`
 
 ## Documentation
 
