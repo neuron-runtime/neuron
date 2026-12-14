@@ -404,3 +404,28 @@ jobs:
             --input repository-fixture:module-contract=schemas/fixtures/module.valid.json \
             --output "$RUNNER_TEMP/resource-corpus-report.json"
           python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); assert report["schema_version"] == 1; assert report["overall"]["sample_count"] == 2' "$RUNNER_TEMP/resource-corpus-report.json"
+
+  wasi-resource-profile:
+    name: V1 WASI fixture resource profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - name: Execute profiled WASI fixtures
+        working-directory: nore
+        env:
+          NEURON_WASI_PROFILE_OUTPUT: ${{ runner.temp }}/wasi-resource-profile.json
+        run: go test ./internal/mechanism/wasm -run '^TestEmitRuntimeResourceProfile$' -count=1 -v
+
+      - name: Upload WASI runtime profile
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuron-ci-wasi-resource-profiles
+          path: ${{ runner.temp }}/wasi-resource-profile.json
+          if-no-files-found: error
