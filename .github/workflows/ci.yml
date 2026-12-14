@@ -352,3 +352,26 @@ jobs:
           name: neuron-ci-preview
           path: ${{ runner.temp }}/dist/v0.0.0-ci
           if-no-files-found: error
+
+  resource-corpus-audit:
+    name: V1 resource corpus audit tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test read-only corpus measurement
+        run: python -m unittest discover -s scripts -p 'test_measure_resource_corpus.py' -v
+
+      - name: Smoke-test JSON report generation
+        run: |
+          set -euo pipefail
+          python scripts/measure_resource_corpus.py \
+            --input repository-fixture:release-control=examples/release_pipeline/fixtures/release.json \
+            --input repository-fixture:module-contract=schemas/fixtures/module.valid.json \
+            --output "$RUNNER_TEMP/resource-corpus-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); assert report["schema_version"] == 1; assert report["overall"]["sample_count"] == 2' "$RUNNER_TEMP/resource-corpus-report.json"
