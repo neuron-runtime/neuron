@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import contextlib
 import io
-import os
 import stat
 import sys
 import tarfile
-import zipfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -39,9 +38,7 @@ class ResourceCorpusMeasurementTests(unittest.TestCase):
             info = tarfile.TarInfo("bin/runtime")
             info.size = len(binary)
             info.mode = 0o755
-            import io as io_module
-
-            archive.addfile(info, io_module.BytesIO(binary))
+            archive.addfile(info, io.BytesIO(binary))
 
             directory = tarfile.TarInfo("config")
             directory.type = tarfile.DIRTYPE
@@ -50,7 +47,7 @@ class ResourceCorpusMeasurementTests(unittest.TestCase):
             nested = b"configuration"
             config = tarfile.TarInfo("config/runtime.json")
             config.size = len(nested)
-            archive.addfile(config, io_module.BytesIO(nested))
+            archive.addfile(config, io.BytesIO(nested))
 
             symbolic = tarfile.TarInfo("linked-runtime")
             symbolic.type = tarfile.SYMTYPE
@@ -69,7 +66,7 @@ class ResourceCorpusMeasurementTests(unittest.TestCase):
             traversal = b"not-extracted"
             escape = tarfile.TarInfo("../outside.txt")
             escape.size = len(traversal)
-            archive.addfile(escape, io_module.BytesIO(traversal))
+            archive.addfile(escape, io.BytesIO(traversal))
         return archive_path
 
     def test_tar_measurement_counts_payload_and_entry_types_without_extracting(self) -> None:
@@ -81,7 +78,8 @@ class ResourceCorpusMeasurementTests(unittest.TestCase):
         self.assertEqual(sample["kind"], "tar")
         self.assertEqual(sample["archive_bytes"], archive.stat().st_size)
         self.assertEqual(sample["source_bytes"], archive.stat().st_size)
-        self.assertEqual(sample["expanded_file_bytes"], len(b"runtime-payload") + len(b"configuration") + len(b"not-extracted"))
+        expected_payload = len(b"runtime-payload") + len(b"configuration") + len(b"not-extracted")
+        self.assertEqual(sample["expanded_file_bytes"], expected_payload)
         self.assertEqual(sample["regular_file_count"], 3)
         self.assertEqual(sample["directory_entry_count"], 1)
         self.assertEqual(sample["symlink_entry_count"], 1)
