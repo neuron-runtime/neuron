@@ -852,3 +852,13 @@ research:
 # The Go workspace lane on that early commit stopped at gofmt before vet/tests;
 # formatting corrections and exact-current-head full CI validation remain
 # outstanding. No public contract, runtime quota or numeric default changed.
+
+# V1 runtime profiling exact-head validation follow-up.
+# On d2ecd837ef76a7949a5e62ca782ff6536cdede3a, PR CI run 49279418058 passed
+# all eight main jobs, including the Go race suite and WASI fixture profiler;
+# PR .NET workflow 49279418073 passed. PR profile artifact 16747996812.
+# Push CI run 49279322325 passed seven jobs but the Go workspace race suite
+# failed TestStopSweepsOnlyAfterRuntimeGoroutinesFinish in nore/internal/instance.
+# The same exact-head Go race suite passed in the PR-triggered run; record the
+# push discrepancy rather than treating all CI triggers as uniformly green.
+# Push .NET workflow 49279322269 passed. No contract or resource quota changed.
