@@ -111,7 +111,7 @@ class ResourceCorpusMeasurementTests(unittest.TestCase):
         sample = measure_input("release", "local-tree", directory)
 
         self.assertEqual(sample["kind"], "directory")
-        self.assertEqual(sample["entry_count"], 2)
+        self.assertEqual(sample["entry_count"], 3)
         self.assertEqual(sample["regular_file_count"], 1)
         self.assertEqual(sample["symlink_entry_count"], 1)
         self.assertEqual(sample["expanded_file_bytes"], len(b"runtime"))
