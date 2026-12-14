@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
@@ -119,6 +120,15 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 	}
 	w.compiled[entrypoint] = compiled
 	return compiled, nil
+}
+
+// hasCompiled reports whether an entrypoint is already present in the shared
+// compiled-module cache. It is used only for opt-in profiling.
+func (w *wasmRuntime) hasCompiled(entrypoint string) bool {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	_, ok := w.compiled[entrypoint]
+	return ok
 }
 
 // close releases the compiled modules and the runtime. It is only safe to
@@ -233,9 +243,44 @@ type instance struct {
 // automatically, so a runaway capability runtime can never leak a goroutine or block
 // forever. Concurrent executions are safe: instantiating from a compiled
 // module is guarded by the runtime and each execution isolates its own module.
+// executionProfile contains opt-in measurements for the internal CI workload
+// profiler. It is deliberately not part of the provider or Executor protocol API.
+type executionProfile struct {
+	ModuleBytes                         int64  `json:"module_bytes"`
+	RequestBytes                        int64  `json:"request_bytes"`
+	StdoutBytes                         int64  `json:"stdout_bytes"`
+	StderrBytes                         int64  `json:"stderr_bytes"`
+	InitialLinearMemoryBytes             uint64 `json:"initial_linear_memory_bytes"`
+	SampledPeakLinearMemoryBytes         uint64 `json:"sampled_peak_linear_memory_bytes"`
+	LinearMemorySampleIntervalNanos      int64  `json:"linear_memory_sample_interval_ns"`
+	CompileDurationNanos                 int64  `json:"compile_duration_ns"`
+	ExecutionDurationNanos               int64  `json:"execution_duration_ns"`
+	CompileCacheHit                      bool   `json:"compile_cache_hit"`
+}
+
+// Execute instantiates a fresh module from the shared compiled module, feeds
+// it the protocol request, and returns the parsed response output.
 func (i *instance) Execute(ctx context.Context, req *capabilityrt.Request) (*capabilityrt.Response, error) {
+	return i.execute(ctx, req, nil)
+}
+
+// executeWithProfile runs the same execution path as Execute while collecting
+// opt-in CI measurements. The sampler is absent from normal Execute calls.
+func (i *instance) executeWithProfile(ctx context.Context, req *capabilityrt.Request) (*capabilityrt.Response, executionProfile, error) {
+	var profile executionProfile
+	resp, err := i.execute(ctx, req, &profile)
+	return resp, profile, err
+}
+
+func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profile *executionProfile) (*capabilityrt.Response, error) {
 	if req == nil {
 		req = &capabilityrt.Request{}
+	}
+	if profile != nil {
+		if info, err := os.Stat(i.entrypoint); err == nil {
+			profile.ModuleBytes = info.Size()
+		}
+		profile.CompileCacheHit = i.runtime.shared.hasCompiled(i.entrypoint)
 	}
 
 	// timeout bounds how long the module may run. It is the smaller of the
@@ -251,6 +296,9 @@ func (i *instance) Execute(ctx context.Context, req *capabilityrt.Request) (*cap
 	stdin, err := encodeRequest(req)
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: encode request: %w", i.type_, err)
+	}
+	if profile != nil {
+		profile.RequestBytes = int64(len(stdin))
 	}
 
 	var stdout, stderr bytes.Buffer
@@ -271,15 +319,19 @@ func (i *instance) Execute(ctx context.Context, req *capabilityrt.Request) (*cap
 	// Cold start: compiling and instantiating the module is setup work, shared
 	// per module and performed once. It runs under the cold-start budget rather
 	// than the execution deadline, because a caller's execution timeout must
-	// bound how long the module may *run*, not how long its first load takes.
+	// bound how long the module may run, not how long its first load takes.
 	// It remains cancellable by the caller, so abandoning a call does not leave
 	// a compile running on the caller's behalf.
+	compileStarted := time.Now()
 	startCtx, cancelStart := context.WithTimeout(context.WithoutCancel(ctx), compileTimeout)
 	defer cancelStart()
 	stopOnCallerCancel := context.AfterFunc(ctx, cancelStart)
 	defer stopOnCallerCancel()
 
 	compiled, err := i.compileForExecution(startCtx)
+	if profile != nil {
+		profile.CompileDurationNanos = time.Since(compileStarted).Nanoseconds()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: compile wasm module %s: %w", i.type_, i.entrypoint, err)
 	}
@@ -290,6 +342,14 @@ func (i *instance) Execute(ctx context.Context, req *capabilityrt.Request) (*cap
 	mod, err := i.runtime.shared.rt.InstantiateModule(startCtx, compiled, moduleConfig.WithStartFunctions())
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: instantiate wasm module: %w", i.type_, err)
+	}
+	if profile != nil {
+		if memory := mod.Memory(); memory != nil {
+			size := uint64(memory.Size())
+			profile.InitialLinearMemoryBytes = size
+			profile.SampledPeakLinearMemoryBytes = size
+		}
+		profile.LinearMemorySampleIntervalNanos = int64(time.Millisecond)
 	}
 
 	// From here on the module is running, so the execution deadline applies.
@@ -304,7 +364,47 @@ func (i *instance) Execute(ctx context.Context, req *capabilityrt.Request) (*cap
 		return nil, fmt.Errorf("capability runtime %s: wasm module has no _start export", i.type_)
 	}
 
+	var stopMemorySampling func()
+	var sampledPeak atomic.Uint64
+	if profile != nil {
+		sampledPeak.Store(profile.InitialLinearMemoryBytes)
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		stopMemorySampling = func() {
+			close(stop)
+			<-done
+		}
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-ticker.C:
+					if memory := mod.Memory(); memory != nil {
+						recordPeakMemory(&sampledPeak, uint64(memory.Size()))
+					}
+				}
+			}
+		}()
+	}
+
+	executionStarted := time.Now()
 	_, callErr := _start.Call(runCtx)
+	if profile != nil {
+		profile.ExecutionDurationNanos = time.Since(executionStarted).Nanoseconds()
+		if stopMemorySampling != nil {
+			stopMemorySampling()
+		}
+		if memory := mod.Memory(); memory != nil {
+			recordPeakMemory(&sampledPeak, uint64(memory.Size()))
+		}
+		profile.SampledPeakLinearMemoryBytes = sampledPeak.Load()
+		profile.StdoutBytes = int64(stdout.Len())
+		profile.StderrBytes = int64(stderr.Len())
+	}
 
 	if ctxErr := runCtx.Err(); ctxErr != nil {
 		if errors.Is(ctxErr, context.DeadlineExceeded) {
@@ -335,6 +435,16 @@ func (i *instance) Execute(ctx context.Context, req *capabilityrt.Request) (*cap
 	}
 
 	return resp, nil
+}
+
+// recordPeakMemory stores the largest linear-memory size observed by the
+// opt-in profiler. The value is a sampled lower bound, not a hard maximum.
+func recordPeakMemory(peak *atomic.Uint64, size uint64) {
+	for current := peak.Load(); size > current; current = peak.Load() {
+		if peak.CompareAndSwap(current, size) {
+			return
+		}
+	}
 }
 
 // Health reports the WASM runtime and module are ready. Compilation status is
