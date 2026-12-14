@@ -1348,7 +1348,7 @@ The key performance acceptance is not merely a short command duration: verified 
 
 ### V1 resource-budget evidence collection
 
-- [ ] Validate the read-only corpus measurement tool and its CI release-candidate report job.
+- [x] Validate the read-only corpus measurement tool and its CI release-candidate report job. Exact code head 5b44d52deec52a16ea631040780b1455aab7ca0f passed 11 Python audit tests and both push/PR CI workflows; both .NET workflows passed. Release CI measured the five platform candidates and uploaded the JSON report artifact 16738836254. This completes the measurement-tool/CI integration only, not the published-release or workload evidence below.
 - [ ] Collect published V1 package archive and installed-tree measurements for every supported platform when release assets exist.
 - [ ] Collect representative Assembly Request/Response sizes by transport and workload shape; do not substitute schema fixtures for workload distributions.
 - [ ] Collect WASM module sizes, memory growth, output and compiled-cache observations.
