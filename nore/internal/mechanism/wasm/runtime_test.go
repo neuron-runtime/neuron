@@ -18,11 +18,13 @@ import (
 const (
 	echoSourceDir = "../../../../examples/capability-runtimes/echo"
 	spinSourceDir = "../../plugin/testdata/spin"
+	profileSourceDir = "testdata/profile"
 )
 
 var fixtures struct {
-	echo string
-	spin string
+	echo    string
+	spin    string
+	profile string
 }
 
 func buildGo(srcDir, out string, env []string) error {
@@ -51,6 +53,7 @@ func TestMain(m *testing.M) {
 	}{
 		{echoSourceDir, filepath.Join(dir, "echo.wasm"), []string{"GOOS=wasip1", "GOARCH=wasm"}},
 		{spinSourceDir, filepath.Join(dir, "spin.wasm"), []string{"GOOS=wasip1", "GOARCH=wasm"}},
+		{profileSourceDir, filepath.Join(dir, "profile.wasm"), []string{"GOOS=wasip1", "GOARCH=wasm"}},
 	}
 	for _, s := range steps {
 		if err := buildGo(s.src, s.out, s.env); err != nil {
@@ -61,6 +64,7 @@ func TestMain(m *testing.M) {
 
 	fixtures.echo = filepath.Join(dir, "echo.wasm")
 	fixtures.spin = filepath.Join(dir, "spin.wasm")
+	fixtures.profile = filepath.Join(dir, "profile.wasm")
 
 	code := m.Run()
 	if rt, rterr := sharedProcessRuntime(); rterr == nil {
