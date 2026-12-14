@@ -267,3 +267,11 @@ The shared compiled-module cache contained three entries. Their source WASM file
 **Interpretation boundary:** the report includes one checked-in application fixture, a small protocol fixture and explicitly synthetic payload, memory and CPU stress cases. It does not measure production Assembly distributions, real customer WASI modules, native process/gRPC transport, process RSS, supported-host concurrency, cache eviction or disk/memory envelopes. Linear-memory peak is sampled every 1 ms and is therefore a lower bound; it is not a safe maximum. No default or hard ceiling is derived from this report.
 
 The profiler job passed on its exact code commit. The broader Go workspace lane on that same commit was blocked at the repository's formatting gate before vet/tests/build; formatting corrections are being revalidated on the current branch head before this implementation is considered fully CI-validated.
+
+### Exact-head validation follow-up
+
+On final implementation head `d2ecd837ef76a7949a5e62ca782ff6536cdede3a`, the PR-triggered CI run `49279418058` passed all eight jobs, including the Go race suite, TypeScript full development validation, release matrix, Windows capability-runtime store, schema contracts, resource-corpus audit, module integrity and the WASI profile job. The .NET SDK PR run `49279418073` passed. The PR-triggered profile artifact is `16747996812`.
+
+The push-triggered CI run `49279322325` passed seven jobs but failed the Go workspace job on `nore/internal/instance.TestStopSweepsOnlyAfterRuntimeGoroutinesFinish`; the failure asserts the execution became terminal during the test's synthetic drain wait. The same full Go race suite passed on the identical commit in PR run `49279418058`. The .NET SDK push run `49279322269` passed. This is recorded as an inconsistent test outcome, not silently counted as a green push run.
+
+The current PR head is fully green on the PR-triggered main CI and .NET workflows; the push-run discrepancy remains visible for reviewer consideration. The profiler itself passed in both main CI workflows. No V1 resource ceiling, default or contract change follows from these fixtures.
