@@ -275,3 +275,22 @@ On final implementation head `d2ecd837ef76a7949a5e62ca782ff6536cdede3a`, the PR-
 The push-triggered CI run `49279322325` passed seven jobs but failed the Go workspace job on `nore/internal/instance.TestStopSweepsOnlyAfterRuntimeGoroutinesFinish`; the failure asserts the execution became terminal during the test's synthetic drain wait. The same full Go race suite passed on the identical commit in PR run `49279418058`. The .NET SDK push run `49279322269` passed. This is recorded as an inconsistent test outcome, not silently counted as a green push run.
 
 The current PR head is fully green on the PR-triggered main CI and .NET workflows; the push-run discrepancy remains visible for reviewer consideration. The profiler itself passed in both main CI workflows. No V1 resource ceiling, default or contract change follows from these fixtures.
+
+## 13. Revalidated WASI fixture profile on the consolidated scope (2026-12-15)
+
+The profile collector and opt-in WASI instrumentation were revalidated on exact branch head `23c666dac9773d32da4103c4013002c29026053a`. Push-triggered main CI run `49280802716` passed all eight jobs, including the Go workspace race suite and the dedicated WASI profile job. Pull-request-triggered main CI run `49280810701` also passed all eight jobs. The .NET SDK workflows passed on push (`49280802705`) and pull request (`49280810732`). The push-run profile artifact is `neuron-ci-wasi-resource-profiles`, artifact ID `16746309604`.
+
+The downloaded JSON report contains nine observations on `linux/amd64`, Go `1.26.5`, Wazero `v1.12.0`. Key measurements:
+
+| Workload | Request bytes | Stdout bytes | Initial WASI linear memory | 1 ms sampled peak |
+|---|---:|---:|---:|---:|
+| Checked-in release-pipeline fixture | 496 | 615 | 2,752,512 | 3,407,872 |
+| Small echo protocol fixture | 28 | 149 | 2,752,512 | 3,407,872 |
+| Synthetic 64 KiB payload | 65,559 | 131,216 | 2,752,512 | 4,718,592 |
+| Synthetic 16 MiB guest allocation | 40 | 101 | 2,818,048 | 20,709,376 |
+| Four concurrent release-fixture instances (each) | 496 | 601 | 2,752,512 | 3,407,872 |
+| Synthetic CPU timeout | 30 | 0 | 2,097,152 | 2,424,832 |
+
+The guest memory fixture requested 16,777,216 bytes; the WASI host sampler observed 20,709,376 bytes at its largest 1 ms sample. Four concurrent release-fixture instances each completed with a warm compiled-module cache. The spin fixture was interrupted at its configured 100 ms deadline. The shared cache contained three compiled entries whose source WASM files totalled 8,582,908 bytes; that sum is not compiled-code memory or RSS.
+
+The report explicitly separates the checked-in example and protocol fixture from synthetic payload, guest-memory and CPU-timeout cases. The 1 ms sampled peak remains a lower bound, compile and execution timing is runner-specific, and no production traffic, native process/gRPC distribution, supported-host memory/RSS, cache eviction or disk/concurrency envelope is measured. No quota or numeric V1 default is inferred. Issue #20 remains open.
