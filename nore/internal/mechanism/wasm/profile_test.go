@@ -337,3 +337,24 @@ func containsProfileText(value, fragment string) bool {
 	}
 	return false
 }
+
+func TestRecordPeakMemoryConcurrent(t *testing.T) {
+	var peak atomic.Uint64
+	const workers = 32
+	const observations = 128
+	var wait sync.WaitGroup
+	for worker := 0; worker < workers; worker++ {
+		wait.Add(1)
+		go func(worker int) {
+			defer wait.Done()
+			for sample := 0; sample < observations; sample++ {
+				recordPeakMemory(&peak, uint64(worker*observations+sample+1))
+			}
+		}(worker)
+	}
+	wait.Wait()
+	want := uint64(workers * observations)
+	if got := peak.Load(); got != want {
+		t.Fatalf("sampled peak = %d, want %d", got, want)
+	}
+}
