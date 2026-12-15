@@ -862,3 +862,19 @@ research:
 # The same exact-head Go race suite passed in the PR-triggered run; record the
 # push discrepancy rather than treating all CI triggers as uniformly green.
 # Push .NET workflow 49279322269 passed. No contract or resource quota changed.
+
+# V1 WASI fixture profile exact-head revalidation (2026-12-15).
+# Consolidated scope head 23c666dac9773d32da4103c4013002c29026053a passed
+# push CI run 49280802716 and PR CI run 49280810701 (all eight jobs in each),
+# plus .NET push 49280802705 and PR 49280810732. Profile artifact 16746309604
+# contains nine observations on linux/amd64, Go 1.26.5, Wazero 1.12.0.
+# Checked-in release fixture: 496 request bytes, 615 stdout bytes, 2,752,512
+# initial and 3,407,872 sampled peak linear-memory bytes. Synthetic 64 KiB
+# request: 65,559 request bytes, 131,216 stdout bytes and 4,718,592 sampled
+# peak bytes. Synthetic 16 MiB guest allocation: 20,709,376 sampled peak
+# bytes. Four concurrent checked-in release fixtures each completed with
+# warm cache. Synthetic spin fixture was interrupted at 100 ms.
+# These are fixture observations and sampled lower bounds, not production
+# distributions or safe ceilings. Cache source-module bytes are not RSS.
+# Report section 13 records provenance and caveats. Issue #20 remains open;
+# no contract, runtime quota or numeric default changed.
