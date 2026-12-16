@@ -25,9 +25,9 @@ This is a concrete proposal derived from `todos/NEURON_V1.md`, issue #20 and cur
 | Live host | Executor Instance / worker. |
 | Module identity | `@scope/name`; GitHub default mapping exactly `scope/name`. |
 | Project lock | `neuron.modules.lock`, sole mutable project dependency pin source. |
-| Source manifest | `neuron.module.yaml`, API `neuron/module/v1`. |
+| Module manifest | `neuron.module.yaml` or `neuron.module.json`, same API `neuron/module/v1`, `kind: module`, same schema and canonical model. |
 | Packaged manifest | `neuron.module.json`, API `neuron/module-package/v1`. |
-| Protocol | `neuron/executor/v1` for Module Executors; the current CapabilityRuntime service remains supported during the V1 transition. |
+| Protocol | Semantic protocol `neuron/executor/v1`; process transports are `stdio-json` and `grpc`; current WASI Preview 1 supports `stdio-json`. |
 | Assembly | Source-independent DAG with structural scopes and explicit value-reference edges. |
 | Capability policy | Fixed SDK-owned policy on Capability definition, never Executor params or invoke options. |
 
@@ -73,13 +73,27 @@ The same Module ID + version MUST have one package digest across sources. If sou
 
 ## 3. Manifest, Export schemas and packaging
 
-Source manifest: `neuron.module.yaml`, `apiVersion: neuron/module/v1`, `kind: Module`. Packaged manifest: `neuron.module.json`, `apiVersion: neuron/module-package/v1`, `kind: ModulePackage`.
+The Module manifest is one logical document with two alternate serializations: `neuron.module.yaml` and `neuron.module.json`. Both use `apiVersion: neuron/module/v1`, `kind: module`, the same fields and the same JSON Schema. Exactly one may exist at a Module root. Packaging does not introduce a `ModulePackage` document or schema; it writes the same Module manifest model as JSON with resolved artifact records populated.
 
-Each Export declares params and results exactly once using JSON Schema Draft 2020-12. Generated TypeScript facades derive static types from that schema; runtime validators consume the same normalized schema. Executor SDK registration advertises compatible schema fingerprints. A leaf Capability inherits Export schemas. Optional refinements may only narrow accepted inputs and strengthen output guarantees without changing the declared shape; they may not widen inputs, weaken outputs, add/remove fields or change field types.
+Every Neuron-owned document uses a lowercase `kind` and versioned `apiVersion`: project configuration is `kind: project`; Assembly source/canonical IR is `kind: assembly`; Module manifest is `kind: module`; optional Executor overlay is `kind: executor`; lockfile is `kind: module-lock`. Nested `runtime.kind` separately identifies a host such as `process` or `wasm`.
 
-Source Executor targets declare source directory, controlled build command/args, working directory, runtime kind, protocol and entrypoint. Paths are relative to Module root and must remain inside it after canonical resolution. Build execution is untrusted and requires a controlled environment, explicit environment allowlist and bounded resources.
+An optional `neuron.executor.yaml/json` has `apiVersion: neuron/executor/v1` and `kind: executor`. The Module's `executors.<id>` entry supplies defaults. The overlay may override only build, artifact, launcher, runtime/transport, platform and environment declarations for that Executor. It cannot alter Module identity, dependencies, Exports, schemas, routes or operation IDs. Merge objects recursively, replace arrays, reject null unless the field permits it, validate after merge and freeze the effective configuration into the packaged Module manifest.
 
-Packaged manifests contain normalized metadata and immutable artifact records; source build instructions are omitted. Archive, packaged manifest and each Executor content tree have separate digest domains. Package verification checks every Export route against the Executor's advertised operation table; missing/duplicate operations fail.
+Each Export owns exactly one params schema and one results schema, one Executor ID and one Executor-local operation ID. JSON Schema Draft 2020-12 is the sole cross-language contract. Non-TypeScript authors write ordinary JSON Schema inline or reference local packaged schema files. No network `$ref` is permitted at runtime.
+
+TypeScript authors may reference exported interfaces/type aliases by source file and symbol. A dedicated TypeScript Program/TypeChecker adapter generates Draft 2020-12 JSON Schema at build time; runtime reflection is impossible because interfaces/type aliases are erased. Require `strictNullChecks`; support JSON-compatible primitives, literals, objects, optional properties, explicit null unions, arrays, tuples, records, unions, supported intersections, enums, imports/re-exports and recursive named types through local `$defs`/`$ref`. Unsupported types such as `any`, `unknown`, `undefined`, `bigint`, `symbol`, functions, methods and arbitrary class instances require explicit JSON Schema and must never be silently widened.
+
+Schema builders are optional. Type/interface references generate schemas automatically. Builders remain for composite Assembly contracts and checked refinements; Export-backed Capabilities inherit the Export's exact static types and runtime schema. Refinements cannot widen accepted params, weaken result guarantees or change field types/required/nullability semantics.
+
+The V1 JSON Schema profile must specify Draft 2020-12 dialect, supported vocabularies/keywords, local reference resolution, format assertion policy, default/annotation behavior, numeric and regex semantics, canonicalization and schema fingerprint domain separation. Required property presence is distinct from nullability: `required` controls presence; null must be explicitly allowed. Validation never coerces values or inserts defaults. All validators run the same valid/invalid conformance corpus.
+
+Executor build is optional. Support managed builds, manually built artifacts and build-free scripts/prebuilt artifacts. Script launchers/interpreters are declared explicitly; a POSIX shell script is not assumed to run on Windows. Build commands use command/args, controlled working directory and allowlisted build environment, and execute only after explicit local action. Registry installation of a prebuilt package never runs build instructions.
+
+Native artifacts identify OS/architecture/ABI. WASM artifacts identify target and WASI ABI/profile. Current V1 WASI Preview 1 uses one-shot JSON over stdin/stdout; persistent gRPC is a process transport. A WASM gRPC transport is not a V1 requirement.
+
+Build, application and Neuron-reserved runtime environments are distinct. Module manifests may declare variable names/requirements, never secret values. Runtime secrets are injected at deployment/execution. Reserved runtime variables use `NEURON_EXECUTOR_*`; invocation data remains in protocol messages. Child environments are clean and allowlisted.
+
+The Module archive contains the same Module manifest, all declared platform artifacts, generated schemas and optional provenance. Archive, canonical manifest, schema and Executor tree digests are separate identities. Executor tree identity includes normalized paths, file types, executable mode and bytes.
 
 ## 4. Digest domains and immutable identity
 
@@ -139,11 +153,22 @@ Policy is Capability definition data and contributes to Assembly identity. N.O.R
 
 ## 8. Executor protocol V1
 
-Protocol identifier: `neuron/executor/v1`; gRPC and JSON transports share semantics.
+Semantic protocol identifier: `neuron/executor/v1`. Transport is a separate field.
 
-Handshake/init identity includes protocol/features, Module ID/version, Executor ID, exact content digest, runtime kind and advertised operation table/schema fingerprints. Every invocation names operation ID and carries invocation ID, attempt ID, delivery/idempotency context, structured params and optional resume input. Responses distinguish result, suspension and structured error; errors carry stable code, retryability classification and safe message. Control plane supports cancellation/deadline propagation, health/readiness and graceful shutdown. Concurrency/backpressure is Executor-instance scoped; routing is process-scoped.
+| runtime.kind | transport | Lifecycle | V1 |
+|---|---|---|---|
+| process | stdio-json | One process, one request/response, then exit | Required |
+| process | grpc | Persistent initialized worker/pool | Required |
+| wasm | stdio-json | Fresh WASI instance per request; compiled module may be cached | Required |
+| wasm | grpc | Not supported by current WASI Preview 1 backend | Not required |
 
-Server rejects unsupported protocol/features, mismatched Module/Executor/digest identity, unknown operations, schema mismatch and malformed envelopes before user code. The existing CapabilityRuntime service remains available for already-installed packages. New Module Executors use the `neuron/executor/v1` service. A compatibility adapter may map an existing single-handler runtime package to one explicitly documented default operation; no guessed mapping is permitted for multi-export packages. The two package formats are never parsed as one another.
+JSON and gRPC share operation identity, params/results schema fingerprints, structured errors, retryability, deadlines, cancellation, invocation/attempt/delivery identity, idempotency context and resume/suspend semantics.
+
+The one-shot process contract is one UTF-8 JSON request on stdin and exactly one JSON response on stdout. Stdout is protocol-only; stderr is diagnostic. The response matches request identity and contains exactly one result or structured error. N.O.R.E. validates params before dispatch and successful results before downstream use.
+
+Persistent gRPC is a long-lived process worker. It advertises exact Module/Executor/artifact identity and its operation table before readiness, then supports multiple registered operations, health, cancellation, deadlines, concurrency/backpressure and graceful shutdown. Official SDKs are optional helpers; the protobuf service is the public contract and any language with a compatible gRPC implementation may implement it directly. A shell script is not expected to be a gRPC server.
+
+The legacy CapabilityRuntime service remains available for already-installed packages during migration. New Module Executors use the new multi-operation service. A compatibility adapter may map a legacy single-handler runtime only through an explicit operation mapping; never infer mappings from a legacy capabilities list.
 
 ## 9. Migration matrix
 
@@ -159,22 +184,39 @@ Server rejects unsupported protocol/features, mismatched Module/Executor/digest 
 | Old CLI commands | Temporary deprecated aliases with replacement diagnostics; remove only after the V1 migration window and dependent projects are handled. |
 | Existing TypeScript SDK | Evolve the SDK in place; preserve source compatibility where existing projects require it and document any intentional migration. |
 
-## 10. Security invariants
+## 10. Isolation and public interfaces
 
-Registry metadata, manifests, archives, build output and Executor code are untrusted. Digest verification proves byte identity against an expected digest, not publisher authenticity/provenance. Credentials never enter manifests, lockfiles or build artifacts. Extraction rejects absolute/traversal paths, duplicate normalized paths, symlinks/reparse points, hardlinks, special files, path collisions and resource-exhaustion attacks. Build commands execute only after explicit user action in a controlled environment with pinned/recorded tools where practical. Runtime permissions are enforced by Executor Runtime backends; unsupported controls fail closed or are reported unenforced. Installer stages privately and atomically publishes verified immutable content. Exact lock/build digest is the only executable selection input; N.O.R.E. never resolves floating versions or downloads during execution.
+Every subsystem owns one cohesive responsibility, its canonical model and validation. Cross-subsystem access uses a documented public interface at real package, process, plugin or extension boundaries. Implementation types remain private.
+
+Required boundaries include document codecs/loaders, canonical domain models, TypeSchemaCompiler, JSON Schema validator, Assembly source adapters/compiler/IR, Module builder, packager, Registry, Resolver, Installer, Store, Executor Runtime, transport adapters and CLI orchestration.
+
+The dependency graph is acyclic. Assembly compiler/IR does not import Registry/network/Installer/process launch/WASM host code. N.O.R.E. does not import Module source-build tooling or Registry clients. TypeScript Compiler API types do not escape the TypeScript schema adapter. Transport adapters do not own business validation or retry policy. One authoritative implementation owns manifest decoding, path normalization, SemVer, schema validation, canonicalization, digest calculation, protocol encoding and environment construction.
+
+Do not introduce interfaces for every helper. Interfaces represent stable subsystem boundaries and have contract tests/versioning rules. Cross-layer calls use explicit request/result/error models; mutable internal structs are not shared across packages. Adding a language, transport or hosting backend must not require rewriting Module contracts, Assembly IR or unrelated runtimes.
+
+## 11. Security invariants
+
+Registry metadata, manifests, schemas, archives, build output and Executor code are untrusted. Digest verification proves byte identity against an expected digest, not publisher authenticity/provenance. Credentials never enter manifests, lockfiles or build artifacts. Extraction rejects absolute/traversal paths, duplicate normalized paths, symlinks/reparse points, hardlinks, special files, path collisions and resource-exhaustion attacks. Build commands execute only after explicit user action in a controlled, allowlisted environment with bounded resources where enforceable. Installing prebuilt Registry packages never runs build commands. Runtime permissions are enforced by Executor Runtime backends; unsupported controls fail closed or are reported unenforced. Child environments do not inherit daemon secrets by default. WASM measurements are not quotas; limits must be enforced before claiming resource guarantees. Installer stages privately and atomically publishes verified immutable content. Exact lock/build digest is the only executable selection input; N.O.R.E. never resolves floating versions or downloads during execution.
 
 Generation pins/GC remain governed by ADR-005. This ADR does not authorize GC or weaken crash-safe process/descendant lifetime requirements.
 
-## 11. Review blockers
+## 12. Review blockers
 
 1. Module ID segment length/character policy.
-2. JSON Schema Draft 2020-12 and RFC 8785 dependencies.
-3. Executor tree digest encoding and executable-mode/platform metadata.
-4. Registry priority, yanked releases and source override UX.
-5. Retry attempt bound and duration grammar.
-6. Protocol handshake, idempotency and structured error details.
-7. Assembly scope lowering and detached-child ownership.
-8. Existing single-handler package mapping and its in-V1 compatibility window.
-9. Security sign-off for build sandbox, archive limits and runtime permissions.
+2. Exact JSON Schema Draft 2020-12 V1 keyword/vocabulary and format-assertion profile.
+3. TypeScript type mapping, unsupported-type diagnostics and compiler adapter version.
+4. RFC 8785 dependency and schema/manifest canonical digest domains.
+5. Executor overlay identity, merge/null/array semantics.
+6. Executor tree digest encoding and executable-mode/platform metadata.
+7. Registry priority, yanked releases and source override UX.
+8. Retry attempt bound and duration grammar.
+9. Protocol handshake, operation advertisement, idempotency and structured error details.
+10. WASI ABI/target support and host capability declaration.
+11. Script launcher/interpreter portability and external tool requirements.
+12. Environment variable allowlist, secret injection and reserved namespace.
+13. Assembly scope lowering and detached-child ownership.
+14. Existing single-handler package mapping and its in-V1 compatibility window.
+15. Public interface boundaries and dependency-cycle enforcement.
+16. Security sign-off for build execution, archive limits and runtime permissions.
 
 Until these are reviewed, this ADR and accompanying schemas are proposals, not accepted public contracts.
