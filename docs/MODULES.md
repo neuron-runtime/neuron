@@ -587,6 +587,25 @@ Isolation is a V1 architectural requirement. Each subsystem owns one cohesive re
 | Transport adapters | JSON stdio and gRPC wire handling | Protocol transport interface; no business policy |
 | CLI | Argument parsing and orchestration | Calls subsystem public APIs; no duplicated domain logic |
 
+Minimum public interface responsibilities:
+
+| Interface boundary | Required operations (conceptual, not frozen language-specific signatures) |
+|---|---|
+| Document codec | Decode a versioned document into a canonical model; encode the canonical model into a selected serialization; return source diagnostics. |
+| TypeSchemaCompiler | Resolve a source-language type reference; emit normalized JSON Schema and source diagnostics; report unsupported constructs. |
+| SchemaValidator | Compile/validate a schema against the V1 profile; validate an instance; return stable keyword/path diagnostics. |
+| AssemblyCompiler | Compile a source-independent Assembly model to canonical IR; validate graph references, scopes and type compatibility. |
+| ModuleBuilder | Resolve local build inputs; execute explicitly authorized build targets; report outputs and toolchain metadata. |
+| Packager | Create a deterministic archive; inspect and verify an existing archive without executing build instructions. |
+| Registry | List immutable version candidates; fetch exact package metadata/bytes by identity. |
+| Resolver | Resolve direct/transitive requirements into an exact immutable install plan using Registry and lock inputs. |
+| Installer | Verify and atomically materialize an exact package/artifact identity. |
+| Store | Read/write verified content by digest; manage references and generation pins; plan safe collection. |
+| ExecutorRuntime | Select a compatible artifact; start/lease an instance; invoke an operation; health-check and stop/release it. |
+| Transport adapter | Perform protocol handshake; send an invocation; receive result/error/suspension; propagate cancellation and shutdown. |
+
+These operations define the public boundary without prescribing one concrete Go interface or TypeScript API prematurely. Each implementation may expose language-appropriate method signatures while preserving the same responsibility and error semantics.
+
 Rules:
 
 1. Do not combine unrelated subsystem responsibilities in one package merely to reduce file count.
