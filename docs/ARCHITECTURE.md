@@ -234,7 +234,7 @@ Execution flows along the bindings. Each binding declares what data flows betwee
 
 ### YAML
 
-The YAML surface is the canonical, zero-tooling authoring experience. A project is a directory with `neuron.config.yaml` pointing at a `kind: Assembly` entry file (`assembly.yaml` by default). The project configuration owns the Assembly identity (`name` and `version`) as well as the authoring language, entry file, and runtime defaults — identity is settled in project configuration **before** the source is canonicalized. `neuron init` scaffolds it, and `neuron build` consumes it. The maintained runnable project reference is the TypeScript [release-pipeline flagship](../examples/release_pipeline/README.md); it exercises the same canonical Assembly model through the TypeScript SDK.
+The YAML surface is the canonical, zero-tooling authoring experience. A project is a directory with `neuron.config.yaml` (V1 target: `apiVersion: neuron/project/v1`, `kind: project`) pointing at a `kind: assembly` entry file (`assembly.yaml` by default). The project configuration owns the Assembly identity (`name` and `version`) as well as the authoring language, entry file, and runtime defaults — identity is settled in project configuration **before** the source is canonicalized. `neuron init` scaffolds it, and `neuron build` consumes it. The maintained runnable project reference is the TypeScript [release-pipeline flagship](../examples/release_pipeline/README.md); it exercises the same canonical Assembly model through the TypeScript SDK.
 
 ### TypeScript — the SDK
 
