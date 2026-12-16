@@ -1137,12 +1137,12 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 - [ ] **7.4 — Implement global local Module install.** Support the exact command neuron module install --global ./modules/custom-shipping from any directory. It must not require or mutate a project config/lock.
 - [ ] **7.5 — Implement Module pack/verify/publish.** Wire packaging and release metadata to the command surface. Publish one canonical Module archive and checksums per version.
 - [ ] **7.6 — Create the neuron executor command group.** List and inspect Executor artifacts, operation tables, runtime kind, protocol, platform artifacts, digest, active generation and pins.
-- [ ] **7.7 — Implement top-level neuron invoke.** Parse a Module and export, validate structured JSON input against the typed export schema, resolve the exact locally installed Executor digest, send the operation ID and return structured output/error.
+- [ ] **7.7 — Implement direct Module Export invocation through neuron run -m MODULE -e EXPORT.** Resolve the Export's params/results schemas, Executor ID and operation ID; validate input/output and use the exact locally installed artifact digest.
 - [ ] **7.8 — Make direct invocation project-independent.** Skip neuron.config.* discovery and Assembly build. It must work from a terminal outside any Neuron project. By default it must not fetch/install packages; missing local content directs users to an explicit install command.
 - [ ] **7.9 — Add global/project inventory views.** Make it obvious whether a Module is globally available, locked by the current project, referenced by another project or only present in the download/build cache.
 - [ ] **7.10 — Refactor old top-level add/remove commands.** Move functionality to neuron module add/remove, with a deprecation period only if required for compatibility.
 - [ ] **7.11 — Refactor capability-runtime commands.** Move package operations to neuron module and artifact operations to neuron executor; remove the misleading combined command once the migration window closes.
-- [ ] **7.12 — Replace run direct mode with invoke.** Retire neuron run --capability-runtime in favor of neuron invoke; preserve Assembly neuron run semantics.
+- [ ] **7.12 — Add explicit direct Module mode to neuron run.** Retire neuron run --capability-runtime in favor of neuron run -m MODULE -e EXPORT; preserve Assembly neuron run semantics.
 - [ ] **7.13 — Keep Provider lifecycle separate.** Review neuron provider and neuron install --provider against the final Executor Runtime naming. Do not reuse Module commands for Provider/backend installation.
 - [ ] **7.14 — Implement cache inspect.** Show cache category, path, object key, size, age, owner/transaction status and whether content is regenerable.
 - [ ] **7.15 — Implement cache clean.** Default to dry-run, accept explicit cache scopes, require apply for deletion, refuse active transactions and never touch installed Module/Executor CAS objects.
@@ -1157,9 +1157,9 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 
 This phase is gated by the current runtime lifecycle work. Do not treat the existence of pin APIs or a passing direct-worker test as proof that all descendants are safe to collect.
 
-**Current branch context at inspection:** ADR-005 is still marked proposed and states GC remains disabled. The branch has meaningful progress: shared runtimepin primitives, independent Unix pin fork/transfer support, Unix direct-worker pin ownership through the Go SDK, Windows Job Object containment tests, and validated Windows generation reacquisition through the Go SDK. The latest commits fixed and extended the Windows generation-pin validation tests. Those changes must be preserved and extended, not replaced. They do not by themselves prove descendant ownership or authorize cross-platform GC.
+**Current implementation context:** ADR-005 remains proposed and GC remains disabled. The repository contains shared runtimepin primitives, independent Unix pin fork/transfer support, Unix direct-worker pin ownership through the Go SDK, Windows Job Object containment tests and validated Windows generation reacquisition through the Go SDK. These protections must be preserved and extended. They do not by themselves prove descendant ownership or authorize cross-platform GC.
 
-- [ ] **8.1 — Re-read ADR-005 and latest runtime lifecycle code before implementation.** Refresh the branch HEAD and inspect current process worker, runtimepin, Go SDK pin validation, Windows Job Object and provider pool code. Update this roadmap/ADR only when the verified implementation state changes.
+- [ ] **8.1 — Re-read ADR-005 and latest runtime lifecycle code before implementation.** Refresh the repository state and inspect current process worker, runtimepin, Go SDK pin validation, Windows Job Object and provider pool code. Update this roadmap/ADR only when the verified implementation state changes.
 - [ ] **8.2 — Define exact consumer ownership for each backend.** Process workers must retain a generation pin for as long as they can read/execute the artifact. WASM adapters must hold the pin for the full compiled-module/instance lifetime. Container/remote backends need their own reference/lease model before being GC eligible.
 - [ ] **8.3 — Prove Unix pin transfer ownership.** Preserve the independent open-file-description behavior and descriptor handoff. Validate type/version/digest identity inside the worker before artifact access; fail closed on missing/invalid descriptor; retain the descriptor through worker shutdown.
 - [ ] **8.4 — Prove Windows launch containment.** Preserve suspended-start/Job Object requirements where used. Verify Job Object assignment and kill-on-close behavior across every process startup/error path. Ensure generation reacquisition happens before artifact access and uses validated store identity, not lock path alone.
@@ -1237,10 +1237,10 @@ The key performance acceptance is not merely a short command duration: verified 
 
 ### V1 resource-budget evidence collection
 
-- [x] Validate the read-only corpus measurement tool and its CI release-candidate report job. Exact code head 5b44d52deec52a16ea631040780b1455aab7ca0f passed 11 Python audit tests and both push/PR CI workflows; both .NET workflows passed. Release CI measured the five platform candidates and uploaded the JSON report artifact 16738836254. This completes the measurement-tool/CI integration only, not the published-release or workload evidence below.
+- [x] Validate the read-only corpus measurement tool and its CI release-candidate report job. The measurement tool passed 11 Python audit tests and both push/PR CI workflows; both .NET workflows passed. Release CI measured the five platform candidates and uploaded the JSON report artifact 16738836254. This completes the measurement-tool/CI integration only, not the published-release or workload evidence below.
 - [ ] Collect published V1 package archive and installed-tree measurements for every supported platform when release assets exist.
 - [ ] Collect representative Assembly Request/Response sizes by transport and workload shape; do not substitute schema fixtures for workload distributions.
-- [x] Add and validate a reproducible CI WASI fixture profile: module/request/stdout/stderr bytes, initial and sampled linear memory, compilation/execution timings, cache presence and four-way fixture concurrency. Revalidated exact scope head 23c666dac9773d32da4103c4013002c29026053a: push CI 49280802716 and PR CI 49280810701 passed all eight jobs; .NET push/PR 49280802705 and 49280810732 passed. Profile artifact 16746309604 contains nine observations, including the checked-in release example and clearly separated synthetic stress cases. This is not production workload or host-capacity evidence.
+- [x] Add and validate a reproducible CI WASI fixture profile: module/request/stdout/stderr bytes, initial and sampled linear memory, compilation/execution timings, cache presence and four-way fixture concurrency. Revalidated: push CI 49280802716 and PR CI 49280810701 passed all eight jobs; .NET push/PR 49280802705 and 49280810732 passed. Profile artifact 16746309604 contains nine observations, including the checked-in release example and clearly separated synthetic stress cases. This is not production workload or host-capacity evidence.
 - [ ] Collect the same WASI measurements from representative application modules and supported host deployments; profile samples must not be treated as production distributions or memory ceilings.
 - [ ] Measure supported-host install/download/worker/WASI concurrency, disk and memory profiles.
 - [ ] Review p50/p95/p99/maximum results with Security, Architect and Reviewer before selecting any default or absolute host ceiling.
@@ -1251,7 +1251,7 @@ CI release candidates are useful repeatable build evidence, but they are not a p
 
 ## 10. Explicit current-state findings this roadmap must address
 
-These are source observations from the inspected branch, not claims that the branch has already implemented V1.
+These are source observations from the inspected repository, not claims that V1 behavior is already implemented.
 
 1. **Current source packages still use CapabilityRuntime naming.** The primary implementation lives under application/capabilityruntime; internal CLI code lives under application/internal/cli/capabilityruntime; shared contracts and N.O.R.E. integration also carry the old naming.
 2. **Current Module documentation combines a logical Capability and its Capability Runtime into a loose “module” concept.** V1 must define a package as Module and its executable implementations as Executors with public operation exports.
@@ -1265,7 +1265,7 @@ These are source observations from the inspected branch, not claims that the bra
 10. **Current TypeScript SDK exposes the graph composition primitives the new API intends to remove.** Current Capability definitions are created with names and runtime declarations; CompositionNode/Composition and bind/connect APIs should be replaced by typed local InvocationRefs and explicit mappings.
 11. **The TypeScript SDK already exposes @neuronruntime/sdk/core.** Reuse this supported package subpath for builtin descriptors; do not add a fictitious import alias.
 12. **Current TS build evaluates entrypoints through Jiti.** Module facade imports must resolve in that build path and in the TypeScript type checker. A runtime-only Resolver is not enough.
-13. **Direct invocation already has a project-independent path.** Current CLI supports direct runtime invocation through neuron run --capability-runtime; V1 should make this a first-class neuron invoke command that names a Module export.
+13. **Direct invocation already has a project-independent path.** Current CLI supports direct runtime invocation through neuron run --capability-runtime; V1 should make this a first-class neuron run -m MODULE -e EXPORT mode that names a public Module Export.
 14. **Runtime generation GC remains gated.** ADR-005 is still proposed and GC remains disabled. The current working branch includes important Unix worker pin transfer and Windows Job Object/validated pin reacquisition work, but descendants and all-platform lifetime proof must still be completed before collection can be enabled.
 
 ---
@@ -1274,11 +1274,11 @@ These are source observations from the inspected branch, not claims that the bra
 
 - Keep this file as the ordered V1 roadmap. Update phase task status only when work is actually reviewed and verified.
 - The issue links track broad delivery packages; the detailed checklists in this file remain the acceptance checklist. Close an issue only when its acceptance criteria are met with evidence.
-- Do not mark work done because code was written, a branch was pushed, a CI run was started or a task was delegated.
-- Before each phase, refresh the current feature branch HEAD and inspect new commits. The repository is active; do not overwrite concurrent work or work from a stale SHA.
-- Work only on the current feature branch for this roadmap. Do not switch to main or create a new branch unless the user explicitly changes that instruction.
+- Do not mark work done because code was written, a change was submitted, a CI run was started or a task was delegated.
+- Before each phase, refresh the repository state and inspect intervening changes. The repository is active; do not overwrite concurrent work or update files from stale content.
+- Coordinate edits against the current authorized work context. Do not switch development targets or create additional work streams unless explicitly instructed.
 - Keep source-code ownership, architecture/security sign-off and documentation ownership aligned with AGENTS.md and .agents/ownership.yaml.
-- Use CI as the primary validation surface where available, and run the full project validation script at phase gates. Report exact job/run and commit evidence.
+- Use CI as the primary validation surface where available, and run the full project validation script at phase gates. Report exact job/run evidence.
 - Never reduce tests, remove regression coverage or weaken security checks just to obtain a green CI run.
 - Do not enable Executor generation GC on a platform until its process/descendant pin and crash-containment acceptance tests pass.
 - Keep the V1 work independent of Neuron Studio. No Studio feature, API, UI, task or implementation belongs in this roadmap.
