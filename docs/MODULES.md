@@ -80,6 +80,27 @@ Precedence and merge rules:
 
 The packager and N.O.R.E. consume the effective configuration. N.O.R.E. does not search for and merge authoring overlays at execution time.
 
+Example Executor overlay:
+
+```yaml
+apiVersion: neuron/executor/v1
+kind: executor
+
+metadata:
+  module: "@acme/release-automation"
+  executor: workspace-check
+
+runtime:
+  kind: process
+  protocol: neuron/executor/v1
+  transport: stdio-json
+  launcher:
+    command: /bin/sh
+    args: ["{entrypoint}"]
+```
+
+The metadata binds the overlay to exactly one Module and Executor. The launcher override changes only how that Executor is started; it does not change any Export contract.
+
 ## 3. Module manifest
 
 The Module manifest is the portable source of truth for identity, dependencies, Exports, schemas, Executor definitions and artifact targets.
@@ -444,7 +465,7 @@ Support three ways to provide an Executor artifact:
 
 All three converge on the same artifact verification and packaging contract.
 
-Use command plus argument array, not an implicit shell command string. Resolve working directories relative to the Module or Executor root. Validate source/output paths remain inside allowed roots. Build execution is explicit; build scripts, compiler plugins and package hooks are arbitrary code.
+Use command plus argument array, not an implicit shell command string. Resolve working directories relative to the Module or Executor root. The only substitutions are documented, typed placeholders such as {moduleRoot}, {executorRoot}, {out} and {target}; do not perform arbitrary shell interpolation. Validate source/output paths remain inside allowed roots. Build execution is explicit; build scripts, compiler plugins and package hooks are arbitrary code.
 
 ### 6.2 Platform artifact records
 
