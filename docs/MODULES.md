@@ -28,13 +28,17 @@ Every Neuron-owned configuration, manifest and canonical document has a lowercas
 
 | Document | File | `apiVersion` | `kind` |
 |---|---|---|---|
+| Global user configuration | `~/.config/neuron/config.yaml` | `neuron/user-config/v1` | `user-config` |
 | Project configuration | `neuron.config.yaml` or `neuron.config.json` | `neuron/project/v1` | `project` |
 | Assembly source / canonical Assembly document | `assembly.yaml`, `assembly.json` or generated IR | `neuron/assembly/v1` | `assembly` |
 | Module manifest | `neuron.module.yaml` or `neuron.module.json` | `neuron/module/v1` | `module` |
 | Optional Executor overlay | `neuron.executor.yaml` or `neuron.executor.json` | `neuron/executor/v1` | `executor` |
 | Module lock | `neuron.modules.lock` | `neuron/module-lock/v1` | `module-lock` |
+| Provider runtime descriptor | `provider.runtime.json` | `neuron/provider/v1` | `provider-runtime` |
 
-Third-party tool files such as `package.json`, `tsconfig.json`, `go.mod`, `.csproj` and Cargo manifests are not Neuron documents and do not need Neuron `kind` fields.
+The global user configuration owns machine-level runtime defaults and cannot declare project Assembly identity or entries. Project configuration owns project identity, Assembly entries and Module dependencies. Provider runtime descriptors describe hosting backends and remain separate from application Modules/Executors. Existing legacy `runtime.json`, `provider.runtime.json` and Assembly documents retain their legacy discriminators while their compatibility readers are required; new V1 documents use the lowercase kinds in this table.
+
+Third-party tool files such as `package.json`, `tsconfig.json`, `go.mod`, `.csproj` and Cargo manifests are not Neuron documents and do not need Neuron `kind` fields. Generated internal state/records are not authoring configuration documents and are governed by their own versioned record contracts.
 
 A project configuration therefore begins with `apiVersion: neuron/project/v1` and `kind: project`. An Assembly source or canonical Assembly document begins with `apiVersion: neuron/assembly/v1` and `kind: assembly`. The Module and optional Executor examples below use the corresponding `module` and `executor` kinds.
 
