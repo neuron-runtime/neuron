@@ -248,36 +248,32 @@ All validators implement the same approved Draft 2020-12 profile. The profile is
 - Resolve and validate references during Module build/pack. Runtime validation uses the frozen schema set.
 - Reject duplicate or conflicting schema resource identifiers.
 
-**Core validation**
+**Core validation keyword profile**
 
-- `type` validates JSON types: object, array, string, number, integer, boolean and null. Do not accept host-language values that cannot occur in JSON.
-- `properties` validates named object members; it does not make a property required.
-- `required` controls property presence. A required property may still be nullable if its schema permits null.
-- Omitted is optional; null is a value. Optional and nullable are independent.
-- To permit null, use `type: [string, "null"]` or an equivalent `anyOf`. Do not interpret an absent property as null.
-- `additionalProperties: false` rejects undeclared members. It is recommended for closed public contracts.
-- `items` validates each array element; `minItems` and `maxItems` constrain array length.
-- `enum` and `const` constrain allowed values.
-- Numeric bounds, string lengths and patterns are enforced as declared.
-- `oneOf`, `anyOf`, `allOf` and `not` are supported only when the shared conformance suite proves identical behavior in every V1 validator.
-- `$defs` and local `$ref` support reusable and recursive definitions.
+| Area | Supported V1 keywords | Semantics |
+|---|---|---|
+| Schema identity/references | $schema, $id, $defs, $ref | Fixed Draft 2020-12 dialect; package-local IDs and references only. |
+| Types and values | type, enum, const | JSON types only; type arrays may include null. |
+| Objects | properties, required, additionalProperties, minProperties, maxProperties | Closed objects are recommended; generated TypeScript object contracts default to additionalProperties: false. An index signature/record explicitly enables additional values. |
+| Arrays | items, prefixItems, minItems, maxItems, uniqueItems | prefixItems models tuples; items validates remaining array elements. |
+| Strings | minLength, maxLength, pattern, format | Pattern uses ECMA-262. V1 format is annotation-only and does not reject an instance. |
+| Numbers | minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf | JSON numeric semantics; integer means mathematically integral. |
+| Composition | allOf, anyOf, oneOf, not | Must follow Draft 2020-12 validation semantics exactly. |
+| Annotations | title, description, default, examples, deprecated, readOnly, writeOnly | Metadata only. Validation does not insert defaults or coerce values. |
 
-**Format behavior**
+The V1 profile rejects unsupported validation keywords rather than silently ignoring them. In particular, V1 does not accept patternProperties, propertyNames, dependentRequired, dependentSchemas, contains, minContains, maxContains, conditional schemas (if/then/else), content validation keywords, custom vocabularies or unknown custom keywords. A future profile may add them only with cross-validator fixtures and a profile-version change.
 
-Draft 2020-12 treats `format` as annotation unless the format-assertion vocabulary is enabled. V1 must define a fixed asserted-format set and identical test vectors. Unlisted formats are annotations only; validators must not silently disagree about rejection behavior.
-
-**Defaults and annotations**
-
-- `default`, `title`, `description`, `examples`, `deprecated` and similar annotations do not mutate an instance.
-- Validation never inserts defaults or coerces values.
-- Unknown custom keywords are rejected unless registered in the approved V1 vocabulary.
-- Custom error messages are optional diagnostic metadata. They do not change validation truth or inferred TypeScript types.
-
-**Numbers and strings**
-
-- JSON numbers follow JSON Schema numeric semantics. Language adapters must avoid lossy decoding.
-- Integers are mathematically integral JSON numbers; validators must not require one host-language integer width.
-- Regular expressions use the JSON Schema ECMA-262 dialect. Unsupported constructs fail schema compilation rather than silently changing meaning.
+- properties validates present object members; only required makes a member mandatory.
+- A required property may still be nullable if its schema permits null. An omitted property is optional; null is a value. These are independent.
+- To permit null, use type: [string, "null"] or anyOf. There is no special nullable: true keyword.
+- additionalProperties: false rejects undeclared members. For a map, use a schema-valued additionalProperties, such as additionalProperties: { type: string }.
+- Arrays validate each item. Tuple positions use prefixItems; items controls remaining positions. Set items: false when a fixed-length tuple is intended.
+- Validation never inserts defaults, coerces types, strips unknown properties or mutates the input.
+- Duplicate object keys in incoming JSON are rejected by the protocol decoder before schema validation; validators must not choose first-wins/last-wins behavior differently.
+- JSON numbers must be finite. Decoders reject NaN and infinities, which are not valid JSON values.
+- format is annotation-only in V1. A future format-assertion profile must list exact formats and shared test vectors; individual validators may not enable extra formats independently.
+- Regular expressions follow ECMA-262. A pattern unsupported by the implementation is a schema-compilation error, not a silent semantic downgrade.
+- Unknown keywords and unsupported vocabularies are schema-compilation errors.
 
 **Canonicalization and identity**
 
@@ -338,7 +334,21 @@ Request:
 {
   "protocol": "neuron/executor/v1",
   "requestId": "req-123",
+  "module": {
+    "id": "@acme/release-automation",
+    "version": "1.0.0",
+    "manifestDigest": "sha256:<module-manifest-digest>"
+  },
+  "executor": {
+    "id": "release-core",
+    "artifactDigest": "sha256:<executor-artifact-digest>"
+  },
   "operation": "release.validate",
+  "invocation": {
+    "id": "inv-456",
+    "attemptId": "attempt-1",
+    "deliveryId": "delivery-789"
+  },
   "params": { "document": "{\\"release_id\\":\\"rel-42\\"}" }
 }
 ```
