@@ -165,12 +165,12 @@ The version reported by `neuron version` and `nore --version` comes from a singl
 
 ## Assembly definition
 
-An **Assembly** is a composition of capabilities and the explicit relationships between them. The canonical YAML form mirrors the manifest structure: project identity and authoring settings live in `neuron.config.yaml`, while the Assembly composition lives in `assembly.yaml` and referenced capability files.
+An **Assembly** is a composition of capabilities and the explicit relationships between them. The examples in this section describe the legacy source model for the current implementation; the V1 document-kind and Module/Executor contract is defined in [Modules and Executors](./MODULES.md). V1 project configuration uses `apiVersion: neuron/project/v1`, `kind: project`; Assembly source uses `apiVersion: neuron/assembly/v1`, `kind: assembly`; Module and Executor documents use their corresponding lowercase kinds.
 
 ```yaml
 # assemblies/order-processing/assembly.yaml
-apiVersion: neuron/v1
-kind: Assembly
+apiVersion: neuron/assembly/v1
+kind: assembly
 
 metadata:
   name: order-processing
