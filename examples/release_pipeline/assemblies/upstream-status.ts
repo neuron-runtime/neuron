@@ -12,14 +12,7 @@ const fetchPublicRepository = Capability("neuron:core:http:public-repository")
   })
   .resultSchema({
     status_code: number(),
-    body: record({
-      full_name: string(),
-      html_url: string(),
-      description: string().nullable(),
-      stargazers_count: number(),
-      open_issues_count: number(),
-      archived: boolean(),
-    }),
+    body: record<Record<string, unknown>>(),
     content_type: string(),
   });
 
@@ -45,12 +38,7 @@ const upstreamStatus = Assembly()
   .paramsSchema({})
   .resultSchema({
     http_status: number(),
-    repository: string(),
-    repository_url: string(),
-    description: string().nullable(),
-    stars: number(),
-    open_issues: number(),
-    archived: boolean(),
+    body: record<Record<string, unknown>>(),
   })
   .withParams(() =>
     loadProjectConfig
@@ -59,12 +47,7 @@ const upstreamStatus = Assembly()
   )
   .result({
     http_status: fetchPublicRepository.result.status_code,
-    repository: fetchPublicRepository.result.body.full_name,
-    repository_url: fetchPublicRepository.result.body.html_url,
-    description: fetchPublicRepository.result.body.description,
-    stars: fetchPublicRepository.result.body.stargazers_count,
-    open_issues: fetchPublicRepository.result.body.open_issues_count,
-    archived: fetchPublicRepository.result.body.archived,
+    body: fetchPublicRepository.result.body,
   })
   .toManifest();
 
