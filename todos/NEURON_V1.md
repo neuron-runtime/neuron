@@ -57,7 +57,6 @@ The canonical dependency lockfile is **neuron.modules.lock**, stored at the proj
 
 ### 1.4 Core architectural rules
 
-### 1.4 Core architectural rules
 
 - Source loaders produce a canonical Assembly representation. The compiler remains independent of TypeScript, YAML, GitHub and filesystem package layout.
 - The compiler consumes typed Capability definitions and structured value references. It does not download, install, verify or launch an Executor.
