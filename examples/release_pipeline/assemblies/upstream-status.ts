@@ -1,4 +1,4 @@
-import { Assembly, Capability, number, string, boolean, record, connect } from "@neuronruntime/sdk";
+import { Assembly, Capability, number, string, record, connect } from "@neuronruntime/sdk";
 import { loadProjectConfig } from "../capabilities/project-config.js";
 
 const fetchPublicRepository = Capability("neuron:core:http:public-repository")
