@@ -179,6 +179,7 @@ custom-shipping/
 ├── LICENSE
 ├── executors/
 │   ├── shipping-core/
+│   │   ├── neuron.executor.yaml  # optional Executor-only override
 │   │   ├── go.mod
 │   │   ├── cmd/executor/main.go
 │   │   └── internal/shipping/
