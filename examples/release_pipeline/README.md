@@ -141,9 +141,14 @@ neuron run upstream-status
 ```
 
 It performs a GET to the fixed public endpoint `https://api.github.com/repos/neuron-runtime/neuron`, sends the required User-Agent header, uses no token, and is constrained by `builtins.http.allowedHosts: ["api.github.com"]`. Rate limits, DNS/network failures, and service errors remain possible. No request is made by `pnpm test` or the default release gate.
-CI has a separate networked smoke step that starts the project runtime, invokes
-`upstream-status`, and asserts HTTP 200 plus the expected repository identity.
-This is intentionally separate from the offline gate and manifest tests.
+CI has a separate networked smoke step that starts the project runtime and invokes
+`upstream-status`. A successful HTTP 200 response must identify the expected repository.
+Because this unauthenticated public endpoint is subject to shared GitHub API quotas, CI also
+accepts HTTP 403 only when the JSON error explicitly identifies rate limiting. Other HTTP
+errors, malformed JSON, transport failures, and unexpected successful-response identities
+remain failures. The Assembly returns the response body as an object so an API error envelope
+does not get mistaken for a successful repository payload. This remains separate from the
+offline gate and manifest tests.
 
 ## Durability demonstration
 
