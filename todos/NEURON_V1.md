@@ -43,11 +43,13 @@ This roadmap is intentionally broader than a rename. It replaces the current Cap
 
 Project configuration retains the `neuron.config.yaml` and `neuron.config.json` filenames. Every Neuron-owned document uses a lowercase `kind` and versioned `apiVersion`.
 
+- Global user configuration: `apiVersion: neuron/user-config/v1`, `kind: user-config`.
 - Project configuration: `apiVersion: neuron/project/v1`, `kind: project`.
 - Assembly source/canonical document: `apiVersion: neuron/assembly/v1`, `kind: assembly`.
 - Module manifest: `apiVersion: neuron/module/v1`, `kind: module`.
 - Optional Executor overlay: `apiVersion: neuron/executor/v1`, `kind: executor`.
 - Module lock: `apiVersion: neuron/module-lock/v1`, `kind: module-lock`.
+- Provider runtime descriptor (if retained as a separately installed host artifact): `apiVersion: neuron/provider/v1`, `kind: provider-runtime`.
 
 A nested `runtime.kind` is a different field: it selects a hosting backend such as `process` or `wasm`. Third-party tool manifests are not Neuron documents and do not receive Neuron kinds.
 
