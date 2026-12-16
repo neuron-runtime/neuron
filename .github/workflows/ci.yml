@@ -312,7 +312,7 @@ jobs:
           done
           timeout 45s "$RUNNER_TEMP/neuron" run upstream-status --format json > "$RUNNER_TEMP/upstream-status-result.json"
           cat "$RUNNER_TEMP/upstream-status-result.json"
-          jq -e '.http_status == 200 and .repository == "neuron-runtime/neuron"' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
+          jq -e '(.http_status == 200 and .body.full_name == "neuron-runtime/neuron") or (.http_status == 403 and (.body.message // "" | test("rate limit"; "i")))' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
 
       - name: Verify durable execution recovery after forced restart
         run: |
