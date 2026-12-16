@@ -217,7 +217,7 @@ The TypeScript reference is an authoring input, not a second runtime schema form
 
 TypeScript interfaces and type aliases are erased at runtime. Generation is a build-time compiler operation, not runtime reflection and not a JavaScript import of the Executor.
 
-The TypeScript adapter must use a TypeScript Program/TypeChecker, resolve imports/re-exports, require `strictNullChecks`, support JSON-compatible primitives, literals, objects, optional properties, arrays, tuples, records, unions, supported intersections, enums and recursive named types through local `$defs`/`$ref`, and produce deterministic schemas with source diagnostics.
+The TypeScript adapter must use a TypeScript Program/TypeChecker, resolve imports/re-exports, require `strictNullChecks`, support JSON-compatible primitives, literals, objects, optional properties, arrays, tuples (via `prefixItems`), records, unions (via `anyOf`), supported intersections (via `allOf`), enums and recursive named types through local `$defs`/`$ref`, and produce deterministic schemas with source diagnostics. An optional property is omitted from `required`; a property whose type includes null also admits JSON null. Generated object contracts default to `additionalProperties: false`; a TypeScript index signature explicitly opens the object and generates schema-valued `additionalProperties`.
 
 Do not silently widen unsupported types. Require explicit JSON Schema for `any`, `unknown`, `undefined`, `bigint`, `symbol`, functions, methods, arbitrary class instances, unsupported generic constructs or values without an unambiguous JSON representation. `Date` requires an explicit JSON representation and format policy.
 
