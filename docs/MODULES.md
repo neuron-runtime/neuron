@@ -250,6 +250,44 @@ Do not silently widen unsupported types. Require explicit JSON Schema for `any`,
 
 Pin and isolate the TypeScript compiler adapter. Compiler API types must not leak into the Module model, canonical Assembly IR or N.O.R.E.
 
+#### TypeSchemaCompiler boundary
+
+The build system consumes a narrow, language-neutral interface. This is a proposed V1 package boundary pending ADR-006 approval; it is not a claim that the implementation already exists.
+
+```ts
+interface TypeSchemaCompiler {
+  compile(request: TypeSchemaCompileRequest): Promise<TypeSchemaCompileResult>;
+}
+
+interface TypeSchemaCompileRequest {
+  sourceFile: string;       // Module-root-relative source path
+  exportName: string;       // exported type/interface symbol
+  tsconfigFile?: string;    // Module-root-relative; defaults to the Module's tsconfig
+}
+
+interface TypeSchemaCompileResult {
+  schema: JsonSchemaDocument;
+  diagnostics: TypeSchemaDiagnostic[];
+}
+
+interface TypeSchemaDiagnostic {
+  code: string;             // stable machine-readable diagnostic code
+  severity: "error" | "warning";
+  message: string;
+  file?: string;            // Module-root-relative source path
+  line?: number;            // 1-based
+  column?: number;          // 1-based
+}
+```
+
+The request contains paths and symbol names, not TypeScript AST nodes, `ts.Type`, `ts.Symbol`, compiler hosts or `Program` instances. The result contains plain JSON-compatible schema data and stable diagnostics only. The compiler adapter owns TypeScript program creation, module resolution, type checking, generic instantiation, recursion tracking and source-location mapping.
+
+The adapter must enforce Module-root path confinement for the source file, tsconfig, imports and re-exports. It must reject unresolved or ambiguous exports, compiler errors, unsupported compiler options that affect type meaning, and configurations without `strictNullChecks`. It must not execute source files or load runtime values from the Module.
+
+Schema output must be deterministic for identical source bytes, resolved dependency bytes, pinned TypeScript version and effective compiler options. The build record must retain those inputs (including the compiler adapter/version) so a changed compiler or dependency cannot silently reuse an old generated schema. Diagnostics are sorted by normalized file path, line, column and stable code before presentation.
+
+The Module builder is the consumer of this interface. The TypeScript Assembly SDK may consume the same generated schema artifacts and type metadata, but neither it nor N.O.R.E. may depend on the adapter's TypeScript compiler implementation. A compiler upgrade is an explicit toolchain change requiring regenerated-schema diffs and conformance tests.
+
 ### 4.3 Optional TypeScript schema builders
 
 Schema builders are optional.
