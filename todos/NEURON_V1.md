@@ -2,10 +2,6 @@
 
 > **Status:** Planned. This is an implementation backlog and public-contract proposal, not a statement that V1 behavior already exists.
 >
-> **Target branch:** feature/flagship-example-and-runtime-hardening
->
-> **Inspection baseline:** d3330b508ce9583ff375a952a7d4bd356d1fafb4 (2026-12-12). At the time of inspection, the branch was 40 commits ahead of the previously inspected snapshot and had no commits behind main. The repository is actively changing; refresh the branch HEAD before every implementation phase.
->
 > **Out of scope:** Neuron Studio. No Studio implementation, design, integration, UI or release tasks belong to this roadmap.
 
 This roadmap is intentionally broader than a rename. It replaces the current Capability Runtime package model with a versioned Module and Executor model, establishes a machine-wide deduplicated store, makes project builds lockfile-driven, introduces operation-aware Executors, and replaces the current TypeScript graph-composition surface with typed invocation references.
@@ -45,23 +41,19 @@ This roadmap is intentionally broader than a rename. It replaces the current Cap
 
 ### 1.3 Project configuration and lockfile
 
-Keep the existing project configuration filenames and discovery behavior:
+Project configuration retains the `neuron.config.yaml` and `neuron.config.json` filenames. Every Neuron-owned document uses a lowercase `kind` and versioned `apiVersion`.
 
-- neuron.config.json
-- neuron.config.yaml
-- neuron.config.yml
+- Project configuration: `apiVersion: neuron/project/v1`, `kind: project`.
+- Assembly source/canonical document: `apiVersion: neuron/assembly/v1`, `kind: assembly`.
+- Module manifest: `apiVersion: neuron/module/v1`, `kind: module`.
+- Optional Executor overlay: `apiVersion: neuron/executor/v1`, `kind: executor`.
+- Module lock: `apiVersion: neuron/module-lock/v1`, `kind: module-lock`.
 
-The configuration content evolves from capabilityRuntimes to a typed modules section. Do not rename the project configuration file to a Module manifest.
+A nested `runtime.kind` is a different field: it selects a hosting backend such as `process` or `wasm`. Third-party tool manifests are not Neuron documents and do not receive Neuron kinds.
 
-The canonical dependency lockfile is **neuron.modules.lock**, stored at the project root.
+The canonical dependency lockfile is **neuron.modules.lock**, stored at the project root. It is the sole mutable project dependency pin source. Retire `.neuron/capabilityRuntimes.json` as an independent dependency catalog after migration. Build records may record the lock digest and exact immutable Module/Executor digests but must not become a second mutable dependency source.
 
-Reasons for choosing neuron.modules.lock over modules.lock:
-
-1. It is clearly owned by Neuron and less likely to collide with another package manager or project tool.
-2. It pairs with neuron.config.* and is easy to discover.
-3. It distinguishes the Module dependency graph from generic module systems and runtime implementation details.
-
-There must be one authoritative lockfile for project Module resolution. Retire .neuron/capabilityRuntimes.json as an independent dependency pin source. Build records may record the lockfile digest and exact immutable Module/Executor digests used by a build, but they must not form a second mutable dependency catalog.
+### 1.4 Core architectural rules
 
 ### 1.4 Core architectural rules
 
@@ -78,6 +70,12 @@ There must be one authoritative lockfile for project Module resolution. Retire .
 - Declaration order in TypeScript does not imply execution order. Dependencies are derived from explicit result/parameter references and structural invocation scopes.
 - Fan-out, deep descendants and multi-source fan-in are first-class graph features.
 - The public SDK uses factory functions. Definition classes and graph internals remain implementation details.
+- Every subsystem has one cohesive responsibility and a documented public interface at real package, process, plugin or extension boundaries. Internal implementation types remain private.
+- Keep dependency direction acyclic. Assembly compilation does not import Registry, Installer, process launch or WASM hosting; N.O.R.E. does not import Module build tooling or Registry clients.
+- One authoritative implementation owns manifest decoding, schema validation, path normalization, SemVer, canonicalization, digest calculation, protocol encoding and environment construction.
+- TypeScript Compiler API types remain isolated behind the TypeSchemaCompiler adapter; they do not leak into canonical Module models, Assembly IR or N.O.R.E.
+- Do not create interfaces for every helper. Public interfaces represent actual subsystem boundaries and have contract tests and compatibility rules.
+- Executor SDKs are optional. A valid Executor may be a native binary, script, managed application or WASM module and must not require a Neuron SDK.
 - Do not introduce a global steps object, bind(), after(), positional chaining, dependency-name strings or callback mapping APIs as replacements for the current DSL.
 
 ### 1.5 Canonical architecture
@@ -206,6 +204,8 @@ Example:
 ### 2.3 Example project configuration
 
 ~~~yaml
+apiVersion: neuron/project/v1
+kind: project
 name: release-pipeline
 version: "2.0.0"
 lang: typescript
@@ -257,182 +257,110 @@ Configuration details:
 
 ---
 
-## 3. Module manifest and package contract
+## 3. Module manifest, Executor overlays and package contract
 
-### 3.1 Source manifest: neuron.module.yaml
+### 3.1 One Module document
 
-The source manifest is authored by a Module maintainer. It describes exports and Executor build targets, but it does not contain machine-generated checksums that the packer cannot yet know.
+`neuron.module.yaml` and `neuron.module.json` are alternate serializations of the same document, using `apiVersion: neuron/module/v1`, `kind: module`, one field model and one JSON Schema. They are not separate source and package manifests and there is no `ModulePackage` kind/schema.
 
-The precise schema and version number must be finalized in Phase 0. The following is the target shape, not a claim that the parser exists today:
+Exactly one of the two files may exist at a Module root. Both present is an error. YAML is the default authoring format; JSON is supported as an alternative. Both decode to one canonical Module model and canonical manifest digest.
 
-~~~yaml
-apiVersion: neuron/module/v1
-kind: Module
+Packaging writes the same Module document as `neuron.module.json`, with resolved artifact paths, platform targets and verified digests populated. The archive contains that one manifest, all declared artifacts, generated schema resources and optional provenance. It does not introduce a second manifest type. Build instructions remain in the source document for authoring but are not executed by consumers installing a prebuilt archive.
 
-metadata:
-  name: "@acme/release-automation"
-  version: "1.4.0"
-  description: "Release validation and artifact aggregation operations"
-  license: "MIT"
+### 3.2 Executor overlay
 
-dependencies: {}
+The Module's `executors.<id>` entry is the default Executor configuration. An optional `neuron.executor.yaml` or `neuron.executor.json` uses `apiVersion: neuron/executor/v1` and `kind: executor`; it overlays only the matching Executor's build, artifact, runtime, launcher, platform and environment declarations.
 
-exports:
-  loadProjectConfig:
-    executor: release-domain
-    operation: load-project-config
-    params:
-      type: object
-      properties: {}
-    results:
-      type: object
-      properties:
-        descriptor:
-          type: object
-          properties:
-            path: { type: string }
-            operation: { type: string }
-            format: { type: string }
+It cannot override Module identity/version, dependencies, Exports, schemas, routes or operation IDs.
 
-  validateRelease:
-    executor: release-domain
-    operation: validate-release
-    params:
-      type: object
-      required: [document]
-      properties:
-        document: { type: string }
-    results:
-      type: object
-      required: [release_id, version, passed, check_count, checks, failures]
-      properties:
-        release_id: { type: string }
-        version: { type: string }
-        passed: { type: boolean }
-        check_count: { type: number }
-        checks:
-          type: array
-          items: { type: string }
-        failures:
-          type: array
-          items: { type: string }
+Merge rules are deterministic: recursively merge objects; arrays replace; missing fields inherit; explicit null is rejected unless the field schema permits it; then validate the effective result. Freeze the resolved configuration into the packaged Module manifest. N.O.R.E. never searches for authoring overlays at execution time.
 
-  aggregateArtifacts:
-    executor: release-domain
-    operation: aggregate-artifacts
-    params:
-      type: object
-      required: [document]
-      properties:
-        document: { type: string }
-    results:
-      type: object
-      required: [release_id, version, manifest_digest, artifacts]
-      properties:
-        release_id: { type: string }
-        version: { type: string }
-        manifest_digest: { type: string }
-        artifacts:
-          type: array
-          items: { type: string }
+### 3.3 Export and Executor contract
 
-  getRepositoryStatus:
-    executor: repository-client
-    operation: get-repository-status
-    params:
-      type: object
-      required: [owner, repository]
-      properties:
-        owner: { type: string }
-        repository: { type: string }
-    results:
-      type: object
-      required: [status, default_branch]
-      properties:
-        status: { type: string }
-        default_branch: { type: string }
+Every Export has a stable public name, exactly one params schema, exactly one results schema, one Executor ID and one Executor-local operation ID. Multiple Exports may share one Executor. The Export name is public; the operation ID is the implementation route.
 
-executors:
-  release-domain:
-    source: executors/release-domain
-    build:
-      command: go
-      args: ["build", "-trimpath", "-o", "dist/release-domain", "./cmd/executor"]
-      workingDirectory: "."
-    runtime:
-      kind: process
-      protocol: neuron/executor/v1
-      entrypoint: release-domain
+Every Executor has a stable Module-local ID, source or prebuilt artifact declaration, optional build recipe, runtime backend, transport, launcher/entrypoint and platform artifact records. Build is optional: support compiler-built artifacts, manually built artifacts and build-free scripts/prebuilt binaries. Never infer artifact output from language or file extension.
 
-  repository-client:
-    source: executors/repository-client
-    build:
-      command: go
-      args: ["build", "-trimpath", "-o", "dist/repository-client", "."]
-      workingDirectory: "."
-    runtime:
-      kind: process
-      protocol: neuron/executor/v1
-      entrypoint: repository-client
-~~~
+### 3.4 JSON Schema as the only cross-language data contract
 
-Manifest requirements:
+JSON Schema Draft 2020-12 is the authoritative representation for Export params and results. Use ordinary JSON Schema, not a Neuron-specific schema DSL. The common authoring form uses `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, bounds, lengths and patterns. Larger contracts use local packaged `$ref` resources only; no remote schema retrieval at runtime.
 
-- Module name is a valid scoped package ID, normalized once and used identically by SDK, lockfile, registry, store and CLI.
-- Module version is valid SemVer. Release tags and lock entries preserve the exact normalized version.
-- Every export has a stable public name, typed input/output schema, referenced Executor ID and operation ID.
-- Every Executor target has a stable ID, source path constrained to the Module root, build definition, runtime kind, protocol version and platform artifact contract.
-- Multiple exports may reference the same Executor ID. That is how a single worker process serves several operations.
-- An export may not point to a missing Executor or undeclared operation.
-- Every packaged artifact has an independently verifiable digest. The package archive digest and the extracted Executor tree digest are separate values.
-- Dependencies are Module IDs with version constraints. Cycles are rejected with a dependency path.
-- Environment variables, secrets and runtime permissions are not embedded as plaintext package configuration.
-- The manifest declares requirements; the Executor Runtime enforces actual process, filesystem, network and resource permissions.
+TypeScript Module authors may reference an exported interface/type by source file and symbol. A TypeScript Program/TypeChecker adapter generates Draft 2020-12 JSON Schema at build time. Interfaces are erased at runtime, so runtime reflection is not acceptable. Require `strictNullChecks`; resolve imports/re-exports; support JSON-compatible primitives, literals, object properties, optional properties, arrays, tuples, records, unions, supported intersections, enums and recursive named types using local `$defs`/`$ref`. Reject unsupported constructs such as `any`, `unknown`, `undefined`, `bigint`, `symbol`, functions, methods and arbitrary class instances unless an explicit JSON Schema is supplied. Do not silently widen unsupported types.
 
-### 3.2 Packaged manifest and archive
+TypeScript schema builders are optional. Type/interface declarations automatically generate schemas; builders remain available for composite Assembly contracts and checked runtime refinements. An Export-backed Capability inherits its generated static types and exact runtime schema; it does not restate them. A refinement cannot change field types, widen accepted params, weaken result guarantees or alter required/optional fields.
 
-The pack command transforms the source manifest and Executor build outputs into a canonical packaged manifest, proposed as neuron.module.json. It contains resolved artifact paths, platform entries, checksums and build metadata. The package manifest is authoritative for the bytes installed from the archive.
+V1 validator profile:
 
-Recommended archive:
+- Dialect: Draft 2020-12; unknown dialects/vocabularies are rejected.
+- `properties` validates present members; only `required` makes a member mandatory.
+- Optional and nullable are independent. Null must be explicitly permitted with a null type/union; missing is not null.
+- `additionalProperties: false` rejects undeclared members. Defaults do not insert values and validation performs no coercion.
+- `items`, array bounds, enum/const, numeric bounds, string lengths and ECMA-262 patterns have identical cross-language semantics.
+- `oneOf`, `anyOf`, `allOf`, `not`, formats and custom keywords are supported only as explicitly listed in the versioned profile and conformance corpus. Format assertion is fixed by policy; unlisted formats are annotations.
+- `$defs` and `$ref` are local to packaged schema resources. Resolve and validate references at Module build/pack; reject network, traversal and unresolved references.
+- Canonicalize schema documents using RFC 8785 after approved normalization. Preserve semantically ordered arrays. Fingerprints use SHA-256 with dialect/profile domain separation; params and results have separate fingerprints.
+- Build validates schema syntax/profile/references. Assembly compilation performs static compatibility checks where possible. N.O.R.E. validates actual params before dispatch and successful results before downstream use. Executor-side validation is optional.
+- A shared valid/invalid JSON instance corpus must pass in every first-party validator. Cover required/optional/nullable, additional properties, numeric boundaries, Unicode, regex, recursive refs, combinators, formats, defaults, duplicate keys and malformed JSON.
 
-~~~text
-acme-release-automation-1.4.0.neuron-module.tar.gz
-├── neuron.module.json
-├── executors/
-│   ├── release-domain/
-│   │   ├── linux-amd64/release-domain
-│   │   ├── darwin-arm64/release-domain
-│   │   └── windows-amd64/release-domain.exe
-│   └── repository-client/
-│       ├── linux-amd64/repository-client
-│       ├── darwin-arm64/repository-client
-│       └── windows-amd64/repository-client.exe
-└── provenance/
-    └── build-provenance.json
-~~~
+### 3.5 Runtime, transport, scripts and WASM
 
-Package publication should include one immutable version tag (conventionally v1.4.0), one canonical Module archive asset, a SHA-256 checksum file and optional Sigstore/provenance attestation.
+The semantic protocol is `neuron/executor/v1`; transport is independent.
 
-The GitHub Registry maps the Module identity to its repository and uses release metadata/assets to discover versions and retrieve the exact package. It must not scan arbitrary subdirectories or infer a second Module identity from an Executor source path.
+| `runtime.kind` | `transport` | V1 lifecycle |
+|---|---|---|
+| `process` | `stdio-json` | Fresh process, one request/response, exit |
+| `process` | `grpc` | Persistent initialized worker, multiple operations |
+| `wasm` | `stdio-json` | Fresh WASI instance per request; compiled module may be cached |
+| `wasm` | `grpc` | Not required; current WASI Preview 1 backend has no gRPC socket transport |
 
-### 3.3 Package validation
+One-shot JSON uses stdin/stdout; stdout is protocol-only and diagnostics go to stderr. The response must match request identity and contain exactly one result or structured error. N.O.R.E. validates values against the Export schemas.
 
-The packer, Registry and Installer must validate:
+Persistent gRPC is an optional process transport. SDKs provide server/lifecycle helpers, but the protobuf service is the public contract and may be implemented directly in any language with a compatible gRPC stack. It requires protocol negotiation, exact artifact identity, operation-table advertisement, readiness, health, deadlines, cancellation, concurrency/backpressure and graceful shutdown. A shell script is normally a one-shot Executor; it may delegate to a persistent application.
 
-- Schema version and manifest kind.
-- Scoped Module ID and exact SemVer.
-- Duplicate export names, Executor IDs and operation IDs.
-- All export-to-Executor and export-to-operation references.
-- All build source paths are contained in the Module root.
-- All artifact paths are contained in the package root after extraction.
-- No absolute paths, parent traversal, unsafe symlinks, reparse points or unexpected special files.
-- Every required platform artifact is present and matches its digest.
-- Declared runtime kind and protocol are supported by the selected Executor Runtime.
-- Archive digest is checked against Registry metadata/checksum before extraction.
-- Package identity inside the archive matches the requested Module ID and version.
-- Content digest is calculated over a canonical installed tree and is not confused with a digest declared by untrusted source metadata.
+WASM uses the same semantic operation and JSON envelope through WASI stdin/stdout. The current WASI Preview 1 backend does not support persistent gRPC. WASM artifact identity includes target and WASI ABI/profile; a generic `wasm32-wasi` label is insufficient when ABI generations or host imports differ.
 
----
+Scripts are first-class process artifacts. Declare an explicit interpreter/launcher and arguments. A POSIX shell script is not Windows-portable without a supported shell environment. Declare external tool requirements and fail clearly when unavailable.
+
+### 3.6 Build and platform artifact contract
+
+Build is optional. Support (1) Neuron-managed local build, (2) manually built artifact at the declared output path, and (3) build-free script/prebuilt artifact. All converge on the same verification and packaging process.
+
+Use command plus argument array, controlled working directory and explicit build-environment allowlist; do not interpolate shell strings by default. Build scripts and compiler plugins are arbitrary code and run only after explicit local build action. Installing a prebuilt Registry package never executes its build command.
+
+Native artifacts identify OS, architecture and ABI/runtime requirements. WASM artifacts identify target, WASI ABI and imports/capabilities. Script artifacts identify host OS and interpreter requirements. Managed apps declare external runtime or self-contained deployment. A Module may package several platform artifacts; selection is deterministic and unsupported targets fail rather than falling back.
+
+Artifact records include normalized relative path, target identity, digest, executable mode and launcher/runtime requirements. Archive, Module manifest, schema and Executor tree digests are separate domains. Tree identity includes normalized paths, file types, executable permissions and bytes.
+
+### 3.7 Environment contract
+
+Separate build environment, Executor application environment and Neuron-reserved runtime environment.
+
+- Build variables are explicitly allowlisted and used only during local build.
+- Application variable names/requirements may be declared in the Module; actual values come from deployment/project configuration or secret providers.
+- Reserved runtime variables use `NEURON_EXECUTOR_*`; exact names are versioned in the protocol contract.
+- Invocation data belongs in protocol envelopes, not environment variables.
+- User variables cannot override reserved names. Child processes receive a clean allowlisted environment; daemon secrets are not inherited by default.
+- Never package secret values or emit them in logs, locks, manifests or errors.
+- The same environment policy applies to one-shot JSON and persistent gRPC workers. WASM receives only explicitly granted environment values.
+
+### 3.8 Package validation
+
+The builder, packager, Registry and Installer validate:
+
+- API version, lowercase document kind and the single-manifest rule.
+- Module ID and exact SemVer.
+- Unique Export names, Executor IDs and Executor-local operation IDs.
+- Every Export-to-Executor and Export-to-operation route.
+- Overlay identity, deterministic merge and post-merge schema validation.
+- Schema dialect/profile, local references and params/results presence.
+- Source and artifact path confinement; reject absolute/traversal paths, symlink/reparse escapes, special files, duplicate normalized paths and case collisions.
+- Every required platform artifact, digest and executable mode.
+- Runtime kind, transport, WASI ABI and launcher compatibility.
+- Archive digest, canonical manifest digest and each Executor tree digest as distinct values.
+- Package identity matching the requested Module ID/version.
+
+Digest verification proves byte identity, not publisher authenticity. Provenance/signature policy is separate.
+
 
 ## 4. Registry resolution and neuron.modules.lock
 
@@ -677,36 +605,19 @@ Definition classes remain internal. The public surface exports factory functions
 - Name inference must be based on TypeScript AST and TypeChecker symbols, not regex or source-text scanning.
 - An ambiguous inferred identifier is a compile error with a precise source location and a hint to add Id(...).
 
-### 6.3 Typed Module imports
+### 6.3 Typed Module imports and TypeScript type-to-schema generation
 
-A Module is imported through a normal package specifier:
+A Module is imported through a normal package specifier. The generated facade is resolved from the exact Module version in `neuron.modules.lock`; it contains Export names, static types, normalized runtime JSON Schemas, Module identity and manifest digest, and Executor/operation references. It contains no native binary or executable code.
 
-~~~
-import {
-  loadProjectConfig,
-  validateRelease as validateReleaseExport,
-  aggregateArtifacts,
-  simulateDeployment,
-} from "@acme/release-automation";
-~~~
+TypeScript interfaces/type aliases are erased at runtime. The SDK must not depend on runtime reflection. A separate public `TypeSchemaCompiler` interface accepts a TypeScript project/source and exported type symbol and returns a normalized Draft 2020-12 schema plus diagnostics. The TypeScript Program/TypeChecker implementation is an isolated adapter pinned to a tested compiler version. Compiler API and AST types do not escape that adapter.
 
-This is not a runtime import of a native Executor. Neuron creates or resolves a typed facade from the exact Module version in neuron.modules.lock.
+Support imported/re-exported types, generics where they can be concretely instantiated, recursive named types, primitives, literals, object properties, optional properties, explicit null unions, arrays, tuples, records, unions, supported intersections, enums and JSDoc annotations. Require `strictNullChecks`. Reject unsupported JSON representations (`any`, `unknown`, `undefined`, `bigint`, `symbol`, functions, methods and arbitrary class instances) with source-located diagnostics unless an explicit JSON Schema is provided. Never silently widen a type.
 
-The generated facade contains export names, TypeScript declarations and runtime schemas for params/results, Module ID/version and manifest digest, plus Executor ID and operation ID references. It contains no native binary or executable code.
+For non-TypeScript Modules, authors write ordinary JSON Schema directly. Both authoring paths produce the same canonical schema representation and fingerprints.
 
-TypeScript's editor/type-check path and Neuron's Jiti build-time import path must resolve the same facade version. The implementation must not invent an @modules alias.
+Schema builders are optional. A TypeScript type/interface reference generates the schema automatically; authors do not duplicate it with a builder. Builders remain for composite Capability contracts and checked runtime refinements. An Export-backed leaf inherits the exact Export type and schema through `.implementation(moduleExport)`.
 
-The SDK already has a package subpath export for @neuronruntime/sdk/core. The V1 built-in surface should expose typed first-party operation descriptors through a namespace import:
-
-~~~
-import * as neuron from "@neuronruntime/sdk/core";
-
-neuron.filesystem.read;
-neuron.command.run;
-neuron.set.value;
-~~~
-
-These descriptor names and operation contracts must be finalized and tested; they are proposed V1 names, not current exports. They are operation descriptors, not JavaScript functions that execute an Executor inside the TypeScript build process.
+The built-in SDK surface remains available through `import * as neuron from "@neuronruntime/sdk/core"`. Built-in descriptors are graph metadata, not JavaScript calls that execute native code during Assembly compilation.
 
 ### 6.4 Invocation tree and parallel execution semantics
 
@@ -969,110 +880,88 @@ There is a separate deployment-level ExecutionPolicy inside N.O.R.E. for durable
 
 ### 6.7 Executor contract inheritance and schema messages
 
-A Module export is the source of truth for its params and result contracts. Its generated facade must expose both:
+A Module Export owns the authoritative params/results JSON Schemas. Generated TypeScript facades expose corresponding static types and runtime schema metadata. `Capability().implementation(moduleExport)` inherits both automatically; leaf authors do not restate them.
 
-- TypeScript types used for autocomplete, .params/.result references and compile-time checking.
-- Runtime schema metadata used by the SDK/compiler and N.O.R.E. to validate actual execution data.
+`paramsSchema(...)` and `resultSchema(...)` are optional for Export-backed leaves and remain available for composite Capability contracts or explicit runtime refinements. A refinement must be checked against the inherited schema and cannot widen accepted params, weaken result guarantees, change field types or alter required/optional/nullability semantics.
 
-Capability().implementation(moduleExport) inherits those contracts automatically. The author should not restate the Executor operation's field names or types merely to use the export.
+Builder constraint methods may accept an optional diagnostic message, for example `string().min(1, "Document must not be empty")`. Messages are serializable runtime-validation metadata; they do not alter inferred TypeScript types or replace compiler diagnostics.
 
-paramsSchema(...) and resultSchema(...) remain useful for composite Capability contracts and for adding runtime validation/refinement. When used on an Executor-backed leaf, the supplied schema must be checked against the inherited export contract: it cannot silently change a string field to a number, remove required fields, add undeclared fields or redefine the result shape. Both the TypeScript checker and build-time schema validation must report incompatible declarations.
-
-Schema builder validation methods may accept an optional message argument associated with that specific constraint:
-
-~~~
-const releaseChecks = Capability().paramsSchema({
-  document: string()
-    .min(1, "Document must not be empty")
-    .max(100_000, "Document exceeds the supported size"),
-});
-~~~
-
-The same convention should apply to supported string, number, boolean, list and record constraints. Messages are optional, serializable runtime-validation metadata. They do not affect inferred TypeScript types and do not override TypeScript's own compile-time diagnostics. A type mismatch in the schema declaration remains a TypeScript error.
-
-The message belongs to the constraint, not to the primitive constructor: prefer string().min(1, "message") over string("message"), whose meaning would be ambiguous.
-
----
+JSON Schema profile, TypeScript mappings, local references, canonical fingerprints and cross-language validation requirements are normative in [Modules and Executors](../docs/MODULES.md#json-schema-is-the-cross-language-contract).
 
 ## 7. CLI target surface
 
 | Command | Purpose |
 |---|---|
 | neuron module list | List globally installed or project-locked Modules; distinguish those views. |
-| neuron module inspect <module> | Show version, source, digest, exports, dependencies and Executor artifacts. |
+| neuron module inspect <module> | Show version, source, digest, Exports, dependencies and Executor artifacts. |
 | neuron module add <module>@<range> | Query registries, select a compatible version and update neuron.modules.lock. |
 | neuron module install | Materialize exact lockfile entries; use cache first. |
 | neuron module install --global <path> | Build/package/verify/install a local source Module machine-wide without project config. |
 | neuron module update [module] | Explicitly query registries and update selected lock entries. |
 | neuron module remove <module> | Remove project dependency/lock reference; do not directly delete shared content. |
-| neuron module pack <path> | Build all declared Executors and create one canonical Module archive. |
-| neuron module verify <path-or-ref> | Verify source manifest, archive, package manifest and every artifact. |
-| neuron module publish <path> | Publish archive, checksum and optional provenance to a configured Registry/release. |
-| neuron module outdated | Compare locked versions to Registry candidates without mutating the lock. |
-| neuron module tree | Display the direct and transitive Module dependency graph. |
-| neuron executor list | List installed Executor artifacts and their Module/export references. |
-| neuron executor inspect <executor> | Inspect content digest, runtime kind, protocol, platform, generation and active pins. |
-| neuron executor verify <artifact> | Verify an Executor artifact independently where useful. |
-| neuron invoke <module> <export> | Invoke one installed Module export without requiring a project Assembly. |
-| neuron cache inspect | Inspect regenerable cache usage and owners. |
-| neuron cache clean --dry-run | Report regenerable cache objects that would be removed. |
-| neuron cache clean --apply | Delete only selected regenerable cache objects. |
-| neuron gc --dry-run | Compute Module/Executor content reachability and report collection candidates. |
-| neuron gc --apply | Collect only candidates that pass reference, generation-pin and platform-safety checks. |
+| neuron module build <path> | Explicitly build declared local Executor targets. |
+| neuron module pack <path> | Package already-built/verified artifacts into one Module archive. |
+| neuron module verify <path-or-ref> | Verify source manifest, archive, manifest and every artifact. |
+| neuron module publish <path> | Publish archive, checksum and optional provenance. |
+| neuron executor list | List installed Executor artifacts and their Module/Export references. |
+| neuron executor inspect <executor> | Inspect digest, runtime kind, protocol, platform, generation and pins. |
+| neuron run | Run the configured/default Assembly. |
+| neuron run <assembly> | Run a named Assembly. |
+| neuron run -m <module> -e <export> | Directly invoke one installed Module Export without an Assembly project. |
+| neuron cache inspect / clean | Inspect or remove regenerable caches only. |
+| neuron gc --dry-run / --apply | Plan then explicitly apply safe immutable-content collection. |
 
 ### 7.1 Required command examples
 
 ~~~bash
-# Add a dependency and update the lock.
 neuron module add @acme/custom-shipping@^1.2.0
-
-# Install exact locked dependencies; this does not upgrade a range.
 neuron module install
 neuron module install --offline
 
-# Build and globally install a local Module without requiring a project.
+# Build and package a local Module explicitly.
+neuron module build ./modules/custom-shipping
+neuron module pack ./modules/custom-shipping --out ./dist
+neuron module verify ./dist/custom-shipping.neuron-module.tar.gz
+
+# Install a local Module globally without requiring a project.
 neuron module install --global ./modules/custom-shipping
 
-# Pack a local Module for release.
-neuron module pack ./modules/custom-shipping --out ./dist
-
-# Inspect global/project state and shared Executor artifacts.
+# Inspect exact installed artifacts.
 neuron module inspect @acme/custom-shipping
 neuron executor list
 
-# Invoke an installed export from any working directory.
-neuron invoke @acme/custom-shipping@1.2.0 reserve --input ./reserve.json --json
+# Directly invoke an Export from any working directory.
+neuron run -m @acme/custom-shipping -e reserve --params-file ./reserve.json --json
 
-# Inspect and clean regenerable caches.
+# Assembly lifecycle.
+neuron build
+neuron run release-gate
+
 neuron cache inspect
 neuron cache clean --dry-run
-neuron cache clean --apply --scope downloads,typescript,builds
-
-# Plan and apply immutable content GC.
 neuron gc --dry-run
-neuron gc --apply
 ~~~
 
-Direct invoke resolves a verified installed Module/Executor from the global store and routes the selected export operation. It does not require neuron.config.*, an Assembly build or a running project runtime. It does not download/install anything implicitly. A separate explicit install/update action is responsible for Registry access.
+Flag semantics are fixed: `-m/--module` selects the Module; `-e/--export` selects its public Export. **`-e` does not select an Executor.** One Executor may implement several Exports, and the Export identifies the schema and operation route. Direct invocation uses exact verified installed digests and never downloads, resolves or installs implicitly.
 
-Destructive cleanup must show exact object identifiers and reasons. The default must always be a dry-run.
+`neuron module build` runs local build recipes only after explicit user action. `neuron module pack` packages already-built artifacts and does not invoke compilers implicitly. Installing a prebuilt Registry package never executes build instructions.
 
 ### 7.2 Legacy command transition
 
 - Replace top-level neuron add/remove with neuron module add/remove.
-- Replace neuron capability-runtime with neuron module and neuron executor groups according to the operation's real responsibility.
-- Replace neuron run --capability-runtime with neuron invoke.
+- Replace neuron capability-runtime with neuron module and neuron executor groups according to the actual responsibility.
+- Replace neuron run --capability-runtime with neuron run -m MODULE -e EXPORT.
 - Do not silently repurpose neuron install --provider. Provider/Executor Runtime installation is a different lifecycle concern.
-- Keep temporary deprecated aliases only where real users or scripts require them; emit exact replacement commands and define a removal release.
-- CLI help, JSON output, exit codes, examples and documentation must all use the same terminology.
-
----
+- Keep deprecated aliases only where migration requires them; emit exact replacement commands and define their removal condition.
+- CLI help, JSON output, exit codes, examples and documentation use the same terminology.
 
 ## 8. Ordered implementation phases
 
 Each phase contains independent checkboxes, but phases are ordered by dependency. Do not begin dependent implementation before its prerequisite contract is reviewed. Work may be parallelized only when ownership scopes do not overlap and shared contracts are already approved.
 
 ### Phase 0 — Architecture decisions, contracts and migration boundaries
+
+The normative Executor independence, manifest, JSON Schema, environment, platform, transport and isolation contracts are documented in [docs/MODULES.md](../docs/MODULES.md). Keep that document and this roadmap consistent; do not duplicate implementation-specific details here.
 
 **Tracking issue:** [#20 — Freeze the Module, Executor, Capability, and Assembly contracts](https://github.com/neuron-runtime/neuron/issues/20)
 
