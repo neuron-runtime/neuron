@@ -1194,7 +1194,7 @@ This phase is gated by the current runtime lifecycle work. Do not treat the exis
 - [ ] **9.9 — Preserve historical execution artifacts.** Do not rewrite immutable registered Assembly artifacts or remove legacy Executor generations while non-terminal durable executions may still depend on them. Keep a compatibility reader for the retention window approved in Phase 0.
 - [ ] **9.10 — Update release workflows and naming.** Publish renamed Go/.NET Executor SDK packages, Module package format, CLI binaries and protocol artifacts. Ensure GitHub release names/tags and package metadata match the V1 domain model.
 - [ ] **9.11 — Update CI test matrices.** Include Go workspace tests, TypeScript type/compiler tests, .NET Executor SDK tests, protocol generation checks, module pack/verify, local Registry install, GitHub Registry integration where credentials permit, platform process lifecycle and offline lock/install tests.
-- [ ] **9.12 — Run full project validation.** Run ./scripts/script.sh and all CI jobs from the current feature branch. Do not mark any phase done based only on a local focused test or an issue being closed.
+- [ ] **9.12 — Run full project validation.** Run ./scripts/script.sh and all applicable CI jobs against the current repository state. Do not mark any phase done based only on a local focused test or an issue being closed.
 - [ ] **9.13 — Verify offline and cache reuse claims.** Use Registry request recording and file/digest instrumentation to prove that a second project reuses the same package/Executor store objects without download, extraction or binary copying.
 - [ ] **9.14 — Verify direct invoke and global install.** Run the documented global install from outside a project, inspect the global catalog and invoke several Module exports without loading neuron.config.*.
 - [ ] **9.15 — Verify graph semantics under load.** Prove multiple child Executors run concurrently, descendants branch independently and multi-source fan-in waits for the correct inputs without introducing serialization from source order.
@@ -1266,7 +1266,7 @@ These are source observations from the inspected repository, not claims that V1 
 11. **The TypeScript SDK already exposes @neuronruntime/sdk/core.** Reuse this supported package subpath for builtin descriptors; do not add a fictitious import alias.
 12. **Current TS build evaluates entrypoints through Jiti.** Module facade imports must resolve in that build path and in the TypeScript type checker. A runtime-only Resolver is not enough.
 13. **Direct invocation already has a project-independent path.** Current CLI supports direct runtime invocation through neuron run --capability-runtime; V1 should make this a first-class neuron run -m MODULE -e EXPORT mode that names a public Module Export.
-14. **Runtime generation GC remains gated.** ADR-005 is still proposed and GC remains disabled. The current working branch includes important Unix worker pin transfer and Windows Job Object/validated pin reacquisition work, but descendants and all-platform lifetime proof must still be completed before collection can be enabled.
+14. **Runtime generation GC remains gated.** ADR-005 is still proposed and GC remains disabled. The current implementation includes important Unix worker pin transfer and Windows Job Object/validated pin reacquisition work, but descendants and all-platform lifetime proof must still be completed before collection can be enabled.
 
 ---
 
