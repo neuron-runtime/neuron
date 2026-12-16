@@ -36,6 +36,8 @@ Every Neuron-owned configuration, manifest and canonical document has a lowercas
 
 Third-party tool files such as `package.json`, `tsconfig.json`, `go.mod`, `.csproj` and Cargo manifests are not Neuron documents and do not need Neuron `kind` fields.
 
+A project configuration therefore begins with `apiVersion: neuron/project/v1` and `kind: project`. An Assembly source or canonical Assembly document begins with `apiVersion: neuron/assembly/v1` and `kind: assembly`. The Module and optional Executor examples below use the corresponding `module` and `executor` kinds.
+
 ### 2.1 One Module manifest, two serializations
 
 `neuron.module.yaml` and `neuron.module.json` are **the same Module document**, not separate source and package manifests.
@@ -52,7 +54,7 @@ YAML is the default human-authored format. JSON is supported for generated tooli
 
 ### 2.2 Executor configuration overlay
 
-A Module manifest is sufficient to describe every Executor. An Executor may optionally contain its own `neuron.executor.yaml` or `neuron.executor.json` file.
+A Module manifest is sufficient to describe every Executor. An Executor may optionally contain its own `neuron.executor.yaml` or `neuron.executor.json` file at the root of its declared `source` directory. The path is resolved from the Module root and must remain inside it.
 
 The Module's nested `executors.<id>` object provides defaults. The optional standalone Executor document has `kind: executor` and overrides only the matching Executor's implementation configuration.
 
@@ -370,7 +372,7 @@ Request:
     "attemptId": "attempt-1",
     "deliveryId": "delivery-789"
   },
-  "params": { "document": "{\\"release_id\\":\\"rel-42\\"}" }
+  "params": { "document": "release descriptor fixture" }
 }
 ```
 
