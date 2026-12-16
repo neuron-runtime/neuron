@@ -26,7 +26,7 @@ This is a concrete proposal derived from `todos/NEURON_V1.md`, issue #20 and cur
 | Module identity | `@scope/name`; GitHub default mapping exactly `scope/name`. |
 | Project lock | `neuron.modules.lock`, sole mutable project dependency pin source. |
 | Module manifest | `neuron.module.yaml` or `neuron.module.json`, same API `neuron/module/v1`, `kind: module`, same schema and canonical model. |
-| Packaged manifest | `neuron.module.json`, API `neuron/module-package/v1`. |
+| Optional Executor overlay | `neuron.executor.yaml/json`, API `neuron/executor/v1`, `kind: executor`; overrides only one Executor's implementation settings. |
 | Protocol | Semantic protocol `neuron/executor/v1`; process transports are `stdio-json` and `grpc`; current WASI Preview 1 supports `stdio-json`. |
 | Assembly | Source-independent DAG with structural scopes and explicit value-reference edges. |
 | Capability policy | Fixed SDK-owned policy on Capability definition, never Executor params or invoke options. |
