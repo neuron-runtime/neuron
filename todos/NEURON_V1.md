@@ -972,7 +972,7 @@ neuron run release-gate
 
 This does not mean every build re-resolves every dependency. Existing lock selections that still satisfy project constraints remain pinned. A newer Registry version is not selected merely because it exists; use `neuron module update` to intentionally refresh versions. A remote Module is installed from its prebuilt immutable package; its build scripts are never run by the consumer. Only local source Modules may have declared targets built.
 
-A project may declare a dependency under `modules.dependencies`, import a Module through a normal TypeScript package specifier, or use a discovered local Module. `neuron module add` is a convenience for editing dependencies and selecting a version; it is not the only supported way to make a Module available.
+A project may declare a Registry dependency under `modules.dependencies`, import that Module through a normal TypeScript package specifier, or use a discovered local Module. A Registry import requires a declared version constraint; the bare package specifier never implies `latest`. `neuron module add` is a convenience for writing the dependency and lock entry; it is not the only supported way to make a Module available.
 
 ### 7.2 Explicit Module lifecycle commands
 
@@ -1014,7 +1014,7 @@ neuron gc --dry-run
 
 Flag semantics are fixed: `-m/--module` selects the Module; `-e/--export` selects its public Export. **`-e` does not select an Executor.** One Executor may implement several Exports, and the Export identifies the schema and operation route. Direct invocation uses exact verified installed digests and never downloads, resolves or installs implicitly.
 
-### 7.2 Legacy command transition
+### 7.4 Legacy command transition
 
 - Replace top-level neuron add/remove with neuron module add/remove.
 - Replace neuron capability-runtime with neuron module and neuron executor groups according to the actual responsibility.
