@@ -16,6 +16,18 @@ The default path must provide sensible behavior without requiring users to:
 - write application code that detects Neuron, inspects reserved environment variables, or branches on a protocol version.
 
 The lower-level commands, explicit JSON Schema, Executor overlays and persistent transports remain available for publishing, debugging and advanced use. They are not prerequisites for ordinary project development. Defaults must not weaken lockfile determinism, schema validation, artifact verification, isolation or security. When a choice is safe and deterministic, Neuron should make it once in the owning subsystem rather than expose the choice to every user.
+
+### Public API review rules
+
+A V1 public API change should satisfy these rules:
+
+1. **One obvious happy path.** A typical project should build and run with `neuron build` and `neuron run`; no multi-command bootstrap ritual.
+2. **Infer what Neuron can know.** Do not ask users to repeat a single Executor mapping, an Export's obvious operation name, fixed protocol version, or runtime kind determinable from the artifact target.
+3. **Declare business contracts once.** A TypeScript type is the input/output source of truth; non-TypeScript authors use ordinary JSON Schema. Do not require a second schema DSL or per-Export source-path boilerplate.
+4. **Hide host mechanics from handlers.** Process/WASM selection, protocol envelopes, transport negotiation, reserved variables and worker lifecycle belong to the Neuron host or an optional SDK adapter, not application business logic.
+5. **Use progressive disclosure.** Explicit build, package, install, verify, transport and runtime controls remain available, but appear as advanced/release workflows rather than mandatory public ceremony.
+6. **Make the simple and explicit paths equivalent.** The orchestrated path and lower-level commands must share the same validators, resolver, builder, packager, installer and runtime interfaces. Convenience must not fork semantics or bypass integrity/security checks.
+7. **Reject unexplained complexity.** Every required public field, command and abstraction must have a concrete user-facing purpose that cannot be safely inferred or handled internally.
 ## 1. Domain model
 
 | Term | Meaning |
