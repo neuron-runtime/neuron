@@ -308,45 +308,6 @@
               "artifacts"
             ]
           }
-        ],
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "runtime": {
-                  "properties": {
-                    "kind": {
-                      "const": "wasm"
-                    }
-                  },
-                  "required": [
-                    "kind"
-                  ],
-                  "type": "object"
-                }
-              },
-              "required": [
-                "runtime"
-              ]
-            },
-            "then": {
-              "properties": {
-                "artifacts": {
-                  "additionalProperties": {
-                    "required": [
-                      "path",
-                      "sha256",
-                      "wasiAbi"
-                    ]
-                  },
-                  "type": "object"
-                }
-              },
-              "required": [
-                "artifacts"
-              ]
-            }
-          }
         ]
       }
     }
