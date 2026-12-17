@@ -476,10 +476,6 @@ func (i *instance) compiledModule(ctx context.Context) (wazero.CompiledModule, e
 // make the first execution of a module fail for a reason unrelated to the
 // module's behaviour.
 func (i *instance) compileForExecution(ctx context.Context) (wazero.CompiledModule, error) {
-	if i.compiled != nil {
-		return i.compiled, nil
-	}
-
 	compileCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compileTimeout)
 	defer cancel()
 
