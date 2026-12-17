@@ -1,5 +1,23 @@
 # V1 schema contract coverage review
 
+> **Current-state addendum — 2026-12-17 (branch `runtime-profile`, head at review time `0042ebdba6e13bd5fab4b0362612853c2174907e`)**
+>
+> This report's findings below are a historical snapshot of commit `ca7d94d93d4d4a1e739ba64b64600fe4d0262bfe`; do not read them as a description of the current schema implementation. The current V1 contract work changed several of the reviewed details:
+>
+> - There is now one `schemas/neuron.module.schema.json` for source and packaged Module documents. The former separate `neuron.module.package.schema.json` is intentionally not part of the current contract. The schema CI validates both source and packaged fixtures against the same schema.
+> - The current semantic validator resolves each Export through its explicit Executor, Module default, or single-Executor default; rejects missing/ambiguous Executor routes; rejects duplicate operation IDs within an Executor; enforces TypeScript-symbol versus inline-JSON-Schema mode; rejects non-local schema references; requires packaged runtime artifacts; and requires a WASI ABI for each WASM artifact.
+> - The current fixture set exercises valid source/package documents and negative cases for missing Executor, duplicate operation, remote schema reference and missing WASI ABI. The WASI missing-ABI case is intentionally rejected by semantic validation, not the structural JSON Schema command.
+> - The current Module runtime schema supports only `process` and `wasm`; therefore the old remote-entrypoint finding is not an active V1 schema gap. Revisit it only if a remote backend is proposed.
+> - The current schema still constrains dependency requirements to non-empty strings rather than a fully specified SemVer range grammar. Cross-language SemVer parsing/resolution conformance remains open.
+> - The current validator does **not** prove that a live Executor's handshake operation set exactly matches the derived Export operation set. That requires the approved protocol/handshake contract and runtime conformance tests; do not imply the current structural/semantic fixtures establish it.
+> - The current schema/fixture suite does not by itself establish canonical serialization/digest test vectors, package artifact cross-reference integrity, archive path collision behavior, or a provenance allowlist. These remain review topics where applicable.
+> - Issue #20 still requires Architect, Reviewer and Security approval. The current schema CI passing is implementation evidence, not contract ratification.
+>
+> The historical findings and validation references below are retained for traceability. Use this addendum as the current disposition until a reviewed, source-backed follow-up supersedes it.
+>
+> ---
+
+
 - Branch: `v1-schema`
 - Reviewed commit: `ca7d94d93d4d4a1e739ba64b64600fe4d0262bfe`
 - Related decision: [ADR-006](../decisions/ADR-006-neuron-v1-module-executor-contracts.md), still proposed
