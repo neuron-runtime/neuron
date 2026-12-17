@@ -1,0 +1,27 @@
+{
+  "apiVersion": "neuron/module/v1",
+  "kind": "Module",
+  "metadata": {
+    "name": "@acme/release-automation",
+    "version": "1.2.3"
+  },
+  "types": "./contracts.ts",
+  "exports": {
+    "validateRelease": {
+      "input": "ValidateReleaseParams",
+      "output": "ValidateReleaseResult"
+    }
+  },
+  "executors": {
+    "release-core": {
+      "source": "executors/release-core",
+      "build": {
+        "command": "go",
+        "args": [
+          "build"
+        ],
+        "workingDirectory": "."
+      }
+    }
+  }
+}
