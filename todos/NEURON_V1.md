@@ -309,7 +309,7 @@ The default build/package flow derives runtime metadata: native executables and 
 
 ### 3.4 JSON Schema as the only cross-language data contract
 
-JSON Schema Draft 2020-12 is the authoritative representation for Export params and results. Use ordinary JSON Schema, not a Neuron-specific schema DSL. The common authoring form uses `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, bounds, lengths and patterns. Larger contracts use local packaged `$ref` resources only; no remote schema retrieval at runtime.
+JSON Schema Draft 2020-12 is the authoritative representation for each Export's input and output contracts; the protocol carries the input value as params and the successful output as the result. Use ordinary JSON Schema, not a Neuron-specific schema DSL. The common authoring form uses `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, bounds, lengths and patterns. Larger contracts use local packaged `$ref` resources only; no remote schema retrieval at runtime.
 
 TypeScript Module authors may reference an exported interface/type by source file and symbol. A TypeScript Program/TypeChecker adapter generates Draft 2020-12 JSON Schema at build time. Interfaces are erased at runtime, so runtime reflection is not acceptable. Require `strictNullChecks`; resolve imports/re-exports; support JSON-compatible primitives, literals, object properties, optional properties, arrays, tuples, records, unions, supported intersections, enums and recursive named types using local `$defs`/`$ref`. Reject unsupported constructs such as `any`, `unknown`, `undefined`, `bigint`, `symbol`, functions, methods and arbitrary class instances unless an explicit JSON Schema is supplied. Do not silently widen unsupported types.
 
@@ -324,7 +324,7 @@ V1 validator profile:
 - `items`, array bounds, enum/const, numeric bounds, string lengths and ECMA-262 patterns have identical cross-language semantics.
 - `oneOf`, `anyOf`, `allOf`, `not`, formats and custom keywords are supported only as explicitly listed in the versioned profile and conformance corpus. Format assertion is fixed by policy; unlisted formats are annotations.
 - `$defs` and `$ref` are local to packaged schema resources. Resolve and validate references at Module build/pack; reject network, traversal and unresolved references.
-- Canonicalize schema documents using RFC 8785 after approved normalization. Preserve semantically ordered arrays. Fingerprints use SHA-256 with dialect/profile domain separation; params and results have separate fingerprints.
+- Canonicalize schema documents using RFC 8785 after approved normalization. Preserve semantically ordered arrays. Fingerprints use SHA-256 with dialect/profile domain separation; input and output contracts have separate fingerprints.
 - Build validates schema syntax/profile/references. Assembly compilation performs static compatibility checks where possible. N.O.R.E. validates actual params before dispatch and successful results before downstream use. Executor-side validation is optional.
 - A shared valid/invalid JSON instance corpus must pass in every first-party validator. Cover required/optional/nullable, additional properties, numeric boundaries, Unicode, regex, recursive refs, combinators, formats, defaults, duplicate keys and malformed JSON.
 
@@ -378,7 +378,7 @@ The builder, packager, Registry and Installer validate:
 - Unique Export names, Executor IDs and Executor-local operation IDs.
 - Every Export-to-Executor and Export-to-operation route.
 - Overlay identity, deterministic merge and post-merge schema validation.
-- Schema dialect/profile, local references and params/results presence.
+- Schema dialect/profile, local references and input/output contract presence.
 - Source and artifact path confinement; reject absolute/traversal paths, symlink/reparse escapes, special files, duplicate normalized paths and case collisions.
 - Every required platform artifact, digest and executable mode.
 - Runtime kind, transport, WASI ABI and launcher compatibility.
@@ -917,7 +917,7 @@ There is a separate deployment-level ExecutionPolicy inside N.O.R.E. for durable
 
 ### 6.7 Executor contract inheritance and schema messages
 
-A Module Export owns the authoritative params/results JSON Schemas. Generated TypeScript facades expose corresponding static types and runtime schema metadata. `Capability().implementation(moduleExport)` inherits both automatically; leaf authors do not restate them.
+A Module Export owns the authoritative input/output JSON Schemas. Generated TypeScript facades expose corresponding static types and runtime schema metadata. `Capability().implementation(moduleExport)` inherits both automatically; leaf authors do not restate them.
 
 `paramsSchema(...)` and `resultSchema(...)` are optional for Export-backed leaves and remain available for composite Capability contracts or explicit runtime refinements. A refinement must be checked against the inherited schema and cannot widen accepted params, weaken result guarantees, change field types or alter required/optional/nullability semantics.
 
