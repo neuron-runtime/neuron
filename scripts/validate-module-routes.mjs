@@ -72,7 +72,7 @@ function validateModule(document, path) {
           fail(`${path}: Export "${exportName}" field "${field}" must name an exported TypeScript type when "types" is declared`);
         }
       } else {
-        if (typeof contract !== "object" || contract === null) {
+        if ((typeof contract !== "object" || contract === null) && typeof contract !== "boolean") {
           fail(`${path}: Export "${exportName}" field "${field}" must be a JSON Schema document when "types" is absent`);
         }
         validateLocalReferences(contract, `${path}:exports.${exportName}.${field}`);
