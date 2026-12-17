@@ -137,13 +137,17 @@ func (w *wasmRuntime) close(ctx context.Context) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
+	var closeErrs []error
 	for key, mod := range w.compiled {
 		if err := mod.Close(ctx); err != nil {
-			return fmt.Errorf("close compiled module %s: %w", key, err)
+			closeErrs = append(closeErrs, fmt.Errorf("close compiled module %s: %w", key, err))
 		}
 		delete(w.compiled, key)
 	}
-	return w.rt.Close(ctx)
+	if err := w.rt.Close(ctx); err != nil {
+		closeErrs = append(closeErrs, fmt.Errorf("close WASI runtime: %w", err))
+	}
+	return errors.Join(closeErrs...)
 }
 
 // Provider hosts WASM capability runtime modules. It implements
