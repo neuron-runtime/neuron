@@ -270,6 +270,70 @@ func TestReusesRuntimeAcrossExecutions(t *testing.T) {
 // TestConcurrentExecutions proves executions do not serialize: many adapters
 // (instances) hot-sharing one runtime and one compiled module must serve
 // concurrent executions from their own sandboxed modules.
+// TestConcurrentHealthAndExecuteOnSameInstance exercises the cold-start path
+// through both public instance methods at once. The entrypoint is copied to a
+// unique path so no earlier test can warm the process-wide compiled-module cache.
+func TestConcurrentHealthAndExecuteOnSameInstance(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	module, err := os.ReadFile(fixtures.echo)
+	if err != nil {
+		t.Fatalf("read echo fixture: %v", err)
+	}
+	entrypoint := filepath.Join(t.TempDir(), "echo.wasm")
+	if err := os.WriteFile(entrypoint, module, 0o600); err != nil {
+		t.Fatalf("write isolated echo fixture: %v", err)
+	}
+
+	inst, err := rt.Start(context.Background(), newSpec("example:echo", entrypoint))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inst.Close(context.Background())
+
+	const callers = 12
+	start := make(chan struct{})
+	errs := make(chan error, callers)
+	var wg sync.WaitGroup
+
+	for n := 0; n < callers; n++ {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			<-start
+
+			if n%2 == 0 {
+				if err := inst.Health(context.Background()); err != nil {
+					errs <- fmt.Errorf("Health #%d: %w", n, err)
+				}
+				return
+			}
+
+			value := fmt.Sprintf("concurrent-%d", n)
+			resp, err := inst.Execute(context.Background(), &capabilityrt.Request{
+				Params: map[string]any{"value": value},
+			})
+			if err != nil {
+				errs <- fmt.Errorf("Execute #%d: %w", n, err)
+				return
+			}
+			if got := resp.Result["value"]; got != value {
+				errs <- fmt.Errorf("Execute #%d value = %v, want %q", n, got, value)
+			}
+		}(n)
+	}
+
+	close(start)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+}
+
 func TestConcurrentExecutions(t *testing.T) {
 	rt, err := New()
 	if err != nil {
