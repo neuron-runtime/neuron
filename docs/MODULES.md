@@ -23,7 +23,7 @@ The lower-level commands, explicit JSON Schema, Executor overlays and persistent
 | Assembly | A source or canonical orchestration document describing invocation scopes, dependencies, data flow and results. |
 | Capability | A logical operation declared in an Assembly. It is not an executable. |
 | Module | A versioned installable package containing public Exports, dependency metadata and one or more Executors. |
-| Export | A public, typed Module operation. It maps to exactly one Executor ID and one Executor-local operation ID. |
+| Export | A public, typed Module operation. It resolves to exactly one Executor and operation after applying Module defaults. |
 | Executor | An implementation serving one or more operations. It may be a native binary, script, managed application or WASM module. |
 | Executor artifact | Immutable, platform-qualified bytes used to run an Executor. |
 | Executor Runtime | N.O.R.E.'s host/backend that loads, starts, communicates with, supervises and stops an Executor. |
@@ -32,7 +32,7 @@ The lower-level commands, explicit JSON Schema, Executor overlays and persistent
 
 **Do not conflate an Executor with its runtime.** `process` and `wasm` are hosting runtime kinds. They are not Executor types, programming languages or artifact formats.
 
-One Module may contain multiple Executors. One Executor may implement multiple operations. Multiple Exports may route to the same Executor, but each Export must identify its operation explicitly.
+One Module may contain multiple Executors. One Executor may implement multiple operations. For a single-Executor Module, Exports need no routing fields. For a multi-Executor Module, one `defaultExecutor` supplies the usual route and individual Exports override it only when necessary. The operation name defaults to the public Export name.
 
 ## 2. Neuron document kinds and configuration files
 
@@ -216,6 +216,13 @@ When `types` is present, `input` and `output` are exported type names from that 
 Each Export has a stable Module-local public name and exactly one input and output contract. Its Executor defaults to the Module's only Executor, or to `defaultExecutor` when the Module contains several. An Export may override that default with `executor`. Its operation ID defaults to its Export name; an explicit `operation` is available only when an implementation must use a different handler name.
 
 The Export name is the public Assembly/CLI-facing contract. It is the value imported by TypeScript Assemblies and the selector used by direct invocation. Users do not repeat an Executor ID or operation ID on every Export in the common case.
+
+Export contract authoring has two unambiguous forms:
+
+- When Module-level `types` points to a TypeScript source file, `input` and `output` are exported type symbol names (strings). The TypeScript compiler adapter resolves them from that source and its imports/re-exports.
+- Without a Module-level TypeScript `types` source, `input` and `output` are ordinary JSON Schema objects. A schema may use `$ref` to a local packaged schema resource; remote references are rejected.
+
+A scalar symbol name is not interpreted as a schema path. A schema object is never interpreted as a TypeScript symbol. This keeps the manifest easy to read and avoids a per-Export nested authoring DSL.
 
 The params and results are JSON values. Invocation-specific metadata (execution IDs, deadlines, attempt IDs, correlation IDs and resume data) belongs to the protocol envelope, not the business params schema.
 
