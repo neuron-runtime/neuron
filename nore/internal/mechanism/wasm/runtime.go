@@ -117,8 +117,8 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			case <-call.done:
-				if call.err != nil && ctx.Err() != nil {
-					return nil, ctx.Err()
+				if err := ctx.Err(); err != nil {
+					return nil, err
 				}
 				if errors.Is(call.err, context.Canceled) || errors.Is(call.err, context.DeadlineExceeded) {
 					// The leader's context ended. A live waiter should get its
