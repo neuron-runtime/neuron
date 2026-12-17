@@ -528,7 +528,7 @@ Rules:
 - The operation defaults to the public Export name. An Executor with several Exports dispatches by that operation name; an SDK may register handlers by name so application code contains no protocol parser or transport switch.
 - The V1 SDK/host adapter owns protocol decoding, version checks, identity checks, request correlation, transport selection and response encoding. Business handlers receive typed input and return typed output; they do not inspect `runtime.kind`, protocol versions or reserved Neuron environment variables.
 - A plain SDK-free program needs only the documented JSON stdin/stdout contract. It does not need a Neuron package, a protocol-version switch or a runtime-kind check. It reads the operation and params, returns a result or structured error, and writes diagnostics to stderr.
-- N.O.R.E. validates params and successful results against the Export's schemas.
+- N.O.R.E. validates invocation params against the Export input schema and successful results against the Export output schema.
 - Malformed JSON, missing/multiple responses, mismatched IDs, oversized I/O, timeout and abnormal exit have stable errors.
 - A controlled application error is returned in the JSON envelope. Process exit status reports process/protocol failure; exact exit-code rules belong in protocol conformance tests.
 
@@ -661,7 +661,7 @@ neuron run -m @acme/release-automation -e validateRelease \\
 - `--params-file` or `--params` supplies the JSON params value.
 - `--json` emits machine-readable output.
 
-**Do not use `-e` to select an Executor.** An Executor may implement several Exports, and the Export supplies the public params/results contract and operation route. The CLI resolves the Export to the exact Executor from the installed Module.
+**Do not use `-e` to select an Executor.** An Executor may implement several Exports, and the Export supplies the public input/output contract and operation route. The CLI resolves the Export to the exact Executor from the installed Module.
 
 Direct invocation uses exact verified installed digests and never downloads, resolves or installs implicitly. The old `-c/--capability-runtime` selector is deprecated and should have a migration diagnostic, not be silently reinterpreted.
 
