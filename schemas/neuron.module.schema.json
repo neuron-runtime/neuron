@@ -143,7 +143,7 @@
               "workingDirectory": {
                 "type": "string",
                 "minLength": 1,
-                "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//).+$"
+                "pattern": "^(?:\\\\.|(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//).+$"
               }
             }
           },
@@ -298,6 +298,38 @@
             "required": [
               "artifacts"
             ]
+          }
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "runtime": {
+                  "properties": {
+                    "kind": {
+                      "const": "wasm"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                }
+              },
+              "required": [
+                "runtime"
+              ]
+            },
+            "then": {
+              "properties": {
+                "artifacts": {
+                  "additionalProperties": {
+                    "required": [
+                      "wasiAbi"
+                    ]
+                  }
+                }
+              }
+            }
           }
         ]
       }
