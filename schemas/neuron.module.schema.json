@@ -343,25 +343,6 @@
   "allOf": [
     {
       "if": {
-        "properties": {
-          "defaultExecutor": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "defaultExecutor"
-        ]
-      },
-      "then": {
-        "properties": {
-          "defaultExecutor": {
-            "pattern": "^[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*$"
-          }
-        }
-      }
-    },
-    {
-      "if": {
         "required": [
           "types"
         ]
