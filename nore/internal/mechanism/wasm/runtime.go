@@ -141,11 +141,17 @@ func (w *wasmRuntime) close(ctx context.Context) error {
 	for key, mod := range w.compiled {
 		if err := mod.Close(ctx); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("close compiled module %s: %w", key, err))
+			continue
 		}
 		delete(w.compiled, key)
 	}
 	if err := w.rt.Close(ctx); err != nil {
 		closeErrs = append(closeErrs, fmt.Errorf("close WASI runtime: %w", err))
+	} else {
+		// A successful runtime close releases any compiled modules whose
+		// individual Close call failed. If runtime close also fails, retain
+		// those handles so a later shutdown attempt can retry them.
+		clear(w.compiled)
 	}
 	return errors.Join(closeErrs...)
 }
