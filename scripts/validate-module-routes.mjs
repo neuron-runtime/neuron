@@ -6,6 +6,7 @@ const cases = [
   ["schemas/fixtures/module.invalid-missing-executor.json", false],
   ["schemas/fixtures/module.invalid-duplicate-operation.json", false],
   ["schemas/fixtures/module.invalid-remote-ref.json", false],
+  ["schemas/fixtures/module.wasm.invalid-missing-abi.json", false],
 ];
 
 function fail(message) {
@@ -84,8 +85,14 @@ function validateModule(document, path) {
     if (executor.runtime && !executor.artifacts) {
       fail(`${path}: packaged Executor "${executorId}" has runtime metadata but no verified artifacts`);
     }
-  }
-}
+    if (executor.runtime?.kind === "wasm") {
+      for (const [target, artifact] of Object.entries(executor.artifacts ?? {})) {
+        if (typeof artifact.wasiAbi !== "string" || artifact.wasiAbi.length === 0) {
+          fail(`${path}: WASM artifact "${executorId}/${target}" must declare its WASI ABI`);
+        }
+      }
+    }
+  }}
 
 for (const [path, shouldBeValid] of cases) {
   const document = JSON.parse(readFileSync(path, "utf8"));
