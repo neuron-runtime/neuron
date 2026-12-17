@@ -934,6 +934,7 @@ JSON Schema profile, TypeScript mappings, local references, canonical fingerprin
 
 | Command | Purpose |
 |---|---|
+| neuron build | From a project root, build required local Modules, materialize exact dependencies, generate schemas/facades and compile all Assemblies. |
 | neuron module list | List globally installed or project-locked Modules; distinguish those views. |
 | neuron module inspect <module> | Show version, source, digest, Exports, dependencies and Executor artifacts. |
 | neuron module add <module>@<range> | Query registries, select a compatible version and update neuron.modules.lock. |
@@ -953,31 +954,58 @@ JSON Schema profile, TypeScript mappings, local references, canonical fingerprin
 | neuron cache inspect / clean | Inspect or remove regenerable caches only. |
 | neuron gc --dry-run / --apply | Plan then explicitly apply safe immutable-content collection. |
 
-### 7.1 Required command examples
+### 7.1 Normal project workflow
+
+The normal project workflow is deliberately one command:
 
 ~~~bash
+# From the project root: discover dependencies, build local Modules,
+# generate schemas/facades, verify artifacts and compile Assemblies.
+neuron build
+
+# Run the configured default Assembly or name one explicitly.
+neuron run
+neuron run release-gate
+~~~
+
+`neuron build` is the project orchestrator. It discovers Modules referenced by Assembly imports and configured dependencies, discovers local sources under `modules.localModules` (including the conventional `./modules` directory), builds required local Executor targets, generates TypeScript-derived JSON Schemas, packages and verifies local Modules, resolves missing or constraint-invalid dependency entries, installs exact locked artifacts, generates TypeScript Module facades and compiles all configured Assemblies. It reports work performed, reused from the content-addressed store and skipped.
+
+This does not mean every build re-resolves every dependency. Existing lock selections that still satisfy project constraints remain pinned. A newer Registry version is not selected merely because it exists; use `neuron module update` to intentionally refresh versions. A remote Module is installed from its prebuilt immutable package; its build scripts are never run by the consumer. Only local source Modules may have declared targets built.
+
+A project may declare a dependency under `modules.dependencies`, import a Module through a normal TypeScript package specifier, or use a discovered local Module. `neuron module add` is a convenience for editing dependencies and selecting a version; it is not the only supported way to make a Module available.
+
+### 7.2 Explicit Module lifecycle commands
+
+These commands remain public for Module authors, CI/release workflows, global installation, inspection and troubleshooting. They are not a required sequence for project users:
+
+~~~bash
+# Resolve and add a Registry dependency explicitly.
 neuron module add @acme/custom-shipping@^1.2.0
+
+# Restore exact lock entries.
 neuron module install
 neuron module install --offline
 
-# Build and package a local Module explicitly.
+# Build, package and verify a local Module for publishing.
 neuron module build ./modules/custom-shipping
 neuron module pack ./modules/custom-shipping --out ./dist
 neuron module verify ./dist/custom-shipping.neuron-module.tar.gz
 
-# Install a local Module globally without requiring a project.
+# Install a local source Module globally, without requiring a project.
 neuron module install --global ./modules/custom-shipping
 
 # Inspect exact installed artifacts.
 neuron module inspect @acme/custom-shipping
 neuron executor list
+~~~
 
+`neuron module build` explicitly builds declared local targets. `neuron module pack` packages already-built artifacts and never compiles implicitly. `neuron module verify` verifies source/package structure, manifest, artifacts and digests. `neuron module install` materializes exact lock entries, while `--global` is an explicit machine-wide local install operation. Installing a prebuilt package never executes its build instructions.
+
+### 7.3 Direct Export invocation and maintenance
+
+~~~bash
 # Directly invoke an Export from any working directory.
 neuron run -m @acme/custom-shipping -e reserve --params-file ./reserve.json --json
-
-# Assembly lifecycle.
-neuron build
-neuron run release-gate
 
 neuron cache inspect
 neuron cache clean --dry-run
@@ -985,8 +1013,6 @@ neuron gc --dry-run
 ~~~
 
 Flag semantics are fixed: `-m/--module` selects the Module; `-e/--export` selects its public Export. **`-e` does not select an Executor.** One Executor may implement several Exports, and the Export identifies the schema and operation route. Direct invocation uses exact verified installed digests and never downloads, resolves or installs implicitly.
-
-`neuron module build` runs local build recipes only after explicit user action. `neuron module pack` packages already-built artifacts and does not invoke compilers implicitly. Installing a prebuilt Registry package never executes build instructions.
 
 ### 7.2 Legacy command transition
 
