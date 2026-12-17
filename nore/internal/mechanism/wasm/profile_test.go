@@ -5,9 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -372,15 +373,15 @@ func TestRecordPeakMemoryConcurrent(t *testing.T) {
 
 func currentWazeroVersion(t *testing.T) string {
 	t.Helper()
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		t.Fatal("read Go build info to identify the Wazero dependency version")
+	output, err := exec.Command(
+		"go", "list", "-m", "-f={{.Version}}", "github.com/tetratelabs/wazero",
+	).Output()
+	if err != nil {
+		t.Fatalf("resolve Wazero version from the active Go module graph: %v", err)
 	}
-	for _, dependency := range info.Deps {
-		if dependency.Path == "github.com/tetratelabs/wazero" {
-			return dependency.Version
-		}
+	version := strings.TrimSpace(string(output))
+	if version == "" {
+		t.Fatal("active Go module graph returned an empty Wazero version")
 	}
-	t.Fatal("Wazero dependency is absent from Go build info")
-	return ""
+	return version
 }
