@@ -2,6 +2,7 @@ package wasm
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -130,5 +131,156 @@ func TestConcurrentCompilationIsCoalesced(t *testing.T) {
 	}
 	if got := runtime.calls.Load(); got != 1 {
 		t.Errorf("CompileModule called %d times, want exactly 1", got)
+	}
+}
+
+type cancelFirstCompileRuntime struct {
+	wazero.Runtime
+
+	started chan struct{}
+	calls   atomic.Int32
+	module  wazero.CompiledModule
+}
+
+func (r *cancelFirstCompileRuntime) CompileModule(ctx context.Context, _ []byte) (wazero.CompiledModule, error) {
+	if r.calls.Add(1) == 1 {
+		close(r.started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return r.module, nil
+}
+
+func TestCompileWaiterCancellationDoesNotCancelLeader(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	if err := os.WriteFile(entrypoint, []byte("test wasm bytes"), 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+
+	compiled := compileTestModule{}
+	runtime := &compileGateRuntime{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+
+	leaderResult := make(chan error, 1)
+	go func() {
+		mod, err := shared.compiledModule(context.Background(), entrypoint)
+		if err == nil && mod != compiled {
+			err = errors.New("leader received a different compiled module")
+		}
+		leaderResult <- err
+	}()
+	select {
+	case <-runtime.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("leader compilation did not start")
+	}
+
+	waiterCtx, cancelWaiter := context.WithCancel(context.Background())
+	waiterResult := make(chan error, 1)
+	observed := make(chan struct{}, 1)
+	go func() {
+		ctx := &observedCompileContext{Context: waiterCtx, observed: observed}
+		_, err := shared.compiledModule(ctx, entrypoint)
+		waiterResult <- err
+	}()
+	select {
+	case <-observed:
+	case <-time.After(5 * time.Second):
+		cancelWaiter()
+		close(runtime.release)
+		t.Fatal("waiter did not enter the compile cache")
+	}
+	cancelWaiter()
+
+	select {
+	case err := <-waiterResult:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("waiter error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled waiter did not return promptly")
+	}
+
+	close(runtime.release)
+	select {
+	case err := <-leaderResult:
+		if err != nil {
+			t.Fatalf("leader compilation failed after waiter canceled: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("leader did not finish after release")
+	}
+	if got := runtime.calls.Load(); got != 1 {
+		t.Errorf("CompileModule called %d times, want 1", got)
+	}
+}
+
+func TestCanceledCompileLeaderDoesNotPoisonWaiter(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	if err := os.WriteFile(entrypoint, []byte("test wasm bytes"), 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+
+	compiled := compileTestModule{}
+	runtime := &cancelFirstCompileRuntime{
+		started: make(chan struct{}),
+		module:  compiled,
+	}
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+
+	leaderCtx, cancelLeader := context.WithCancel(context.Background())
+	leaderResult := make(chan error, 1)
+	go func() {
+		_, err := shared.compiledModule(leaderCtx, entrypoint)
+		leaderResult <- err
+	}()
+	select {
+	case <-runtime.started:
+	case <-time.After(5 * time.Second):
+		cancelLeader()
+		t.Fatal("leader compilation did not start")
+	}
+
+	waiterResult := make(chan error, 1)
+	observed := make(chan struct{}, 1)
+	go func() {
+		ctx := &observedCompileContext{Context: context.Background(), observed: observed}
+		mod, err := shared.compiledModule(ctx, entrypoint)
+		if err == nil && mod != compiled {
+			err = errors.New("waiter received a different compiled module")
+		}
+		waiterResult <- err
+	}()
+	select {
+	case <-observed:
+	case <-time.After(5 * time.Second):
+		cancelLeader()
+		t.Fatal("waiter did not enter the compile cache")
+	}
+
+	cancelLeader()
+	select {
+	case err := <-leaderResult:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("leader error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled leader did not return promptly")
+	}
+
+	select {
+	case err := <-waiterResult:
+		if err != nil {
+			t.Fatalf("live waiter did not retry compilation: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("live waiter did not finish after leader cancellation")
+	}
+	if got := runtime.calls.Load(); got != 2 {
+		t.Errorf("CompileModule called %d times, want failed leader plus one retry", got)
 	}
 }
