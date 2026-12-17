@@ -284,3 +284,81 @@ func TestCanceledCompileLeaderDoesNotPoisonWaiter(t *testing.T) {
 		t.Errorf("CompileModule called %d times, want failed leader plus one retry", got)
 	}
 }
+
+type parallelCompileRuntime struct {
+	wazero.Runtime
+
+	started chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+	module  wazero.CompiledModule
+}
+
+func (r *parallelCompileRuntime) CompileModule(ctx context.Context, _ []byte) (wazero.CompiledModule, error) {
+	r.calls.Add(1)
+	r.started <- struct{}{}
+	select {
+	case <-r.release:
+		return r.module, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestDifferentEntrypointsCompileInParallel(t *testing.T) {
+	firstPath := filepath.Join(t.TempDir(), "first.wasm")
+	secondPath := filepath.Join(t.TempDir(), "second.wasm")
+	for _, path := range []string{firstPath, secondPath} {
+		if err := os.WriteFile(path, []byte(path), 0o600); err != nil {
+			t.Fatalf("write module fixture %s: %v", path, err)
+		}
+	}
+
+	compiled := compileTestModule{}
+	runtime := &parallelCompileRuntime{
+		started: make(chan struct{}, 2),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+
+	results := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, path := range []string{firstPath, secondPath} {
+		wg.Add(1)
+		go func(path string) {
+			defer wg.Done()
+			mod, err := shared.compiledModule(context.Background(), path)
+			if err == nil && mod != compiled {
+				err = errors.New("received a different compiled module")
+			}
+			results <- err
+		}(path)
+	}
+
+	// Both distinct entrypoints must reach CompileModule before either is
+	// released. A global compilation lock would serialize these operations.
+	for n := 0; n < 2; n++ {
+		select {
+		case <-runtime.started:
+		case <-time.After(5 * time.Second):
+			close(runtime.release)
+			wg.Wait()
+			t.Fatalf("only %d distinct compilations started concurrently", n)
+		}
+	}
+	close(runtime.release)
+	wg.Wait()
+	close(results)
+	for err := range results {
+		if err != nil {
+			t.Errorf("compiledModule: %v", err)
+		}
+	}
+	if got := runtime.calls.Load(); got != 2 {
+		t.Errorf("CompileModule called %d times for two entrypoints, want 2", got)
+	}
+	if got := len(shared.compiled); got != 2 {
+		t.Errorf("compiled cache has %d entries, want 2", got)
+	}
+}
