@@ -30,6 +30,7 @@ This is a concrete proposal derived from `todos/NEURON_V1.md`, issue #20 and cur
 | Protocol | Semantic protocol `neuron/executor/v1`; process transports are `stdio-json` and `grpc`; current WASI Preview 1 supports `stdio-json`. |
 | Assembly | Source-independent DAG with structural scopes and explicit value-reference edges. |
 | Capability policy | Fixed SDK-owned policy on Capability definition, never Executor params or invoke options. |
+| Public API | Simplicity by default: one `neuron build` for a project; generated Export schemas/facades and backend metadata; explicit subcommands remain for advanced lifecycle work. |
 
 ## 1. Domain glossary and dependency direction
 
@@ -59,7 +60,7 @@ GitHub default mapping is one-to-one: `@acme/release-automation` maps to reposit
 
 ### 2.2 Export, Executor and operation IDs
 
-Export names and Executor IDs are Module-local stable ASCII identifiers matching `[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*`; lowercase only. Operation IDs use the same grammar and are scoped to the Executor's advertised operation table. An Export references exactly one Executor ID and one operation ID. One Executor may advertise multiple operation IDs; several Exports may share one Executor.
+Export names and Executor IDs are Module-local stable ASCII identifiers matching `[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*`; lowercase only. The operation ID defaults to the Export name; an explicit alias is an advanced override. Each Export resolves to exactly one Executor and operation after applying defaults. A Module with one Executor needs no per-Export Executor mapping. A multi-Executor Module selects one `defaultExecutor` and only Exports routed elsewhere set an `executor` override. One Executor may serve multiple Exports.
 
 Capability/invocation IDs are scope-local and case-sensitive. SDK TypeScript AST symbol inference supplies a default; explicit `Id(...)` is required when inference is ambiguous. Duplicate IDs within a scope fail compilation. Worker, attempt, delivery and invocation IDs are opaque runtime identities and never package identities.
 
@@ -75,13 +76,26 @@ The same Module ID + version MUST have one package digest across sources. If sou
 
 The Module manifest is one logical document with two alternate serializations: `neuron.module.yaml` and `neuron.module.json`. Both use `apiVersion: neuron/module/v1`, `kind: module`, the same fields and the same JSON Schema. Exactly one may exist at a Module root. Packaging does not introduce a `ModulePackage` document or schema; it writes the same Module manifest model as JSON with resolved artifact records populated.
 
-Every new V1 Neuron-owned document uses a lowercase `kind` and versioned `apiVersion`: global user configuration is `kind: user-config`; project configuration is `kind: project`; Assembly source/canonical IR is `kind: assembly`; Module manifest is `kind: module`; optional Executor overlay is `kind: executor`; lockfile is `kind: module-lock`; a separately installed Provider Runtime descriptor is `kind: provider-runtime`. Nested `runtime.kind` separately identifies a host such as `process` or `wasm`. Legacy manifests retain their existing discriminators for compatibility and are never silently reinterpreted as V1 documents.
+Every new V1 Neuron-owned document uses a lowercase `kind` and versioned `apiVersion`: global user configuration is `apiVersion: neuron/config/v1`, `kind: user-config`; project configuration is `kind: project`; Assembly source/canonical IR is `kind: assembly`; Module manifest is `kind: module`; optional Executor overlay is `kind: executor`; lockfile is `kind: module-lock`; a separately installed Provider Runtime descriptor is `kind: provider-runtime`. Nested `runtime.kind` is generated runtime metadata that identifies a host such as `process` or `wasm`; ordinary Module authors do not select it. Legacy manifests retain their existing discriminators for compatibility and are never silently reinterpreted as V1 documents.
 
 An optional `neuron.executor.yaml/json` has `apiVersion: neuron/executor/v1` and `kind: executor`. The Module's `executors.<id>` entry supplies defaults. The overlay may override only build, artifact, launcher, runtime/transport, platform and environment declarations for that Executor. It cannot alter Module identity, dependencies, Exports, schemas, routes or operation IDs. Merge objects recursively, replace arrays, reject null unless the field permits it, validate after merge and freeze the effective configuration into the packaged Module manifest.
 
-Each Export owns exactly one params schema and one results schema, one Executor ID and one Executor-local operation ID. JSON Schema Draft 2020-12 is the sole cross-language contract. Non-TypeScript authors write ordinary JSON Schema inline or reference local packaged schema files. No network `$ref` is permitted at runtime.
+Each Export owns exactly one input schema and one output schema. JSON Schema Draft 2020-12 is the sole cross-language contract. Non-TypeScript authors write ordinary JSON Schema inline or reference local packaged schema files. No network `$ref` is permitted at runtime.
 
-TypeScript authors may reference exported interfaces/type aliases by source file and symbol. A dedicated TypeScript Program/TypeChecker adapter generates Draft 2020-12 JSON Schema at build time; runtime reflection is impossible because interfaces/type aliases are erased. Require `strictNullChecks`; support JSON-compatible primitives, literals, objects, optional properties, explicit null unions, arrays, tuples, records, unions, supported intersections, enums, imports/re-exports and recursive named types through local `$defs`/`$ref`. Unsupported types such as `any`, `unknown`, `undefined`, `bigint`, `symbol`, functions, methods and arbitrary class instances require explicit JSON Schema and must never be silently widened.
+For TypeScript Modules, the manifest declares one `types: ./contracts.ts` source and each Export names its input/output type symbols directly:
+
+```yaml
+types: ./contracts.ts
+defaultExecutor: release-core
+exports:
+  validateRelease:
+    input: ValidateReleaseParams
+    output: ValidateReleaseResult
+```
+
+A one-Executor Module omits `defaultExecutor` and all Export-level `executor` mappings; the only Executor is inferred. A multi-Executor Module sets `defaultExecutor` once and adds an `executor` override only for exceptional routes. Operation defaults to the public Export name; an explicit `operation` is an advanced alias when an existing handler has a different name.
+
+TypeScript authors may reference exported interfaces/type aliases through that one Module-level source and symbol names. A dedicated TypeScript Program/TypeChecker adapter generates Draft 2020-12 JSON Schema at build time; runtime reflection is impossible because interfaces/type aliases are erased. Require `strictNullChecks`; support JSON-compatible primitives, literals, objects, optional properties, explicit null unions, arrays, tuples, records, unions, supported intersections, enums, imports/re-exports and recursive named types through local `$defs`/`$ref`. Unsupported types such as `any`, `unknown`, `undefined`, `bigint`, `symbol`, functions, methods and arbitrary class instances require explicit JSON Schema and must never be silently widened.
 
 Schema builders are optional. Type/interface references generate schemas automatically. Builders remain for composite Assembly contracts and checked refinements; Export-backed Capabilities inherit the Export's exact static types and runtime schema. Refinements cannot widen accepted params, weaken result guarantees or change field types/required/nullability semantics.
 
@@ -89,9 +103,11 @@ The V1 JSON Schema profile must specify Draft 2020-12 dialect, supported vocabul
 
 Executor build is optional. Support managed builds, manually built artifacts and build-free scripts/prebuilt artifacts. Script launchers/interpreters are declared explicitly; a POSIX shell script is not assumed to run on Windows. Build commands use command/args, controlled working directory and allowlisted build environment, and execute only after explicit local action. Registry installation of a prebuilt package never runs build instructions.
 
+Ordinary Module authors do not set `runtime.kind`, protocol version or transport. The builder derives process/WASM backend metadata from the declared build target and verified artifact format and records that metadata in the packaged Module and lock. V1 protocol semantics are fixed as `neuron/executor/v1`; one-shot JSON over stdin/stdout is the default transport. Persistent gRPC is an advanced process-worker mode managed by the official SDK/host adapter. Business handlers do not inspect protocol, runtime kind, transport, socket paths or reserved Neuron environment variables.
+
 Native artifacts identify OS/architecture/ABI. WASM artifacts identify target and WASI ABI/profile. Current V1 WASI Preview 1 uses one-shot JSON over stdin/stdout; persistent gRPC is a process transport. A WASM gRPC transport is not a V1 requirement.
 
-Build, application and Neuron-reserved runtime environments are distinct. Module manifests may declare variable names/requirements, never secret values. Runtime secrets are injected at deployment/execution. Reserved runtime variables use `NEURON_EXECUTOR_*`; invocation data remains in protocol messages. Child environments are clean and allowlisted.
+Build, application and Neuron-reserved runtime environments are distinct. Module manifests may declare variable names/requirements, never secret values. Runtime secrets are injected at deployment/execution. Reserved runtime variables use `NEURON_EXECUTOR_*`; invocation data remains in protocol messages. Child environments are clean and allowlisted. Reserved values are consumed by the Neuron SDK/host adapter; application handlers must not need to read them.
 
 The Module archive contains the same Module manifest, all declared platform artifacts, generated schemas and optional provenance. Archive, canonical manifest, schema and Executor tree digests are separate identities. Executor tree identity includes normalized paths, file types, executable mode and bytes.
 
@@ -111,6 +127,14 @@ Two Modules may share a CAS Executor object only when canonical Executor content
 ## 5. Lockfile contract
 
 `neuron.modules.lock` is the sole authoritative mutable project dependency lock. Retire `.neuron/capabilityRuntimes.json` as an independent pin source after migration. Build records may retain lock digest and exact immutable identities but cannot become a second dependency catalog.
+
+### 5.1 Project config and one-command build
+
+Project configuration uses `modules.localModules`, not `modules.localRoots`, for local source Module paths/discovery. The conventional `./modules` directory is discovered automatically when present. Project-granted access to Neuron host operations is configured under `permissions`, not a top-level `builtins` block; runtime ceilings belong under `runtime.limits`.
+
+`neuron build` is the default project orchestration command. It discovers referenced local Modules, builds only required local source targets, generates TypeScript JSON Schemas, packages and verifies local Modules, resolves missing or constraint-invalid dependency lock entries, installs exact locked content, generates Module facades and compiles all Assemblies. Existing lock selections that still satisfy their constraints are preserved; a newer Registry release does not trigger an implicit upgrade. Explicit `module update` remains the version-refresh operation.
+
+`neuron module add`, `module install`, `module build`, `module pack`, `module verify` and `module install --global` remain available for explicit dependency editing, restoring packages, publishing, inspection and debugging. They are not a mandatory sequence for a normal project build. Users may edit `neuron.config.yaml` directly or import discovered local Modules from Assembly source.
 
 Lock version 1 records optional project identity; each direct/transitive Module; requested constraint; exact version; Registry/source identity; release/asset identity; archive and packaged-manifest digests; dependency edges; and every Executor ID/runtime/protocol/platform artifact digest required by the host/build matrix. It contains no timestamps, credentials, absolute machine paths or mutable latest pointers.
 
