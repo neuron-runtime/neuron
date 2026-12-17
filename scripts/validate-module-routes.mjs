@@ -24,9 +24,9 @@ function validateLocalReferences(value, context) {
     const reference = value[key];
     if (
       reference.startsWith("/") ||
-      reference.startsWith("\\\\") ||
+      reference.startsWith(String.fromCharCode(92)) ||
       /^[A-Za-z][A-Za-z0-9+.-]*:/.test(reference) ||
-      reference.includes("\\\\") ||
+      reference.includes(String.fromCharCode(92)) ||
       reference.split(/[/?#]/).includes("..")
     ) {
       fail(`${context}: ${key} must be a package-local reference; received "${reference}"`);
