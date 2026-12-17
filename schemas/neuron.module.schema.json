@@ -324,11 +324,16 @@
                 "artifacts": {
                   "additionalProperties": {
                     "required": [
+                      "path",
+                      "sha256",
                       "wasiAbi"
                     ]
                   }
                 }
-              }
+              },
+              "required": [
+                "artifacts"
+              ]
             }
           }
         ]
