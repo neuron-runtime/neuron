@@ -343,6 +343,11 @@
   "allOf": [
     {
       "if": {
+        "properties": {
+          "defaultExecutor": {
+            "type": "string"
+          }
+        },
         "required": [
           "defaultExecutor"
         ]
