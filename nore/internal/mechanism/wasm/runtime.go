@@ -194,6 +194,9 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	if protocol == "" {
 		protocol = capabilityrt.ProtocolJSONV1
 	}
+	if protocol != capabilityrt.ProtocolJSONV1 {
+		return nil, fmt.Errorf("capability runtime %s: unsupported WASM protocol %q", spec.Type, protocol)
+	}
 
 	return &instance{
 		type_:      spec.Type,
