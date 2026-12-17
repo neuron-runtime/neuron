@@ -462,7 +462,7 @@ The semantic protocol is fixed for V1 as `neuron/executor/v1`; it is not a per-E
 | `runtime.kind` | `transport` | Lifecycle | V1 |
 |---|---|---|---|
 | `process` | `stdio-json` | One process, one request, one response, exit | Required |
-| `process` | `grpc` | Persistent initialized worker; multiple requests | Required |
+| `process` | `grpc` | Persistent initialized worker; multiple requests | Optional advanced mode |
 | `wasm` | `stdio-json` | Fresh WASI instance per request; compiled module may be cached | Required |
 | `wasm` | `grpc` | Requires a WASI networking/host interface not provided by the current backend | Not required |
 
