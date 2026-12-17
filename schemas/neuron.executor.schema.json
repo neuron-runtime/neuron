@@ -37,9 +37,7 @@
     "build": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "command"
-      ],
+      "required": [],
       "properties": {
         "command": {
           "type": "string",
@@ -56,7 +54,8 @@
           "minLength": 1,
           "pattern": "^(?:\\\\.|(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//).+$)"
         }
-      }
+      },
+      "minProperties": 1
     },
     "artifact": {
       "type": "string",
@@ -96,9 +95,7 @@
     "launcher": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "command"
-      ],
+      "required": [],
       "properties": {
         "command": {
           "type": "string",
@@ -110,17 +107,13 @@
             "type": "string"
           }
         }
-      }
+      },
+      "minProperties": 1
     },
     "runtime": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "protocol",
-        "transport",
-        "entrypoint"
-      ],
+      "minProperties": 1,
       "properties": {
         "kind": {
           "enum": [
@@ -142,47 +135,7 @@
           "minLength": 1,
           "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//).+$"
         }
-      },
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "kind": {
-                "const": "wasm"
-              }
-            },
-            "required": [
-              "kind"
-            ]
-          },
-          "then": {
-            "properties": {
-              "transport": {
-                "const": "stdio-json"
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "transport": {
-                "const": "grpc"
-              }
-            },
-            "required": [
-              "transport"
-            ]
-          },
-          "then": {
-            "properties": {
-              "kind": {
-                "const": "process"
-              }
-            }
-          }
-        }
-      ]
+      }
     },
     "environment": {
       "type": "object",
@@ -193,5 +146,37 @@
         "type": "string"
       }
     }
-  }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "build"
+      ]
+    },
+    {
+      "required": [
+        "artifact"
+      ]
+    },
+    {
+      "required": [
+        "artifacts"
+      ]
+    },
+    {
+      "required": [
+        "launcher"
+      ]
+    },
+    {
+      "required": [
+        "runtime"
+      ]
+    },
+    {
+      "required": [
+        "environment"
+      ]
+    }
+  ]
 }
