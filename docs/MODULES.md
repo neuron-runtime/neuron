@@ -54,7 +54,49 @@ Third-party tool files such as `package.json`, `tsconfig.json`, `go.mod`, `.cspr
 
 A project configuration therefore begins with `apiVersion: neuron/project/v1` and `kind: project`. An Assembly source or canonical Assembly document begins with `apiVersion: neuron/assembly/v1` and `kind: assembly`. The Module and optional Executor examples below use the corresponding `module` and `executor` kinds.
 
-### 2.1 One Module manifest, two serializations
+### 2.1 Project configuration and default build behavior
+
+A V1 project uses one project document and one dependency lock:
+
+```yaml
+apiVersion: neuron/project/v1
+kind: project
+
+name: release-pipeline
+lang: typescript
+
+assemblies:
+  - name: release-gate
+    entry: assemblies/release-gate.ts
+    default: true
+
+modules:
+  dependencies:
+    "@acme/release-automation": "^1.0.0"
+  # Optional extra local Module roots. ./modules is discovered by convention.
+  localModules:
+    - ./modules
+
+runtime:
+  workers:
+    max: 4
+  limits:
+    defaultTimeout: 20s
+
+permissions:
+  filesystem:
+    roots: [fixtures]
+  http:
+    allowedHosts: [api.github.com]
+```
+
+`modules.localModules` replaces the previous `modules.localRoots` name. Its entries identify local Module source roots/discovery locations; project-local `./modules` is discovered by convention, so the common project can omit this field. A local Module referenced by an Assembly import is included in the build without a separate `neuron module add` command.
+
+The old top-level `builtins` configuration name is replaced by `permissions`. Built-in operations remain part of Neuron's built-in capability catalog; `permissions` describes the access the project grants those host operations, rather than treating the operations themselves as configuration entities. Resource ceilings such as default timeout and worker limits belong under `runtime`, not `permissions`.
+
+From the project root, `neuron build` is the normal entry point. It discovers Assembly imports and local Modules, generates TypeScript schemas, builds required local Module targets, packages and verifies local artifacts, restores exact locked remote dependencies, generates Module facades and compiles all Assemblies. It preserves compatible existing lock selections; it does not silently upgrade to the newest Registry release. `neuron module add/install/build/pack/verify` remain available for explicit dependency management, publishing and debugging but are not mandatory steps in the project workflow.
+
+### 2.2 One Module manifest, two serializations
 
 `neuron.module.yaml` and `neuron.module.json` are **the same Module document**, not separate source and package manifests.
 
@@ -68,7 +110,7 @@ A project configuration therefore begins with `apiVersion: neuron/project/v1` an
 
 YAML is the default human-authored format. JSON is supported for generated tooling and authors who prefer JSON. A Module must not contain both forms.
 
-### 2.2 Executor configuration overlay
+### 2.3 Executor configuration overlay
 
 A Module manifest is sufficient to describe every Executor. An Executor may optionally contain its own `neuron.executor.yaml` or `neuron.executor.json` file at the root of its declared `source` directory. The path is resolved from the Module root and must remain inside it.
 
