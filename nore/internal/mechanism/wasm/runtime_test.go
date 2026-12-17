@@ -121,6 +121,23 @@ func TestStartRejectsMissingModule(t *testing.T) {
 	}
 }
 
+func TestStartRejectsUnsupportedProtocol(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, protocol := range []string{"grpc", "unknown"} {
+		t.Run(protocol, func(t *testing.T) {
+			spec := newSpec("example:echo", fixtures.echo)
+			spec.Protocol = protocol
+			if _, err := rt.Start(context.Background(), spec); err == nil {
+				t.Fatalf("expected unsupported protocol %q to be rejected", protocol)
+			}
+		})
+	}
+}
+
 func TestRoundTrip(t *testing.T) {
 	rt, err := New()
 	if err != nil {
