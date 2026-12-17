@@ -106,7 +106,18 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 			return nil, err
 		}
 
+		// Warm-cache lookups remain concurrent. Only a cache miss needs the
+		// exclusive lock used to elect one compilation leader per entrypoint.
+		w.mu.RLock()
+		mod, ok := w.compiled[entrypoint]
+		w.mu.RUnlock()
+		if ok {
+			return mod, nil
+		}
+
 		w.mu.Lock()
+		// Another caller may have populated the cache after the read-locked
+		// miss and before this caller acquired the write lock.
 		if mod, ok := w.compiled[entrypoint]; ok {
 			w.mu.Unlock()
 			return mod, nil
