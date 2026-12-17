@@ -92,7 +92,8 @@ function validateModule(document, path) {
         }
       }
     }
-  }}
+  }
+}
 
 for (const [path, shouldBeValid] of cases) {
   const document = JSON.parse(readFileSync(path, "utf8"));
