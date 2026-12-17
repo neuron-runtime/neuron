@@ -43,7 +43,7 @@ This roadmap is intentionally broader than a rename. It replaces the current Cap
 
 Project configuration retains the `neuron.config.yaml` and `neuron.config.json` filenames. Every Neuron-owned document uses a lowercase `kind` and versioned `apiVersion`.
 
-- Global user configuration: `apiVersion: neuron/user-config/v1`, `kind: user-config`.
+- Global user configuration: `apiVersion: neuron/config/v1`, `kind: user-config`.
 - Project configuration: `apiVersion: neuron/project/v1`, `kind: project`.
 - Assembly source/canonical document: `apiVersion: neuron/assembly/v1`, `kind: assembly`.
 - Module manifest: `apiVersion: neuron/module/v1`, `kind: module`.
@@ -56,6 +56,8 @@ A nested `runtime.kind` is a different field: it selects a hosting backend such 
 The canonical dependency lockfile is **neuron.modules.lock**, stored at the project root. It is the sole mutable project dependency pin source. Retire `.neuron/capabilityRuntimes.json` as an independent dependency catalog after migration. Build records may record the lock digest and exact immutable Module/Executor digests but must not become a second mutable dependency source.
 
 ### 1.4 Core architectural rules
+
+**Public simplicity is a primary V1 product requirement.** The common project workflow must be achievable with one `neuron build` command. Users must not need to understand internal Resolver/Installer/Store stages, write repetitive Export routing, declare default protocol/runtime fields, or manually sequence local Module build/package/verify/install commands. Low-level controls remain available for publishers and advanced users, but they are not mandatory public ceremony. Prefer strong defaults and generated metadata over asking every project or Executor author to repeat implementation details. Do not trade away deterministic locks, schema validation, artifact verification or security for convenience.
 
 
 - Source loaders produce a canonical Assembly representation. The compiler remains independent of TypeScript, YAML, GitHub and filesystem package layout.
@@ -77,6 +79,8 @@ The canonical dependency lockfile is **neuron.modules.lock**, stored at the proj
 - TypeScript Compiler API types remain isolated behind the TypeSchemaCompiler adapter; they do not leak into canonical Module models, Assembly IR or N.O.R.E.
 - Do not create interfaces for every helper. Public interfaces represent actual subsystem boundaries and have contract tests and compatibility rules.
 - Executor SDKs are optional. A valid Executor may be a native binary, script, managed application or WASM module and must not require a Neuron SDK.
+- Executor application handlers must not inspect Neuron protocol versions, runtime kinds, transport names or reserved environment variables. The host adapter owns envelope negotiation and lifecycle; SDK helpers hide it. The SDK-free one-shot JSON contract remains intentionally small.
+- Do not expose implementation-only protocol, transport or backend selection as required Module authoring fields. The builder derives process/WASM metadata from artifact/build-target information; one-shot JSON is the default.
 - Do not introduce a global steps object, bind(), after(), positional chaining, dependency-name strings or callback mapping APIs as replacements for the current DSL.
 
 ### 1.5 Canonical architecture
@@ -224,7 +228,7 @@ assemblies:
 modules:
   dependencies:
     "@acme/release-automation": "^1.4.0"
-  localRoots:
+  localModules:
     - "./modules"
   registries:
     - name: local
@@ -238,8 +242,13 @@ modules:
 runtime:
   workers:
     max: 4
+  limits:
+    maxFileReadBytes: 1048576
+    maxCommandOutputBytes: 65536
+    maxHTTPResponseBytes: 262144
+    defaultTimeout: "20s"
 
-builtins:
+permissions:
   filesystem:
     roots: ["fixtures"]
   command:
@@ -251,11 +260,13 @@ builtins:
 Configuration details:
 
 - modules.dependencies contains human-maintained version constraints. The lockfile resolves them to immutable exact packages.
-- modules.localRoots points to Module source directories or a local Module catalog, as finalized by the registry contract.
+- modules.localModules lists local Module source directories or discovery globs. Each entry resolves to a Module root (or a directory whose immediate child directories contain Module roots). The conventional ./modules directory is discovered automatically when present.
 - modules.registries declares available package sources.
 - modules.defaultRegistries supplies deterministic priority for dependencies without explicit source policy.
 - Relative paths are resolved from the directory containing the selected neuron.config.*.
-- Project runtime settings and built-in permissions remain project configuration concerns. They are not copied into Module executor package manifests unless they are part of the executor's declared portable contract.
+- permissions configures project-granted access for Neuron-provided host operations; it is not a list of Executor kinds. Runtime resource ceilings belong under runtime.limits.
+- Project runtime settings and permissions remain project concerns. They are not copied into Module Executor packages unless they are part of the Executor's declared portable contract.
+- A local Module discovered under modules.localModules can satisfy an Assembly import without a separate neuron module add step. Registry dependencies are declared in modules.dependencies or added with the convenience CLI.
 
 ---
 
@@ -279,9 +290,27 @@ Merge rules are deterministic: recursively merge objects; arrays replace; missin
 
 ### 3.3 Export and Executor contract
 
-Every Export has a stable public name, exactly one params schema, exactly one results schema, one Executor ID and one Executor-local operation ID. Multiple Exports may share one Executor. The Export name is public; the operation ID is the implementation route.
+Every Export has a stable public name, exactly one input contract and one output contract. Use one Module-level `types: ./contracts.ts` source and refer to ordinary exported TypeScript type names:
 
-Every Executor has a stable Module-local ID, source or prebuilt artifact declaration, optional build recipe, runtime backend, transport, launcher/entrypoint and platform artifact records. Build is optional: support compiler-built artifacts, manually built artifacts and build-free scripts/prebuilt binaries. Never infer artifact output from language or file extension.
+```yaml
+types: ./contracts.ts
+defaultExecutor: release-core
+
+exports:
+  validateRelease:
+    input: ValidateReleaseParams
+    output: ValidateReleaseResult
+  aggregateArtifacts:
+    input: AggregateArtifactsParams
+    output: AggregateArtifactsResult
+    executor: release-aggregate
+```
+
+The common case is one Executor: omit `defaultExecutor` and per-Export `executor`; the sole Executor is used automatically. With multiple Executors, set `defaultExecutor` once and override only Exports routed elsewhere. The operation ID defaults to the Export name; use an explicit `operation` only for an existing implementation whose handler name differs. Non-TypeScript Modules use inline JSON Schema objects or local schema references in the same `input`/`output` positions. Do not require nested `typescript: { source, export }` objects on each Export.
+
+Every Executor has a stable Module-local ID, source or prebuilt artifact declaration, optional build recipe, artifact output, optional launcher/interpreter, platform target and runtime environment requirements. Build is optional: support compiler-built artifacts, manually built artifacts and build-free scripts/prebuilt binaries. Never infer artifact output from a language name or file extension alone.
+
+The default build/package flow derives runtime metadata: native executables and launched applications use the process backend; recognized WASI targets/artifacts use the WASM backend. The packaged manifest and lock record the resolved backend/ABI. Authors do not normally set `runtime.kind`, protocol version or transport manually. V1 protocol semantics are fixed; one-shot JSON is the default transport.
 
 ### 3.4 JSON Schema as the only cross-language data contract
 
@@ -306,20 +335,20 @@ V1 validator profile:
 
 ### 3.5 Runtime, transport, scripts and WASM
 
-The semantic protocol is `neuron/executor/v1`; transport is independent.
+The V1 semantic protocol is fixed as `neuron/executor/v1`; it is not a user-selected per-Executor option. One-shot JSON over stdin/stdout is the default transport. The build/packaging pipeline records the resolved process/WASM backend and ABI metadata from build-target and artifact information. The source Module should not require a `runtime.kind`, `protocol` or `transport` declaration for the normal case.
 
-| `runtime.kind` | `transport` | V1 lifecycle |
+| Resolved backend | Default transport | V1 lifecycle |
 |---|---|---|
-| `process` | `stdio-json` | Fresh process, one request/response, exit |
-| `process` | `grpc` | Persistent initialized worker, multiple operations |
-| `wasm` | `stdio-json` | Fresh WASI instance per request; compiled module may be cached |
-| `wasm` | `grpc` | Not required; current WASI Preview 1 backend has no gRPC socket transport |
+| Process (native, managed, script) | One-shot JSON | Fresh process, one request/response, exit |
+| WASM/WASI | One-shot JSON | Fresh WASI instance per request; compiled module may be cached |
+| Process (advanced worker mode) | Persistent gRPC | Optional long-lived worker, multiple operations |
+| WASM/WASI | gRPC | Not required; current WASI Preview 1 backend has no gRPC socket transport |
 
-One-shot JSON uses stdin/stdout; stdout is protocol-only and diagnostics go to stderr. The response must match request identity and contain exactly one result or structured error. N.O.R.E. validates values against the Export schemas.
+One-shot JSON uses stdin/stdout; stdout is protocol-only and diagnostics go to stderr. The host adapter validates the full envelope and Export schemas. Business handlers receive the operation and typed params and return a result or structured error; they do not inspect protocol versions, runtime kinds or transport names. A one-Export Executor may omit operation dispatch and simply process its params. A multi-Export Executor dispatches on the Export name (or an explicit advanced operation alias).
 
-Persistent gRPC is an optional process transport. SDKs provide server/lifecycle helpers, but the protobuf service is the public contract and may be implemented directly in any language with a compatible gRPC stack. It requires protocol negotiation, exact artifact identity, operation-table advertisement, readiness, health, deadlines, cancellation, concurrency/backpressure and graceful shutdown. A shell script is normally a one-shot Executor; it may delegate to a persistent application.
+Persistent gRPC is an optional advanced process-worker mode. The SDK owns protocol negotiation, identity metadata, readiness, health, deadlines, cancellation, concurrency/backpressure and graceful shutdown behind its server helper. Business handlers register operations and do not branch on a socket variable or transport mode. Direct implementation of the gRPC service remains possible for advanced users; it is not the expected path for ordinary Executors. A shell script is normally a one-shot Executor.
 
-WASM uses the same semantic operation and JSON envelope through WASI stdin/stdout. The current WASI Preview 1 backend does not support persistent gRPC. WASM artifact identity includes target and WASI ABI/profile; a generic `wasm32-wasi` label is insufficient when ABI generations or host imports differ.
+WASM uses the same one-shot JSON contract through WASI stdin/stdout. The current WASI Preview 1 backend does not support persistent gRPC. WASM artifact identity includes target and WASI ABI/profile; a generic `wasm32-wasi` label is insufficient when ABI generations or host imports differ.
 
 Scripts are first-class process artifacts. Declare an explicit interpreter/launcher and arguments. A POSIX shell script is not Windows-portable without a supported shell environment. Declare external tool requirements and fail clearly when unavailable.
 
@@ -609,7 +638,18 @@ Definition classes remain internal. The public surface exports factory functions
 
 ### 6.3 Typed Module imports and TypeScript type-to-schema generation
 
-A Module is imported through a normal package specifier. The generated facade is resolved from the exact Module version in `neuron.modules.lock`; it contains Export names, static types, normalized runtime JSON Schemas, Module identity and manifest digest, and Executor/operation references. It contains no native binary or executable code.
+A Module is imported through its normal scoped package specifier, for example:
+
+```ts
+import { validateRelease } from "@acme/release-automation";
+
+const validate = Capability("validateRelease")
+  .implementation(validateRelease);
+```
+
+The import is a generated Module facade, not an import of the Go/Rust/C#/script/WASM implementation. The facade resolves from the exact Module entry in `neuron.modules.lock` and exposes the Export's static params/results types, normalized JSON Schemas, Module identity/digest and stable Executor/operation reference. Its `index.d.ts` describes the types; its small `index.js` exports declarative descriptors only. It contains no Executor binary, does not spawn a process and does not execute the Module implementation.
+
+During `neuron build`, Neuron generates the facade under `.neuron/generated/modules/@scope/name/`. The TypeScript Program/TypeChecker resolver and the Jiti Assembly loader receive the same lockfile-backed package-resolution map. This is a compiler/loader integration, not a runtime import of a native artifact. Neuron must not mutate user-owned `node_modules`, replace `package.json` or overwrite `tsconfig.json`. For editor support, the same generated map must be exposed through the supported TypeScript language-service integration or a generated tsconfig overlay; raw `tsc` without that integration cannot be assumed to understand generated Neuron package specifiers.
 
 TypeScript interfaces/type aliases are erased at runtime. The SDK must not depend on runtime reflection. A separate public `TypeSchemaCompiler` interface accepts a TypeScript project/source and exported type symbol and returns a normalized Draft 2020-12 schema plus diagnostics. The TypeScript Program/TypeChecker implementation is an isolated adapter pinned to a tested compiler version. Compiler API and AST types do not escape that adapter.
 
