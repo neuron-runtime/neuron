@@ -234,7 +234,7 @@ Export contract authoring has two unambiguous forms:
 
 A scalar symbol name is not interpreted as a schema path. A schema object is never interpreted as a TypeScript symbol. This keeps the manifest easy to read and avoids a per-Export nested authoring DSL.
 
-The params and results are JSON values. Invocation-specific metadata (execution IDs, deadlines, attempt IDs, correlation IDs and resume data) belongs to the protocol envelope, not the business params schema.
+The Export input and output contracts describe JSON values. At invocation time, the input value is carried as protocol params; invocation-specific metadata (execution IDs, deadlines, attempt IDs, correlation IDs and resume data) belongs to the protocol envelope, not the business input schema.
 
 ### 3.2 Executor rules
 
@@ -246,7 +246,7 @@ A script or prebuilt binary may be packaged without compiling. A Module must dec
 
 ## 4. JSON Schema is the cross-language contract
 
-JSON Schema Draft 2020-12 is the authoritative, language-neutral representation for every Export's params and results. The Module does not define one schema for TypeScript, another for Go and a third for the Executor. Every layer consumes the same normalized JSON Schema documents.
+JSON Schema Draft 2020-12 is the authoritative, language-neutral representation for every Export's input and output contracts. The Module does not define one schema for TypeScript, another for Go and a third for the Executor. Every layer consumes the same normalized JSON Schema documents.
 
 This is deliberate: the wire protocol carries JSON values, so JSON Schema validates the actual wire representation without requiring the Executor to share a programming language or Neuron SDK.
 
@@ -255,7 +255,7 @@ This is deliberate: the wire protocol carries JSON values, so JSON Schema valida
 For non-TypeScript Module authors, write ordinary JSON Schema inline in the Module manifest or reference a local schema file. The common case should require only familiar keywords: `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength` and `pattern`.
 
 ```yaml
-params:
+input:
   type: object
   properties:
     customerId:
@@ -263,8 +263,7 @@ params:
       minLength: 1
   required: [customerId]
   additionalProperties: false
-
-results:
+output:
   type: object
   properties:
     valid:
@@ -321,7 +320,7 @@ const validate = Capability("validateRelease")
 
 That import resolves to a generated, lockfile-backed **Module facade**, not to the Go/Rust/.NET/script/WASM implementation. The facade is generated under `.neuron/generated/modules/@scope/name/` and contains:
 
-- `index.d.ts`: static params/results types for every public Export, derived from the generated JSON Schemas and the source TypeScript types where available.
+- `index.d.ts`: static input/output types for every public Export, derived from the generated JSON Schemas and the source TypeScript types where available.
 - `index.js`: declarative Export descriptors containing the Module identity, Export name, schema fingerprints and exact Executor/operation reference.
 
 The facade contains no native binaries, does not spawn an Executor and does not run business implementation code. It gives the Assembly compiler a typed reference to the public Export. The compiler serializes that reference into canonical Assembly IR, including the Module/Export identity and stable route. At execution time, N.O.R.E. uses the build/lock records to select the exact installed Module manifest and Executor artifact digest, then dispatches the Export operation through the resolved host adapter.
@@ -429,15 +428,15 @@ The V1 profile rejects unsupported validation keywords rather than silently igno
 - Normalize schemas using RFC 8785 JSON Canonicalization Scheme after resolving local references and applying approved normalization.
 - Preserve semantically meaningful arrays such as `required`, `enum` and combinator arrays unless the profile explicitly defines ordering for a keyword.
 - A schema fingerprint is SHA-256 over canonical schema bytes with dialect/profile version domain separation.
-- Params and results have separate fingerprints.
+- Input and output contracts have separate fingerprints.
 - Fingerprints identify contracts; they do not replace instance validation.
 
 **Validation locations**
 
 - Module build validates syntax, references, profile compliance and generated-schema determinism.
-- Packaging verifies every Export has exactly one params and results schema and includes all referenced resources.
+- Packaging verifies every Export has exactly one input and output contract and includes all referenced schema resources.
 - Assembly compilation uses schemas for static compatibility checks where possible.
-- N.O.R.E. validates invocation params before dispatch and successful results before exposing them downstream.
+- N.O.R.E. validates invocation params against the Export input schema before dispatch and validates successful results against the Export output schema before exposing them downstream.
 - Executor-side validation is optional. Any conforming Draft 2020-12 validator may be used; no Neuron SDK is required.
 - Protocol adapters validate envelopes and operation identity independently of business-schema validation.
 
