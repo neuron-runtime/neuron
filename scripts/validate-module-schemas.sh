@@ -13,6 +13,8 @@ check() {
 # document contract. They intentionally use the same schema and API version.
 check schemas/neuron.module.schema.json schemas/fixtures/module.source.valid.json --valid
 check schemas/neuron.module.schema.json schemas/fixtures/module.packaged.valid.json --valid
+check schemas/neuron.module.schema.json schemas/fixtures/module.wasm.valid.json --valid
+check schemas/neuron.module.schema.json schemas/fixtures/module.wasm.invalid-missing-abi.json --invalid
 check schemas/neuron.module.schema.json schemas/fixtures/module.invalid-kind.json --invalid
 check schemas/neuron.module.schema.json schemas/fixtures/module.invalid-path.json --invalid
 check schemas/neuron.module.schema.json schemas/fixtures/module.invalid-contract.json --invalid
