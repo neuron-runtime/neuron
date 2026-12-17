@@ -225,7 +225,8 @@ func (r *Provider) Close(ctx context.Context) error {
 // instance implements provider.Instance for WASM capability runtimes. Each Execute
 // instantiates a fresh sandboxed module from the shared compiled module,
 // feeds it the JSON request on stdin, and collects the JSON response from
-// stdout.
+// stdout. Compiled-module ownership stays exclusively in wasmRuntime so
+// concurrent Health and Execute calls do not race on an instance-local cache.
 type instance struct {
 	type_      string
 	version    string
@@ -234,8 +235,6 @@ type instance struct {
 	rootDir    string
 	runtime    *Provider
 	timeout    time.Duration
-
-	compiled wazero.CompiledModule // cached on first use, shared across executions
 }
 
 // executionProfile contains opt-in measurements for the internal CI workload
@@ -457,18 +456,11 @@ func (i *instance) Close(ctx context.Context) error {
 	return nil
 }
 
-// compiledModule returns the shared compiled module for this instance's
-// entrypoint, compiling and caching it within the runtime on first use.
+// compiledModule resolves the shared compiled module for this instance's
+// entrypoint. The process-wide runtime is the single owner of this cache, so
+// calls from concurrent Health and Execute operations share its synchronization.
 func (i *instance) compiledModule(ctx context.Context) (wazero.CompiledModule, error) {
-	if i.compiled != nil {
-		return i.compiled, nil
-	}
-	compiled, err := i.runtime.shared.compiledModule(ctx, i.entrypoint)
-	if err != nil {
-		return nil, err
-	}
-	i.compiled = compiled
-	return compiled, nil
+	return i.runtime.shared.compiledModule(ctx, i.entrypoint)
 }
 
 // compileForExecution resolves the compiled module under the cold-start budget
@@ -492,12 +484,7 @@ func (i *instance) compileForExecution(ctx context.Context) (wazero.CompiledModu
 	stop := context.AfterFunc(ctx, cancel)
 	defer stop()
 
-	compiled, err := i.runtime.shared.compiledModule(compileCtx, i.entrypoint)
-	if err != nil {
-		return nil, err
-	}
-	i.compiled = compiled
-	return compiled, nil
+	return i.compiledModule(compileCtx)
 }
 
 // SetTimeout overrides the per-execution timeout (for tests).
