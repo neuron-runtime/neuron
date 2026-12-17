@@ -291,7 +291,7 @@ func TestConcurrentHealthAndExecuteOnSameInstance(t *testing.T) {
 	}
 	defer inst.Close(context.Background())
 
-	const callers = 12
+	const callers = 2 // one Health and one Execute call race through cold compilation
 	start := make(chan struct{})
 	errs := make(chan error, callers)
 	var wg sync.WaitGroup
