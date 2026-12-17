@@ -267,9 +267,6 @@ func TestReusesRuntimeAcrossExecutions(t *testing.T) {
 	}
 }
 
-// TestConcurrentExecutions proves executions do not serialize: many adapters
-// (instances) hot-sharing one runtime and one compiled module must serve
-// concurrent executions from their own sandboxed modules.
 // TestConcurrentHealthAndExecuteOnSameInstance exercises the cold-start path
 // through both public instance methods at once. The entrypoint is copied to a
 // unique path so no earlier test can warm the process-wide compiled-module cache.
@@ -334,6 +331,9 @@ func TestConcurrentHealthAndExecuteOnSameInstance(t *testing.T) {
 	}
 }
 
+// TestConcurrentExecutions proves executions do not serialize: many adapters
+// (instances) hot-sharing one runtime and one compiled module must serve
+// concurrent executions from their own sandboxed modules.
 func TestConcurrentExecutions(t *testing.T) {
 	rt, err := New()
 	if err != nil {
