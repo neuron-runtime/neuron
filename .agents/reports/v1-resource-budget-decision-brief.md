@@ -308,3 +308,10 @@ The current runtime-profile head is 611ac83b3d26ae656f17473a2fd1a9261f434706. A 
 Exact-head CI evidence: push CI run 50068644810 completed successfully, and push and PR Executor .NET runs 50068644824 and 50068656562 completed successfully. PR CI run 50068656513 was still in progress at the time of this addendum; its seven non-TypeScript jobs had completed successfully. These results validate the current protocol fix and existing tests, not the unimplemented resource ceilings.
 
 No numeric limit, eviction policy, admission behavior or public configuration was introduced. The correct next implementation step remains dependent on Issue #20 approval of host policy ownership, failure semantics, memory/output budgets and cache lifecycle. Neuron remains V1.
+## 15. WASI cold-compilation coordination (2026-12-17)
+
+The process-wide WASI compiled-module cache now coalesces concurrent first-use compilation by frozen entrypoint path. The first caller performs the file read and Wazero compilation; concurrent callers wait on that in-flight result instead of compiling duplicate copies which would later be discarded. This reduces avoidable simultaneous compiler work without setting a cache-size ceiling, changing module acceptance or selecting a resource-policy default.
+
+Waiters retain independent contexts: a canceled waiter returns its own cancellation without canceling the compile leader; if the leader's context cancels, a waiter with a live context retries rather than inheriting the leader's cancellation. Regression tests cover same-entrypoint compilation coalescing and both cancellation directions.
+
+This is a coordination improvement only. It does not bound the number or total weight of distinct cached modules, the source bytes read for one module, compiled-code memory, WASI linear memory, or output capture. Those remain subject to the host-owned resource policy and Issue #20 approval. Validation is running on the latest branch head.
