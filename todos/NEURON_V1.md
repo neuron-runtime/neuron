@@ -242,11 +242,6 @@ modules:
 runtime:
   workers:
     max: 4
-  limits:
-    maxFileReadBytes: 1048576
-    maxCommandOutputBytes: 65536
-    maxHTTPResponseBytes: 262144
-    defaultTimeout: "20s"
 
 permissions:
   filesystem:
