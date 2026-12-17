@@ -46,6 +46,8 @@ The separation between **Capability** and **Capability Runtime** is the load-bea
 
 ## Design goals
 
+A primary V1 product rule sits above the implementation goals below: **the public API must make the common workflow simple**. A user should not need to understand Neuron's internal compilers, registries, stores, process backends or protocol envelopes to build and run an Assembly. Defaults and generated metadata should absorb that complexity. Advanced controls remain available without becoming mandatory ceremony, and simplicity must not weaken correctness, determinism, security or isolation.
+
 In priority order:
 
 1. **Correctness** — behavior is defined, bounded, and tested at the right boundary.
