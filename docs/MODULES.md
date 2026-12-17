@@ -298,6 +298,26 @@ The type names are resolved from the single Module-level `types` source. The Mod
 
 TypeScript interfaces and type aliases are erased at runtime. Generation is a build-time compiler operation, not runtime reflection and not a JavaScript import of the Executor.
 
+#### Importing a Module Export from a TypeScript Assembly
+
+Assembly authors use an ordinary scoped package import:
+
+```ts
+import { validateRelease } from "@acme/release-automation";
+
+const validate = Capability("validateRelease")
+  .implementation(validateRelease);
+```
+
+That import resolves to a generated, lockfile-backed **Module facade**, not to the Go/Rust/.NET/script/WASM implementation. The facade is generated under `.neuron/generated/modules/@scope/name/` and contains:
+
+- `index.d.ts`: static params/results types for every public Export, derived from the generated JSON Schemas and the source TypeScript types where available.
+- `index.js`: declarative Export descriptors containing the Module identity, Export name, schema fingerprints and exact Executor/operation reference.
+
+The facade contains no native binaries, does not spawn an Executor and does not run business implementation code. It gives the Assembly compiler a typed reference to the public Export. The compiler serializes that reference into canonical Assembly IR, including the Module/Export identity and stable route. At execution time, N.O.R.E. uses the build/lock records to select the exact installed Module manifest and Executor artifact digest, then dispatches the Export operation through the resolved host adapter.
+
+The TypeScript Program/TypeChecker and the Jiti Assembly loader must use the same lockfile-backed Module resolver so type-checking and `neuron build` agree on the same Module version. Neuron must not write into user-owned `node_modules`, replace `package.json` or overwrite `tsconfig.json`. Editor support must be provided through a supported TypeScript language-service integration or a generated configuration overlay; raw `tsc` without that resolver is not assumed to discover generated Module specifiers.
+
 The TypeScript adapter must use a TypeScript Program/TypeChecker, resolve imports/re-exports, require `strictNullChecks`, support JSON-compatible primitives, literals, objects, optional properties, arrays, tuples (via `prefixItems`), records, unions (via `anyOf`), supported intersections (via `allOf`), enums and recursive named types through local `$defs`/`$ref`, and produce deterministic schemas with source diagnostics. An optional property is omitted from `required`; a property whose type includes null also admits JSON null. Generated object contracts default to `additionalProperties: false`; a TypeScript index signature explicitly opens the object and generates schema-valued `additionalProperties`.
 
 Do not silently widen unsupported types. Require explicit JSON Schema for `any`, `unknown`, `undefined`, `bigint`, `symbol`, functions, methods, arbitrary class instances, unsupported generic constructs or values without an unambiguous JSON representation. `Date` requires an explicit JSON representation and format policy.
