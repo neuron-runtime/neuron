@@ -294,3 +294,17 @@ The downloaded JSON report contains nine observations on `linux/amd64`, Go `1.26
 The guest memory fixture requested 16,777,216 bytes; the WASI host sampler observed 20,709,376 bytes at its largest 1 ms sample. Four concurrent release-fixture instances each completed with a warm compiled-module cache. The spin fixture was interrupted at its configured 100 ms deadline. The shared cache contained three compiled entries whose source WASM files totalled 8,582,908 bytes; that sum is not compiled-code memory or RSS.
 
 The report explicitly separates the checked-in example and protocol fixture from synthetic payload, guest-memory and CPU-timeout cases. The 1 ms sampled peak remains a lower bound, compile and execution timing is runner-specific, and no production traffic, native process/gRPC distribution, supported-host memory/RSS, cache eviction or disk/concurrency envelope is measured. No quota or numeric V1 default is inferred. Issue #20 remains open.
+
+## 14. WASI protocol and resource-boundary recheck (2026-12-17)
+
+The current runtime-profile head is 611ac83b3d26ae656f17473a2fd1a9261f434706. A focused recheck of nore/internal/mechanism/wasm/runtime.go confirms:
+
+- The WASI provider now defaults an omitted protocol to json.v1 and rejects any explicitly configured protocol other than json.v1. Regression coverage rejects grpc and an unknown protocol value. This closes a protocol/descriptor mismatch; it does not add a new transport or change the public Executor protocol.
+- Request serialization is still materialized as a byte slice before guest execution. There is no host-owned maximum serialized request size at this provider boundary.
+- Guest stdout and stderr are still written to unbounded bytes.Buffer values. The buffers are retained until execution returns; stderr is also interpolated into error messages. The existing execution timeout limits duration, not bytes retained.
+- Each distinct entrypoint can add a compiled module to the process-global map. There is no entry-count/weight ceiling, eviction policy or active-instance reference lifecycle in this cache. Module source bytes are read in full before compilation.
+- WASI module memory has no explicit per-instance page ceiling in the inspected runtime configuration. The opt-in 1 ms memory sampler is measurement only and cannot enforce a ceiling.
+
+Exact-head CI evidence: push CI run 50068644810 completed successfully, and push and PR Executor .NET runs 50068644824 and 50068656562 completed successfully. PR CI run 50068656513 was still in progress at the time of this addendum; its seven non-TypeScript jobs had completed successfully. These results validate the current protocol fix and existing tests, not the unimplemented resource ceilings.
+
+No numeric limit, eviction policy, admission behavior or public configuration was introduced. The correct next implementation step remains dependent on Issue #20 approval of host policy ownership, failure semantics, memory/output budgets and cache lifecycle. Neuron remains V1.
