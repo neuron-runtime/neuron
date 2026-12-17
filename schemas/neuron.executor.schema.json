@@ -149,31 +149,49 @@
   },
   "anyOf": [
     {
+      "properties": {
+        "build": true
+      },
       "required": [
         "build"
       ]
     },
     {
+      "properties": {
+        "artifact": true
+      },
       "required": [
         "artifact"
       ]
     },
     {
+      "properties": {
+        "artifacts": true
+      },
       "required": [
         "artifacts"
       ]
     },
     {
+      "properties": {
+        "launcher": true
+      },
       "required": [
         "launcher"
       ]
     },
     {
+      "properties": {
+        "runtime": true
+      },
       "required": [
         "runtime"
       ]
     },
     {
+      "properties": {
+        "environment": true
+      },
       "required": [
         "environment"
       ]
