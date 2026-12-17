@@ -201,6 +201,8 @@ The legacy CapabilityRuntime service remains available for already-installed pac
 | `runtime.json` / `CapabilityRuntime` | Preserve and read through the current package reader; explicit conversion emits a new Module package. Never reinterpret the file as a Module manifest. |
 | CapabilityRuntime archive | Preserve bytes/digest; explicit conversion emits a new Module package and new identity/digest. |
 | `capabilityRuntimes` config | Deterministic migration to `modules`; preserve original until atomic write succeeds and report unresolved mappings. |
+| Project `modules.localRoots` / legacy local-root spelling | Rename to `modules.localModules`; preserve normalized paths and report roots that do not resolve to Module manifests. | 
+| Project top-level `builtins` access configuration | Migrate to `permissions`; keep runtime resource ceilings under `runtime.limits` and preserve prior effective restrictions. |
 | `.neuron/capabilityRuntimes.json` | Import only when exact package/artifact digests are known; otherwise require explicit re-resolution and confirmation. |
 | Existing build records | Read with the current reader; retain exact artifact references; never rewrite in place. |
 | Existing CapabilityRuntime protocol | Keep the current service available for installed packages during the V1 transition; new Executor packages use `neuron/executor/v1`. |
