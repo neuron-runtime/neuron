@@ -61,7 +61,36 @@ func TestCloseAttemptsEveryResourceAfterFailure(t *testing.T) {
 	if !runtime.closed {
 		t.Error("Wazero runtime was not closed after compiled-module failure")
 	}
+	if got := len(shared.compiled); got != 1 {
+		t.Fatalf("compiled cache retained %d entries after failed shutdown, want only the failed module", got)
+	}
+	if shared.compiled["first.wasm"] != first {
+		t.Error("failed compiled module handle was not retained for a later shutdown attempt")
+	}
+}
+
+func TestCloseSuccessfulRuntimeReleasesFailedModuleClose(t *testing.T) {
+	moduleErr := errors.New("compiled module close failed")
+	module := &closeTrackingCompiledModule{err: moduleErr}
+	runtime := &closeTrackingRuntime{}
+	shared := &wasmRuntime{
+		rt: runtime,
+		compiled: map[string]wazero.CompiledModule{
+			"module.wasm": module,
+		},
+	}
+
+	err := shared.close(context.Background())
+	if !errors.Is(err, moduleErr) {
+		t.Fatalf("close error = %v, want compiled-module failure included", err)
+	}
+	if !module.closed {
+		t.Error("compiled module close was not attempted")
+	}
+	if !runtime.closed {
+		t.Error("Wazero runtime close was not attempted")
+	}
 	if got := len(shared.compiled); got != 0 {
-		t.Errorf("compiled cache retained %d entries after shutdown attempt, want 0", got)
+		t.Errorf("compiled cache retained %d entries after successful runtime close, want 0", got)
 	}
 }
