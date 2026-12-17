@@ -92,8 +92,6 @@ modules:
 runtime:
   workers:
     max: 4
-  limits:
-    defaultTimeout: 20s
 
 permissions:
   filesystem:
