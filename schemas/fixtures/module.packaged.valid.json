@@ -1,0 +1,62 @@
+{
+  "apiVersion": "neuron/module/v1",
+  "kind": "module",
+  "metadata": {
+    "name": "@acme/release-automation",
+    "version": "1.2.3",
+    "description": "Release automation Module"
+  },
+  "exports": {
+    "validateRelease": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "simulateDeploy": {
+      "input": {
+        "type": "object"
+      },
+      "output": {
+        "type": "object"
+      }
+    }
+  },
+  "executors": {
+    "release-core": {
+      "artifact": "artifacts/linux-amd64/release-core",
+      "artifacts": {
+        "linux-amd64": {
+          "path": "artifacts/linux-amd64/release-core",
+          "sha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "runtime": {
+        "kind": "process",
+        "protocol": "neuron/executor/v1",
+        "transport": "stdio-json",
+        "entrypoint": "artifacts/linux-amd64/release-core"
+      }
+    }
+  }
+}
