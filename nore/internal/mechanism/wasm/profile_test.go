@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -238,7 +239,16 @@ func TestEmitRuntimeResourceProfile(t *testing.T) {
 		if len(result.sample.Name) > 6 && result.sample.Name[:6] == "error:" {
 			t.Fatalf("concurrent profile %d: %s", result.index, result.sample.Name)
 		}
-		concurrentSamples[result.index] = result.sample
+		sample := result.sample
+		if !sample.CompileCacheHit {
+			t.Fatalf("concurrent profile %d did not reuse the warmed compiled-module cache: %+v", result.index, sample)
+		}
+		if sample.ModuleBytes <= 0 || sample.RequestBytes <= 0 || sample.StdoutBytes <= 0 ||
+			sample.InitialLinearMemoryBytes == 0 || sample.SampledPeakLinearMemoryBytes < sample.InitialLinearMemoryBytes ||
+			sample.MemorySampleIntervalNanos <= 0 {
+			t.Fatalf("concurrent profile %d has incomplete measurements: %+v", result.index, sample)
+		}
+		concurrentSamples[result.index] = sample
 	}
 	samples = append(samples, concurrentSamples...)
 
@@ -258,7 +268,7 @@ func TestEmitRuntimeResourceProfile(t *testing.T) {
 		RunID:         os.Getenv("GITHUB_RUN_ID"),
 		Platform: wasiProfilePlatform{
 			OS: runtime.GOOS, Architecture: runtime.GOARCH,
-			GoVersion: runtime.Version(), WazeroVersion: "v1.12.0",
+			GoVersion: runtime.Version(), WazeroVersion: currentWazeroVersion(t),
 		},
 		Scope: "CI-hosted, checked-in WASI fixtures; not production workload or host-capacity data",
 		Cache: wasiProfileCache{
@@ -358,4 +368,19 @@ func TestRecordPeakMemoryConcurrent(t *testing.T) {
 	if got := peak.Load(); got != want {
 		t.Fatalf("sampled peak = %d, want %d", got, want)
 	}
+}
+
+func currentWazeroVersion(t *testing.T) string {
+	t.Helper()
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		t.Fatal("read Go build info to identify the Wazero dependency version")
+	}
+	for _, dependency := range info.Deps {
+		if dependency.Path == "github.com/tetratelabs/wazero" {
+			return dependency.Version
+		}
+	}
+	t.Fatal("Wazero dependency is absent from Go build info")
+	return ""
 }
