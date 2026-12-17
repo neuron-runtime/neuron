@@ -1,0 +1,63 @@
+{
+  "apiVersion": "neuron/module/v1",
+  "kind": "module",
+  "metadata": {
+    "name": "@acme/release-automation",
+    "version": "1.2.3",
+    "description": "Release automation Module"
+  },
+  "exports": {
+    "validateRelease": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "valid"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "simulateDeploy": {
+      "input": {
+        "type": "object"
+      },
+      "output": {
+        "type": "object"
+      }
+    }
+  },
+  "executors": {
+    "release-core": {
+      "artifact": "artifacts/linux-amd64/release-core",
+      "artifacts": {
+        "wasi-preview1-wasm32": {
+          "path": "artifacts/wasi-preview1/release-core.wasm",
+          "sha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "wasiAbi": "wasi-preview1"
+        }
+      },
+      "runtime": {
+        "kind": "wasm",
+        "protocol": "neuron/executor/v1",
+        "transport": "stdio-json",
+        "entrypoint": "artifacts/wasi-preview1/release-core.wasm"
+      }
+    }
+  }
+}
