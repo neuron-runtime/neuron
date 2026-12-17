@@ -225,6 +225,8 @@ When `types` is present, `input` and `output` are exported type names from that 
 
 Each Export has a stable Module-local public name and exactly one input and output contract. Its Executor defaults to the Module's only Executor, or to `defaultExecutor` when the Module contains several. An Export may override that default with `executor`. Its operation ID defaults to its Export name; an explicit `operation` is available only when an implementation must use a different handler name.
 
+Export names are case-sensitive identifiers that begin with an ASCII letter and may contain subsequent letters, digits, hyphens, underscores or dots. Preserve the declared spelling in Assembly imports, CLI selection and operation-name defaults; do not normalize case.
+
 The Export name is the public Assembly/CLI-facing contract. It is the value imported by TypeScript Assemblies and the selector used by direct invocation. Users do not repeat an Executor ID or operation ID on every Export in the common case.
 
 Export contract authoring has two unambiguous forms:
