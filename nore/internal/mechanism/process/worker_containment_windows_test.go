@@ -23,6 +23,26 @@ const (
 	windowsJobCrashReleaseEnv  = "NEURON_TEST_JOB_CRASH_RELEASE_PATH"
 )
 
+// writeTestFileAtomically prevents readers in another process from observing a
+// partially written coordination file.
+func writeTestFileAtomically(path string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tempPath := file.Name()
+	defer os.Remove(tempPath)
+
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tempPath, path)
+}
+
 func TestWindowsJobParentHelper(t *testing.T) {
 	if os.Getenv(windowsJobParentHelperEnv) != "1" {
 		return
@@ -36,7 +56,7 @@ func TestWindowsJobParentHelper(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start job descendant: %v", err)
 	}
-	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
+	if err := writeTestFileAtomically(pidPath, []byte(strconv.Itoa(cmd.Process.Pid))); err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 		t.Fatalf("publish descendant PID: %v", err)
@@ -198,7 +218,7 @@ func TestWindowsJobCrashParentHelper(t *testing.T) {
 		}
 	}
 	info := strconv.Itoa(worker.Process.Pid) + "\n" + strconv.FormatUint(uint64(childPID), 10) + "\n"
-	if err := os.WriteFile(infoPath, []byte(info), 0o600); err != nil {
+	if err := writeTestFileAtomically(infoPath, []byte(info)); err != nil {
 		t.Fatalf("publish contained process IDs: %v", err)
 	}
 	for {
