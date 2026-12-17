@@ -285,16 +285,25 @@
         },
         "anyOf": [
           {
+            "properties": {
+              "source": true
+            },
             "required": [
               "source"
             ]
           },
           {
+            "properties": {
+              "artifact": true
+            },
             "required": [
               "artifact"
             ]
           },
           {
+            "properties": {
+              "artifacts": true
+            },
             "required": [
               "artifacts"
             ]
