@@ -81,45 +81,84 @@ var sharedProcessRuntime = sync.OnceValues(func() (*wasmRuntime, error) {
 })
 
 // wasmRuntime is the process-wide wazero runtime and compiled-module cache.
+type moduleCompile struct {
+	done   chan struct{}
+	module wazero.CompiledModule
+	err    error
+}
+
 type wasmRuntime struct {
 	rt wazero.Runtime
 
-	mu       sync.RWMutex // guards compiled
-	compiled map[string]wazero.CompiledModule
+	mu        sync.RWMutex // guards compiled and compiling
+	compiled  map[string]wazero.CompiledModule
+	compiling map[string]*moduleCompile
 }
 
 // compiledModule returns the compiled module for a frozen entrypoint path,
-// compiling and caching it on first use. Compiling is done once per module;
-// every instance for the same frozen module shares the returned
-// CompiledModule.
+// compiling and caching it on first use. Concurrent callers for the same
+// entrypoint join one in-flight compilation instead of allocating duplicate
+// compiler work. A waiter can cancel independently; cancellation of the caller
+// that leads compilation causes active waiters to retry with their own context.
 func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wazero.CompiledModule, error) {
-	w.mu.RLock()
-	mod, ok := w.compiled[entrypoint]
-	w.mu.RUnlock()
-	if ok {
-		return mod, nil
-	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 
-	bin, err := os.ReadFile(entrypoint)
-	if err != nil {
-		return nil, err
-	}
+		w.mu.Lock()
+		if mod, ok := w.compiled[entrypoint]; ok {
+			w.mu.Unlock()
+			return mod, nil
+		}
+		if call, ok := w.compiling[entrypoint]; ok {
+			w.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-call.done:
+				if call.err != nil && ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if errors.Is(call.err, context.Canceled) || errors.Is(call.err, context.DeadlineExceeded) {
+					// The leader's context ended. A live waiter should get its
+					// own chance to compile rather than inherit that cancellation.
+					continue
+				}
+				return call.module, call.err
+			}
+		}
 
-	compiled, err := w.rt.CompileModule(ctx, bin)
-	if err != nil {
-		return nil, err
-	}
+		if w.compiling == nil {
+			w.compiling = make(map[string]*moduleCompile)
+		}
+		call := &moduleCompile{done: make(chan struct{})}
+		w.compiling[entrypoint] = call
+		w.mu.Unlock()
 
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	// A concurrent caller may have compiled the same module while we were
-	// compiling; prefer the existing cached copy and release the duplicate.
-	if existing, ok := w.compiled[entrypoint]; ok {
-		_ = compiled.Close(ctx)
-		return existing, nil
+		bin, err := os.ReadFile(entrypoint)
+		if err == nil {
+			err = ctx.Err()
+		}
+		var compiled wazero.CompiledModule
+		if err == nil {
+			compiled, err = w.rt.CompileModule(ctx, bin)
+		}
+
+		w.mu.Lock()
+		if err == nil {
+			if w.compiled == nil {
+				w.compiled = make(map[string]wazero.CompiledModule)
+			}
+			w.compiled[entrypoint] = compiled
+		}
+		call.module = compiled
+		call.err = err
+		delete(w.compiling, entrypoint)
+		close(call.done)
+		w.mu.Unlock()
+		return compiled, err
 	}
-	w.compiled[entrypoint] = compiled
-	return compiled, nil
 }
 
 // hasCompiled reports whether an entrypoint is already present in the shared
