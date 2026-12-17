@@ -35,7 +35,7 @@ This is a concrete proposal derived from `todos/NEURON_V1.md`, issue #20 and cur
 ## 1. Domain glossary and dependency direction
 
 - **Module**: versioned immutable installable package; owns exports, dependency requirements and one or more Executor build targets.
-- **Export**: stable public operation descriptor; owns canonical params/results schemas and routes to exactly one Executor ID plus operation ID.
+- **Export**: stable public operation descriptor; owns canonical input/output schemas (carried as invocation params/results) and routes to exactly one Executor ID plus operation ID.
 - **Capability**: logical Assembly operation definition; binds to a Module Export or Neuron built-in descriptor and owns its per-Capability N.O.R.E. policy.
 - **Executor**: executable implementation conforming to the Neuron Executor protocol. Executor IDs are stable and Module-local.
 - **Executor artifact**: platform-specific executable/module bytes for one Executor.
@@ -186,7 +186,7 @@ Semantic protocol identifier: `neuron/executor/v1`. Transport is a separate fiel
 | wasm | stdio-json | Fresh WASI instance per request; compiled module may be cached | Required |
 | wasm | grpc | Not supported by current WASI Preview 1 backend | Not required |
 
-JSON and gRPC share operation identity, params/results schema fingerprints, structured errors, retryability, deadlines, cancellation, invocation/attempt/delivery identity, idempotency context and resume/suspend semantics.
+JSON and gRPC share operation identity, input/output schema fingerprints, structured errors, retryability, deadlines, cancellation, invocation/attempt/delivery identity, idempotency context and resume/suspend semantics.
 
 The one-shot process contract is one UTF-8 JSON request on stdin and exactly one JSON response on stdout. Stdout is protocol-only; stderr is diagnostic. The response matches request identity and contains exactly one result or structured error. N.O.R.E. validates params before dispatch and successful results before downstream use.
 

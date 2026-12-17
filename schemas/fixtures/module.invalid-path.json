@@ -1,64 +1,26 @@
 {
   "apiVersion": "neuron/module/v1",
-  "kind": "Module",
+  "kind": "module",
   "metadata": {
     "name": "@acme/release-automation",
-    "version": "1.2.3-rc.1+build.7",
-    "description": "Release automation module"
+    "version": "1.2.3"
   },
+  "types": "./contracts.ts",
   "exports": {
-    "publish": {
-      "executor": "node",
-      "operation": "publish",
-      "params": {
-        "type": "object",
-        "properties": {
-          "target": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "target"
-        ],
-        "additionalProperties": false
-      },
-      "results": {
-        "type": "object",
-        "properties": {
-          "deploymentId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "deploymentId"
-        ]
-      }
-    },
-    "inspect": {
-      "executor": "node",
-      "operation": "inspect",
-      "params": {
-        "type": "object"
-      },
-      "results": {
-        "type": "object"
-      }
+    "validateRelease": {
+      "input": "ValidateReleaseParams",
+      "output": "ValidateReleaseResult"
     }
   },
   "executors": {
-    "node": {
+    "release-core": {
       "source": "../outside",
       "build": {
-        "command": "pnpm",
+        "command": "go",
         "args": [
           "build"
         ],
-        "workingDirectory": "runtimes/node"
-      },
-      "runtime": {
-        "kind": "process",
-        "protocol": "neuron/executor/v1",
-        "entrypoint": "dist/worker.js"
+        "workingDirectory": "."
       }
     }
   }
