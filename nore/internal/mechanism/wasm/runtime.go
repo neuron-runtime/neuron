@@ -91,9 +91,41 @@ type moduleCompile struct {
 type wasmRuntime struct {
 	rt wazero.Runtime
 
-	mu        sync.RWMutex // guards compiled and compiling
+	mu        sync.RWMutex // guards compiled modules, compilation and lifecycle
 	compiled  map[string]wazero.CompiledModule
 	compiling map[string]*moduleCompile
+
+	closeMu     sync.Mutex
+	active      int
+	closing     bool
+	closed      bool
+	drained     chan struct{}
+	drainClosed bool
+}
+
+// beginOperation admits work while the process-wide runtime is live. Shutdown
+// closes admission before waiting, so no new compile or execution can race the
+// final runtime teardown.
+func (w *wasmRuntime) beginOperation() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closing || w.closed {
+		return errors.New("WASI runtime is closing or closed")
+	}
+	w.active++
+	return nil
+}
+
+// endOperation releases an admitted operation and wakes shutdown when the
+// final active operation has left the runtime.
+func (w *wasmRuntime) endOperation() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.active--
+	if w.closing && w.active == 0 && !w.drainClosed {
+		close(w.drained)
+		w.drainClosed = true
+	}
 }
 
 // compiledModule returns the compiled module for a frozen entrypoint path,
@@ -102,6 +134,11 @@ type wasmRuntime struct {
 // compiler work. A waiter can cancel independently; cancellation of the caller
 // that leads compilation causes active waiters to retry with their own context.
 func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wazero.CompiledModule, error) {
+	if err := w.beginOperation(); err != nil {
+		return nil, err
+	}
+	defer w.endOperation()
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -185,6 +222,31 @@ func (w *wasmRuntime) hasCompiled(entrypoint string) bool {
 // close releases the compiled modules and the runtime. It is only safe to
 // call once all executions have finished (e.g. process shutdown).
 func (w *wasmRuntime) close(ctx context.Context) error {
+	w.closeMu.Lock()
+	defer w.closeMu.Unlock()
+
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return nil
+	}
+	if !w.closing {
+		w.closing = true
+		w.drained = make(chan struct{})
+		if w.active == 0 {
+			close(w.drained)
+			w.drainClosed = true
+		}
+	}
+	drained := w.drained
+	w.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-drained:
+	}
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -203,6 +265,7 @@ func (w *wasmRuntime) close(ctx context.Context) error {
 		// individual Close call failed. If runtime close also fails, retain
 		// those handles so a later shutdown attempt can retry them.
 		clear(w.compiled)
+		w.closed = true
 	}
 	return errors.Join(closeErrs...)
 }
@@ -328,6 +391,11 @@ func (i *instance) executeWithProfile(ctx context.Context, req *capabilityrt.Req
 }
 
 func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profile *executionProfile) (response *capabilityrt.Response, retErr error) {
+	if err := i.runtime.shared.beginOperation(); err != nil {
+		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, err)
+	}
+	defer i.runtime.shared.endOperation()
+
 	if req == nil {
 		req = &capabilityrt.Request{}
 	}
@@ -424,7 +492,6 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 
 	_start := mod.ExportedFunction("_start")
 	if _start == nil {
-		_ = mod.Close(context.Background())
 		return nil, fmt.Errorf("capability runtime %s: wasm module has no _start export", i.type_)
 	}
 
