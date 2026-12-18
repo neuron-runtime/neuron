@@ -391,6 +391,10 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	if spec.Entrypoint == "" {
 		return nil, fmt.Errorf("capability runtime %s: no entrypoint", spec.Type)
 	}
+	limits, err := parseOutputLimits(spec.Config)
+	if err != nil {
+		return nil, fmt.Errorf("capability runtime %s: output limits: %w", spec.Type, err)
+	}
 	if _, err := os.Stat(spec.Entrypoint); err != nil {
 		return nil, fmt.Errorf("capability runtime %s: entrypoint %s: %w", spec.Type, spec.Entrypoint, err)
 	}
@@ -412,7 +416,8 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		protocol:   protocol,
 		rootDir:    spec.RootDir,
 		runtime:    r,
-		timeout:    defaultTimeout,
+		timeout:       defaultTimeout,
+		outputLimits:  limits,
 	}, nil
 }
 
@@ -429,6 +434,91 @@ func (r *Provider) Close(ctx context.Context) error {
 	return r.shared.close(ctx)
 }
 
+// outputLimits are optional host-owned capture ceilings. A zero value means
+// no ceiling was supplied; this preserves existing behavior until V1 policy
+// approves defaults. Limits affect retained host output, not guest execution.
+type outputLimits struct {
+	stdoutBytes int64
+	stderrBytes int64
+}
+
+// parseOutputLimits reads provider-specific host configuration. The nested
+// output_limits object accepts stdout_bytes and stderr_bytes as positive
+// integral byte counts. Unknown keys are rejected to catch configuration typos.
+func parseOutputLimits(config map[string]any) (outputLimits, error) {
+	var limits outputLimits
+	if len(config) == 0 {
+		return limits, nil
+	}
+	raw, ok := config["output_limits"]
+	if !ok {
+		return limits, nil
+	}
+	values, ok := raw.(map[string]any)
+	if !ok {
+		return limits, fmt.Errorf("output_limits must be an object")
+	}
+	for key, value := range values {
+		limit, err := parsePositiveByteLimit(value)
+		if err != nil {
+			return limits, fmt.Errorf("%s: %w", key, err)
+		}
+		switch key {
+		case "stdout_bytes":
+			limits.stdoutBytes = limit
+		case "stderr_bytes":
+			limits.stderrBytes = limit
+		default:
+			return limits, fmt.Errorf("unknown output limit %q", key)
+		}
+	}
+	return limits, nil
+}
+
+func parsePositiveByteLimit(value any) (int64, error) {
+	switch n := value.(type) {
+	case int:
+		if n > 0 { return int64(n), nil }
+	case int64:
+		if n > 0 { return n, nil }
+	case uint:
+		if n > 0 && uint64(n) <= uint64(^uint64(0)>>1) { return int64(n), nil }
+	case uint64:
+		if n > 0 && n <= uint64(^uint64(0)>>1) { return int64(n), nil }
+	case float64:
+		if n > 0 && n <= float64(int64(^uint64(0)>>1)) && n == float64(int64(n)) { return int64(n), nil }
+	}
+	return 0, fmt.Errorf("must be a positive integral byte count")
+}
+
+// outputCapture retains at most limit bytes while continuing to report writes
+// as successful. Continuing to drain prevents guest-side short writes from
+// changing execution semantics; overflow is surfaced by the host after _start.
+// A zero limit intentionally means unbounded legacy capture.
+type outputCapture struct {
+	bytes.Buffer
+	limit int64
+	overflow bool
+}
+
+func newOutputCapture(limit int64) *outputCapture { return &outputCapture{limit: limit} }
+
+func (w *outputCapture) Write(p []byte) (int, error) {
+	if w.limit == 0 {
+		return w.Buffer.Write(p)
+	}
+	remaining := w.limit - int64(w.Len())
+	if remaining > 0 {
+		keep := len(p)
+		if int64(keep) > remaining { keep = int(remaining) }
+		if _, err := w.Buffer.Write(p[:keep]); err != nil { return 0, err }
+		if keep < len(p) { w.overflow = true }
+	} else if len(p) > 0 {
+		w.overflow = true
+	}
+	return len(p), nil
+}
+
 // instance implements provider.Instance for WASM capability runtimes. Each Execute
 // instantiates a fresh sandboxed module from the shared compiled module,
 // feeds it the JSON request on stdin, and collects the JSON response from
@@ -441,7 +531,8 @@ type instance struct {
 	protocol   string
 	rootDir    string
 	runtime    *Provider
-	timeout    time.Duration
+	timeout       time.Duration
+	outputLimits  outputLimits
 }
 
 // executionProfile contains opt-in measurements for the internal CI workload
@@ -507,7 +598,8 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 		profile.RequestBytes = int64(len(stdin))
 	}
 
-	var stdout, stderr bytes.Buffer
+	stdout := newOutputCapture(i.outputLimits.stdoutBytes)
+	stderr := newOutputCapture(i.outputLimits.stderrBytes)
 
 	moduleConfig := wazero.NewModuleConfig().
 		WithName("").
@@ -618,6 +710,13 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 		profile.SampledPeakLinearMemoryBytes = sampledPeak.Load()
 		profile.StdoutBytes = int64(stdout.Len())
 		profile.StderrBytes = int64(stderr.Len())
+	}
+
+	if stdout.overflow {
+		return nil, fmt.Errorf("capability runtime %s: stdout exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.stdoutBytes)
+	}
+	if stderr.overflow {
+		return nil, fmt.Errorf("capability runtime %s: stderr exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.stderrBytes)
 	}
 
 	if ctxErr := runCtx.Err(); ctxErr != nil {
