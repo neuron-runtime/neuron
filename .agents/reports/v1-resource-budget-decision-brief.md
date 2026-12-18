@@ -494,3 +494,11 @@ Added an isolated-runtime integration test for process-wide provider shutdown wh
 The provider shutdown lifecycle now has an integration regression covering the interaction between in-flight compilation coalescing and process-wide teardown. The test holds a cold-compilation leader inside the compiler, joins a second already-admitted operation to that compilation, begins provider shutdown, and then cancels the leader. The waiter must retry compilation with its own live context even though shutdown has stopped new admission; shutdown must continue waiting until both admitted operations finish before closing the compiled cache and Wazero runtime.
 
 The test reuses the compilation suite's cancellation-aware runtime fixture and observes the waiter's entry into the in-flight wait directly. It therefore avoids timing-based assumptions about whether the waiter joined before shutdown. It also asserts that post-shutdown admission is rejected, exactly one waiter takeover compile occurs, and the runtime closes with no cached module handles left behind. This preserves the ownership rule: shutdown rejects new operations but does not revoke work already admitted into the runtime lifecycle.
+
+## 35. Retain compiled modules after failed rejection cleanup (2026-12-18)
+
+A successful Wazero compilation can still be rejected before cache publication when the frozen artifact changes during compilation. The provider attempts to close that newly compiled module immediately. If the close itself fails, the compiled-module handle must remain owned by the runtime: dropping it would make cleanup impossible to retry and could leak compiler resources until process exit.
+
+The compilation path now records such failed-cleanup handles in the retired-module queue. Normal operation drain and provider shutdown use the existing retry path; shutdown retains the handle if cleanup still fails and clears it only after successful module cleanup or successful runtime teardown. A deterministic regression test replaces the artifact while compilation is gated, forces the first module close to fail, and verifies provider shutdown retries and completes cleanup.
+
+This is an internal resource-lifecycle correction. It does not change V1 configuration, defaults, or public provider contracts.
