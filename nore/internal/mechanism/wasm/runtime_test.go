@@ -449,15 +449,18 @@ func TestOutputCaptureSharedBudgetIsSafeForConcurrentStreams(t *testing.T) {
 	stderr := newOutputCapture(0, budget)
 	payload := bytes.Repeat([]byte("x"), 2048)
 	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		_, _ = stdout.Write(payload)
-	}()
-	go func() {
-		defer wg.Done()
-		_, _ = stderr.Write(payload)
-	}()
+	const writersPerStream = 4
+	wg.Add(writersPerStream * 2)
+	for n := 0; n < writersPerStream; n++ {
+		go func() {
+			defer wg.Done()
+			_, _ = stdout.Write(payload)
+		}()
+		go func() {
+			defer wg.Done()
+			_, _ = stderr.Write(payload)
+		}()
+	}
 	wg.Wait()
 
 	if got := stdout.Len() + stderr.Len(); got != 1024 {
