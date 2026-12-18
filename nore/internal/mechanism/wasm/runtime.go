@@ -509,6 +509,13 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: execution limits: %w", spec.Type, err)
 	}
+	executionWaiterLimit, err := parseExecutionWaiterLimit(spec.Config)
+	if err != nil {
+		return nil, fmt.Errorf("capability runtime %s: execution limits: %w", spec.Type, err)
+	}
+	if executionWaiterLimit > 0 && executionLimit == 0 {
+		return nil, fmt.Errorf("capability runtime %s: execution_limits.max_waiters requires max_concurrent", spec.Type)
+	}
 	if _, err := os.Stat(spec.Entrypoint); err != nil {
 		return nil, fmt.Errorf("capability runtime %s: entrypoint %s: %w", spec.Type, spec.Entrypoint, err)
 	}
@@ -534,7 +541,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		outputLimits:       limits,
 		requestLimit:       requestLimit,
 		moduleLimit:        moduleLimit,
-		executionAdmission: newExecutionAdmission(executionLimit),
+		executionAdmission: newExecutionAdmission(executionLimit, executionWaiterLimit),
 	}, nil
 }
 
@@ -637,6 +644,9 @@ func parseExecutionLimit(config map[string]any) (int, error) {
 	}
 	var limit int64
 	for key, value := range values {
+		if key == "max_waiters" {
+			continue // parsed separately so callers can validate its dependency.
+		}
 		if key != "max_concurrent" {
 			return 0, fmt.Errorf("unknown execution limit %q", key)
 		}
@@ -653,18 +663,50 @@ func parseExecutionLimit(config map[string]any) (int, error) {
 	return int(limit), nil
 }
 
-type executionAdmission struct {
-	limit   int
-	active  int
-	mu      sync.Mutex
-	changed chan struct{}
+// parseExecutionWaiterLimit reads the optional bound on callers queued
+// behind max_concurrent. Omission preserves the existing unbounded wait queue.
+func parseExecutionWaiterLimit(config map[string]any) (int, error) {
+	raw, ok := config["execution_limits"]
+	if !ok {
+		return 0, nil
+	}
+	values, ok := raw.(map[string]any)
+	if !ok {
+		return 0, fmt.Errorf("execution_limits must be an object")
+	}
+	value, ok := values["max_waiters"]
+	if !ok {
+		return 0, nil
+	}
+	limit, err := parsePositiveByteLimit(value)
+	if err != nil {
+		return 0, fmt.Errorf("max_waiters: must be a positive integer: %w", err)
+	}
+	maxInt := int64(int(^uint(0) >> 1))
+	if limit > maxInt {
+		return 0, fmt.Errorf("max_waiters exceeds the platform capacity")
+	}
+	return int(limit), nil
 }
 
-func newExecutionAdmission(limit int) *executionAdmission {
+type executionAdmission struct {
+	limit      int
+	maxWaiters int
+	active     int
+	waiting    int
+	mu         sync.Mutex
+	changed    chan struct{}
+}
+
+func newExecutionAdmission(limit int, waiterLimits ...int) *executionAdmission {
 	if limit <= 0 {
 		return nil
 	}
-	return &executionAdmission{limit: limit, changed: make(chan struct{})}
+	var maxWaiters int
+	if len(waiterLimits) > 0 {
+		maxWaiters = waiterLimits[0]
+	}
+	return &executionAdmission{limit: limit, maxWaiters: maxWaiters, changed: make(chan struct{})}
 }
 
 // acquire waits for a per-instance execution slot without allocating memory
@@ -688,13 +730,23 @@ func (a *executionAdmission) acquire(ctx context.Context) error {
 			}
 			return nil
 		}
+		if a.maxWaiters > 0 && a.waiting >= a.maxWaiters {
+			a.mu.Unlock()
+			return errors.New("WASI execution admission queue is full")
+		}
+		a.waiting++
 		changed := a.changed
 		a.mu.Unlock()
 
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
 		case <-changed:
+		}
+		a.mu.Lock()
+		a.waiting--
+		a.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 	}
 }
