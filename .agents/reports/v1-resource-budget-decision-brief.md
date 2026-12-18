@@ -488,3 +488,9 @@ The drain path also checks an already-canceled context before selecting against 
 ## 33. Provider shutdown integration coverage (2026-12-18)
 
 Added an isolated-runtime integration test for process-wide provider shutdown while a WASI guest is executing. The test verifies that shutdown stops new `Start` admission immediately, waits for the in-flight guest rather than tearing down Wazero underneath it, returns the caller's deadline when draining cannot finish in time, and can be retried successfully after the guest is canceled. It also verifies repeated shutdown after successful teardown is idempotent. The test uses its own Wazero runtime so it does not poison the process-global runtime shared by the rest of the package tests.
+
+## 34. Compilation waiter takeover during provider shutdown (2026-12-18)
+
+The provider shutdown lifecycle now has an integration regression covering the interaction between in-flight compilation coalescing and process-wide teardown. The test holds a cold-compilation leader inside the compiler, joins a second already-admitted operation to that compilation, begins provider shutdown, and then cancels the leader. The waiter must retry compilation with its own live context even though shutdown has stopped new admission; shutdown must continue waiting until both admitted operations finish before closing the compiled cache and Wazero runtime.
+
+The test reuses the compilation suite's cancellation-aware runtime fixture and observes the waiter's entry into the in-flight wait directly. It therefore avoids timing-based assumptions about whether the waiter joined before shutdown. It also asserts that post-shutdown admission is rejected, exactly one waiter takeover compile occurs, and the runtime closes with no cached module handles left behind. This preserves the ownership rule: shutdown rejects new operations but does not revoke work already admitted into the runtime lifecycle.
