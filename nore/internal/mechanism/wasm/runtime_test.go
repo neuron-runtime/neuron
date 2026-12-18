@@ -966,3 +966,37 @@ func TestWASIInstanceCloseWaitsForRunningGuestAndCanBeRetried(t *testing.T) {
 		t.Fatalf("retry Close after guest stopped: %v", err)
 	}
 }
+
+func TestProviderCloseWaiterHonorsItsOwnContext(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Model another caller currently owning the shutdown attempt. The waiter
+	// must be able to abandon its wait without acquiring ownership or closing
+	// the process-global runtime itself.
+	rt.shared.closeMu.Lock()
+	rt.shared.closeRunning = true
+	rt.shared.closeDone = make(chan struct{})
+	rt.shared.closeMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err = rt.Close(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("concurrent Close = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("concurrent Close ignored its context for %v", elapsed)
+	}
+
+	// Restore the simulated owner state. TestMain remains responsible for the
+	// one real process-wide runtime shutdown after all tests have completed.
+	rt.shared.closeMu.Lock()
+	rt.shared.closeRunning = false
+	rt.shared.closeDone = nil
+	rt.shared.closeMu.Unlock()
+}
+
