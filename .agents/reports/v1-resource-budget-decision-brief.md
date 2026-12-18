@@ -378,3 +378,10 @@ The writer retains at most the configured byte count but continues accepting/dra
 The setting is optional and does not select a numeric default. If the host does not provide output_limits, the existing unbounded capture behavior remains for compatibility while Issue #20 approval is pending. The mechanism bounds retained output only when explicitly configured; it does not yet establish a default, enforce request serialization limits, or bound guest linear memory/cache/process-wide concurrency.
 
 Regression coverage includes exact retained-byte behavior while draining overflow writes, legacy zero-limit behavior, configuration parsing and rejection, actual echo-module stdout overflow, and invalid configuration at Start.
+
+
+## 20. Host-configured WASI serialized request limits (2026-12-18)
+
+The WASI provider now accepts an optional host-owned serialized request ceiling through `provider.Spec.Config.request_limits.max_bytes`. The request is JSON-encoded and measured before module compilation or instantiation. A request exceeding the configured ceiling is rejected with its encoded size and configured limit; no guest code runs and no cold compilation is triggered for that invocation. The setting is optional and has no numeric default, preserving compatibility pending V1 policy approval.
+
+Regression coverage validates integral and invalid configuration values, rejects unknown keys and malformed configuration objects, verifies Start rejects invalid configuration, and exercises an oversized request against the real echo WASI fixture while asserting that the module was not compiled. This bounds the serialized stdin payload only; it does not bound caller-side request object allocation before serialization, module source bytes, guest linear memory, cache weight or process-wide execution concurrency. Issue #20 remains the approval gate for default limits and broader V1 resource policy.
