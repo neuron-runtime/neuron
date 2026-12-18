@@ -664,6 +664,8 @@ func (a *executionAdmission) release() {
 	a.mu.Unlock()
 }
 
+// parseModuleLimit reads the optional host-owned WASI artifact size ceiling.
+// It is enforced before reading bytes, including when a compiled artifact is cached.
 func parseModuleLimit(config map[string]any) (int64, error) {
 	if len(config) == 0 {
 		return 0, nil
