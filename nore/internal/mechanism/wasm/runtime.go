@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -197,21 +198,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 		w.compiling[entrypoint] = call
 		w.mu.Unlock()
 
-		before, err := os.Stat(entrypoint)
-		if err == nil && !before.Mode().IsRegular() {
-			err = fmt.Errorf("WASI module entrypoint %s is not a regular file", entrypoint)
-		}
-		var bin []byte
-		if err == nil {
-			bin, err = os.ReadFile(entrypoint)
-		}
-		afterRead, statErr := os.Stat(entrypoint)
-		if err == nil && statErr != nil {
-			err = statErr
-		}
-		if err == nil && !sameModuleFile(before, afterRead) {
-			err = fmt.Errorf("WASI module entrypoint %s changed while being read", entrypoint)
-		}
+		bin, afterRead, err := readFrozenModule(entrypoint)
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -251,6 +238,44 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 		w.mu.Unlock()
 		return compiled, err
 	}
+}
+
+// readFrozenModule reads from one open file descriptor and verifies that the
+// entrypoint still names that file after the read. This avoids a stat/read
+// pathname race and prevents a replacement from being compiled under the
+// original path's cache identity.
+func readFrozenModule(entrypoint string) ([]byte, os.FileInfo, error) {
+	file, err := os.Open(entrypoint)
+	if err != nil {
+		return nil, nil, fmt.Errorf("open WASI module %s: %w", entrypoint, err)
+	}
+	before, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, nil, fmt.Errorf("stat opened WASI module %s: %w", entrypoint, err)
+	}
+	if !before.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, nil, fmt.Errorf("WASI module entrypoint %s is not a regular file", entrypoint)
+	}
+
+	bin, readErr := io.ReadAll(file)
+	afterRead, statErr := file.Stat()
+	closeErr := file.Close()
+	if err := errors.Join(readErr, statErr, closeErr); err != nil {
+		return nil, nil, fmt.Errorf("read WASI module %s: %w", entrypoint, err)
+	}
+	if !sameModuleFile(before, afterRead) {
+		return nil, nil, fmt.Errorf("WASI module entrypoint %s changed while being read", entrypoint)
+	}
+	current, err := os.Stat(entrypoint)
+	if err != nil {
+		return nil, nil, fmt.Errorf("stat WASI module path %s after read: %w", entrypoint, err)
+	}
+	if !sameModuleFile(afterRead, current) {
+		return nil, nil, fmt.Errorf("WASI module entrypoint %s was replaced while being read", entrypoint)
+	}
+	return bin, afterRead, nil
 }
 
 // sameModuleFile compares the filesystem identity and version metadata used to
