@@ -444,3 +444,10 @@ Per-instance execution admission now uses explicit FIFO handoff. Previously, a s
 Cancellation is handled on both sides of the grant boundary. An ungranted canceled waiter is removed from the queue. If cancellation races with a slot already granted, the waiter returns that slot, which is immediately handed to the next queued caller. The configured waiter ceiling continues to bound queued calls, and slot accounting remains independent of the shared Wazero runtime operation-drain lifecycle.
 
 Regression coverage verifies FIFO order across multiple waiters, rejects bypass of the first queued caller, exercises cancellation after a grant, and confirms that slots remain reusable after the queue drains.
+
+
+## 27. Synchronized WASI output snapshots (2026-12-18)
+
+The stdout/stderr capture writer now keeps its backing buffer private and synchronizes all supported reads as well as writes. Length, string, byte-slice and overflow snapshots acquire the same mutex used by guest writes. Byte snapshots are copied, so protocol decoding or diagnostic consumers cannot retain a mutable alias into the capture buffer or mutate bytes retained by the host.
+
+This closes the remaining unsynchronized read paths around output capture. The execution path checks overflow through the synchronized accessor and decodes a stable byte snapshot. Regression coverage runs concurrent writers while repeatedly taking all snapshot types, verifies the final retained byte count, and confirms returned byte slices cannot mutate captured output.
