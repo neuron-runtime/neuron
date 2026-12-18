@@ -92,8 +92,9 @@ type wasmRuntime struct {
 	rt wazero.Runtime
 
 	mu        sync.RWMutex // guards compiled modules, compilation and lifecycle
-	compiled  map[string]wazero.CompiledModule
-	compiling map[string]*moduleCompile
+	compiled     map[string]wazero.CompiledModule
+	compiledInfo map[string]os.FileInfo
+	compiling    map[string]*moduleCompile
 
 	closeMu     sync.Mutex
 	active      int
@@ -143,8 +144,16 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 		// exclusive lock used to elect one compilation leader per entrypoint.
 		w.mu.RLock()
 		mod, ok := w.compiled[entrypoint]
+		info := w.compiledInfo[entrypoint]
 		w.mu.RUnlock()
 		if ok {
+			current, err := os.Stat(entrypoint)
+			if err != nil {
+				return nil, fmt.Errorf("stat cached WASI module %s: %w", entrypoint, err)
+			}
+			if !sameModuleFile(info, current) {
+				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
+			}
 			return mod, nil
 		}
 
@@ -152,7 +161,15 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 		// Another caller may have populated the cache after the read-locked
 		// miss and before this caller acquired the write lock.
 		if mod, ok := w.compiled[entrypoint]; ok {
+			info := w.compiledInfo[entrypoint]
 			w.mu.Unlock()
+			current, err := os.Stat(entrypoint)
+			if err != nil {
+				return nil, fmt.Errorf("stat cached WASI module %s: %w", entrypoint, err)
+			}
+			if !sameModuleFile(info, current) {
+				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
+			}
 			return mod, nil
 		}
 		if call, ok := w.compiling[entrypoint]; ok {
@@ -180,7 +197,21 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 		w.compiling[entrypoint] = call
 		w.mu.Unlock()
 
-		bin, err := os.ReadFile(entrypoint)
+		before, err := os.Stat(entrypoint)
+		if err == nil && !before.Mode().IsRegular() {
+			err = fmt.Errorf("WASI module entrypoint %s is not a regular file", entrypoint)
+		}
+		var bin []byte
+		if err == nil {
+			bin, err = os.ReadFile(entrypoint)
+		}
+		afterRead, statErr := os.Stat(entrypoint)
+		if err == nil && statErr != nil {
+			err = statErr
+		}
+		if err == nil && !sameModuleFile(before, afterRead) {
+			err = fmt.Errorf("WASI module entrypoint %s changed while being read", entrypoint)
+		}
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -188,13 +219,30 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 		if err == nil {
 			compiled, err = w.rt.CompileModule(ctx, bin)
 		}
+		// Compilation can take long enough for an artifact to be replaced after
+		// the read. Never cache bytecode under a path that now names another file.
+		if err == nil {
+			current, statErr := os.Stat(entrypoint)
+			if statErr != nil {
+				err = statErr
+			} else if !sameModuleFile(afterRead, current) {
+				err = fmt.Errorf("WASI module entrypoint %s changed while being compiled", entrypoint)
+			}
+		}
+		if err != nil && compiled != nil {
+			err = errors.Join(err, compiled.Close(context.Background()))
+		}
 
 		w.mu.Lock()
 		if err == nil {
 			if w.compiled == nil {
 				w.compiled = make(map[string]wazero.CompiledModule)
 			}
+			if w.compiledInfo == nil {
+				w.compiledInfo = make(map[string]os.FileInfo)
+			}
 			w.compiled[entrypoint] = compiled
+			w.compiledInfo[entrypoint] = afterRead
 		}
 		call.module = compiled
 		call.err = err
@@ -203,6 +251,13 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 		w.mu.Unlock()
 		return compiled, err
 	}
+}
+
+// sameModuleFile compares the filesystem identity and version metadata used to
+// bind a compiled module to its frozen artifact. Size and modification time
+// detect in-place rewrites; SameFile detects atomic replacement at the path.
+func sameModuleFile(a, b os.FileInfo) bool {
+	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
 
 // hasCompiled reports whether an entrypoint is already present in the shared
@@ -253,6 +308,7 @@ func (w *wasmRuntime) close(ctx context.Context) error {
 			continue
 		}
 		delete(w.compiled, key)
+		delete(w.compiledInfo, key)
 	}
 	if err := w.rt.Close(ctx); err != nil {
 		closeErrs = append(closeErrs, fmt.Errorf("close WASI runtime: %w", err))
@@ -261,6 +317,7 @@ func (w *wasmRuntime) close(ctx context.Context) error {
 		// individual Close call failed. If runtime close also fails, retain
 		// those handles so a later shutdown attempt can retry them.
 		clear(w.compiled)
+		clear(w.compiledInfo)
 		w.closed = true
 	}
 	return errors.Join(closeErrs...)
