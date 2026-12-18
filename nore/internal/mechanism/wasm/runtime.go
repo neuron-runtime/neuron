@@ -608,41 +608,60 @@ func parseExecutionLimit(config map[string]any) (int, error) {
 }
 
 type executionAdmission struct {
-	slots chan struct{}
+	limit   int
+	active  int
+	mu      sync.Mutex
+	changed chan struct{}
 }
 
 func newExecutionAdmission(limit int) *executionAdmission {
 	if limit <= 0 {
 		return nil
 	}
-	return &executionAdmission{slots: make(chan struct{}, limit)}
+	return &executionAdmission{limit: limit, changed: make(chan struct{})}
 }
 
-// acquire waits for a per-instance execution slot. Cancellation is checked
-// both before and after the select so a ready slot cannot mask cancellation.
+// acquire waits for a per-instance execution slot without allocating memory
+// proportional to the configured limit. Cancellation is checked before and
+// after admission so a concurrently available slot cannot mask cancellation.
 func (a *executionAdmission) acquire(ctx context.Context) error {
 	if a == nil {
 		return ctx.Err()
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case a.slots <- struct{}{}:
+	for {
 		if err := ctx.Err(); err != nil {
-			<-a.slots
 			return err
 		}
-		return nil
+		a.mu.Lock()
+		if a.active < a.limit {
+			a.active++
+			a.mu.Unlock()
+			if err := ctx.Err(); err != nil {
+				a.release()
+				return err
+			}
+			return nil
+		}
+		changed := a.changed
+		a.mu.Unlock()
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
 	}
 }
 
 func (a *executionAdmission) release() {
-	if a != nil {
-		<-a.slots
+	if a == nil {
+		return
 	}
+	a.mu.Lock()
+	a.active--
+	close(a.changed)
+	a.changed = make(chan struct{})
+	a.mu.Unlock()
 }
 
 func parseModuleLimit(config map[string]any) (int64, error) {
