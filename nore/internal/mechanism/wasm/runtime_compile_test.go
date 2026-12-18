@@ -781,3 +781,78 @@ func TestUnlimitedExecutionAdmissionIsBackwardCompatible(t *testing.T) {
 	}
 	admission.release()
 }
+
+
+func TestParseExecutionWaiterLimit(t *testing.T) {
+	tests := []struct {
+		name    string
+		config  map[string]any
+		want    int
+		wantErr bool
+	}{
+		{name: "omitted"},
+		{name: "positive", config: map[string]any{"execution_limits": map[string]any{"max_concurrent": 2, "max_waiters": 5}}, want: 5},
+		{name: "fractional", config: map[string]any{"execution_limits": map[string]any{"max_waiters": 1.5}}, wantErr: true},
+		{name: "zero", config: map[string]any{"execution_limits": map[string]any{"max_waiters": 0}}, wantErr: true},
+		{name: "wrong object", config: map[string]any{"execution_limits": "invalid"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseExecutionWaiterLimit(tt.config)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseExecutionWaiterLimit error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err == nil && got != tt.want {
+				t.Fatalf("waiter limit = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExecutionAdmissionRejectsExcessWaiters(t *testing.T) {
+	admission := newExecutionAdmission(1, 1)
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("acquire active slot: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	waiterResult := make(chan error, 1)
+	go func() {
+		waiterResult <- admission.acquire(ctx)
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		admission.mu.Lock()
+		waiting := admission.waiting
+		admission.mu.Unlock()
+		if waiting == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			admission.release()
+			t.Fatal("first waiter did not enter the bounded queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	if err := admission.acquire(context.Background()); err == nil || !strings.Contains(err.Error(), "queue is full") {
+		t.Fatalf("excess waiter error = %v, want queue-full rejection", err)
+	}
+	cancel()
+	select {
+	case err := <-waiterResult:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("queued waiter error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled queued waiter did not return")
+	}
+
+	admission.release()
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("admission slot unavailable after queue cancellation: %v", err)
+	}
+	admission.release()
+}
