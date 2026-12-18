@@ -458,3 +458,9 @@ This closes the remaining unsynchronized read paths around output capture. The e
 WASI instances can now set an explicit execution_limits.timeout_ms in provider configuration. The value is validated as a positive integral millisecond count and rejected if it cannot fit in time.Duration. The setting controls guest execution only; cold compilation retains its separate compile budget, and a caller-provided earlier deadline still takes precedence. Omitting the setting preserves the existing provider timeout, so no new V1 default is introduced.
 
 Regression coverage includes omitted, integer, integral-float, zero, fractional, invalid-object and duration-overflow parsing, Start-time rejection of invalid configuration, and an end-to-end non-terminating guest fixture that must be interrupted by the configured timeout.
+
+## 29. Caller deadline precedence for WASI execution (2026-12-18)
+
+WASI execution now preserves the caller's context error when the caller's cancellation or deadline ends guest execution before the host-configured execution timeout. The host timeout is reported only when its own derived deadline expires while the caller context remains live. This avoids misreporting an earlier caller deadline as the instance's configured timeout and keeps the cancellation contract observable to callers through `errors.Is`.
+
+Regression coverage compiles a non-terminating guest before invocation, configures a longer host timeout, then supplies a shorter caller deadline. The execution must return an error matching `context.DeadlineExceeded` without reporting the host timeout.
