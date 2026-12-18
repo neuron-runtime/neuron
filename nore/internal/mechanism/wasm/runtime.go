@@ -394,15 +394,11 @@ func verifyFrozenModule(entrypoint string, expectedInfo os.FileInfo, expectedByt
 	if !sameModuleFile(before, after) || !sameModuleFile(after, current) {
 		return fmt.Errorf("%w: WASI module entrypoint %s changed while being compiled", errModuleArtifactChanged, entrypoint)
 	}
-	if !bytes.Equal(digest.Sum(nil), sha256Sum(expectedBytes)) {
+	expectedDigest := sha256.Sum256(expectedBytes)
+	if !bytes.Equal(digest.Sum(nil), expectedDigest[:]) {
 		return fmt.Errorf("%w: WASI module entrypoint %s contents changed while being compiled", errModuleArtifactChanged, entrypoint)
 	}
 	return nil
-}
-
-func sha256Sum(data []byte) []byte {
-	sum := sha256.Sum256(data)
-	return sum[:]
 }
 
 // sameModuleFile compares the filesystem identity and version metadata used to
