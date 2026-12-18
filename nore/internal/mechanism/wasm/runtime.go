@@ -712,6 +712,13 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 		profile.StderrBytes = int64(stderr.Len())
 	}
 
+	if ctxErr := runCtx.Err(); ctxErr != nil {
+		if errors.Is(ctxErr, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("capability runtime %s: timed out after %s", i.type_, timeout)
+		}
+		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, ctxErr)
+	}
+
 	if stdout.overflow {
 		return nil, fmt.Errorf("capability runtime %s: stdout exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.stdoutBytes)
 	}
@@ -719,12 +726,6 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 		return nil, fmt.Errorf("capability runtime %s: stderr exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.stderrBytes)
 	}
 
-	if ctxErr := runCtx.Err(); ctxErr != nil {
-		if errors.Is(ctxErr, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("capability runtime %s: timed out after %s", i.type_, timeout)
-		}
-		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, ctxErr)
-	}
 
 	// A WASI command exits by calling proc_exit: exit code zero means success
 	// and closes the module; a non-zero code is a controlled failure.
