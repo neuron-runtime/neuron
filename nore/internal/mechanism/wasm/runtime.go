@@ -178,7 +178,9 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 			if !sameModuleFile(info, current) {
 				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
 			}
-			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil { return nil, err }
+			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil {
+				return nil, err
+			}
 			return mod, nil
 		}
 		if call, ok := w.compiling[entrypoint]; ok {
@@ -260,7 +262,9 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 // original path's cache identity.
 func readFrozenModule(entrypoint string, maxBytes ...int64) ([]byte, os.FileInfo, error) {
 	var moduleLimit int64
-	if len(maxBytes) > 0 { moduleLimit = maxBytes[0] }
+	if len(maxBytes) > 0 {
+		moduleLimit = maxBytes[0]
+	}
 	file, err := os.Open(entrypoint)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open WASI module %s: %w", entrypoint, err)
