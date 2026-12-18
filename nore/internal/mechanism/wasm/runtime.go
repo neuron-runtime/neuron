@@ -104,10 +104,10 @@ type wasmRuntime struct {
 	closeRunning bool
 	closeDone    chan struct{}
 	active       int
-	closing     bool
-	closed      bool
-	drained     chan struct{}
-	drainClosed bool
+	closing      bool
+	closed       bool
+	drained      chan struct{}
+	drainClosed  bool
 }
 
 // beginOperation admits work while the process-wide runtime is live. Shutdown
