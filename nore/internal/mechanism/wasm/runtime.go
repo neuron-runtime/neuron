@@ -396,10 +396,6 @@ func (w *wasmRuntime) hasCompiled(entrypoint string) bool {
 // wait leaves admission closed so a later shutdown attempt can finish teardown.
 func (w *wasmRuntime) close(ctx context.Context) error {
 	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-
 		w.closeMu.Lock()
 		if w.closeRunning {
 			done := w.closeDone
