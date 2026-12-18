@@ -167,3 +167,33 @@ func TestCanceledCloseCanBeRetriedAfterOperationsDrain(t *testing.T) {
 		t.Fatalf("retry close after drain: %v", err)
 	}
 }
+
+
+func TestRetiredCompiledModuleCloseFailureIsRetainedForShutdownRetry(t *testing.T) {
+	moduleErr := errors.New("retired module close failed")
+	module := &closeTrackingCompiledModule{err: moduleErr}
+	runtime := &closeTrackingRuntime{}
+	shared := &wasmRuntime{
+		rt:      runtime,
+		retired: []wazero.CompiledModule{module},
+	}
+	if err := shared.beginOperation(); err != nil {
+		t.Fatalf("begin operation: %v", err)
+	}
+	shared.endOperation()
+	if !module.closed {
+		t.Fatal("retired module cleanup was not attempted when operations drained")
+	}
+	if len(shared.retired) != 1 {
+		t.Fatalf("retired handles after failed cleanup = %d, want 1", len(shared.retired))
+	}
+	if err := shared.close(context.Background()); !errors.Is(err, moduleErr) {
+		t.Fatalf("shutdown error = %v, want retained module close failure", err)
+	}
+	if !runtime.closed {
+		t.Fatal("runtime shutdown was not attempted after retired module failure")
+	}
+	if len(shared.retired) != 0 {
+		t.Fatalf("retired handles after successful runtime shutdown = %d, want 0", len(shared.retired))
+	}
+}
