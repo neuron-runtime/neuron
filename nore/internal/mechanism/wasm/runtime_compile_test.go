@@ -644,6 +644,66 @@ func TestCompiledCacheRejectsArtifactChangedAfterCompilation(t *testing.T) {
 	}
 }
 
+func TestCompiledCacheRejectsInPlaceRewriteWithRestoredMetadata(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	original := []byte("first module")
+	if err := os.WriteFile(entrypoint, original, 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+	originalInfo, err := os.Stat(entrypoint)
+	if err != nil {
+		t.Fatalf("stat original module: %v", err)
+	}
+
+	compiled := &closeCountingCompileModule{}
+	runtime := &compileGateRuntime{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	close(runtime.release)
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+	if _, err := shared.compiledModule(context.Background(), entrypoint); err != nil {
+		t.Fatalf("initial compilation: %v", err)
+	}
+
+	// Preserve the original path identity, size, and modification time. Only
+	// a content digest can detect this in-place rewrite on a warm-cache hit.
+	replacement := []byte("other module")
+	if len(replacement) != len(original) {
+		t.Fatal("replacement must preserve the original byte length")
+	}
+	if err := os.WriteFile(entrypoint, replacement, 0o600); err != nil {
+		t.Fatalf("rewrite module in place: %v", err)
+	}
+	if err := os.Chtimes(entrypoint, originalInfo.ModTime(), originalInfo.ModTime()); err != nil {
+		t.Fatalf("restore original modification time: %v", err)
+	}
+	rewrittenInfo, err := os.Stat(entrypoint)
+	if err != nil {
+		t.Fatalf("stat rewritten module: %v", err)
+	}
+	if !sameModuleFile(originalInfo, rewrittenInfo) {
+		t.Skip("filesystem does not preserve identity, size, and timestamp for in-place rewrite")
+	}
+
+	if _, err := shared.compiledModule(context.Background(), entrypoint); !errors.Is(err, errModuleArtifactChanged) {
+		t.Fatalf("warm-cache lookup error = %v, want artifact-changed error", err)
+	}
+	if got := runtime.calls.Load(); got != 1 {
+		t.Errorf("CompileModule calls = %d, want no recompilation of changed frozen artifact", got)
+	}
+	if got := len(shared.compiled); got != 0 {
+		t.Errorf("stale compiled cache entries = %d, want 0", got)
+	}
+	if got := len(shared.retired); got != 1 {
+		t.Errorf("retired module handles = %d, want 1", got)
+	}
+	if got := compiled.closed.Load(); got != 0 {
+		t.Errorf("module closed before operation drain: close calls = %d, want 0", got)
+	}
+}
+
 func TestCompileWaiterRetriesOnceAfterLeaderArtifactReplacement(t *testing.T) {
 	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
 	if err := os.WriteFile(entrypoint, []byte("first module"), 0o600); err != nil {
