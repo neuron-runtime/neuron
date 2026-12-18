@@ -725,9 +725,12 @@ func parseExecutionTimeout(config map[string]any) (time.Duration, error) {
 	return time.Duration(milliseconds) * time.Millisecond, nil
 }
 
+var errExecutionAdmissionClosed = errors.New("WASI capability runtime instance is closed")
+
 type executionWaiter struct {
 	ready   chan struct{}
 	granted bool
+	err     error
 }
 
 type executionAdmission struct {
@@ -736,13 +739,14 @@ type executionAdmission struct {
 	active     int
 	waiting    int
 	queue      []*executionWaiter
+	closing    bool
+	closed     bool
+	drained    chan struct{}
+	drainClosed bool
 	mu         sync.Mutex
 }
 
 func newExecutionAdmission(limit int, waiterLimits ...int) *executionAdmission {
-	if limit <= 0 {
-		return nil
-	}
 	var maxWaiters int
 	if len(waiterLimits) > 0 {
 		maxWaiters = waiterLimits[0]
@@ -753,6 +757,9 @@ func newExecutionAdmission(limit int, waiterLimits ...int) *executionAdmission {
 // dispatchLocked transfers available slots directly to the oldest queued
 // callers. A granted waiter already owns an active slot before it is woken.
 func (a *executionAdmission) dispatchLocked() {
+	if a.closing || a.limit <= 0 {
+		return
+	}
 	for a.active < a.limit && len(a.queue) > 0 {
 		waiter := a.queue[0]
 		a.queue[0] = nil
@@ -775,7 +782,11 @@ func (a *executionAdmission) acquire(ctx context.Context) error {
 		return err
 	}
 	a.mu.Lock()
-	if a.active < a.limit && len(a.queue) == 0 {
+	if a.closing || a.closed {
+		a.mu.Unlock()
+		return errExecutionAdmissionClosed
+	}
+	if a.limit <= 0 || (a.active < a.limit && len(a.queue) == 0) {
 		a.active++
 		a.mu.Unlock()
 		if err := ctx.Err(); err != nil {
@@ -808,12 +819,17 @@ func (a *executionAdmission) acquire(ctx context.Context) error {
 				break
 			}
 		}
+		waiterErr := waiter.err
 		a.mu.Unlock()
+		if waiterErr != nil {
+			return waiterErr
+		}
 		return ctx.Err()
 	}
 	if err := ctx.Err(); err != nil {
 		a.active--
 		a.dispatchLocked()
+		a.signalDrainedLocked()
 		a.mu.Unlock()
 		return err
 	}
@@ -828,7 +844,48 @@ func (a *executionAdmission) release() {
 	a.mu.Lock()
 	a.active--
 	a.dispatchLocked()
+	a.signalDrainedLocked()
 	a.mu.Unlock()
+}
+
+func (a *executionAdmission) signalDrainedLocked() {
+	if a.closing && a.active == 0 && !a.drainClosed {
+		close(a.drained)
+		a.drainClosed = true
+	}
+}
+
+// close permanently stops admission, rejects queued callers, and waits for
+// operations that already own a slot. A canceled wait leaves the instance
+// closed to new work; a later Close call can finish draining it.
+func (a *executionAdmission) close(ctx context.Context) error {
+	if a == nil {
+		return nil
+	}
+	a.mu.Lock()
+	if !a.closing {
+		a.closing = true
+		a.drained = make(chan struct{})
+		for _, waiter := range a.queue {
+			waiter.err = errExecutionAdmissionClosed
+			close(waiter.ready)
+		}
+		a.queue = nil
+		a.waiting = 0
+		a.signalDrainedLocked()
+	}
+	drained := a.drained
+	a.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-drained:
+		a.mu.Lock()
+		a.closed = true
+		a.mu.Unlock()
+		return nil
+	}
 }
 
 // parseModuleLimit reads the optional host-owned WASI artifact size ceiling.
@@ -1270,6 +1327,11 @@ func recordPeakMemory(peak *atomic.Uint64, size uint64) {
 // Health reports the WASM runtime and module are ready. Compilation status is
 // a good proxy: if the module compiles, it will execute.
 func (i *instance) Health(ctx context.Context) error {
+	if err := i.executionAdmission.acquire(ctx); err != nil {
+		return fmt.Errorf("capability runtime %s: waiting for instance admission: %w", i.type_, err)
+	}
+	defer i.executionAdmission.release()
+
 	if err := i.runtime.shared.beginOperation(); err != nil {
 		return fmt.Errorf("capability runtime %s: %w", i.type_, err)
 	}
@@ -1279,12 +1341,11 @@ func (i *instance) Health(ctx context.Context) error {
 	return err
 }
 
-// Close is a no-op: the wazero runtime and compiled modules are owned by the
-// process and shared by every instance. They are released when the process
-// exits (or shutdown closes the shared runtime explicitly). Closing an
-// instance never tears down runtimes other instances still need.
+// Close stops admission to this capability-runtime instance and waits for
+// its active Health and Execute calls to finish. Compiled modules and the
+// Wazero runtime remain process-owned and shared with other instances.
 func (i *instance) Close(ctx context.Context) error {
-	return nil
+	return i.executionAdmission.close(ctx)
 }
 
 // compiledModule resolves the shared compiled module for this instance's
