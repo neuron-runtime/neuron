@@ -402,3 +402,69 @@ func TestRuntimeSurvivesInstanceClose(t *testing.T) {
 		t.Errorf("value = %v, want hi", resp.Result["value"])
 	}
 }
+
+
+func TestOutputCaptureBoundsRetainedBytesAndDrainsWrites(t *testing.T) {
+	capture := newOutputCapture(5)
+	written, err := capture.Write([]byte("123"))
+	if err != nil || written != 3 { t.Fatalf("first Write = (%d, %v), want (3, nil)", written, err) }
+	written, err = capture.Write([]byte("456789"))
+	if err != nil || written != 6 { t.Fatalf("overflow Write = (%d, %v), want (6, nil)", written, err) }
+	if got := capture.String(); got != "12345" { t.Fatalf("retained output = %q, want %q", got, "12345") }
+	if !capture.overflow { t.Fatal("capture did not record overflow") }
+}
+
+func TestOutputCaptureZeroLimitPreservesLegacyUnboundedBehavior(t *testing.T) {
+	capture := newOutputCapture(0)
+	if _, err := capture.Write([]byte("unbounded")); err != nil { t.Fatal(err) }
+	if got := capture.String(); got != "unbounded" { t.Fatalf("output = %q", got) }
+	if capture.overflow { t.Fatal("unbounded capture unexpectedly overflowed") }
+}
+
+func TestParseOutputLimits(t *testing.T) {
+	tests := []struct {
+		name string
+		config map[string]any
+		want outputLimits
+		wantErr bool
+	}{
+		{name: "omitted", want: outputLimits{}},
+		{name: "both", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 128, "stderr_bytes": int64(64)}}, want: outputLimits{stdoutBytes:128, stderrBytes:64}},
+		{name: "float integral", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": float64(32)}}, want: outputLimits{stdoutBytes:32}},
+		{name: "non integral", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 1.5}}, wantErr:true},
+		{name: "zero", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 0}}, wantErr:true},
+		{name: "unknown key", config: map[string]any{"output_limits": map[string]any{"combined_bytes": 10}}, wantErr:true},
+		{name: "wrong object type", config: map[string]any{"output_limits": "10"}, wantErr:true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseOutputLimits(tt.config)
+			if (err != nil) != tt.wantErr { t.Fatalf("parseOutputLimits error = %v, wantErr %v", err, tt.wantErr) }
+			if err == nil && got != tt.want { t.Fatalf("limits = %+v, want %+v", got, tt.want) }
+		})
+	}
+}
+
+func TestWASIExecutionRejectsStdoutCaptureOverflow(t *testing.T) {
+	rt, err := New()
+	if err != nil { t.Fatal(err) }
+	spec := newSpec("example:echo", fixtures.echo)
+	spec.Config = map[string]any{"output_limits": map[string]any{"stdout_bytes": 8}}
+	inst, err := rt.Start(context.Background(), spec)
+	if err != nil { t.Fatalf("Start: %v", err) }
+	defer inst.Close(context.Background())
+	_, err = inst.Execute(context.Background(), &capabilityrt.Request{Params: map[string]any{"value":"output exceeds eight bytes"}})
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("stdout exceeded configured capture limit of 8 bytes")) {
+		t.Fatalf("Execute error = %v, want stdout capture overflow", err)
+	}
+}
+
+func TestStartRejectsInvalidOutputLimitConfiguration(t *testing.T) {
+	rt, err := New()
+	if err != nil { t.Fatal(err) }
+	spec := newSpec("example:echo", fixtures.echo)
+	spec.Config = map[string]any{"output_limits": map[string]any{"stdout_bytes": 0}}
+	if _, err := rt.Start(context.Background(), spec); err == nil {
+		t.Fatal("Start accepted zero output capture limit")
+	}
+}
