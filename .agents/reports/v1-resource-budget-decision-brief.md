@@ -502,3 +502,11 @@ A successful Wazero compilation can still be rejected before cache publication w
 The compilation path now records such failed-cleanup handles in the retired-module queue. Normal operation drain and provider shutdown use the existing retry path; shutdown retains the handle if cleanup still fails and clears it only after successful module cleanup or successful runtime teardown. A deterministic regression test replaces the artifact while compilation is gated, forces the first module close to fail, and verifies provider shutdown retries and completes cleanup.
 
 This is an internal resource-lifecycle correction. It does not change V1 configuration, defaults, or public provider contracts.
+
+## 36. Compilation waiters retry after concurrent artifact replacement (2026-12-18)
+
+When an artifact is replaced while a compilation leader is working, the leader correctly rejects the compiled output because it no longer corresponds to the entrypoint path. Previously, all callers already waiting on that compilation inherited the leader's artifact-change error, even when the replacement artifact was stable and ready to compile.
+
+Artifact snapshot and post-compilation identity failures now use a typed internal error. Each waiter may retry once against the current path contents; repeated replacement remains an error rather than causing an unbounded retry loop. The leader still receives its original failure, and independent waiter cancellation and per-instance module-size policy remain unchanged.
+
+A deterministic concurrency regression test gates the leader, replaces the artifact, and verifies the leader is rejected while a joined waiter compiles and caches the replacement. This is an internal V1 runtime lifecycle correction and does not alter public configuration or defaults.
