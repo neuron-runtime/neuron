@@ -857,3 +857,30 @@ func TestStartRejectsInvalidExecutionTimeoutConfiguration(t *testing.T) {
 		t.Fatal("Start accepted zero execution timeout")
 	}
 }
+
+func TestCallerDeadlineTakesPrecedenceOverConfiguredExecutionTimeout(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := newSpec("example:spin", fixtures.spin)
+	spec.Config = map[string]any{"execution_limits": map[string]any{"timeout_ms": 5000}}
+	inst, err := rt.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer inst.Close(context.Background())
+
+	if _, err := inst.(*instance).compiledModule(context.Background()); err != nil {
+		t.Fatalf("compile module: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err = inst.Execute(ctx, &capabilityrt.Request{Params: map[string]any{"value": "x"}})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Execute error = %v, want caller context deadline", err)
+	}
+	if strings.Contains(err.Error(), "timed out after") {
+		t.Fatalf("Execute error = %v, want caller deadline rather than configured timeout", err)
+	}
+}
