@@ -716,8 +716,8 @@ func TestWASIExecutionRejectsCombinedOutputOverflow(t *testing.T) {
 	}
 	spec := newSpec("example:echo", fixtures.echo)
 	spec.Config = map[string]any{"output_limits": map[string]any{
-		"stdout_bytes": 1024,
-		"stderr_bytes": 1024,
+		"stdout_bytes":   1024,
+		"stderr_bytes":   1024,
 		"combined_bytes": 8,
 	}}
 	inst, err := rt.Start(context.Background(), spec)
