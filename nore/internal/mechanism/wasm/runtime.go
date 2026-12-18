@@ -177,6 +177,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 	if len(maxBytes) > 0 {
 		moduleLimit = maxBytes[0]
 	}
+	retriedArtifactChange := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -245,6 +246,14 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 					if errors.Is(call.err, errModuleSizeLimit) {
 						continue
 					}
+					// The leader may have compiled an artifact that was replaced
+					// before publication. Give each waiter one fresh snapshot
+					// attempt against the path's current artifact; do not make a
+					// changing path cause an unbounded retry loop.
+					if errors.Is(call.err, errModuleArtifactChanged) && !retriedArtifactChange {
+						retriedArtifactChange = true
+						continue
+					}
 					return nil, call.err
 				}
 				// Re-enter the cache path rather than returning the leader's
@@ -274,9 +283,9 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 		if err == nil {
 			current, statErr := os.Stat(entrypoint)
 			if statErr != nil {
-				err = statErr
+				err = errors.Join(errModuleArtifactChanged, fmt.Errorf("stat WASI module %s after compilation: %w", entrypoint, statErr))
 			} else if !sameModuleFile(afterRead, current) {
-				err = fmt.Errorf("WASI module entrypoint %s changed while being compiled", entrypoint)
+				err = fmt.Errorf("%w: WASI module entrypoint %s changed while being compiled", errModuleArtifactChanged, entrypoint)
 			}
 		}
 		var cleanupErr error
@@ -345,14 +354,14 @@ func readFrozenModule(entrypoint string, maxBytes ...int64) ([]byte, os.FileInfo
 		return nil, nil, fmt.Errorf("read WASI module %s: %w", entrypoint, err)
 	}
 	if !sameModuleFile(before, afterRead) {
-		return nil, nil, fmt.Errorf("WASI module entrypoint %s changed while being read", entrypoint)
+		return nil, nil, fmt.Errorf("%w: WASI module entrypoint %s changed while being read", errModuleArtifactChanged, entrypoint)
 	}
 	current, err := os.Stat(entrypoint)
 	if err != nil {
-		return nil, nil, fmt.Errorf("stat WASI module path %s after read: %w", entrypoint, err)
+		return nil, nil, errors.Join(errModuleArtifactChanged, fmt.Errorf("stat WASI module path %s after read: %w", entrypoint, err))
 	}
 	if !sameModuleFile(afterRead, current) {
-		return nil, nil, fmt.Errorf("WASI module entrypoint %s was replaced while being read", entrypoint)
+		return nil, nil, fmt.Errorf("%w: WASI module entrypoint %s was replaced while being read", errModuleArtifactChanged, entrypoint)
 	}
 	return bin, afterRead, nil
 }
@@ -378,6 +387,7 @@ func readModuleBytes(file io.Reader, entrypoint string, limit int64) ([]byte, er
 }
 
 var errModuleSizeLimit = errors.New("WASI module exceeds configured module size limit")
+var errModuleArtifactChanged = errors.New("WASI module artifact changed during compilation")
 
 func enforceModuleSizeLimit(entrypoint string, size, limit int64) error {
 	if limit > 0 && size > limit {
