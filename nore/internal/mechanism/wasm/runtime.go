@@ -620,8 +620,8 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	moduleConfig := wazero.NewModuleConfig().
 		WithName("").
 		WithStdin(bytes.NewReader(stdin)).
-		WithStdout(&stdout).
-		WithStderr(&stderr).
+		WithStdout(stdout).
+		WithStderr(stderr).
 		WithArgs("neuron-capability runtime", i.type_).
 		WithEnv(capabilityrt.EnvProtocol, i.protocol).
 		WithEnv(capabilityrt.EnvType, i.type_).
