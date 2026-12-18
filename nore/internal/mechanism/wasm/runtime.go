@@ -849,6 +849,15 @@ func (b *outputBudget) reserve(requested int) int {
 	return kept
 }
 
+func (b *outputBudget) exceeded() bool {
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.overflow
+}
+
 // outputCapture retains at most its stream limit and the shared aggregate
 // budget while continuing to report writes as successful. Draining prevents
 // guest-side short writes from changing execution semantics. Zero limits
@@ -858,6 +867,7 @@ type outputCapture struct {
 	limit    int64
 	budget   *outputBudget
 	overflow bool
+	mu       sync.Mutex
 }
 
 func newOutputCapture(limit int64, budgets ...*outputBudget) *outputCapture {
@@ -869,6 +879,8 @@ func newOutputCapture(limit int64, budgets ...*outputBudget) *outputCapture {
 }
 
 func (w *outputCapture) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	keep := len(p)
 	if w.limit > 0 {
 		remaining := w.limit - int64(w.Len())
@@ -893,6 +905,18 @@ func (w *outputCapture) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+func (w *outputCapture) Len() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.Buffer.Len()
+}
+
+func (w *outputCapture) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.Buffer.String()
 }
 
 // instance implements provider.Instance for WASM capability runtimes. Each Execute
@@ -1113,7 +1137,7 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	if stderr.overflow {
 		return nil, fmt.Errorf("capability runtime %s: stderr exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.stderrBytes)
 	}
-	if outputBudget.overflow {
+	if outputBudget.exceeded() {
 		return nil, fmt.Errorf("capability runtime %s: combined stdout and stderr exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.combinedBytes)
 	}
 
