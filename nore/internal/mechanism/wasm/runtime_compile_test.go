@@ -719,6 +719,77 @@ func TestCompileWaiterRetriesOnceAfterLeaderArtifactReplacement(t *testing.T) {
 	}
 }
 
+func TestCompilationRejectsInPlaceArtifactRewriteWithRestoredMetadata(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	original := []byte("first module")
+	if err := os.WriteFile(entrypoint, original, 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+	originalInfo, err := os.Stat(entrypoint)
+	if err != nil {
+		t.Fatalf("stat original module: %v", err)
+	}
+
+	compiled := &closeCountingCompileModule{}
+	runtime := &compileGateRuntime{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+	result := make(chan error, 1)
+	go func() {
+		_, compileErr := shared.compiledModule(context.Background(), entrypoint)
+		result <- compileErr
+	}()
+	select {
+	case <-runtime.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("compilation did not start")
+	}
+
+	// Preserve the file identity, byte length, and modification time. A
+	// metadata-only check would incorrectly accept this in-place rewrite.
+	replacement := []byte("other module")
+	if len(replacement) != len(original) {
+		close(runtime.release)
+		t.Fatal("test replacement must preserve the original byte length")
+	}
+	if err := os.WriteFile(entrypoint, replacement, 0o600); err != nil {
+		close(runtime.release)
+		t.Fatalf("rewrite module in place: %v", err)
+	}
+	if err := os.Chtimes(entrypoint, originalInfo.ModTime(), originalInfo.ModTime()); err != nil {
+		close(runtime.release)
+		t.Fatalf("restore original modification time: %v", err)
+	}
+	rewrittenInfo, err := os.Stat(entrypoint)
+	if err != nil {
+		close(runtime.release)
+		t.Fatalf("stat rewritten module: %v", err)
+	}
+	if !sameModuleFile(originalInfo, rewrittenInfo) {
+		close(runtime.release)
+		t.Skip("filesystem does not preserve identity, size, and timestamp for in-place rewrite")
+	}
+	close(runtime.release)
+
+	select {
+	case err := <-result:
+		if !errors.Is(err, errModuleArtifactChanged) {
+			t.Fatalf("compile error = %v, want artifact-changed error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("compilation did not finish after release")
+	}
+	if got := compiled.closed.Load(); got != 1 {
+		t.Errorf("rejected compiled module close calls = %d, want 1", got)
+	}
+	if got := len(shared.compiled); got != 0 {
+		t.Errorf("compiled cache entries = %d, want no cached artifact", got)
+	}
+}
+
 func TestCompilationRejectsArtifactReplacedDuringCompile(t *testing.T) {
 	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
 	if err := os.WriteFile(entrypoint, []byte("first module"), 0o600); err != nil {
