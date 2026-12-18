@@ -325,3 +325,11 @@ The compile-coordination implementation and regression tests (including a determ
 - PR Executor .NET: [50113063083](https://github.com/neuron-runtime/neuron/actions/runs/50113063083) — passed.
 
 This validates the implemented cache coordination, cancellation and parallelism regression coverage in CI. It does not close the resource-policy gaps catalogued above: WASI stdout/stderr remain unbounded `bytes.Buffer` captures, WASI linear memory has no explicit configured ceiling, compiled-module cache entries have no visible eviction/byte budget, and there is no process-wide WASI admission budget. These changes require an explicit V1 policy decision and Issue #20 approvals; CI success is not a substitute for that decision.
+
+## 17. WASI instance cleanup on all execution paths (2026-12-18)
+
+The execution path now installs a cleanup defer immediately after successful module instantiation. It releases the per-invocation WASI module on every subsequent return path, including missing `_start`, guest traps, non-zero exits, response-decoding failures and successful responses. Wazero may already close modules on `proc_exit` or context interruption; cleanup checks `IsClosed` and remains idempotent. If explicit cleanup fails, that failure is joined with the original execution error rather than replacing it.
+
+This closes a lifecycle gap in the previous flow: non-exit guest errors and protocol failures could return before reaching the normal explicit-close block. The shared compiled module remains cached and unaffected; only the per-execution instantiated module is closed.
+
+A focused unit test covers open-module cleanup, already-closed idempotence and preservation of close errors. Exact-head GitHub Actions validation is pending for this change. No memory/output/cache ceilings or V1 resource-policy defaults were introduced. Issue #20 remains the approval gate for those policy decisions.
