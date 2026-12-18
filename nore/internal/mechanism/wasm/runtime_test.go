@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	"github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 const (
@@ -999,7 +999,6 @@ func TestProviderCloseWaiterHonorsItsOwnContext(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("concurrent Close ignored its context for %v", elapsed)
 	}
-
 }
 
 func TestProviderCloseDrainsGuestAndRejectsNewInstances(t *testing.T) {
