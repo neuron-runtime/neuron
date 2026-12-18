@@ -734,16 +734,16 @@ type executionWaiter struct {
 }
 
 type executionAdmission struct {
-	limit      int
-	maxWaiters int
-	active     int
-	waiting    int
-	queue      []*executionWaiter
-	closing    bool
-	closed     bool
-	drained    chan struct{}
+	limit       int
+	maxWaiters  int
+	active      int
+	waiting     int
+	queue       []*executionWaiter
+	closing     bool
+	closed      bool
+	drained     chan struct{}
 	drainClosed bool
-	mu         sync.Mutex
+	mu          sync.Mutex
 }
 
 func newExecutionAdmission(limit int, waiterLimits ...int) *executionAdmission {
