@@ -32,6 +32,7 @@ import (
 	"github.com/neuron-runtime/neuron/shared/types/provider"
 	"github.com/neuron-runtime/neuron/shared/version"
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
 )
@@ -410,10 +411,8 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	// protocol failures. Context cancellation normally closes the module via
 	// WithCloseOnContextDone, but other _start errors do not guarantee that.
 	defer func() {
-		if !mod.IsClosed() {
-			if closeErr := mod.Close(context.Background()); closeErr != nil {
-				retErr = errors.Join(retErr, fmt.Errorf("capability runtime %s: close wasm module: %w", i.type_, closeErr))
-			}
+		if closeErr := closeInstantiatedModule(mod, i.type_); closeErr != nil {
+			retErr = errors.Join(retErr, closeErr)
 		}
 	}()
 
@@ -494,6 +493,20 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	}
 
 	return resp, nil
+}
+
+// closeInstantiatedModule releases one execution's module and preserves
+// close failures so callers can report cleanup problems alongside execution
+// failures. Wazero may already have closed modules after proc_exit or context
+// interruption; those cases are intentionally idempotent.
+func closeInstantiatedModule(mod api.Module, runtimeType string) error {
+	if mod == nil || mod.IsClosed() {
+		return nil
+	}
+	if err := mod.Close(context.Background()); err != nil {
+		return fmt.Errorf("capability runtime %s: close wasm module: %w", runtimeType, err)
+	}
+	return nil
 }
 
 // recordPeakMemory stores the largest linear-memory size observed by the
