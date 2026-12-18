@@ -682,3 +682,16 @@ func TestStartRejectsInvalidExecutionLimitConfiguration(t *testing.T) {
 		t.Fatal("Start accepted zero max_concurrent")
 	}
 }
+
+
+func TestStartRejectsWaiterLimitWithoutConcurrentLimit(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := newSpec("example:echo", fixtures.echo)
+	spec.Config = map[string]any{"execution_limits": map[string]any{"max_waiters": 2}}
+	if _, err := rt.Start(context.Background(), spec); err == nil {
+		t.Fatal("Start accepted max_waiters without max_concurrent")
+	}
+}
