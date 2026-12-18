@@ -214,8 +214,9 @@ func (w *wasmRuntime) hasCompiled(entrypoint string) bool {
 	return ok
 }
 
-// close releases the compiled modules and the runtime. It is only safe to
-// call once all executions have finished (e.g. process shutdown).
+// close prevents new operations, waits for admitted Start, Health and Execute
+// calls to drain, then releases compiled modules and the runtime. A canceled
+// wait leaves admission closed so a later shutdown attempt can finish teardown.
 func (w *wasmRuntime) close(ctx context.Context) error {
 	w.closeMu.Lock()
 	defer w.closeMu.Unlock()
@@ -300,6 +301,11 @@ func (r *Provider) Descriptor() provider.Descriptor {
 // but the entrypoint existence is checked here so Start fails fast when
 // the artifact is missing or invalid.
 func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Instance, error) {
+	if err := r.shared.beginOperation(); err != nil {
+		return nil, fmt.Errorf("capability runtime %s: %w", spec.Type, err)
+	}
+	defer r.shared.endOperation()
+
 	if spec.Entrypoint == "" {
 		return nil, fmt.Errorf("capability runtime %s: no entrypoint", spec.Type)
 	}
@@ -333,10 +339,10 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 //
 // This is process-wide and irreversible: the runtime is created once via
 // sync.OnceValues, so closing it permanently disables the WASM provider for
-// every instance in the process, and any later Start or Execute fails with
-// "runtime closed". It is therefore only safe at process shutdown, once all
-// instances have been closed and no execution will follow. It is not a
-// per-instance teardown, and callers must not use it to release one instance.
+// every instance in the process. Shutdown rejects new Start, Health and Execute
+// operations, waits for admitted operations to finish (bounded by ctx), then
+// tears down the shared runtime. It is not a per-instance teardown, and callers
+// must not use it to release one instance.
 func (r *Provider) Close(ctx context.Context) error {
 	return r.shared.close(ctx)
 }
