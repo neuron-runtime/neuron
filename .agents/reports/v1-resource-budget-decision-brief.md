@@ -510,3 +510,10 @@ When an artifact is replaced while a compilation leader is working, the leader c
 Artifact snapshot and post-compilation identity failures now use a typed internal error. Each waiter may retry once against the current path contents; repeated replacement remains an error rather than causing an unbounded retry loop. The leader still receives its original failure, and independent waiter cancellation and per-instance module-size policy remain unchanged.
 
 A deterministic concurrency regression test gates the leader, replaces the artifact, and verifies the leader is rejected while a joined waiter compiles and caches the replacement. This is an internal V1 runtime lifecycle correction and does not alter public configuration or defaults.
+## 37. Detect in-place WASM artifact mutation during compilation (2026-12-18)
+
+Filesystem identity, size, and modification time are useful guards against ordinary artifact replacement, but they are not a content-integrity proof. A writer can modify a file in place and restore its previous size and timestamp while a compilation is in progress. In that case, metadata-only validation could publish compiled output for bytes that no longer match the frozen entrypoint.
+
+The post-compilation validation now reopens the entrypoint, streams its contents through SHA-256, and compares the digest with the exact byte slice supplied to Wazero. It also verifies the open file and path identity before and after hashing. This catches same-inode, same-size, restored-timestamp mutations without allocating a second full module buffer. The artifact-change sentinel is preserved, so existing waiter retry and rejected-module cleanup behavior continues to apply.
+
+A deterministic gated-compilation regression rewrites the module in place with different same-length bytes, restores the original modification time, and verifies that the compiled result is rejected and closed rather than cached. This strengthens internal V1 artifact integrity without introducing a new public configuration or default.
