@@ -135,7 +135,9 @@ func (w *wasmRuntime) endOperation() {
 // entrypoint join one in-flight compilation instead of allocating duplicate
 // compiler work. A waiter can cancel independently; cancellation of the caller
 // that leads compilation causes active waiters to retry with their own context.
-func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wazero.CompiledModule, error) {
+func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, maxBytes ...int64) (wazero.CompiledModule, error) {
+	var moduleLimit int64
+	if len(maxBytes) > 0 { moduleLimit = maxBytes[0] }
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -155,6 +157,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 			if !sameModuleFile(info, current) {
 				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
 			}
+			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil { return nil, err }
 			return mod, nil
 		}
 
@@ -171,6 +174,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 			if !sameModuleFile(info, current) {
 				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
 			}
+			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil { return nil, err }
 			return mod, nil
 		}
 		if call, ok := w.compiling[entrypoint]; ok {
@@ -198,7 +202,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 		w.compiling[entrypoint] = call
 		w.mu.Unlock()
 
-		bin, afterRead, err := readFrozenModule(entrypoint)
+		bin, afterRead, err := readFrozenModule(entrypoint, moduleLimit)
 		if err == nil {
 			err = ctx.Err()
 		}
@@ -244,7 +248,9 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wa
 // entrypoint still names that file after the read. This avoids a stat/read
 // pathname race and prevents a replacement from being compiled under the
 // original path's cache identity.
-func readFrozenModule(entrypoint string) ([]byte, os.FileInfo, error) {
+func readFrozenModule(entrypoint string, maxBytes ...int64) ([]byte, os.FileInfo, error) {
+	var moduleLimit int64
+	if len(maxBytes) > 0 { moduleLimit = maxBytes[0] }
 	file, err := os.Open(entrypoint)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open WASI module %s: %w", entrypoint, err)
@@ -257,6 +263,10 @@ func readFrozenModule(entrypoint string) ([]byte, os.FileInfo, error) {
 	if !before.Mode().IsRegular() {
 		_ = file.Close()
 		return nil, nil, fmt.Errorf("WASI module entrypoint %s is not a regular file", entrypoint)
+	}
+	if err := enforceModuleSizeLimit(entrypoint, before.Size(), moduleLimit); err != nil {
+		_ = file.Close()
+		return nil, nil, err
 	}
 
 	bin, readErr := io.ReadAll(file)
@@ -281,6 +291,13 @@ func readFrozenModule(entrypoint string) ([]byte, os.FileInfo, error) {
 // sameModuleFile compares the filesystem identity and version metadata used to
 // bind a compiled module to its frozen artifact. Size and modification time
 // detect in-place rewrites; SameFile detects atomic replacement at the path.
+func enforceModuleSizeLimit(entrypoint string, size, limit int64) error {
+	if limit > 0 && size > limit {
+		return fmt.Errorf("WASI module %s is %d bytes; configured module limit is %d bytes", entrypoint, size, limit)
+	}
+	return nil
+}
+
 func sameModuleFile(a, b os.FileInfo) bool {
 	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
 }
@@ -399,6 +416,10 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: request limits: %w", spec.Type, err)
 	}
+	moduleLimit, err := parseModuleLimit(spec.Config)
+	if err != nil {
+		return nil, fmt.Errorf("capability runtime %s: module limits: %w", spec.Type, err)
+	}
 	if _, err := os.Stat(spec.Entrypoint); err != nil {
 		return nil, fmt.Errorf("capability runtime %s: entrypoint %s: %w", spec.Type, spec.Entrypoint, err)
 	}
@@ -423,6 +444,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		timeout:      defaultTimeout,
 		outputLimits: limits,
 		requestLimit: requestLimit,
+		moduleLimit:  moduleLimit,
 	}, nil
 }
 
@@ -509,6 +531,24 @@ func parseRequestLimit(config map[string]any) (int64, error) {
 	return limit, nil
 }
 
+// parseModuleLimit reads the optional host-owned WASI artifact size ceiling.
+// It is enforced before reading bytes, including when a compiled artifact is cached.
+func parseModuleLimit(config map[string]any) (int64, error) {
+	if len(config) == 0 { return 0, nil }
+	raw, ok := config["module_limits"]
+	if !ok { return 0, nil }
+	values, ok := raw.(map[string]any)
+	if !ok { return 0, fmt.Errorf("module_limits must be an object") }
+	var limit int64
+	for key, value := range values {
+		if key != "max_bytes" { return 0, fmt.Errorf("unknown module limit %q", key) }
+		parsed, err := parsePositiveByteLimit(value)
+		if err != nil { return 0, fmt.Errorf("%s: %w", key, err) }
+		limit = parsed
+	}
+	return limit, nil
+}
+
 func parsePositiveByteLimit(value any) (int64, error) {
 	switch n := value.(type) {
 	case int:
@@ -584,6 +624,7 @@ type instance struct {
 	timeout      time.Duration
 	outputLimits outputLimits
 	requestLimit int64
+	moduleLimit  int64
 }
 
 // executionProfile contains opt-in measurements for the internal CI workload
