@@ -634,3 +634,134 @@ func TestReadFrozenModuleReturnsOpenedArtifactBytes(t *testing.T) {
 		t.Fatalf("file identity = %#v, want size %d", info, len(want))
 	}
 }
+
+func TestParseExecutionLimit(t *testing.T) {
+	tests := []struct {
+		name    string
+		config  map[string]any
+		want    int
+		wantErr bool
+	}{
+		{name: "omitted"},
+		{name: "positive", config: map[string]any{"execution_limits": map[string]any{"max_concurrent": 3}}, want: 3},
+		{name: "integral float", config: map[string]any{"execution_limits": map[string]any{"max_concurrent": float64(2)}}, want: 2},
+		{name: "zero", config: map[string]any{"execution_limits": map[string]any{"max_concurrent": 0}}, wantErr: true},
+		{name: "fractional", config: map[string]any{"execution_limits": map[string]any{"max_concurrent": 1.5}}, wantErr: true},
+		{name: "unknown key", config: map[string]any{"execution_limits": map[string]any{"max": 2}}, wantErr: true},
+		{name: "wrong object type", config: map[string]any{"execution_limits": 2}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseExecutionLimit(tt.config)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseExecutionLimit error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err == nil && got != tt.want {
+				t.Fatalf("limit = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExecutionAdmissionBoundsConcurrentCallers(t *testing.T) {
+	const (
+		limit   = 2
+		callers = 12
+	)
+	admission := newExecutionAdmission(limit)
+	release := make(chan struct{})
+	started := make(chan struct{}, callers)
+	var active atomic.Int32
+	var peak atomic.Int32
+	var wg sync.WaitGroup
+
+	for n := 0; n < callers; n++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := admission.acquire(context.Background()); err != nil {
+				t.Errorf("acquire: %v", err)
+				return
+			}
+			current := active.Add(1)
+			for observed := peak.Load(); current > observed; observed = peak.Load() {
+				if peak.CompareAndSwap(observed, current) {
+					break
+				}
+			}
+			started <- struct{}{}
+			<-release
+			active.Add(-1)
+			admission.release()
+		}()
+	}
+
+	for n := 0; n < limit; n++ {
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			close(release)
+			wg.Wait()
+			t.Fatalf("only %d callers acquired admission", n)
+		}
+	}
+	select {
+	case <-started:
+		close(release)
+		wg.Wait()
+		t.Fatal("a third caller entered while both admission slots were occupied")
+	case <-time.After(25 * time.Millisecond):
+	}
+	close(release)
+	wg.Wait()
+	if got := peak.Load(); got != limit {
+		t.Errorf("peak concurrent admissions = %d, want %d", got, limit)
+	}
+	if got := active.Load(); got != 0 {
+		t.Errorf("active admissions after drain = %d, want 0", got)
+	}
+}
+
+func TestExecutionAdmissionWaiterCanCancel(t *testing.T) {
+	admission := newExecutionAdmission(1)
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("acquire initial slot: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	observed := make(chan struct{}, 1)
+	result := make(chan error, 1)
+	go func() {
+		waiterCtx := &observedWaiterContext{Context: ctx, observed: observed}
+		result <- admission.acquire(waiterCtx)
+	}()
+	select {
+	case <-observed:
+	case <-time.After(5 * time.Second):
+		cancel()
+		admission.release()
+		t.Fatal("waiter did not begin waiting for an execution slot")
+	}
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("waiter error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled waiter did not return promptly")
+	}
+	admission.release()
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("slot was not released after cancellation: %v", err)
+	}
+	admission.release()
+}
+
+func TestUnlimitedExecutionAdmissionIsBackwardCompatible(t *testing.T) {
+	var admission *executionAdmission
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("unlimited admission: %v", err)
+	}
+	admission.release()
+}
