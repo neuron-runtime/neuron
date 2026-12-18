@@ -782,6 +782,113 @@ func TestExecutionAdmissionWaiterCanCancel(t *testing.T) {
 	admission.release()
 }
 
+func TestExecutionAdmissionHandsOffSlotsInFIFOOrder(t *testing.T) {
+	admission := newExecutionAdmission(1, 3)
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("acquire initial slot: %v", err)
+	}
+
+	type result struct {
+		id  int
+		err error
+	}
+	results := make(chan result, 2)
+	startWaiter := func(id int) {
+		go func() {
+			err := admission.acquire(context.Background())
+			results <- result{id: id, err: err}
+		}()
+	}
+	waitForQueue := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			admission.mu.Lock()
+			waiting := admission.waiting
+			admission.mu.Unlock()
+			if waiting == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("queued waiters = %d, want %d", waiting, want)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	startWaiter(1)
+	waitForQueue(1)
+	startWaiter(2)
+	waitForQueue(2)
+
+	admission.release()
+	first := <-results
+	if first.err != nil || first.id != 1 {
+		t.Fatalf("first handoff = (%d, %v), want waiter 1", first.id, first.err)
+	}
+	select {
+	case second := <-results:
+		t.Fatalf("second waiter bypassed first slot owner: (%d, %v)", second.id, second.err)
+	default:
+	}
+
+	admission.release()
+	second := <-results
+	if second.err != nil || second.id != 2 {
+		t.Fatalf("second handoff = (%d, %v), want waiter 2", second.id, second.err)
+	}
+	admission.release()
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("slot unavailable after FIFO drain: %v", err)
+	}
+	admission.release()
+}
+
+func TestExecutionAdmissionCancellationAfterGrantReturnsSlot(t *testing.T) {
+	admission := newExecutionAdmission(1)
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("acquire initial slot: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() {
+		result <- admission.acquire(ctx)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		admission.mu.Lock()
+		waiting := admission.waiting
+		admission.mu.Unlock()
+		if waiting == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			admission.release()
+			t.Fatal("waiter did not queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	// Grant the queued slot and cancel before the waiter is scheduled to resume.
+	admission.release()
+	cancel()
+	select {
+	case err := <-result:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("granted waiter error = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled granted waiter did not return")
+	}
+
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("canceled grant leaked its slot: %v", err)
+	}
+	admission.release()
+}
+
 func TestUnlimitedExecutionAdmissionIsBackwardCompatible(t *testing.T) {
 	var admission *executionAdmission
 	if err := admission.acquire(context.Background()); err != nil {
