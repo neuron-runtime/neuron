@@ -289,7 +289,7 @@ func readFrozenModule(entrypoint string, maxBytes ...int64) ([]byte, os.FileInfo
 		return nil, nil, err
 	}
 
-	bin, readErr := io.ReadAll(file)
+	bin, readErr := readModuleBytes(file, entrypoint, moduleLimit)
 	afterRead, statErr := file.Stat()
 	closeErr := file.Close()
 	if err := errors.Join(readErr, statErr, closeErr); err != nil {
@@ -311,11 +311,28 @@ func readFrozenModule(entrypoint string, maxBytes ...int64) ([]byte, os.FileInfo
 // sameModuleFile compares the filesystem identity and version metadata used to
 // bind a compiled module to its frozen artifact. Size and modification time
 // detect in-place rewrites; SameFile detects atomic replacement at the path.
+// readModuleBytes enforces the configured ceiling while reading, not only
+// from the initial file size. This also bounds memory if an artifact grows
+// after the descriptor's initial Stat call.
+func readModuleBytes(file io.Reader, entrypoint string, limit int64) ([]byte, error) {
+	if limit <= 0 || limit == int64(^uint64(0)>>1) {
+		return io.ReadAll(file)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, enforceModuleSizeLimit(entrypoint, int64(len(data)), limit)
+	}
+	return data, nil
+}
+
 var errModuleSizeLimit = errors.New("WASI module exceeds configured module size limit")
 
 func enforceModuleSizeLimit(entrypoint string, size, limit int64) error {
 	if limit > 0 && size > limit {
-		return fmt.Errorf("%w: %s is %d bytes; configured module limit is %d bytes", errModuleSizeLimit, entrypoint, size, limit)
+		return fmt.Errorf("%w: %s is at least %d bytes; configured module limit is %d bytes", errModuleSizeLimit, entrypoint, size, limit)
 	}
 	return nil
 }
