@@ -478,3 +478,9 @@ The integration-level shutdown regression now holds a non-terminating guest insi
 ## 31. Deterministic cancellation for WASI instance close (2026-12-18)
 
 Instance shutdown now checks an already-canceled close context after stopping admission and before waiting on the drain channel. This removes a select race where both the caller context and an already-completed drain could be ready and Go could nondeterministically return success. A canceled Close still leaves admission stopped and can be retried with a live context. Regression coverage verifies both the returned cancellation and the retained closed-admission state.
+
+## 32. Context-aware concurrent provider shutdown (2026-12-18)
+
+Process-wide WASI shutdown now coordinates concurrent Provider.Close callers without holding a mutex across the drain and teardown. One caller owns each shutdown attempt; concurrent callers wait on that attempt's completion channel while selecting on their own contexts. A caller whose deadline expires can return promptly without delaying or canceling the active shutdown owner. When an attempt ends without fully closing the runtime, a waiting caller with a live context can retry teardown.
+
+The drain path also checks an already-canceled context before selecting against an already-ready drain signal, preserving deterministic cancellation semantics. Regression coverage verifies that a concurrent shutdown waiter returns its own deadline rather than blocking behind another owner. This changes shutdown coordination only; provider-wide shutdown remains irreversible after successful teardown, and no resource policy defaults are introduced.
