@@ -195,7 +195,13 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 					// own chance to compile rather than inherit that cancellation.
 					continue
 				}
-				return call.module, call.err
+				if call.err != nil {
+					return nil, call.err
+				}
+				// Re-enter the cache path rather than returning the leader's
+				// module directly. Each waiter must enforce its own artifact
+				// ceiling, including when the leader had no ceiling configured.
+				continue
 			}
 		}
 
