@@ -3,7 +3,9 @@ package wasm
 import (
 	"context"
 	"errors"
+	"runtime"
 	"testing"
+	"time"
 
 	"github.com/tetratelabs/wazero"
 )
@@ -92,5 +94,77 @@ func TestCloseSuccessfulRuntimeReleasesFailedModuleClose(t *testing.T) {
 	}
 	if got := len(shared.compiled); got != 0 {
 		t.Errorf("compiled cache retained %d entries after successful runtime close, want 0", got)
+	}
+}
+
+
+func TestCloseDrainsActiveOperationsBeforeClosingRuntime(t *testing.T) {
+	shared := &wasmRuntime{
+		rt:       wazero.NewRuntime(context.Background()),
+		compiled: map[string]wazero.CompiledModule{},
+	}
+	if err := shared.beginOperation(); err != nil {
+		t.Fatalf("begin operation: %v", err)
+	}
+
+	closed := make(chan error, 1)
+	go func() { closed <- shared.close(context.Background()) }()
+
+	// Wait until shutdown has closed admission. Every probe that wins the race
+	// is immediately released; the first rejected probe synchronizes with the
+	// lifecycle mutex and proves shutdown is now waiting for our held operation.
+	for {
+		if err := shared.beginOperation(); err != nil {
+			break
+		}
+		shared.endOperation()
+		runtime.Gosched()
+	}
+
+	select {
+	case err := <-closed:
+		t.Fatalf("runtime closed while an operation was still active: %v", err)
+	default:
+	}
+
+	shared.endOperation()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatalf("close after drain: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not finish after the final operation drained")
+	}
+
+	if err := shared.beginOperation(); err == nil {
+		shared.endOperation()
+		t.Fatal("runtime admitted a new operation after shutdown")
+	}
+}
+
+func TestCanceledCloseCanBeRetriedAfterOperationsDrain(t *testing.T) {
+	shared := &wasmRuntime{
+		rt:       wazero.NewRuntime(context.Background()),
+		compiled: map[string]wazero.CompiledModule{},
+	}
+	if err := shared.beginOperation(); err != nil {
+		t.Fatalf("begin operation: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := shared.close(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("close error = %v, want context cancellation", err)
+	}
+
+	if err := shared.beginOperation(); err == nil {
+		shared.endOperation()
+		t.Fatal("runtime reopened admission after canceled shutdown")
+	}
+	shared.endOperation()
+
+	if err := shared.close(context.Background()); err != nil {
+		t.Fatalf("retry close after drain: %v", err)
 	}
 }
