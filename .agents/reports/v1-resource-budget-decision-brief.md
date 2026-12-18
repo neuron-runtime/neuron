@@ -464,3 +464,11 @@ Regression coverage includes omitted, integer, integral-float, zero, fractional,
 WASI execution now preserves the caller's context error when the caller's cancellation or deadline ends guest execution before the host-configured execution timeout. The host timeout is reported only when its own derived deadline expires while the caller context remains live. This avoids misreporting an earlier caller deadline as the instance's configured timeout and keeps the cancellation contract observable to callers through `errors.Is`.
 
 Regression coverage compiles a non-terminating guest before invocation, configures a longer host timeout, then supplies a shorter caller deadline. The execution must return an error matching `context.DeadlineExceeded` without reporting the host timeout.
+
+## 30. Graceful per-instance WASI shutdown (2026-12-18)
+
+A WASI capability-runtime instance now owns an admission lifecycle independent of the process-wide Wazero runtime. Calling the instance's `Close` permanently stops new `Execute` and `Health` work, rejects queued callers, and waits for calls that already acquired admission to finish. This applies both when concurrency is explicitly bounded and when legacy unlimited concurrency is used; the latter is now tracked for draining without imposing a limit.
+
+The close wait is bounded by the caller's context. If that context expires, admission remains closed and a later `Close` call can complete the drain. Repeated successful closes are idempotent. Per-instance shutdown does not close shared compiled modules or the process-wide Wazero runtime, which remain owned by the provider.
+
+Regression coverage verifies that queued work is rejected, active work is allowed to drain before Close returns, new work is rejected after closure, and a canceled Close can be retried after active work finishes.
