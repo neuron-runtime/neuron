@@ -644,6 +644,81 @@ func TestCompiledCacheRejectsArtifactChangedAfterCompilation(t *testing.T) {
 	}
 }
 
+func TestCompileWaiterRetriesOnceAfterLeaderArtifactReplacement(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	if err := os.WriteFile(entrypoint, []byte("first module"), 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+
+	compiled := compileTestModule{}
+	runtime := &compileGateRuntime{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+	leaderResult := make(chan error, 1)
+	go func() {
+		_, err := shared.compiledModule(context.Background(), entrypoint)
+		leaderResult <- err
+	}()
+	select {
+	case <-runtime.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("leader compilation did not start")
+	}
+
+	waiterObserved := make(chan struct{}, 1)
+	waiterResult := make(chan error, 1)
+	go func() {
+		ctx := &observedWaiterContext{Context: context.Background(), observed: waiterObserved}
+		mod, err := shared.compiledModule(ctx, entrypoint)
+		if err == nil && mod != compiled {
+			err = errors.New("waiter received a different compiled module")
+		}
+		waiterResult <- err
+	}()
+	select {
+	case <-waiterObserved:
+	case <-time.After(5 * time.Second):
+		close(runtime.release)
+		t.Fatal("waiter did not join the leader's compilation")
+	}
+
+	replacement := filepath.Join(filepath.Dir(entrypoint), "replacement.wasm")
+	if err := os.WriteFile(replacement, []byte("replacement module"), 0o600); err != nil {
+		close(runtime.release)
+		t.Fatalf("write replacement fixture: %v", err)
+	}
+	if err := os.Remove(entrypoint); err != nil {
+		close(runtime.release)
+		t.Fatalf("remove original fixture: %v", err)
+	}
+	if err := os.Rename(replacement, entrypoint); err != nil {
+		close(runtime.release)
+		t.Fatalf("install replacement fixture: %v", err)
+	}
+	close(runtime.release)
+
+	if err := <-leaderResult; !errors.Is(err, errModuleArtifactChanged) {
+		t.Fatalf("leader error = %v, want artifact-changed error", err)
+	}
+	select {
+	case err := <-waiterResult:
+		if err != nil {
+			t.Fatalf("waiter retry against replacement artifact: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter did not finish its replacement-artifact retry")
+	}
+	if got := runtime.calls.Load(); got != 2 {
+		t.Errorf("CompileModule calls = %d, want leader attempt plus waiter retry", got)
+	}
+	if got := len(shared.compiled); got != 1 {
+		t.Errorf("compiled cache entries = %d, want replacement artifact cached", got)
+	}
+}
+
 func TestCompilationRejectsArtifactReplacedDuringCompile(t *testing.T) {
 	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
 	if err := os.WriteFile(entrypoint, []byte("first module"), 0o600); err != nil {
