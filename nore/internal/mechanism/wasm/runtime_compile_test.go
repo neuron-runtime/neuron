@@ -539,8 +539,24 @@ func TestCompiledCacheRejectsArtifactChangedAfterCompilation(t *testing.T) {
 	if got := runtime.calls.Load(); got != 1 {
 		t.Errorf("CompileModule calls after artifact mutation = %d, want no recompilation of a mutated frozen artifact", got)
 	}
+	if got := len(shared.compiled); got != 0 {
+		t.Errorf("stale compiled module remains in cache: entries = %d, want 0", got)
+	}
 	if got := compiled.closed.Load(); got != 0 {
-		t.Errorf("cached module was closed during stale-entry rejection: close calls = %d", got)
+		t.Errorf("stale module closed before active operations drained: close calls = %d", got)
+	}
+	if got := len(shared.retired); got != 1 {
+		t.Fatalf("retired module count = %d, want 1", got)
+	}
+	if err := shared.beginOperation(); err != nil {
+		t.Fatalf("begin operation holding retired module: %v", err)
+	}
+	shared.endOperation()
+	if got := compiled.closed.Load(); got != 1 {
+		t.Errorf("retired module close calls after drain = %d, want 1", got)
+	}
+	if got := len(shared.retired); got != 0 {
+		t.Errorf("retired module handles after successful cleanup = %d, want 0", got)
 	}
 }
 
