@@ -509,6 +509,13 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: execution limits: %w", spec.Type, err)
 	}
+	executionTimeout, err := parseExecutionTimeout(spec.Config)
+	if err != nil {
+		return nil, fmt.Errorf("capability runtime %s: execution limits: %w", spec.Type, err)
+	}
+	if executionTimeout == 0 {
+		executionTimeout = defaultTimeout
+	}
 	executionWaiterLimit, err := parseExecutionWaiterLimit(spec.Config)
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: execution limits: %w", spec.Type, err)
@@ -537,7 +544,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		protocol:           protocol,
 		rootDir:            spec.RootDir,
 		runtime:            r,
-		timeout:            defaultTimeout,
+		timeout:            executionTimeout,
 		outputLimits:       limits,
 		requestLimit:       requestLimit,
 		moduleLimit:        moduleLimit,
@@ -647,8 +654,8 @@ func parseExecutionLimit(config map[string]any) (int, error) {
 	}
 	var limit int64
 	for key, value := range values {
-		if key == "max_waiters" {
-			continue // parsed separately so callers can validate its dependency.
+		if key == "max_waiters" || key == "timeout_ms" {
+			continue // parsed separately so each setting has its own validation.
 		}
 		if key != "max_concurrent" {
 			return 0, fmt.Errorf("unknown execution limit %q", key)
@@ -690,6 +697,32 @@ func parseExecutionWaiterLimit(config map[string]any) (int, error) {
 		return 0, fmt.Errorf("max_waiters exceeds the platform capacity")
 	}
 	return int(limit), nil
+}
+
+// parseExecutionTimeout reads an optional per-instance guest execution
+// timeout in milliseconds. Omission preserves the provider's existing timeout.
+func parseExecutionTimeout(config map[string]any) (time.Duration, error) {
+	raw, ok := config["execution_limits"]
+	if !ok {
+		return 0, nil
+	}
+	values, ok := raw.(map[string]any)
+	if !ok {
+		return 0, fmt.Errorf("execution_limits must be an object")
+	}
+	value, ok := values["timeout_ms"]
+	if !ok {
+		return 0, nil
+	}
+	milliseconds, err := parsePositiveByteLimit(value)
+	if err != nil {
+		return 0, fmt.Errorf("timeout_ms: must be a positive integer: %w", err)
+	}
+	maxMilliseconds := int64(^uint64(0)>>1) / int64(time.Millisecond)
+	if milliseconds > maxMilliseconds {
+		return 0, fmt.Errorf("timeout_ms exceeds the maximum representable duration")
+	}
+	return time.Duration(milliseconds) * time.Millisecond, nil
 }
 
 type executionWaiter struct {
