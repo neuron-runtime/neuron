@@ -279,11 +279,19 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 				err = fmt.Errorf("WASI module entrypoint %s changed while being compiled", entrypoint)
 			}
 		}
+		var cleanupErr error
 		if err != nil && compiled != nil {
-			err = errors.Join(err, compiled.Close(context.Background()))
+			cleanupErr = compiled.Close(context.Background())
+			err = errors.Join(err, cleanupErr)
 		}
 
 		w.mu.Lock()
+		// A failed close still owns a live compiled-module resource. Retain
+		// its handle so operation drain or provider shutdown can retry cleanup
+		// instead of losing the only reference to it.
+		if cleanupErr != nil {
+			w.retired = append(w.retired, compiled)
+		}
 		if err == nil {
 			if w.compiled == nil {
 				w.compiled = make(map[string]wazero.CompiledModule)
