@@ -461,6 +461,7 @@ func TestOutputCaptureSnapshotsAreSafeDuringConcurrentWrites(t *testing.T) {
 			}
 		}()
 	}
+	finished := make(chan struct{})
 	snapshotsDone := make(chan struct{})
 	go func() {
 		defer close(snapshotsDone)
@@ -476,7 +477,6 @@ func TestOutputCaptureSnapshotsAreSafeDuringConcurrentWrites(t *testing.T) {
 			}
 		}
 	}()
-	finished := make(chan struct{})
 	wg.Wait()
 	close(finished)
 	<-snapshotsDone
