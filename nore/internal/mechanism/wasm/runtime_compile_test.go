@@ -494,3 +494,31 @@ func TestCompilationRejectsArtifactReplacedDuringCompile(t *testing.T) {
 		t.Errorf("compiled cache contains %d entries after artifact replacement, want 0", got)
 	}
 }
+
+func TestReadFrozenModuleRequiresRegularFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "module.wasm")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatalf("create directory fixture: %v", err)
+	}
+	if _, _, err := readFrozenModule(path); err == nil {
+		t.Fatal("readFrozenModule accepted a directory as a WASI module")
+	}
+}
+
+func TestReadFrozenModuleReturnsOpenedArtifactBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "module.wasm")
+	want := []byte("frozen module bytes")
+	if err := os.WriteFile(path, want, 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+	got, info, err := readFrozenModule(path)
+	if err != nil {
+		t.Fatalf("readFrozenModule: %v", err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("module bytes = %q, want %q", got, want)
+	}
+	if info == nil || info.Size() != int64(len(want)) {
+		t.Fatalf("file identity = %#v, want size %d", info, len(want))
+	}
+}
