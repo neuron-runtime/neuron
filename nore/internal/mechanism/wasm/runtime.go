@@ -541,6 +541,7 @@ func (w *wasmRuntime) closeAttempt(ctx context.Context) error {
 		}
 		delete(w.compiled, key)
 		delete(w.compiledInfo, key)
+		delete(w.compiledHash, key)
 	}
 	if err := w.rt.Close(ctx); err != nil {
 		closeErrs = append(closeErrs, fmt.Errorf("close WASI runtime: %w", err))
