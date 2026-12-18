@@ -333,3 +333,18 @@ The execution path now installs a cleanup defer immediately after successful mod
 This closes a lifecycle gap in the previous flow: non-exit guest errors and protocol failures could return before reaching the normal explicit-close block. The shared compiled module remains cached and unaffected; only the per-execution instantiated module is closed.
 
 A focused unit test covers open-module cleanup, already-closed idempotence and preservation of close errors. Exact-head GitHub Actions validation is pending for this change. No memory/output/cache ceilings or V1 resource-policy defaults were introduced. Issue #20 remains the approval gate for those policy decisions.
+
+## 18. WASI runtime shutdown admission and draining (2026-12-18)
+
+The process-wide WASI runtime now enforces its shutdown precondition instead of relying on callers to coordinate it correctly.
+
+- Start, Health and Execute register as active operations. Shutdown atomically closes admission, so no new operation can begin once teardown starts.
+- Shutdown waits for already-admitted operations to drain before closing compiled modules and the Wazero runtime.
+- The wait is bounded by the caller's context. If that context expires, admission remains closed and a later Close call can retry teardown after outstanding work exits.
+- Successful shutdown is idempotent; subsequent Close calls return without attempting to close the Wazero runtime again.
+- Execute holds one operation lease across compilation, instantiation, guest execution and per-invocation cleanup. Health holds one lease across compilation. Nested operation registration is deliberately avoided so an admitted operation can finish after shutdown closes admission.
+- The no-`_start` failure now relies on the common deferred cleanup path, preserving any module-close error rather than discarding it.
+
+Regression coverage verifies that shutdown waits for active work, rejects new work, and can be retried after a canceled wait. Existing close-failure tests continue to cover cleanup attempts across all cached modules and the runtime.
+
+This is lifecycle coordination, not a resource-budget policy. It does not select memory, output, cache-size or admission-count defaults. Exact-head CI is pending for the implementation.
