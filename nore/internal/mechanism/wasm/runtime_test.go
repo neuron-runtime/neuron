@@ -336,24 +336,6 @@ func TestConcurrentHealthAndExecuteOnSameInstance(t *testing.T) {
 	}
 }
 
-// compileGateRuntime pauses the first cold compilation so cancellation and
-// shutdown can be exercised deterministically without relying on module size
-// or compiler timing.
-type compileGateRuntime struct {
-	wazero.Runtime
-	calls        atomic.Int32
-	firstStarted chan struct{}
-}
-
-func (r *compileGateRuntime) CompileModule(ctx context.Context, binary []byte) (wazero.CompiledModule, error) {
-	if r.calls.Add(1) == 1 {
-		close(r.firstStarted)
-		<-ctx.Done()
-		return nil, ctx.Err()
-	}
-	return r.Runtime.CompileModule(ctx, binary)
-}
-
 // TestCanceledCompileLeaderDoesNotStrandWaitersDuringShutdown verifies that
 // an already-admitted waiter can take over a canceled cold compile while
 // provider shutdown has closed admission, and that shutdown drains both calls
@@ -369,7 +351,7 @@ func TestCanceledCompileLeaderDoesNotStrandWaitersDuringShutdown(t *testing.T) {
 	}
 	defer base.Close(context.Background())
 
-	gated := &compileGateRuntime{Runtime: base, firstStarted: make(chan struct{})}
+	gated := &cancelFirstCompileRuntime{Runtime: base, started: make(chan struct{}), module: compileTestModule{}}
 	shared := &wasmRuntime{rt: gated, compiled: make(map[string]wazero.CompiledModule)}
 
 	module, err := os.ReadFile(fixtures.echo)
@@ -395,24 +377,28 @@ func TestCanceledCompileLeaderDoesNotStrandWaitersDuringShutdown(t *testing.T) {
 	}()
 
 	select {
-	case <-gated.firstStarted:
+	case <-gated.started:
 	case <-time.After(5 * time.Second):
 		t.Fatal("compile leader did not enter the gated compiler")
 	}
 
 	waiterResult := make(chan error, 1)
+	waiterObserved := make(chan struct{}, 1)
 	go func() {
 		if err := shared.beginOperation(); err != nil {
 			waiterResult <- err
 			return
 		}
 		defer shared.endOperation()
-		_, err := shared.compiledModule(context.Background(), entrypoint)
+		waiterCtx := &observedWaiterContext{Context: context.Background(), observed: waiterObserved}
+		_, err := shared.compiledModule(waiterCtx, entrypoint)
 		waiterResult <- err
 	}()
-	// Let the second operation join the in-flight compilation before shutdown
-	// and leader cancellation are introduced.
-	time.Sleep(25 * time.Millisecond)
+	select {
+	case <-waiterObserved:
+	case <-time.After(5 * time.Second):
+		t.Fatal("compile waiter did not join the in-flight leader")
+	}
 
 	closeResult := make(chan error, 1)
 	go func() { closeResult <- shared.close(context.Background()) }()
