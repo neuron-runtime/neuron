@@ -692,13 +692,18 @@ func parseExecutionWaiterLimit(config map[string]any) (int, error) {
 	return int(limit), nil
 }
 
+type executionWaiter struct {
+	ready   chan struct{}
+	granted bool
+}
+
 type executionAdmission struct {
 	limit      int
 	maxWaiters int
 	active     int
 	waiting    int
+	queue      []*executionWaiter
 	mu         sync.Mutex
-	changed    chan struct{}
 }
 
 func newExecutionAdmission(limit int, waiterLimits ...int) *executionAdmission {
@@ -709,49 +714,78 @@ func newExecutionAdmission(limit int, waiterLimits ...int) *executionAdmission {
 	if len(waiterLimits) > 0 {
 		maxWaiters = waiterLimits[0]
 	}
-	return &executionAdmission{limit: limit, maxWaiters: maxWaiters, changed: make(chan struct{})}
+	return &executionAdmission{limit: limit, maxWaiters: maxWaiters}
 }
 
-// acquire waits for a per-instance execution slot without allocating memory
-// proportional to the configured limit. Cancellation is checked before and
-// after admission so a concurrently available slot cannot mask cancellation.
+// dispatchLocked transfers available slots directly to the oldest queued
+// callers. A granted waiter already owns an active slot before it is woken.
+func (a *executionAdmission) dispatchLocked() {
+	for a.active < a.limit && len(a.queue) > 0 {
+		waiter := a.queue[0]
+		a.queue[0] = nil
+		a.queue = a.queue[1:]
+		a.waiting--
+		a.active++
+		waiter.granted = true
+		close(waiter.ready)
+	}
+}
+
+// acquire uses FIFO handoff so newly arriving calls cannot repeatedly bypass
+// callers already queued. Cancellation removes an ungranted waiter or returns
+// a slot if cancellation races with an already granted handoff.
 func (a *executionAdmission) acquire(ctx context.Context) error {
 	if a == nil {
 		return ctx.Err()
 	}
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		a.mu.Lock()
-		if a.active < a.limit {
-			a.active++
-			a.mu.Unlock()
-			if err := ctx.Err(); err != nil {
-				a.release()
-				return err
-			}
-			return nil
-		}
-		if a.maxWaiters > 0 && a.waiting >= a.maxWaiters {
-			a.mu.Unlock()
-			return errors.New("WASI execution admission queue is full")
-		}
-		a.waiting++
-		changed := a.changed
-		a.mu.Unlock()
-
-		select {
-		case <-ctx.Done():
-		case <-changed:
-		}
-		a.mu.Lock()
-		a.waiting--
-		a.mu.Unlock()
-		if err := ctx.Err(); err != nil {
-			return err
-		}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
+	a.mu.Lock()
+	if a.active < a.limit && len(a.queue) == 0 {
+		a.active++
+		a.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			a.release()
+			return err
+		}
+		return nil
+	}
+	if a.maxWaiters > 0 && a.waiting >= a.maxWaiters {
+		a.mu.Unlock()
+		return errors.New("WASI execution admission queue is full")
+	}
+	waiter := &executionWaiter{ready: make(chan struct{})}
+	a.queue = append(a.queue, waiter)
+	a.waiting++
+	a.mu.Unlock()
+
+	select {
+	case <-waiter.ready:
+	case <-ctx.Done():
+	}
+	a.mu.Lock()
+	if !waiter.granted {
+		for n, queued := range a.queue {
+			if queued == waiter {
+				copy(a.queue[n:], a.queue[n+1:])
+				a.queue[len(a.queue)-1] = nil
+				a.queue = a.queue[:len(a.queue)-1]
+				a.waiting--
+				break
+			}
+		}
+		a.mu.Unlock()
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		a.active--
+		a.dispatchLocked()
+		a.mu.Unlock()
+		return err
+	}
+	a.mu.Unlock()
+	return nil
 }
 
 func (a *executionAdmission) release() {
@@ -760,8 +794,7 @@ func (a *executionAdmission) release() {
 	}
 	a.mu.Lock()
 	a.active--
-	close(a.changed)
-	a.changed = make(chan struct{})
+	a.dispatchLocked()
 	a.mu.Unlock()
 }
 
