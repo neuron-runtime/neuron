@@ -318,7 +318,7 @@ This is a coordination improvement only. It does not bound the number or total w
 
 ## 16. Exact-head validation of WASI compile coordination (2026-12-18)
 
-The compile-coordination implementation and regression tests at `fd53b49cbc5e818a811a6d9e4cd03536225fc139` passed all four GitHub Actions workflows on the exact same head:
+The compile-coordination implementation and regression tests (including a deterministic waiter barrier that removes scheduler-dependent sleeps from the coalescing test) at `fd53b49cbc5e818a811a6d9e4cd03536225fc139` passed all four GitHub Actions workflows on the exact same head:
 - Push CI: [50113050333](https://github.com/neuron-runtime/neuron/actions/runs/50113050333) — all seven jobs passed, including Go workspace, release build matrix, TypeScript SDK, Windows runtime-store, Module schema contracts, resource-corpus audit and standalone Module integrity.
 - PR CI: [50113063120](https://github.com/neuron-runtime/neuron/actions/runs/50113063120) — all seven jobs passed.
 - Push Executor .NET: [50113050355](https://github.com/neuron-runtime/neuron/actions/runs/50113050355) — passed.
