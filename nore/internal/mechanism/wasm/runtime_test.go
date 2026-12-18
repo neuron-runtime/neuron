@@ -980,6 +980,12 @@ func TestProviderCloseWaiterHonorsItsOwnContext(t *testing.T) {
 	rt.shared.closeRunning = true
 	rt.shared.closeDone = make(chan struct{})
 	rt.shared.closeMu.Unlock()
+	t.Cleanup(func() {
+		rt.shared.closeMu.Lock()
+		rt.shared.closeRunning = false
+		rt.shared.closeDone = nil
+		rt.shared.closeMu.Unlock()
+	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
@@ -992,11 +998,5 @@ func TestProviderCloseWaiterHonorsItsOwnContext(t *testing.T) {
 		t.Fatalf("concurrent Close ignored its context for %v", elapsed)
 	}
 
-	// Restore the simulated owner state. TestMain remains responsible for the
-	// one real process-wide runtime shutdown after all tests have completed.
-	rt.shared.closeMu.Lock()
-	rt.shared.closeRunning = false
-	rt.shared.closeDone = nil
-	rt.shared.closeMu.Unlock()
 }
 
