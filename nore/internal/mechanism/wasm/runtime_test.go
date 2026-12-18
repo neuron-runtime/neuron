@@ -341,7 +341,7 @@ func TestConcurrentHealthAndExecuteOnSameInstance(t *testing.T) {
 // or compiler timing.
 type compileGateRuntime struct {
 	wazero.Runtime
-	calls       atomic.Int32
+	calls        atomic.Int32
 	firstStarted chan struct{}
 }
 
