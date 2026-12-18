@@ -459,6 +459,10 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: module limits: %w", spec.Type, err)
 	}
+	executionLimit, err := parseExecutionLimit(spec.Config)
+	if err != nil {
+		return nil, fmt.Errorf("capability runtime %s: execution limits: %w", spec.Type, err)
+	}
 	if _, err := os.Stat(spec.Entrypoint); err != nil {
 		return nil, fmt.Errorf("capability runtime %s: entrypoint %s: %w", spec.Type, spec.Entrypoint, err)
 	}
@@ -484,6 +488,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		outputLimits: limits,
 		requestLimit: requestLimit,
 		moduleLimit:  moduleLimit,
+		executionAdmission: newExecutionAdmission(executionLimit),
 	}, nil
 }
 
@@ -572,6 +577,76 @@ func parseRequestLimit(config map[string]any) (int64, error) {
 
 // parseModuleLimit reads the optional host-owned WASI artifact size ceiling.
 // It is enforced before reading bytes, including when a compiled artifact is cached.
+// parseExecutionLimit reads an optional per-instance concurrent execution
+// ceiling. It limits simultaneous guest invocations, not queued callers.
+func parseExecutionLimit(config map[string]any) (int, error) {
+	if len(config) == 0 {
+		return 0, nil
+	}
+	raw, ok := config["execution_limits"]
+	if !ok {
+		return 0, nil
+	}
+	values, ok := raw.(map[string]any)
+	if !ok {
+		return 0, fmt.Errorf("execution_limits must be an object")
+	}
+	var limit int64
+	for key, value := range values {
+		if key != "max_concurrent" {
+			return 0, fmt.Errorf("unknown execution limit %q", key)
+		}
+		parsed, err := parsePositiveByteLimit(value)
+		if err != nil {
+			return 0, fmt.Errorf("%s: must be a positive integer: %w", key, err)
+		}
+		limit = parsed
+	}
+	maxInt := int64(int(^uint(0) >> 1))
+	if limit > maxInt {
+		return 0, fmt.Errorf("max_concurrent exceeds the platform capacity")
+	}
+	return int(limit), nil
+}
+
+type executionAdmission struct {
+	slots chan struct{}
+}
+
+func newExecutionAdmission(limit int) *executionAdmission {
+	if limit <= 0 {
+		return nil
+	}
+	return &executionAdmission{slots: make(chan struct{}, limit)}
+}
+
+// acquire waits for a per-instance execution slot. Cancellation is checked
+// both before and after the select so a ready slot cannot mask cancellation.
+func (a *executionAdmission) acquire(ctx context.Context) error {
+	if a == nil {
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case a.slots <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-a.slots
+			return err
+		}
+		return nil
+	}
+}
+
+func (a *executionAdmission) release() {
+	if a != nil {
+		<-a.slots
+	}
+}
+
 func parseModuleLimit(config map[string]any) (int64, error) {
 	if len(config) == 0 {
 		return 0, nil
@@ -674,6 +749,7 @@ type instance struct {
 	outputLimits outputLimits
 	requestLimit int64
 	moduleLimit  int64
+	executionAdmission *executionAdmission
 }
 
 // executionProfile contains opt-in measurements for the internal CI workload
@@ -706,6 +782,11 @@ func (i *instance) executeWithProfile(ctx context.Context, req *capabilityrt.Req
 }
 
 func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profile *executionProfile) (response *capabilityrt.Response, retErr error) {
+	if err := i.executionAdmission.acquire(ctx); err != nil {
+		return nil, fmt.Errorf("capability runtime %s: waiting for execution admission: %w", i.type_, err)
+	}
+	defer i.executionAdmission.release()
+
 	if err := i.runtime.shared.beginOperation(); err != nil {
 		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, err)
 	}
