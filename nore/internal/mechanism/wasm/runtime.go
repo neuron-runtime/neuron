@@ -1202,11 +1202,17 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 		profile.StderrBytes = int64(stderr.Len())
 	}
 
-	if ctxErr := runCtx.Err(); ctxErr != nil {
-		if errors.Is(ctxErr, context.DeadlineExceeded) {
+	// Preserve the caller's cancellation/deadline as the primary error when
+	// it is the event that ended execution. Only report the host-configured
+	// timeout when its derived deadline expired while the caller is still live.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, ctxErr)
+	}
+	if runErr := runCtx.Err(); runErr != nil {
+		if errors.Is(runErr, context.DeadlineExceeded) {
 			return nil, fmt.Errorf("capability runtime %s: timed out after %s", i.type_, timeout)
 		}
-		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, ctxErr)
+		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, runErr)
 	}
 
 	if stdout.Overflow() {
