@@ -421,6 +421,53 @@ func TestOutputCaptureBoundsRetainedBytesAndDrainsWrites(t *testing.T) {
 	}
 }
 
+func TestOutputCaptureEnforcesSharedCombinedBudget(t *testing.T) {
+	budget := &outputBudget{limit: 6}
+	stdout := newOutputCapture(10, budget)
+	stderr := newOutputCapture(10, budget)
+
+	if written, err := stdout.Write([]byte("1234")); err != nil || written != 4 {
+		t.Fatalf("stdout Write = (%d, %v), want (4, nil)", written, err)
+	}
+	if written, err := stderr.Write([]byte("5678")); err != nil || written != 4 {
+		t.Fatalf("stderr Write = (%d, %v), want (4, nil)", written, err)
+	}
+	if got := stdout.Len() + stderr.Len(); got != 6 {
+		t.Fatalf("combined retained bytes = %d, want exactly 6", got)
+	}
+	if stdout.overflow || stderr.overflow {
+		t.Fatal("per-stream limits unexpectedly overflowed")
+	}
+	if !budget.overflow {
+		t.Fatal("aggregate budget did not record overflow")
+	}
+}
+
+func TestOutputCaptureSharedBudgetIsSafeForConcurrentStreams(t *testing.T) {
+	budget := &outputBudget{limit: 1024}
+	stdout := newOutputCapture(0, budget)
+	stderr := newOutputCapture(0, budget)
+	payload := bytes.Repeat([]byte("x"), 2048)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, _ = stdout.Write(payload)
+	}()
+	go func() {
+		defer wg.Done()
+		_, _ = stderr.Write(payload)
+	}()
+	wg.Wait()
+
+	if got := stdout.Len() + stderr.Len(); got != 1024 {
+		t.Fatalf("combined retained bytes = %d, want 1024", got)
+	}
+	if !budget.overflow {
+		t.Fatal("aggregate budget did not record concurrent overflow")
+	}
+}
+
 func TestOutputCaptureZeroLimitPreservesLegacyUnboundedBehavior(t *testing.T) {
 	capture := newOutputCapture(0)
 	if _, err := capture.Write([]byte("unbounded")); err != nil {
@@ -442,12 +489,12 @@ func TestParseOutputLimits(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "omitted", want: outputLimits{}},
-		{name: "both", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 128, "stderr_bytes": int64(64)}}, want: outputLimits{stdoutBytes: 128, stderrBytes: 64}},
+		{name: "all streams", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 128, "stderr_bytes": int64(64), "combined_bytes": 160}}, want: outputLimits{stdoutBytes: 128, stderrBytes: 64, combinedBytes: 160}},
 		{name: "float integral", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": float64(32)}}, want: outputLimits{stdoutBytes: 32}},
 		{name: "non integral", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 1.5}}, wantErr: true},
 		{name: "float overflow", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": float64(9223372036854775808)}}, wantErr: true},
 		{name: "zero", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 0}}, wantErr: true},
-		{name: "unknown key", config: map[string]any{"output_limits": map[string]any{"combined_bytes": 10}}, wantErr: true},
+		{name: "unknown key", config: map[string]any{"output_limits": map[string]any{"combined_limit": 10}}, wantErr: true},
 		{name: "wrong object type", config: map[string]any{"output_limits": "10"}, wantErr: true},
 	}
 	for _, tt := range tests {
