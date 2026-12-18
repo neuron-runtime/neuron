@@ -425,7 +425,7 @@ Regression coverage verifies stale cache removal, deferred close until an operat
 
 The optional per-instance `execution_limits` configuration now also accepts `max_waiters`. When `max_concurrent` slots are occupied, at most the configured number of additional Execute callers may wait for admission. Further callers fail immediately with a queue-full error rather than accumulating unbounded blocked goroutines. `max_waiters` requires `max_concurrent`; both values must be positive integral values within platform capacity. Omitting `max_waiters` preserves the previous unbounded-wait compatibility behavior.
 
-The admission primitive tracks active and waiting counts under its mutex and uses a generation notification channel to wake waiters when a slot is released. Cancellation removes a caller from the waiter count. The bound is on queued calls per capability-runtime instance; it is not a process-wide limit and does not bound caller goroutines created before they invoke Execute.
+The admission primitive tracks active and waiting counts under its mutex and maintains a FIFO queue. Releasing a slot transfers ownership directly to the oldest queued caller rather than broadcasting a wakeup to every waiter. Cancellation removes an ungranted caller from the queue; if cancellation races with a grant, the granted slot is returned and immediately handed to the next waiter. The bound is on queued calls per capability-runtime instance; it is not a process-wide limit and does not bound caller goroutines created before they invoke Execute.
 
 Tests cover parsing, queue-full rejection, cancellation/dequeue accounting, slot reuse, and rejection of a waiter limit without an execution concurrency ceiling.
 
@@ -436,3 +436,11 @@ The optional `output_limits` configuration now accepts `combined_bytes` in addit
 When either ceiling is reached, the host continues draining guest writes and records overflow rather than returning short writes into the guest. After `_start` completes, execution fails with a stream-specific or aggregate overflow error, and truncated stdout is never decoded as a protocol response. The shared aggregate budget is synchronized because stdout and stderr may be written independently. An omitted aggregate ceiling retains legacy unbounded behavior; no V1 default is selected.
 
 Regression coverage includes configuration parsing, aggregate overflow when both streams remain below their individual ceilings, concurrent writes against the shared budget, and end-to-end rejection of an echo module whose stdout exceeds only the aggregate ceiling.
+
+## 26. Fair FIFO WASI execution admission (2026-12-18)
+
+Per-instance execution admission now uses explicit FIFO handoff. Previously, a slot release broadcast to every blocked caller; they raced to reacquire the mutex, allowing later arrivals to contend with older waiters and causing avoidable wakeups under load. The queue now grants each available slot directly to its oldest waiter and accounts for the slot before waking that caller. New calls cannot bypass an existing queue.
+
+Cancellation is handled on both sides of the grant boundary. An ungranted canceled waiter is removed from the queue. If cancellation races with a slot already granted, the waiter returns that slot, which is immediately handed to the next queued caller. The configured waiter ceiling continues to bound queued calls, and slot accounting remains independent of the shared Wazero runtime operation-drain lifecycle.
+
+Regression coverage verifies FIFO order across multiple waiters, rejects bypass of the first queued caller, exercises cancellation after a grant, and confirms that slots remain reusable after the queue drains.
