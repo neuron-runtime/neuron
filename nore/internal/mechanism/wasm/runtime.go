@@ -381,7 +381,7 @@ func verifyFrozenModule(entrypoint string, expectedInfo os.FileInfo, expectedByt
 		return fmt.Errorf("%w: WASI module entrypoint %s changed while being compiled", errModuleArtifactChanged, entrypoint)
 	}
 	digest := sha256.New()
-	_, readErr := io.Copy(digest, file)
+	_, readErr := io.Copy(digest, io.LimitReader(file, int64(len(expectedBytes))+1))
 	after, afterErr := file.Stat()
 	closeErr := file.Close()
 	if err := errors.Join(readErr, afterErr, closeErr); err != nil {
