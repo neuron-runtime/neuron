@@ -443,6 +443,51 @@ func TestOutputCaptureEnforcesSharedCombinedBudget(t *testing.T) {
 	}
 }
 
+func TestOutputCaptureSnapshotsAreSafeDuringConcurrentWrites(t *testing.T) {
+	capture := newOutputCapture(1<<20)
+	payload := bytes.Repeat([]byte("x"), 128)
+	const writers = 4
+	const writesPerWorker = 200
+	var wg sync.WaitGroup
+	for n := 0; n < writers; n++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for write := 0; write < writesPerWorker; write++ {
+				if _, err := capture.Write(payload); err != nil {
+					t.Errorf("write output: %v", err)
+					return
+				}
+			}
+		}()
+	}
+	snapshotsDone := make(chan struct{})
+	go func() {
+		defer close(snapshotsDone)
+		for {
+			_ = capture.Len()
+			_ = capture.String()
+			_ = capture.Bytes()
+			_ = capture.Overflow()
+			select {
+			case <-finished:
+				return
+			default:
+			}
+		}
+	}()
+	finished := make(chan struct{})
+	wg.Wait()
+	close(finished)
+	<-snapshotsDone
+	if got, want := capture.Len(), writers*writesPerWorker*len(payload); got != want {
+		t.Fatalf("captured bytes = %d, want %d", got, want)
+	}
+	if capture.Overflow() {
+		t.Fatal("capture unexpectedly overflowed")
+	}
+}
+
 func TestOutputCaptureSharedBudgetIsSafeForConcurrentStreams(t *testing.T) {
 	budget := &outputBudget{limit: 1024}
 	stdout := newOutputCapture(0, budget)
