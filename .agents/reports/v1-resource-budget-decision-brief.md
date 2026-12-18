@@ -364,3 +364,17 @@ Regression coverage exercises:
 - Rejection without recompiling stale cache entries, closing the rejected compiled result, and leaving no invalid cache entry behind.
 
 This is an artifact-identity/correctness guard, not a byte quota, memory ceiling, cache eviction policy or replacement for immutable artifact storage. It does not select any numeric V1 resource default and does not change the proposed policy awaiting Issue #20 approval.
+
+
+## 19. Host-configured WASI output capture limits (2026-12-18)
+
+The WASI provider now supports optional host-owned output capture ceilings through provider.Spec.Config.output_limits:
+
+- stdout_bytes: maximum stdout bytes retained for response decoding.
+- stderr_bytes: maximum stderr bytes retained for diagnostics.
+
+The writer retains at most the configured byte count but continues accepting/draining guest writes. This avoids turning a host capture ceiling into guest-visible short writes or blocking the guest on a full pipe. After _start returns, stdout or stderr overflow fails the invocation explicitly; truncated stdout is never decoded as a complete protocol response. The execution timeout retains precedence when the guest is interrupted by its deadline. Invalid, zero, negative, fractional, overflowing and unknown limit values are rejected at provider Start.
+
+The setting is optional and does not select a numeric default. If the host does not provide output_limits, the existing unbounded capture behavior remains for compatibility while Issue #20 approval is pending. The mechanism bounds retained output only when explicitly configured; it does not yet establish a default, enforce request serialization limits, or bound guest linear memory/cache/process-wide concurrency.
+
+Regression coverage includes exact retained-byte behavior while draining overflow writes, legacy zero-limit behavior, configuration parsing and rejection, actual echo-module stdout overflow, and invalid configuration at Start.
