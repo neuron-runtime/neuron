@@ -971,3 +971,33 @@ func TestExecutionAdmissionRejectsExcessWaiters(t *testing.T) {
 	}
 	admission.release()
 }
+
+
+func TestParseExecutionTimeout(t *testing.T) {
+	maxMilliseconds := int64(^uint64(0)>>1) / int64(time.Millisecond)
+	tests := []struct {
+		name    string
+		config  map[string]any
+		want    time.Duration
+		wantErr bool
+	}{
+		{name: "omitted"},
+		{name: "positive", config: map[string]any{"execution_limits": map[string]any{"timeout_ms": 250}}, want: 250 * time.Millisecond},
+		{name: "integral float", config: map[string]any{"execution_limits": map[string]any{"timeout_ms": float64(125)}}, want: 125 * time.Millisecond},
+		{name: "zero", config: map[string]any{"execution_limits": map[string]any{"timeout_ms": 0}}, wantErr: true},
+		{name: "fractional", config: map[string]any{"execution_limits": map[string]any{"timeout_ms": 1.5}}, wantErr: true},
+		{name: "overflow", config: map[string]any{"execution_limits": map[string]any{"timeout_ms": maxMilliseconds + 1}}, wantErr: true},
+		{name: "wrong object type", config: map[string]any{"execution_limits": 2}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseExecutionTimeout(tt.config)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseExecutionTimeout error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err == nil && got != tt.want {
+				t.Fatalf("timeout = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
