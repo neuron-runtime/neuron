@@ -198,6 +198,12 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 					continue
 				}
 				if call.err != nil {
+					// A module-size rejection is specific to the leader's
+					// instance policy. A waiter may have a different ceiling,
+					// so it must retry and evaluate its own policy.
+					if errors.Is(call.err, errModuleSizeLimit) {
+						continue
+					}
 					return nil, call.err
 				}
 				// Re-enter the cache path rather than returning the leader's
@@ -305,9 +311,11 @@ func readFrozenModule(entrypoint string, maxBytes ...int64) ([]byte, os.FileInfo
 // sameModuleFile compares the filesystem identity and version metadata used to
 // bind a compiled module to its frozen artifact. Size and modification time
 // detect in-place rewrites; SameFile detects atomic replacement at the path.
+var errModuleSizeLimit = errors.New("WASI module exceeds configured module size limit")
+
 func enforceModuleSizeLimit(entrypoint string, size, limit int64) error {
 	if limit > 0 && size > limit {
-		return fmt.Errorf("WASI module %s is %d bytes; configured module limit is %d bytes", entrypoint, size, limit)
+		return fmt.Errorf("%w: %s is %d bytes; configured module limit is %d bytes", errModuleSizeLimit, entrypoint, size, limit)
 	}
 	return nil
 }
