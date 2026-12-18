@@ -463,6 +463,77 @@ func TestParseOutputLimits(t *testing.T) {
 	}
 }
 
+func TestParseRequestLimit(t *testing.T) {
+	tests := []struct {
+		name    string
+		config  map[string]any
+		want    int64
+		wantErr bool
+	}{
+		{name: "omitted"},
+		{name: "positive integer", config: map[string]any{"request_limits": map[string]any{"max_bytes": 128}}, want: 128},
+		{name: "integral float", config: map[string]any{"request_limits": map[string]any{"max_bytes": float64(64)}}, want: 64},
+		{name: "zero", config: map[string]any{"request_limits": map[string]any{"max_bytes": 0}}, wantErr: true},
+		{name: "fractional", config: map[string]any{"request_limits": map[string]any{"max_bytes": 1.5}}, wantErr: true},
+		{name: "overflow", config: map[string]any{"request_limits": map[string]any{"max_bytes": float64(9223372036854775808)}}, wantErr: true},
+		{name: "unknown key", config: map[string]any{"request_limits": map[string]any{"bytes": 10}}, wantErr: true},
+		{name: "wrong object type", config: map[string]any{"request_limits": 10}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseRequestLimit(tt.config)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseRequestLimit error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err == nil && got != tt.want {
+				t.Fatalf("limit = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWASIExecutionRejectsOversizedRequestBeforeCompilation(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	module, err := os.ReadFile(fixtures.echo)
+	if err != nil {
+		t.Fatalf("read echo fixture: %v", err)
+	}
+	entrypoint := filepath.Join(t.TempDir(), "request-limit.wasm")
+	if err := os.WriteFile(entrypoint, module, 0o600); err != nil {
+		t.Fatalf("write isolated echo fixture: %v", err)
+	}
+	spec := newSpec("example:echo", entrypoint)
+	spec.Config = map[string]any{"request_limits": map[string]any{"max_bytes": 8}}
+	inst, err := rt.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer inst.Close(context.Background())
+
+	_, err = inst.Execute(context.Background(), &capabilityrt.Request{Params: map[string]any{"value": "larger than eight bytes"}})
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("configured limit is 8 bytes")) {
+		t.Fatalf("Execute error = %v, want serialized request limit rejection", err)
+	}
+	if rt.shared.hasCompiled(entrypoint) {
+		t.Fatal("oversized request triggered module compilation before rejection")
+	}
+}
+
+func TestStartRejectsInvalidRequestLimitConfiguration(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := newSpec("example:echo", fixtures.echo)
+	spec.Config = map[string]any{"request_limits": map[string]any{"max_bytes": 0}}
+	if _, err := rt.Start(context.Background(), spec); err == nil {
+		t.Fatal("Start accepted zero request limit")
+	}
+}
+
 func TestWASIExecutionRejectsStdoutCaptureOverflow(t *testing.T) {
 	rt, err := New()
 	if err != nil {
