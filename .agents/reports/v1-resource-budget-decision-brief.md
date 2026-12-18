@@ -428,3 +428,11 @@ The optional per-instance `execution_limits` configuration now also accepts `max
 The admission primitive tracks active and waiting counts under its mutex and uses a generation notification channel to wake waiters when a slot is released. Cancellation removes a caller from the waiter count. The bound is on queued calls per capability-runtime instance; it is not a process-wide limit and does not bound caller goroutines created before they invoke Execute.
 
 Tests cover parsing, queue-full rejection, cancellation/dequeue accounting, slot reuse, and rejection of a waiter limit without an execution concurrency ceiling.
+
+## 25. Aggregate WASI output capture ceiling (2026-12-18)
+
+The optional `output_limits` configuration now accepts `combined_bytes` in addition to `stdout_bytes` and `stderr_bytes`. The aggregate ceiling is shared by both output streams, so a guest cannot retain up to each independent stream ceiling and thereby multiply the host's intended output-memory budget. Each stream still enforces its own optional ceiling; the aggregate ceiling independently constrains the sum of retained stdout and stderr bytes.
+
+When either ceiling is reached, the host continues draining guest writes and records overflow rather than returning short writes into the guest. After `_start` completes, execution fails with a stream-specific or aggregate overflow error, and truncated stdout is never decoded as a protocol response. The shared aggregate budget is synchronized because stdout and stderr may be written independently. An omitted aggregate ceiling retains legacy unbounded behavior; no V1 default is selected.
+
+Regression coverage includes configuration parsing, aggregate overflow when both streams remain below their individual ceilings, concurrent writes against the shared budget, and end-to-end rejection of an echo module whose stdout exceeds only the aggregate ceiling.
