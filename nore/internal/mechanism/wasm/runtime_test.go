@@ -706,6 +706,31 @@ func TestWASIExecutionRejectsStdoutCaptureOverflow(t *testing.T) {
 	}
 }
 
+func TestWASIExecutionRejectsCombinedOutputOverflow(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := newSpec("example:echo", fixtures.echo)
+	spec.Config = map[string]any{"output_limits": map[string]any{
+		"stdout_bytes": 1024,
+		"stderr_bytes": 1024,
+		"combined_bytes": 8,
+	}}
+	inst, err := rt.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer inst.Close(context.Background())
+
+	_, err = inst.Execute(context.Background(), &capabilityrt.Request{
+		Params: map[string]any{"value": "output exceeds aggregate budget"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "combined stdout and stderr exceeded configured capture limit of 8 bytes") {
+		t.Fatalf("Execute error = %v, want aggregate output overflow", err)
+	}
+}
+
 func TestStartRejectsInvalidOutputLimitConfiguration(t *testing.T) {
 	rt, err := New()
 	if err != nil {
