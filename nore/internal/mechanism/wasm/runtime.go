@@ -410,14 +410,14 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	}
 
 	return &instance{
-		type_:      spec.Type,
-		version:    spec.Version,
-		entrypoint: spec.Entrypoint,
-		protocol:   protocol,
-		rootDir:    spec.RootDir,
-		runtime:    r,
-		timeout:       defaultTimeout,
-		outputLimits:  limits,
+		type_:        spec.Type,
+		version:      spec.Version,
+		entrypoint:   spec.Entrypoint,
+		protocol:     protocol,
+		rootDir:      spec.RootDir,
+		runtime:      r,
+		timeout:      defaultTimeout,
+		outputLimits: limits,
 	}, nil
 }
 
@@ -478,15 +478,25 @@ func parseOutputLimits(config map[string]any) (outputLimits, error) {
 func parsePositiveByteLimit(value any) (int64, error) {
 	switch n := value.(type) {
 	case int:
-		if n > 0 { return int64(n), nil }
+		if n > 0 {
+			return int64(n), nil
+		}
 	case int64:
-		if n > 0 { return n, nil }
+		if n > 0 {
+			return n, nil
+		}
 	case uint:
-		if n > 0 && uint64(n) <= uint64(^uint64(0)>>1) { return int64(n), nil }
+		if n > 0 && uint64(n) <= uint64(^uint64(0)>>1) {
+			return int64(n), nil
+		}
 	case uint64:
-		if n > 0 && n <= uint64(^uint64(0)>>1) { return int64(n), nil }
+		if n > 0 && n <= uint64(^uint64(0)>>1) {
+			return int64(n), nil
+		}
 	case float64:
-		if n >= 1 && n < float64(int64(^uint64(0)>>1)) && n == float64(int64(n)) { return int64(n), nil }
+		if n >= 1 && n < float64(int64(^uint64(0)>>1)) && n == float64(int64(n)) {
+			return int64(n), nil
+		}
 	}
 	return 0, fmt.Errorf("must be a positive integral byte count")
 }
@@ -510,9 +520,15 @@ func (w *outputCapture) Write(p []byte) (int, error) {
 	remaining := w.limit - int64(w.Len())
 	if remaining > 0 {
 		keep := len(p)
-		if int64(keep) > remaining { keep = int(remaining) }
-		if _, err := w.Buffer.Write(p[:keep]); err != nil { return 0, err }
-		if keep < len(p) { w.overflow = true }
+		if int64(keep) > remaining {
+			keep = int(remaining)
+		}
+		if _, err := w.Buffer.Write(p[:keep]); err != nil {
+			return 0, err
+		}
+		if keep < len(p) {
+			w.overflow = true
+		}
 	} else if len(p) > 0 {
 		w.overflow = true
 	}
