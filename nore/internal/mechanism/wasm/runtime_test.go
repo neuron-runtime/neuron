@@ -403,7 +403,6 @@ func TestRuntimeSurvivesInstanceClose(t *testing.T) {
 	}
 }
 
-
 func TestOutputCaptureBoundsRetainedBytesAndDrainsWrites(t *testing.T) {
 	capture := newOutputCapture(5)
 	written, err := capture.Write([]byte("123"))
