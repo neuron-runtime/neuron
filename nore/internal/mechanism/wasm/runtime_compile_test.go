@@ -51,6 +51,17 @@ func (c *observedCompileContext) Err() error {
 	return c.Context.Err()
 }
 
+type observedWaiterContext struct {
+	context.Context
+	observed chan<- struct{}
+	once     sync.Once
+}
+
+func (c *observedWaiterContext) Done() <-chan struct{} {
+	c.once.Do(func() { c.observed <- struct{}{} })
+	return c.Context.Done()
+}
+
 func TestConcurrentCompilationIsCoalesced(t *testing.T) {
 	const callers = 24
 	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
@@ -70,60 +81,68 @@ func TestConcurrentCompilationIsCoalesced(t *testing.T) {
 		compiling: make(map[string]*moduleCompile),
 	}
 
-	start := make(chan struct{})
-	observed := make(chan struct{}, callers)
-	results := make(chan wazero.CompiledModule, callers)
-	errs := make(chan error, callers)
-	var wg sync.WaitGroup
-
-	for n := 0; n < callers; n++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			ctx := &observedCompileContext{Context: context.Background(), observed: observed}
-			<-start
-			mod, err := shared.compiledModule(ctx, entrypoint)
-			if err != nil {
-				errs <- err
-				return
-			}
-			results <- mod
-		}()
-	}
-
-	close(start)
+	leaderResult := make(chan error, 1)
+	go func() {
+		mod, err := shared.compiledModule(context.Background(), entrypoint)
+		if err == nil && mod != compiled {
+			err = errors.New("leader received a different compiled module")
+		}
+		leaderResult <- err
+	}()
 	select {
 	case <-runtime.started:
 	case <-time.After(5 * time.Second):
-		t.Fatal("no compilation started")
+		t.Fatal("leader compilation did not start")
 	}
 
-	// Wait until every caller has entered compiledModule while the first
-	// compilation is deliberately blocked. The duplicate-compile implementation
-	// would enter CompileModule once per caller here.
-	for n := 0; n < callers; n++ {
+	// Start waiters only after the leader is inside CompileModule. Done is
+	// observed when each waiter has found the in-flight entry and entered its
+	// cancellation/result select, making the coalescing assertion deterministic.
+	observed := make(chan struct{}, callers-1)
+	results := make(chan error, callers-1)
+	var wg sync.WaitGroup
+	for n := 0; n < callers-1; n++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx := &observedWaiterContext{Context: context.Background(), observed: observed}
+			mod, err := shared.compiledModule(ctx, entrypoint)
+			if err == nil && mod != compiled {
+				err = errors.New("waiter received a different compiled module")
+			}
+			results <- err
+		}()
+	}
+	for n := 0; n < callers-1; n++ {
 		select {
 		case <-observed:
 		case <-time.After(5 * time.Second):
 			close(runtime.release)
 			wg.Wait()
-			t.Fatalf("only %d callers reached the compile cache", n)
+			t.Fatalf("only %d waiters joined the in-flight compilation", n)
 		}
 	}
-	// Release only after every caller has reached compiledModule. Waiting
-	// for all results below makes the exact CompileModule call count a
-	// deterministic assertion; no scheduler-dependent sleep is needed.
+
+	if got := runtime.calls.Load(); got != 1 {
+		close(runtime.release)
+		wg.Wait()
+		t.Fatalf("CompileModule called %d times before release, want 1", got)
+	}
 	close(runtime.release)
 
+	select {
+	case err := <-leaderResult:
+		if err != nil {
+			t.Fatalf("leader compilation: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("leader did not finish after release")
+	}
 	wg.Wait()
 	close(results)
-	close(errs)
-	for err := range errs {
-		t.Errorf("compiledModule: %v", err)
-	}
-	for mod := range results {
-		if mod != compiled {
-			t.Error("concurrent caller received a different compiled module")
+	for err := range results {
+		if err != nil {
+			t.Errorf("waiter compilation: %v", err)
 		}
 	}
 	if got := runtime.calls.Load(); got != 1 {
