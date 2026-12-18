@@ -64,6 +64,80 @@ func (c *observedWaiterContext) Done() <-chan struct{} {
 	return c.Context.Done()
 }
 
+type compileCloseRetryModule struct {
+	calls atomic.Int32
+}
+
+func (m *compileCloseRetryModule) Close(context.Context) error {
+	if m.calls.Add(1) == 1 {
+		return errors.New("transient compiled module close failure")
+	}
+	return nil
+}
+
+func TestRejectedCompilationRetainsModuleWhenCleanupFails(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	if err := os.WriteFile(entrypoint, []byte("first module"), 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+
+	base := wazero.NewRuntime(context.Background())
+	defer base.Close(context.Background())
+	compiled := &compileCloseRetryModule{}
+	runtime := &compileGateRuntime{
+		Runtime: base,
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+	result := make(chan error, 1)
+	go func() {
+		_, err := shared.compiledModule(context.Background(), entrypoint)
+		result <- err
+	}()
+	select {
+	case <-runtime.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("compilation did not start")
+	}
+
+	replacement := filepath.Join(filepath.Dir(entrypoint), "replacement.wasm")
+	if err := os.WriteFile(replacement, []byte("replacement module"), 0o600); err != nil {
+		close(runtime.release)
+		t.Fatalf("write replacement fixture: %v", err)
+	}
+	if err := os.Remove(entrypoint); err != nil {
+		close(runtime.release)
+		t.Fatalf("remove original fixture: %v", err)
+	}
+	if err := os.Rename(replacement, entrypoint); err != nil {
+		close(runtime.release)
+		t.Fatalf("replace module fixture: %v", err)
+	}
+	close(runtime.release)
+
+	if err := <-result; err == nil {
+		t.Fatal("compilation succeeded after artifact replacement")
+	}
+	if got := compiled.calls.Load(); got != 1 {
+		t.Fatalf("initial cleanup calls = %d, want 1", got)
+	}
+	if got := len(shared.retired); got != 1 {
+		t.Fatalf("retained failed-cleanup modules = %d, want 1", got)
+	}
+
+	if err := shared.close(context.Background()); err != nil {
+		t.Fatalf("shutdown retry: %v", err)
+	}
+	if got := compiled.calls.Load(); got != 2 {
+		t.Errorf("compiled module close calls = %d, want initial attempt plus shutdown retry", got)
+	}
+	if got := len(shared.retired); got != 0 {
+		t.Errorf("retired handles after successful shutdown = %d, want 0", got)
+	}
+}
+
 func TestConcurrentCompilationIsCoalesced(t *testing.T) {
 	const callers = 24
 	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
