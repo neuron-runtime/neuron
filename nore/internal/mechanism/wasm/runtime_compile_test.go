@@ -457,14 +457,25 @@ func TestCompilationRejectsArtifactReplacedDuringCompile(t *testing.T) {
 		t.Fatal("compilation did not start")
 	}
 
-	if err := os.WriteFile(entrypoint, []byte("other module"), 0o600); err != nil {
+	replacement := filepath.Join(filepath.Dir(entrypoint), "replacement.wasm")
+	if err := os.WriteFile(replacement, []byte("other module"), 0o600); err != nil {
 		close(runtime.release)
-		t.Fatalf("replace module fixture: %v", err)
+		t.Fatalf("write replacement module fixture: %v", err)
 	}
 	future := time.Now().Add(2 * time.Second)
-	if err := os.Chtimes(entrypoint, future, future); err != nil {
+	if err := os.Chtimes(replacement, future, future); err != nil {
 		close(runtime.release)
-		t.Fatalf("advance module modification time: %v", err)
+		t.Fatalf("advance replacement modification time: %v", err)
+	}
+	// Remove then rename so the test is portable to Windows, where Rename
+	// cannot replace an existing destination. The final path names a new file.
+	if err := os.Remove(entrypoint); err != nil {
+		close(runtime.release)
+		t.Fatalf("remove original module fixture: %v", err)
+	}
+	if err := os.Rename(replacement, entrypoint); err != nil {
+		close(runtime.release)
+		t.Fatalf("install replacement module fixture: %v", err)
 	}
 	close(runtime.release)
 
