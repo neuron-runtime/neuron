@@ -137,7 +137,9 @@ func (w *wasmRuntime) endOperation() {
 // that leads compilation causes active waiters to retry with their own context.
 func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, maxBytes ...int64) (wazero.CompiledModule, error) {
 	var moduleLimit int64
-	if len(maxBytes) > 0 { moduleLimit = maxBytes[0] }
+	if len(maxBytes) > 0 {
+		moduleLimit = maxBytes[0]
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -157,7 +159,9 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 			if !sameModuleFile(info, current) {
 				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
 			}
-			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil { return nil, err }
+			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil {
+				return nil, err
+			}
 			return mod, nil
 		}
 
@@ -534,16 +538,26 @@ func parseRequestLimit(config map[string]any) (int64, error) {
 // parseModuleLimit reads the optional host-owned WASI artifact size ceiling.
 // It is enforced before reading bytes, including when a compiled artifact is cached.
 func parseModuleLimit(config map[string]any) (int64, error) {
-	if len(config) == 0 { return 0, nil }
+	if len(config) == 0 {
+		return 0, nil
+	}
 	raw, ok := config["module_limits"]
-	if !ok { return 0, nil }
+	if !ok {
+		return 0, nil
+	}
 	values, ok := raw.(map[string]any)
-	if !ok { return 0, fmt.Errorf("module_limits must be an object") }
+	if !ok {
+		return 0, fmt.Errorf("module_limits must be an object")
+	}
 	var limit int64
 	for key, value := range values {
-		if key != "max_bytes" { return 0, fmt.Errorf("unknown module limit %q", key) }
+		if key != "max_bytes" {
+			return 0, fmt.Errorf("unknown module limit %q", key)
+		}
 		parsed, err := parsePositiveByteLimit(value)
-		if err != nil { return 0, fmt.Errorf("%s: %w", key, err) }
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", key, err)
+		}
 		limit = parsed
 	}
 	return limit, nil
