@@ -1050,14 +1050,53 @@ func TestProviderCloseDrainsGuestAndRejectsNewInstances(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	closeCtx, cancelClose := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	closeErr := provider.Close(closeCtx)
-	cancelClose()
-	if !errors.Is(closeErr, context.DeadlineExceeded) {
-		t.Fatalf("Close while guest is running = %v, want context deadline", closeErr)
+	ownerCtx, cancelOwner := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	ownerResult := make(chan error, 1)
+	go func() {
+		ownerResult <- provider.Close(ownerCtx)
+	}()
+
+	deadline = time.Now().Add(5 * time.Second)
+	for {
+		shared.mu.RLock()
+		closing := shared.closing
+		shared.mu.RUnlock()
+		if closing {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancelOwner()
+			t.Fatal("provider shutdown did not close operation admission")
+		}
+		time.Sleep(time.Millisecond)
 	}
 	if _, err := provider.Start(context.Background(), newSpec("example:echo", fixtures.echo)); err == nil {
 		t.Fatal("Start admitted a new instance after provider shutdown began")
+	}
+
+	waiterCtx, cancelWaiter := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelWaiter()
+	waiterResult := make(chan error, 1)
+	go func() {
+		waiterResult <- provider.Close(waiterCtx)
+	}()
+
+	select {
+	case err := <-ownerResult:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("shutdown owner Close = %v, want caller deadline", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown owner did not honor its own deadline")
+	}
+	cancelOwner()
+
+	// The second caller must survive the first attempt's timeout and become
+	// the next shutdown owner. It remains blocked until the active guest exits.
+	select {
+	case err := <-waiterResult:
+		t.Fatalf("waiting Close returned before guest drained: %v", err)
+	case <-time.After(20 * time.Millisecond):
 	}
 
 	cancelExecution()
@@ -1066,8 +1105,13 @@ func TestProviderCloseDrainsGuestAndRejectsNewInstances(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("guest did not stop after caller cancellation")
 	}
-	if err := provider.Close(context.Background()); err != nil {
-		t.Fatalf("retry Close after guest stopped: %v", err)
+	select {
+	case err := <-waiterResult:
+		if err != nil {
+			t.Fatalf("waiting Close after guest drained: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiting Close did not take over and finish shutdown")
 	}
 	if err := provider.Close(context.Background()); err != nil {
 		t.Fatalf("repeated Close: %v", err)
