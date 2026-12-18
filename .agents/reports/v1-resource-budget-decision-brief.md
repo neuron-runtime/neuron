@@ -472,3 +472,5 @@ A WASI capability-runtime instance now owns an admission lifecycle independent o
 The close wait is bounded by the caller's context. If that context expires, admission remains closed and a later `Close` call can complete the drain. Repeated successful closes are idempotent. Per-instance shutdown does not close shared compiled modules or the process-wide Wazero runtime, which remain owned by the provider.
 
 Regression coverage verifies that queued work is rejected, active work is allowed to drain before Close returns, new work is rejected after closure, and a canceled Close can be retried after active work finishes.
+
+The integration-level shutdown regression now holds a non-terminating guest inside `Execute`, verifies that a short `Close` context expires rather than returning early, confirms the timed-out close has still stopped new instance work, cancels the running invocation, and retries `Close` successfully. This covers the complete instance-admission-to-shared-runtime operation path rather than only the admission primitive.
