@@ -507,7 +507,7 @@ func parsePositiveByteLimit(value any) (int64, error) {
 // A zero limit intentionally means unbounded legacy capture.
 type outputCapture struct {
 	bytes.Buffer
-	limit int64
+	limit    int64
 	overflow bool
 }
 
@@ -541,14 +541,14 @@ func (w *outputCapture) Write(p []byte) (int, error) {
 // stdout. Compiled-module ownership stays exclusively in wasmRuntime so
 // concurrent Health and Execute calls do not race on an instance-local cache.
 type instance struct {
-	type_      string
-	version    string
-	entrypoint string
-	protocol   string
-	rootDir    string
-	runtime    *Provider
-	timeout       time.Duration
-	outputLimits  outputLimits
+	type_        string
+	version      string
+	entrypoint   string
+	protocol     string
+	rootDir      string
+	runtime      *Provider
+	timeout      time.Duration
+	outputLimits outputLimits
 }
 
 // executionProfile contains opt-in measurements for the internal CI workload
@@ -741,7 +741,6 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	if stderr.overflow {
 		return nil, fmt.Errorf("capability runtime %s: stderr exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.stderrBytes)
 	}
-
 
 	// A WASI command exits by calling proc_exit: exit code zero means success
 	// and closes the module; a non-zero code is a controlled failure.
