@@ -886,3 +886,26 @@ func TestCallerDeadlineTakesPrecedenceOverConfiguredExecutionTimeout(t *testing.
 		t.Fatalf("Execute error = %v, want caller deadline rather than configured timeout", err)
 	}
 }
+
+func TestWASIInstanceCloseRejectsFurtherOperations(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst, err := rt.Start(context.Background(), newSpec("example:echo", fixtures.echo))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := inst.Close(context.Background()); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := inst.Execute(context.Background(), &capabilityrt.Request{}); !errors.Is(err, errExecutionAdmissionClosed) {
+		t.Fatalf("Execute after Close = %v, want closed-instance error", err)
+	}
+	if err := inst.Health(context.Background()); !errors.Is(err, errExecutionAdmissionClosed) {
+		t.Fatalf("Health after Close = %v, want closed-instance error", err)
+	}
+	if err := inst.Close(context.Background()); err != nil {
+		t.Fatalf("repeated Close: %v", err)
+	}
+}
