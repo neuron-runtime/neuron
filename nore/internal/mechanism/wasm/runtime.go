@@ -21,6 +21,7 @@ package wasm
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -281,12 +282,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 		// Compilation can take long enough for an artifact to be replaced after
 		// the read. Never cache bytecode under a path that now names another file.
 		if err == nil {
-			current, statErr := os.Stat(entrypoint)
-			if statErr != nil {
-				err = errors.Join(errModuleArtifactChanged, fmt.Errorf("stat WASI module %s after compilation: %w", entrypoint, statErr))
-			} else if !sameModuleFile(afterRead, current) {
-				err = fmt.Errorf("%w: WASI module entrypoint %s changed while being compiled", errModuleArtifactChanged, entrypoint)
-			}
+			err = verifyFrozenModule(entrypoint, afterRead, bin)
 		}
 		var cleanupErr error
 		if err != nil && compiled != nil {
@@ -364,6 +360,49 @@ func readFrozenModule(entrypoint string, maxBytes ...int64) ([]byte, os.FileInfo
 		return nil, nil, fmt.Errorf("%w: WASI module entrypoint %s was replaced while being read", errModuleArtifactChanged, entrypoint)
 	}
 	return bin, afterRead, nil
+}
+
+// verifyFrozenModule reopens the entrypoint after compilation and verifies
+// both its filesystem identity and content. Metadata alone is insufficient:
+// an in-place rewrite can preserve the inode, size, and modification time
+// while changing the bytes that the compiler consumed.
+func verifyFrozenModule(entrypoint string, expectedInfo os.FileInfo, expectedBytes []byte) error {
+	file, err := os.Open(entrypoint)
+	if err != nil {
+		return errors.Join(errModuleArtifactChanged, fmt.Errorf("open WASI module %s after compilation: %w", entrypoint, err))
+	}
+	before, statErr := file.Stat()
+	if statErr != nil {
+		_ = file.Close()
+		return errors.Join(errModuleArtifactChanged, fmt.Errorf("stat WASI module %s after compilation: %w", entrypoint, statErr))
+	}
+	if !sameModuleFile(expectedInfo, before) {
+		_ = file.Close()
+		return fmt.Errorf("%w: WASI module entrypoint %s changed while being compiled", errModuleArtifactChanged, entrypoint)
+	}
+	digest := sha256.New()
+	_, readErr := io.Copy(digest, file)
+	after, afterErr := file.Stat()
+	closeErr := file.Close()
+	if err := errors.Join(readErr, afterErr, closeErr); err != nil {
+		return errors.Join(errModuleArtifactChanged, fmt.Errorf("verify WASI module %s after compilation: %w", entrypoint, err))
+	}
+	current, pathErr := os.Stat(entrypoint)
+	if pathErr != nil {
+		return errors.Join(errModuleArtifactChanged, fmt.Errorf("stat WASI module path %s after compilation: %w", entrypoint, pathErr))
+	}
+	if !sameModuleFile(before, after) || !sameModuleFile(after, current) {
+		return fmt.Errorf("%w: WASI module entrypoint %s changed while being compiled", errModuleArtifactChanged, entrypoint)
+	}
+	if !bytes.Equal(digest.Sum(nil), sha256Sum(expectedBytes)) {
+		return fmt.Errorf("%w: WASI module entrypoint %s contents changed while being compiled", errModuleArtifactChanged, entrypoint)
+	}
+	return nil
+}
+
+func sha256Sum(data []byte) []byte {
+	sum := sha256.Sum256(data)
+	return sum[:]
 }
 
 // sameModuleFile compares the filesystem identity and version metadata used to
