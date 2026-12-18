@@ -97,7 +97,6 @@ func TestCloseSuccessfulRuntimeReleasesFailedModuleClose(t *testing.T) {
 	}
 }
 
-
 func TestCloseDrainsActiveOperationsBeforeClosingRuntime(t *testing.T) {
 	shared := &wasmRuntime{
 		rt:       wazero.NewRuntime(context.Background()),
