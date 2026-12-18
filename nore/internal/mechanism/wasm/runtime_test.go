@@ -819,3 +819,42 @@ func TestStartRejectsWaiterLimitWithoutConcurrentLimit(t *testing.T) {
 		t.Fatal("Start accepted max_waiters without max_concurrent")
 	}
 }
+
+
+func TestConfiguredExecutionTimeoutBoundsGuestExecution(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := newSpec("example:spin", fixtures.spin)
+	spec.Config = map[string]any{"execution_limits": map[string]any{"timeout_ms": 300}}
+	inst, err := rt.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer inst.Close(context.Background())
+
+	if _, err := inst.(*instance).compiledModule(context.Background()); err != nil {
+		t.Fatalf("compile module: %v", err)
+	}
+	start := time.Now()
+	_, err = inst.Execute(context.Background(), &capabilityrt.Request{Params: map[string]any{"value": "x"}})
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("timed out after 300ms")) {
+		t.Fatalf("Execute error = %v, want configured 300ms timeout", err)
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("configured timeout took too long to interrupt guest: %v", elapsed)
+	}
+}
+
+func TestStartRejectsInvalidExecutionTimeoutConfiguration(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := newSpec("example:echo", fixtures.echo)
+	spec.Config = map[string]any{"execution_limits": map[string]any{"timeout_ms": 0}}
+	if _, err := rt.Start(context.Background(), spec); err == nil {
+		t.Fatal("Start accepted zero execution timeout")
+	}
+}
