@@ -98,8 +98,12 @@ type wasmRuntime struct {
 	compiling    map[string]*moduleCompile
 	retired      []wazero.CompiledModule
 
-	closeMu     sync.Mutex
-	active      int
+	// closeMu coordinates shutdown attempts without making callers wait
+	// on a mutex that cannot observe their own cancellation context.
+	closeMu      sync.Mutex
+	closeRunning bool
+	closeDone    chan struct{}
+	active       int
 	closing     bool
 	closed      bool
 	drained     chan struct{}
@@ -391,9 +395,45 @@ func (w *wasmRuntime) hasCompiled(entrypoint string) bool {
 // calls to drain, then releases compiled modules and the runtime. A canceled
 // wait leaves admission closed so a later shutdown attempt can finish teardown.
 func (w *wasmRuntime) close(ctx context.Context) error {
-	w.closeMu.Lock()
-	defer w.closeMu.Unlock()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 
+		w.closeMu.Lock()
+		if w.closeRunning {
+			done := w.closeDone
+			w.closeMu.Unlock()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-done:
+				// The previous attempt may have timed out or failed while
+				// releasing resources. Re-check state and, if still needed,
+				// become the next shutdown owner.
+				continue
+			}
+		}
+		w.closeRunning = true
+		done := make(chan struct{})
+		w.closeDone = done
+		w.closeMu.Unlock()
+
+		err := w.closeAttempt(ctx)
+
+		w.closeMu.Lock()
+		w.closeRunning = false
+		w.closeDone = nil
+		close(done)
+		w.closeMu.Unlock()
+		return err
+	}
+}
+
+// closeAttempt is executed by exactly one shutdown caller at a time. The
+// coordination mutex is not held while draining or closing Wazero resources,
+// allowing concurrent callers to observe their own contexts.
+func (w *wasmRuntime) closeAttempt(ctx context.Context) error {
 	w.mu.Lock()
 	if w.closed {
 		w.mu.Unlock()
@@ -410,6 +450,9 @@ func (w *wasmRuntime) close(ctx context.Context) error {
 	drained := w.drained
 	w.mu.Unlock()
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
