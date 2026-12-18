@@ -909,3 +909,60 @@ func TestWASIInstanceCloseRejectsFurtherOperations(t *testing.T) {
 		t.Fatalf("repeated Close: %v", err)
 	}
 }
+
+func TestWASIInstanceCloseWaitsForRunningGuestAndCanBeRetried(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := newSpec("example:spin", fixtures.spin)
+	spec.Config = map[string]any{"execution_limits": map[string]any{"timeout_ms": 10000}}
+	inst, err := rt.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := inst.(*instance).compiledModule(context.Background()); err != nil {
+		t.Fatalf("compile module: %v", err)
+	}
+
+	executionCtx, cancelExecution := context.WithCancel(context.Background())
+	executionResult := make(chan error, 1)
+	go func() {
+		_, executeErr := inst.Execute(executionCtx, &capabilityrt.Request{Params: map[string]any{"value": "x"}})
+		executionResult <- executeErr
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		rt.shared.mu.RLock()
+		active := rt.shared.active
+		rt.shared.mu.RUnlock()
+		if active > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancelExecution()
+			t.Fatal("Execute did not enter the shared runtime")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	closeCtx, cancelClose := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancelClose()
+	if err := inst.Close(closeCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close while guest is running = %v, want context deadline", err)
+	}
+	if _, err := inst.Execute(context.Background(), &capabilityrt.Request{}); !errors.Is(err, errExecutionAdmissionClosed) {
+		t.Fatalf("Execute after timed-out Close = %v, want closed-instance error", err)
+	}
+
+	cancelExecution()
+	select {
+	case <-executionResult:
+	case <-time.After(5 * time.Second):
+		t.Fatal("guest did not stop after caller cancellation")
+	}
+	if err := inst.Close(context.Background()); err != nil {
+		t.Fatalf("retry Close after guest stopped: %v", err)
+	}
+}
