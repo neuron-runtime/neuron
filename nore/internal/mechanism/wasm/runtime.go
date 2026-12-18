@@ -326,7 +326,7 @@ func (i *instance) executeWithProfile(ctx context.Context, req *capabilityrt.Req
 	return resp, profile, err
 }
 
-func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profile *executionProfile) (*capabilityrt.Response, error) {
+func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profile *executionProfile) (response *capabilityrt.Response, retErr error) {
 	if req == nil {
 		req = &capabilityrt.Request{}
 	}
@@ -406,6 +406,17 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 		profile.LinearMemorySampleIntervalNanos = int64(time.Millisecond)
 	}
 
+	// Every successful instantiation must be released, including traps and
+	// protocol failures. Context cancellation normally closes the module via
+	// WithCloseOnContextDone, but other _start errors do not guarantee that.
+	defer func() {
+		if !mod.IsClosed() {
+			if closeErr := mod.Close(context.Background()); closeErr != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("capability runtime %s: close wasm module: %w", i.type_, closeErr))
+			}
+		}
+	}()
+
 	// From here on the module is running, so the execution deadline applies.
 	// wazero's WithCloseOnContextDone interrupts an in-flight _start when this
 	// context is done, which is what kills a runaway module.
@@ -475,12 +486,6 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	}
 	if exitErr != nil && exitErr.ExitCode() != 0 {
 		return nil, fmt.Errorf("capability runtime %s: run wasm: %w (stderr: %s)", i.type_, callErr, stderr.String())
-	}
-
-	if !mod.IsClosed() {
-		if err := mod.Close(context.Background()); err != nil {
-			return nil, fmt.Errorf("capability runtime %s: close wasm module: %w", i.type_, err)
-		}
 	}
 
 	resp, err := decodeResponse(stdout.Bytes())
