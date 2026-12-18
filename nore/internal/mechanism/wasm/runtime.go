@@ -134,11 +134,6 @@ func (w *wasmRuntime) endOperation() {
 // compiler work. A waiter can cancel independently; cancellation of the caller
 // that leads compilation causes active waiters to retry with their own context.
 func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string) (wazero.CompiledModule, error) {
-	if err := w.beginOperation(); err != nil {
-		return nil, err
-	}
-	defer w.endOperation()
-
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -589,6 +584,11 @@ func recordPeakMemory(peak *atomic.Uint64, size uint64) {
 // Health reports the WASM runtime and module are ready. Compilation status is
 // a good proxy: if the module compiles, it will execute.
 func (i *instance) Health(ctx context.Context) error {
+	if err := i.runtime.shared.beginOperation(); err != nil {
+		return fmt.Errorf("capability runtime %s: %w", i.type_, err)
+	}
+	defer i.runtime.shared.endOperation()
+
 	_, err := i.compiledModule(ctx)
 	return err
 }
