@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -332,6 +333,143 @@ func TestConcurrentHealthAndExecuteOnSameInstance(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Error(err)
+	}
+}
+
+// compileGateRuntime pauses the first cold compilation so cancellation and
+// shutdown can be exercised deterministically without relying on module size
+// or compiler timing.
+type compileGateRuntime struct {
+	wazero.Runtime
+	calls       atomic.Int32
+	firstStarted chan struct{}
+}
+
+func (r *compileGateRuntime) CompileModule(ctx context.Context, binary []byte) (wazero.CompiledModule, error) {
+	if r.calls.Add(1) == 1 {
+		close(r.firstStarted)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return r.Runtime.CompileModule(ctx, binary)
+}
+
+// TestCanceledCompileLeaderDoesNotStrandWaitersDuringShutdown verifies that
+// an already-admitted waiter can take over a canceled cold compile while
+// provider shutdown has closed admission, and that shutdown drains both calls
+// before closing the Wazero runtime.
+func TestCanceledCompileLeaderDoesNotStrandWaitersDuringShutdown(t *testing.T) {
+	base := wazero.NewRuntimeWithConfig(
+		context.Background(),
+		wazero.NewRuntimeConfig().WithCloseOnContextDone(true),
+	)
+	if _, err := wasi_snapshot_preview1.Instantiate(context.Background(), base); err != nil {
+		_ = base.Close(context.Background())
+		t.Fatalf("instantiate WASI host: %v", err)
+	}
+	defer base.Close(context.Background())
+
+	gated := &compileGateRuntime{Runtime: base, firstStarted: make(chan struct{})}
+	shared := &wasmRuntime{rt: gated, compiled: make(map[string]wazero.CompiledModule)}
+
+	module, err := os.ReadFile(fixtures.echo)
+	if err != nil {
+		t.Fatalf("read echo fixture: %v", err)
+	}
+	entrypoint := filepath.Join(t.TempDir(), "compile-waiter.wasm")
+	if err := os.WriteFile(entrypoint, module, 0o600); err != nil {
+		t.Fatalf("write isolated echo fixture: %v", err)
+	}
+
+	leaderCtx, cancelLeader := context.WithCancel(context.Background())
+	defer cancelLeader()
+	leaderResult := make(chan error, 1)
+	go func() {
+		if err := shared.beginOperation(); err != nil {
+			leaderResult <- err
+			return
+		}
+		defer shared.endOperation()
+		_, err := shared.compiledModule(leaderCtx, entrypoint)
+		leaderResult <- err
+	}()
+
+	select {
+	case <-gated.firstStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("compile leader did not enter the gated compiler")
+	}
+
+	waiterResult := make(chan error, 1)
+	go func() {
+		if err := shared.beginOperation(); err != nil {
+			waiterResult <- err
+			return
+		}
+		defer shared.endOperation()
+		_, err := shared.compiledModule(context.Background(), entrypoint)
+		waiterResult <- err
+	}()
+	// Let the second operation join the in-flight compilation before shutdown
+	// and leader cancellation are introduced.
+	time.Sleep(25 * time.Millisecond)
+
+	closeResult := make(chan error, 1)
+	go func() { closeResult <- shared.close(context.Background()) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		shared.mu.RLock()
+		closing := shared.closing
+		shared.mu.RUnlock()
+		if closing {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("shutdown did not close runtime admission")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	if err := shared.beginOperation(); err == nil {
+		shared.endOperation()
+		t.Fatal("runtime admitted new work after shutdown began")
+	}
+	cancelLeader()
+
+	select {
+	case err := <-leaderResult:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("compile leader error = %v, want context cancellation", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled compile leader did not return")
+	}
+	select {
+	case err := <-waiterResult:
+		if err != nil {
+			t.Fatalf("compile waiter failed to take over: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("compile waiter was stranded after leader cancellation")
+	}
+	select {
+	case err := <-closeResult:
+		if err != nil {
+			t.Fatalf("shutdown after compilation drain: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("shutdown did not finish after compile leader and waiter drained")
+	}
+
+	if calls := gated.calls.Load(); calls != 2 {
+		t.Fatalf("CompileModule calls = %d, want leader attempt plus waiter takeover", calls)
+	}
+	shared.mu.RLock()
+	closed := shared.closed
+	cached := len(shared.compiled)
+	shared.mu.RUnlock()
+	if !closed || cached != 0 {
+		t.Fatalf("runtime closed = %v, cached modules = %d; want closed with empty cache", closed, cached)
 	}
 }
 
