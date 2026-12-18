@@ -683,7 +683,6 @@ func TestStartRejectsInvalidExecutionLimitConfiguration(t *testing.T) {
 	}
 }
 
-
 func TestStartRejectsWaiterLimitWithoutConcurrentLimit(t *testing.T) {
 	rt, err := New()
 	if err != nil {
