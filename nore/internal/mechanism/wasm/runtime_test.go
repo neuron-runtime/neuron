@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	"github.com/neuron-runtime/neuron/shared/types/provider"
 )
@@ -998,5 +1000,78 @@ func TestProviderCloseWaiterHonorsItsOwnContext(t *testing.T) {
 		t.Fatalf("concurrent Close ignored its context for %v", elapsed)
 	}
 
+}
+
+func TestProviderCloseDrainsGuestAndRejectsNewInstances(t *testing.T) {
+	wazeroRuntime := wazero.NewRuntimeWithConfig(
+		context.Background(),
+		wazero.NewRuntimeConfig().WithCloseOnContextDone(true),
+	)
+	if _, err := wasi_snapshot_preview1.Instantiate(context.Background(), wazeroRuntime); err != nil {
+		_ = wazeroRuntime.Close(context.Background())
+		t.Fatalf("instantiate WASI host: %v", err)
+	}
+	shared := &wasmRuntime{rt: wazeroRuntime, compiled: make(map[string]wazero.CompiledModule)}
+	provider := &Provider{shared: shared}
+	t.Cleanup(func() {
+		if err := provider.Close(context.Background()); err != nil {
+			t.Errorf("cleanup provider runtime: %v", err)
+		}
+	})
+
+	spec := newSpec("example:spin", fixtures.spin)
+	spec.Config = map[string]any{"execution_limits": map[string]any{"timeout_ms": 10000}}
+	inst, err := provider.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := inst.(*instance).compiledModule(context.Background()); err != nil {
+		t.Fatalf("compile module: %v", err)
+	}
+
+	executionCtx, cancelExecution := context.WithCancel(context.Background())
+	defer cancelExecution()
+	executionResult := make(chan error, 1)
+	go func() {
+		_, executeErr := inst.Execute(executionCtx, &capabilityrt.Request{Params: map[string]any{"value": "x"}})
+		executionResult <- executeErr
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		shared.mu.RLock()
+		active := shared.active
+		shared.mu.RUnlock()
+		if active > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Execute did not enter the provider runtime")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	closeCtx, cancelClose := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	closeErr := provider.Close(closeCtx)
+	cancelClose()
+	if !errors.Is(closeErr, context.DeadlineExceeded) {
+		t.Fatalf("Close while guest is running = %v, want context deadline", closeErr)
+	}
+	if _, err := provider.Start(context.Background(), newSpec("example:echo", fixtures.echo)); err == nil {
+		t.Fatal("Start admitted a new instance after provider shutdown began")
+	}
+
+	cancelExecution()
+	select {
+	case <-executionResult:
+	case <-time.After(5 * time.Second):
+		t.Fatal("guest did not stop after caller cancellation")
+	}
+	if err := provider.Close(context.Background()); err != nil {
+		t.Fatalf("retry Close after guest stopped: %v", err)
+	}
+	if err := provider.Close(context.Background()); err != nil {
+		t.Fatalf("repeated Close: %v", err)
+	}
 }
 
