@@ -896,7 +896,7 @@ func (b *outputBudget) exceeded() bool {
 // guest-side short writes from changing execution semantics. Zero limits
 // preserve the legacy unbounded behavior.
 type outputCapture struct {
-	bytes.Buffer
+	buffer   bytes.Buffer
 	limit    int64
 	budget   *outputBudget
 	overflow bool
@@ -916,7 +916,7 @@ func (w *outputCapture) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	keep := len(p)
 	if w.limit > 0 {
-		remaining := w.limit - int64(w.Len())
+		remaining := w.limit - int64(w.buffer.Len())
 		if remaining <= 0 {
 			keep = 0
 		} else if int64(keep) > remaining {
@@ -933,7 +933,7 @@ func (w *outputCapture) Write(p []byte) (int, error) {
 		}
 	}
 	if keep > 0 {
-		if _, err := w.Buffer.Write(p[:keep]); err != nil {
+		if _, err := w.buffer.Write(p[:keep]); err != nil {
 			return 0, err
 		}
 	}
@@ -943,13 +943,25 @@ func (w *outputCapture) Write(p []byte) (int, error) {
 func (w *outputCapture) Len() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.Buffer.Len()
+	return w.buffer.Len()
 }
 
 func (w *outputCapture) String() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.Buffer.String()
+	return w.buffer.String()
+}
+
+func (w *outputCapture) Bytes() []byte {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]byte(nil), w.buffer.Bytes()...)
+}
+
+func (w *outputCapture) Overflow() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.overflow
 }
 
 // instance implements provider.Instance for WASM capability runtimes. Each Execute
@@ -1164,10 +1176,10 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, ctxErr)
 	}
 
-	if stdout.overflow {
+	if stdout.Overflow() {
 		return nil, fmt.Errorf("capability runtime %s: stdout exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.stdoutBytes)
 	}
-	if stderr.overflow {
+	if stderr.Overflow() {
 		return nil, fmt.Errorf("capability runtime %s: stderr exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.stderrBytes)
 	}
 	if outputBudget.exceeded() {
