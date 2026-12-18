@@ -887,7 +887,7 @@ func (i *instance) Close(ctx context.Context) error {
 // entrypoint. The process-wide runtime is the single owner of this cache, so
 // calls from concurrent Health and Execute operations share its synchronization.
 func (i *instance) compiledModule(ctx context.Context) (wazero.CompiledModule, error) {
-	return i.runtime.shared.compiledModule(ctx, i.entrypoint)
+	return i.runtime.shared.compiledModule(ctx, i.entrypoint, i.moduleLimit)
 }
 
 // compileForExecution resolves the compiled module under the cold-start budget
