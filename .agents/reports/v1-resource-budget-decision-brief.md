@@ -394,3 +394,10 @@ The WASI provider now accepts an optional host-owned source artifact ceiling thr
 The setting is opt-in and has no numeric default; omitting it preserves existing V1 behavior while Issue #20 resource-policy approvals remain pending. Invalid object shapes, unknown keys, zero, fractional and otherwise invalid byte counts are rejected at Start.
 
 Regression coverage includes parser cases, rejection of an oversized real WASI fixture before compilation, rejection on a warm cache hit for a second instance with a lower configured ceiling, and Start-time validation. This bounds the source artifact size read/compiled by a configured instance; it does not bound compiled-code memory, total cache weight across distinct modules, guest linear memory or process-wide compilation concurrency.
+
+
+### Module-limit concurrency and bounded-read hardening
+
+The per-instance ceiling is also enforced correctly when concurrent instances share a cold compile. A waiter with a stricter ceiling revalidates the cached artifact after the leader finishes; a waiter with a looser ceiling does not inherit a stricter leader's policy-only rejection and can retry compilation under its own policy. Non-policy compilation failures continue to propagate to waiters.
+
+The artifact reader now enforces the configured limit while reading, retaining at most the configured ceiling plus one detection byte. This closes the growth window where an artifact could become larger after the initial descriptor Stat and otherwise be fully buffered before the post-read identity check rejected it. Tests cover exact-limit acceptance, bounded over-limit reads, unlimited compatibility, and both directions of different per-instance limits during shared compilation.
