@@ -487,7 +487,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		timeout:      defaultTimeout,
 		outputLimits: limits,
 		requestLimit: requestLimit,
-		moduleLimit:  moduleLimit,
+		moduleLimit:        moduleLimit,
 		executionAdmission: newExecutionAdmission(executionLimit),
 	}, nil
 }
@@ -575,8 +575,6 @@ func parseRequestLimit(config map[string]any) (int64, error) {
 	return limit, nil
 }
 
-// parseModuleLimit reads the optional host-owned WASI artifact size ceiling.
-// It is enforced before reading bytes, including when a compiled artifact is cached.
 // parseExecutionLimit reads an optional per-instance concurrent execution
 // ceiling. It limits simultaneous guest invocations, not queued callers.
 func parseExecutionLimit(config map[string]any) (int, error) {
@@ -739,17 +737,17 @@ func (w *outputCapture) Write(p []byte) (int, error) {
 // stdout. Compiled-module ownership stays exclusively in wasmRuntime so
 // concurrent Health and Execute calls do not race on an instance-local cache.
 type instance struct {
-	type_        string
-	version      string
-	entrypoint   string
-	protocol     string
-	rootDir      string
-	runtime      *Provider
-	timeout      time.Duration
-	outputLimits outputLimits
-	requestLimit int64
-	moduleLimit  int64
-	executionAdmission *executionAdmission
+	type_               string
+	version             string
+	entrypoint          string
+	protocol            string
+	rootDir             string
+	runtime             *Provider
+	timeout             time.Duration
+	outputLimits        outputLimits
+	requestLimit        int64
+	moduleLimit         int64
+	executionAdmission  *executionAdmission
 }
 
 // executionProfile contains opt-in measurements for the internal CI workload
