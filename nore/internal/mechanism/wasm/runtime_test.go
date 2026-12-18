@@ -670,3 +670,15 @@ func TestStartRejectsInvalidOutputLimitConfiguration(t *testing.T) {
 		t.Fatal("Start accepted zero output capture limit")
 	}
 }
+
+func TestStartRejectsInvalidExecutionLimitConfiguration(t *testing.T) {
+	rt, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := newSpec("example:echo", fixtures.echo)
+	spec.Config = map[string]any{"execution_limits": map[string]any{"max_concurrent": 0}}
+	if _, err := rt.Start(context.Background(), spec); err == nil {
+		t.Fatal("Start accepted zero max_concurrent")
+	}
+}
