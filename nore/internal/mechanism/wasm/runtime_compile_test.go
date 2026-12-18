@@ -65,6 +65,7 @@ func (c *observedWaiterContext) Done() <-chan struct{} {
 }
 
 type compileCloseRetryModule struct {
+	wazero.CompiledModule
 	calls atomic.Int32
 }
 
