@@ -385,3 +385,12 @@ Regression coverage includes exact retained-byte behavior while draining overflo
 The WASI provider now accepts an optional host-owned serialized request ceiling through `provider.Spec.Config.request_limits.max_bytes`. The request is JSON-encoded and measured before module compilation or instantiation. A request exceeding the configured ceiling is rejected with its encoded size and configured limit; no guest code runs and no cold compilation is triggered for that invocation. The setting is optional and has no numeric default, preserving compatibility pending V1 policy approval.
 
 Regression coverage validates integral and invalid configuration values, rejects unknown keys and malformed configuration objects, verifies Start rejects invalid configuration, and exercises an oversized request against the real echo WASI fixture while asserting that the module was not compiled. This bounds the serialized stdin payload only; it does not bound caller-side request object allocation before serialization, module source bytes, guest linear memory, cache weight or process-wide execution concurrency. Issue #20 remains the approval gate for default limits and broader V1 resource policy.
+
+
+## 21. Host-configured WASI module artifact size limits (2026-12-18)
+
+The WASI provider now accepts an optional host-owned source artifact ceiling through `provider.Spec.Config.module_limits.max_bytes`. The configured value is checked against the size reported by the opened file descriptor before the module bytes are read into memory or passed to Wazero compilation. The check also applies to warm compiled-cache lookups, so a new instance cannot bypass its own lower host ceiling merely because another instance compiled the same entrypoint earlier. The shared compile path retains its frozen-file identity checks and rejects non-regular artifacts.
+
+The setting is opt-in and has no numeric default; omitting it preserves existing V1 behavior while Issue #20 resource-policy approvals remain pending. Invalid object shapes, unknown keys, zero, fractional and otherwise invalid byte counts are rejected at Start.
+
+Regression coverage includes parser cases, rejection of an oversized real WASI fixture before compilation, rejection on a warm cache hit for a second instance with a lower configured ceiling, and Start-time validation. This bounds the source artifact size read/compiled by a configured instance; it does not bound compiled-code memory, total cache weight across distinct modules, guest linear memory or process-wide compilation concurrency.
