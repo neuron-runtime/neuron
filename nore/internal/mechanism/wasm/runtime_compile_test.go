@@ -378,3 +378,109 @@ func TestDifferentEntrypointsCompileInParallel(t *testing.T) {
 		t.Errorf("compiled cache has %d entries, want 2", got)
 	}
 }
+
+
+type closeCountingCompileModule struct {
+	compileTestModule
+	closed atomic.Int32
+}
+
+func (m *closeCountingCompileModule) Close(context.Context) error {
+	m.closed.Add(1)
+	return nil
+}
+
+func TestCompiledCacheRejectsArtifactChangedAfterCompilation(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	if err := os.WriteFile(entrypoint, []byte("first module"), 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+
+	compiled := &closeCountingCompileModule{}
+	runtime := &compileGateRuntime{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	close(runtime.release)
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+
+	if _, err := shared.compiledModule(context.Background(), entrypoint); err != nil {
+		t.Fatalf("initial compilation: %v", err)
+	}
+	if got := runtime.calls.Load(); got != 1 {
+		t.Fatalf("initial CompileModule calls = %d, want 1", got)
+	}
+
+	// Keep the size unchanged so the check also relies on modification metadata,
+	// not merely the file length.
+	if err := os.WriteFile(entrypoint, []byte("other module"), 0o600); err != nil {
+		t.Fatalf("rewrite module fixture: %v", err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(entrypoint, future, future); err != nil {
+		t.Fatalf("advance module modification time: %v", err)
+	}
+
+	if _, err := shared.compiledModule(context.Background(), entrypoint); err == nil {
+		t.Fatal("compiled cache returned stale bytecode after its entrypoint changed")
+	}
+	if got := runtime.calls.Load(); got != 1 {
+		t.Errorf("CompileModule calls after artifact mutation = %d, want no recompilation of a mutated frozen artifact", got)
+	}
+	if got := compiled.closed.Load(); got != 0 {
+		t.Errorf("cached module was closed during stale-entry rejection: close calls = %d", got)
+	}
+}
+
+func TestCompilationRejectsArtifactReplacedDuringCompile(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	if err := os.WriteFile(entrypoint, []byte("first module"), 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+
+	compiled := &closeCountingCompileModule{}
+	runtime := &compileGateRuntime{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+
+	result := make(chan error, 1)
+	go func() {
+		_, err := shared.compiledModule(context.Background(), entrypoint)
+		result <- err
+	}()
+	select {
+	case <-runtime.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("compilation did not start")
+	}
+
+	if err := os.WriteFile(entrypoint, []byte("other module"), 0o600); err != nil {
+		close(runtime.release)
+		t.Fatalf("replace module fixture: %v", err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(entrypoint, future, future); err != nil {
+		close(runtime.release)
+		t.Fatalf("advance module modification time: %v", err)
+	}
+	close(runtime.release)
+
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("compilation succeeded after the entrypoint changed during compilation")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("compilation did not finish after release")
+	}
+	if got := compiled.closed.Load(); got != 1 {
+		t.Errorf("rejected compiled module close calls = %d, want 1", got)
+	}
+	if got := len(shared.compiled); got != 0 {
+		t.Errorf("compiled cache contains %d entries after artifact replacement, want 0", got)
+	}
+}
