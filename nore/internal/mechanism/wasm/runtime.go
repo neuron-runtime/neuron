@@ -91,7 +91,7 @@ type moduleCompile struct {
 type wasmRuntime struct {
 	rt wazero.Runtime
 
-	mu        sync.RWMutex // guards compiled modules, compilation and lifecycle
+	mu           sync.RWMutex // guards compiled modules, compilation and lifecycle
 	compiled     map[string]wazero.CompiledModule
 	compiledInfo map[string]os.FileInfo
 	compiling    map[string]*moduleCompile
