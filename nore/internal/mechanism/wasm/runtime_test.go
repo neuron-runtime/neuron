@@ -486,6 +486,11 @@ func TestOutputCaptureSnapshotsAreSafeDuringConcurrentWrites(t *testing.T) {
 	if capture.Overflow() {
 		t.Fatal("capture unexpectedly overflowed")
 	}
+	snapshot := capture.Bytes()
+	snapshot[0] = 'z'
+	if got := capture.String()[0]; got != 'x' {
+		t.Fatalf("mutating a byte snapshot changed retained output: first byte = %q", got)
+	}
 }
 
 func TestOutputCaptureSharedBudgetIsSafeForConcurrentStreams(t *testing.T) {
