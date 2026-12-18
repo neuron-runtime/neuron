@@ -432,6 +432,7 @@ func TestParseOutputLimits(t *testing.T) {
 		{name: "both", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 128, "stderr_bytes": int64(64)}}, want: outputLimits{stdoutBytes:128, stderrBytes:64}},
 		{name: "float integral", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": float64(32)}}, want: outputLimits{stdoutBytes:32}},
 		{name: "non integral", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 1.5}}, wantErr:true},
+		{name: "float overflow", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": float64(9223372036854775808)}}, wantErr:true},
 		{name: "zero", config: map[string]any{"output_limits": map[string]any{"stdout_bytes": 0}}, wantErr:true},
 		{name: "unknown key", config: map[string]any{"output_limits": map[string]any{"combined_bytes": 10}}, wantErr:true},
 		{name: "wrong object type", config: map[string]any{"output_limits": "10"}, wantErr:true},
