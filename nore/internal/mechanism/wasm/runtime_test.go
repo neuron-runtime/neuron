@@ -1117,4 +1117,3 @@ func TestProviderCloseDrainsGuestAndRejectsNewInstances(t *testing.T) {
 		t.Fatalf("repeated Close: %v", err)
 	}
 }
-
