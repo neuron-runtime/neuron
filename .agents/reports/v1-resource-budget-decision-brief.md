@@ -315,3 +315,13 @@ The process-wide WASI compiled-module cache now coalesces concurrent first-use c
 Waiters retain independent contexts: a canceled waiter returns its own cancellation without canceling the compile leader; if the leader's context cancels, a waiter with a live context retries rather than inheriting the leader's cancellation. Regression tests cover same-entrypoint compilation coalescing and both cancellation directions. Separate entrypoints continue compiling concurrently; coordination is per entrypoint rather than a process-wide compile lock. A regression test holds two distinct compilations until both have entered the compiler. Warm-cache lookups use a shared read lock, so repeated executions are not serialized by the cold-start coordination path.
 
 This is a coordination improvement only. It does not bound the number or total weight of distinct cached modules, the source bytes read for one module, compiled-code memory, WASI linear memory, or output capture. Those remain subject to the host-owned resource policy and Issue #20 approval. Validation is running on the latest branch head.
+
+## 16. Exact-head validation of WASI compile coordination (2026-12-18)
+
+The compile-coordination implementation and regression tests at `fd53b49cbc5e818a811a6d9e4cd03536225fc139` passed all four GitHub Actions workflows on the exact same head:
+- Push CI: [50113050333](https://github.com/neuron-runtime/neuron/actions/runs/50113050333) — all seven jobs passed, including Go workspace, release build matrix, TypeScript SDK, Windows runtime-store, Module schema contracts, resource-corpus audit and standalone Module integrity.
+- PR CI: [50113063120](https://github.com/neuron-runtime/neuron/actions/runs/50113063120) — all seven jobs passed.
+- Push Executor .NET: [50113050355](https://github.com/neuron-runtime/neuron/actions/runs/50113050355) — passed.
+- PR Executor .NET: [50113063083](https://github.com/neuron-runtime/neuron/actions/runs/50113063083) — passed.
+
+This validates the implemented cache coordination, cancellation and parallelism regression coverage in CI. It does not close the resource-policy gaps catalogued above: WASI stdout/stderr remain unbounded `bytes.Buffer` captures, WASI linear memory has no explicit configured ceiling, compiled-module cache entries have no visible eviction/byte budget, and there is no process-wide WASI admission budget. These changes require an explicit V1 policy decision and Issue #20 approvals; CI success is not a substitute for that decision.
