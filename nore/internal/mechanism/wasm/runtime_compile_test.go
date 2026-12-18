@@ -1089,3 +1089,19 @@ func TestExecutionAdmissionCloseCanBeRetriedAfterContextCancellation(t *testing.
 		t.Fatalf("retry Close after drain: %v", err)
 	}
 }
+
+func TestExecutionAdmissionCloseHonorsAlreadyCanceledContext(t *testing.T) {
+	admission := newExecutionAdmission(1)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if err := admission.close(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Close with already-canceled context = %v, want context.Canceled", err)
+	}
+	if err := admission.acquire(context.Background()); !errors.Is(err, errExecutionAdmissionClosed) {
+		t.Fatalf("acquire after canceled Close = %v, want closed-instance error", err)
+	}
+	if err := admission.close(context.Background()); err != nil {
+		t.Fatalf("retry Close with live context: %v", err)
+	}
+}
