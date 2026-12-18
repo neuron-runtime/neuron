@@ -167,6 +167,118 @@ func (r *cancelFirstCompileRuntime) CompileModule(ctx context.Context, _ []byte)
 	return r.module, nil
 }
 
+func TestCompileWaiterAppliesItsOwnModuleLimit(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	if err := os.WriteFile(entrypoint, []byte("module bytes"), 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+
+	compiled := compileTestModule{}
+	runtime := &compileGateRuntime{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	shared := &wasmRuntime{rt: runtime, compiled: make(map[string]wazero.CompiledModule)}
+	leaderResult := make(chan error, 1)
+	go func() {
+		mod, err := shared.compiledModule(context.Background(), entrypoint)
+		if err == nil && mod != compiled {
+			err = errors.New("leader received a different compiled module")
+		}
+		leaderResult <- err
+	}()
+	select {
+	case <-runtime.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("leader compilation did not start")
+	}
+
+	waiterObserved := make(chan struct{}, 1)
+	waiterResult := make(chan error, 1)
+	go func() {
+		ctx := &observedWaiterContext{Context: context.Background(), observed: waiterObserved}
+		_, err := shared.compiledModule(ctx, entrypoint, 1)
+		waiterResult <- err
+	}()
+	select {
+	case <-waiterObserved:
+	case <-time.After(5 * time.Second):
+		close(runtime.release)
+		t.Fatal("limited waiter did not join the in-flight compilation")
+	}
+	close(runtime.release)
+
+	if err := <-leaderResult; err != nil {
+		t.Fatalf("unlimited leader compilation: %v", err)
+	}
+	if err := <-waiterResult; err == nil || !errors.Is(err, errModuleSizeLimit) {
+		t.Fatalf("limited waiter error = %v, want its own module size rejection", err)
+	}
+	if got := runtime.calls.Load(); got != 1 {
+		t.Errorf("CompileModule calls = %d, want one shared compilation", got)
+	}
+}
+
+func TestCompileWaiterRetriesLeaderModuleLimitRejection(t *testing.T) {
+	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
+	if err := os.WriteFile(entrypoint, []byte("module bytes"), 0o600); err != nil {
+		t.Fatalf("write module fixture: %v", err)
+	}
+
+	compiled := compileTestModule{}
+	runtime := &compileGateRuntime{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		module:  compiled,
+	}
+	leaderCall := &moduleCompile{done: make(chan struct{})}
+	shared := &wasmRuntime{
+		rt:        runtime,
+		compiled:  make(map[string]wazero.CompiledModule),
+		compiling: map[string]*moduleCompile{entrypoint: leaderCall},
+	}
+	waiterObserved := make(chan struct{}, 1)
+	waiterResult := make(chan error, 1)
+	go func() {
+		ctx := &observedWaiterContext{Context: context.Background(), observed: waiterObserved}
+		mod, err := shared.compiledModule(ctx, entrypoint)
+		if err == nil && mod != compiled {
+			err = errors.New("waiter received a different compiled module")
+		}
+		waiterResult <- err
+	}()
+	select {
+	case <-waiterObserved:
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter did not join the leader's in-flight slot")
+	}
+
+	shared.mu.Lock()
+	leaderCall.err = fmt.Errorf("%w: leader's stricter instance limit", errModuleSizeLimit)
+	delete(shared.compiling, entrypoint)
+	close(leaderCall.done)
+	shared.mu.Unlock()
+
+	select {
+	case <-runtime.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter did not retry compilation under its own policy")
+	}
+	close(runtime.release)
+	select {
+	case err := <-waiterResult:
+		if err != nil {
+			t.Fatalf("permissive waiter inherited leader's limit rejection: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter did not finish its independent compilation")
+	}
+	if got := runtime.calls.Load(); got != 1 {
+		t.Errorf("CompileModule calls = %d, want one waiter retry", got)
+	}
+}
+
 func TestCompileWaiterCancellationDoesNotCancelLeader(t *testing.T) {
 	entrypoint := filepath.Join(t.TempDir(), "module.wasm")
 	if err := os.WriteFile(entrypoint, []byte("test wasm bytes"), 0o600); err != nil {
