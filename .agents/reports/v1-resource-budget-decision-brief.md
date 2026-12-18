@@ -348,3 +348,19 @@ The process-wide WASI runtime now enforces its shutdown precondition instead of 
 Regression coverage verifies that shutdown waits for active work, rejects new work, and can be retried after a canceled wait. Existing close-failure tests continue to cover cleanup attempts across all cached modules and the runtime.
 
 This is lifecycle coordination, not a resource-budget policy. It does not select memory, output, cache-size or admission-count defaults. Exact-head CI is pending for the implementation.
+
+
+## 15. WASI compiled-cache artifact identity (2026-12-18)
+
+The process-wide compiled-module cache previously keyed entries only by entrypoint path. If a frozen artifact was replaced or rewritten at the same path, a warm lookup could silently continue executing bytecode compiled from the previous file while profiling and diagnostics referred to the new path contents.
+
+The cache now records the filesystem identity, size and modification time associated with the successful compile. Warm lookups verify that the entrypoint still identifies that same file version. A mismatch fails closed with an explicit frozen-artifact mutation error rather than silently reusing stale bytecode or recompiling under an identity that is expected to be immutable.
+
+Cold compilation also verifies the artifact around the read and again after compilation. If the path changes during either interval, the compiled result is rejected and closed instead of being inserted into the cache. Cache metadata is removed alongside compiled-module handles during successful individual cleanup and process-runtime shutdown.
+
+Regression coverage exercises:
+- Same-path, same-size in-place mutation after a successful compile.
+- Artifact mutation while compilation is deliberately blocked in flight.
+- Rejection without recompiling stale cache entries, closing the rejected compiled result, and leaving no invalid cache entry behind.
+
+This is an artifact-identity/correctness guard, not a byte quota, memory ceiling, cache eviction policy or replacement for immutable artifact storage. It does not select any numeric V1 resource default and does not change the proposed policy awaiting Issue #20 approval.
