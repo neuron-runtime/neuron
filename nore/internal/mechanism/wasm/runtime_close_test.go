@@ -168,7 +168,6 @@ func TestCanceledCloseCanBeRetriedAfterOperationsDrain(t *testing.T) {
 	}
 }
 
-
 func TestRetiredCompiledModuleCloseFailureIsRetainedForShutdownRetry(t *testing.T) {
 	moduleErr := errors.New("retired module close failed")
 	module := &closeTrackingCompiledModule{err: moduleErr}
