@@ -2,6 +2,7 @@ package wasm
 
 import (
 	"context"
+	"fmt"
 	"errors"
 	"os"
 	"path/filepath"
