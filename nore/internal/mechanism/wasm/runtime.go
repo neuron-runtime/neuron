@@ -395,6 +395,10 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: output limits: %w", spec.Type, err)
 	}
+	requestLimit, err := parseRequestLimit(spec.Config)
+	if err != nil {
+		return nil, fmt.Errorf("capability runtime %s: request limits: %w", spec.Type, err)
+	}
 	if _, err := os.Stat(spec.Entrypoint); err != nil {
 		return nil, fmt.Errorf("capability runtime %s: entrypoint %s: %w", spec.Type, spec.Entrypoint, err)
 	}
@@ -418,6 +422,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		runtime:      r,
 		timeout:      defaultTimeout,
 		outputLimits: limits,
+		requestLimit: requestLimit,
 	}, nil
 }
 
@@ -473,6 +478,35 @@ func parseOutputLimits(config map[string]any) (outputLimits, error) {
 		}
 	}
 	return limits, nil
+}
+
+// parseRequestLimit reads the optional host-owned serialized request ceiling.
+// The request is encoded before compilation or module instantiation so rejected
+// payloads cannot consume compiler work or guest resources.
+func parseRequestLimit(config map[string]any) (int64, error) {
+	if len(config) == 0 {
+		return 0, nil
+	}
+	raw, ok := config["request_limits"]
+	if !ok {
+		return 0, nil
+	}
+	values, ok := raw.(map[string]any)
+	if !ok {
+		return 0, fmt.Errorf("request_limits must be an object")
+	}
+	var limit int64
+	for key, value := range values {
+		if key != "max_bytes" {
+			return 0, fmt.Errorf("unknown request limit %q", key)
+		}
+		parsed, err := parsePositiveByteLimit(value)
+		if err != nil {
+			return 0, fmt.Errorf("%s: %w", key, err)
+		}
+		limit = parsed
+	}
+	return limit, nil
 }
 
 func parsePositiveByteLimit(value any) (int64, error) {
@@ -549,6 +583,7 @@ type instance struct {
 	runtime      *Provider
 	timeout      time.Duration
 	outputLimits outputLimits
+	requestLimit int64
 }
 
 // executionProfile contains opt-in measurements for the internal CI workload
@@ -609,6 +644,9 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	stdin, err := encodeRequest(req)
 	if err != nil {
 		return nil, fmt.Errorf("capability runtime %s: encode request: %w", i.type_, err)
+	}
+	if i.requestLimit > 0 && int64(len(stdin)) > i.requestLimit {
+		return nil, fmt.Errorf("capability runtime %s: serialized request is %d bytes; configured limit is %d bytes", i.type_, len(stdin), i.requestLimit)
 	}
 	if profile != nil {
 		profile.RequestBytes = int64(len(stdin))
