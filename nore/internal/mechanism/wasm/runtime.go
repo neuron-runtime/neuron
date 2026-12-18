@@ -478,15 +478,15 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	}
 
 	return &instance{
-		type_:        spec.Type,
-		version:      spec.Version,
-		entrypoint:   spec.Entrypoint,
-		protocol:     protocol,
-		rootDir:      spec.RootDir,
-		runtime:      r,
-		timeout:      defaultTimeout,
-		outputLimits: limits,
-		requestLimit: requestLimit,
+		type_:              spec.Type,
+		version:            spec.Version,
+		entrypoint:         spec.Entrypoint,
+		protocol:           protocol,
+		rootDir:            spec.RootDir,
+		runtime:            r,
+		timeout:            defaultTimeout,
+		outputLimits:       limits,
+		requestLimit:       requestLimit,
 		moduleLimit:        moduleLimit,
 		executionAdmission: newExecutionAdmission(executionLimit),
 	}, nil
@@ -758,17 +758,17 @@ func (w *outputCapture) Write(p []byte) (int, error) {
 // stdout. Compiled-module ownership stays exclusively in wasmRuntime so
 // concurrent Health and Execute calls do not race on an instance-local cache.
 type instance struct {
-	type_               string
-	version             string
-	entrypoint          string
-	protocol            string
-	rootDir             string
-	runtime             *Provider
-	timeout             time.Duration
-	outputLimits        outputLimits
-	requestLimit        int64
-	moduleLimit         int64
-	executionAdmission  *executionAdmission
+	type_              string
+	version            string
+	entrypoint         string
+	protocol           string
+	rootDir            string
+	runtime            *Provider
+	timeout            time.Duration
+	outputLimits       outputLimits
+	requestLimit       int64
+	moduleLimit        int64
+	executionAdmission *executionAdmission
 }
 
 // executionProfile contains opt-in measurements for the internal CI workload
