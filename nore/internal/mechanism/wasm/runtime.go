@@ -486,7 +486,7 @@ func parsePositiveByteLimit(value any) (int64, error) {
 	case uint64:
 		if n > 0 && n <= uint64(^uint64(0)>>1) { return int64(n), nil }
 	case float64:
-		if n > 0 && n <= float64(int64(^uint64(0)>>1)) && n == float64(int64(n)) { return int64(n), nil }
+		if n >= 1 && n < float64(int64(^uint64(0)>>1)) && n == float64(int64(n)) { return int64(n), nil }
 	}
 	return 0, fmt.Errorf("must be a positive integral byte count")
 }
