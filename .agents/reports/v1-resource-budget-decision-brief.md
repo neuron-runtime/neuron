@@ -419,3 +419,12 @@ The process-wide WASI compiled-module cache now retires a cached module when its
 Compiled modules already obtained by concurrent operations cannot be closed immediately: those operations may still be instantiating from the handle. Retired modules therefore enter a deferred-cleanup queue. When the final admitted runtime operation drains, the runtime closes queued retired modules before signalling shutdown drain completion. Failed closes remain queued for a later cleanup attempt; shutdown also attempts every retired handle and the live cache before closing the Wazero runtime. Successfully closed handles are not retried, and a successful runtime close clears any remaining handles.
 
 Regression coverage verifies stale cache removal, deferred close until an operation drain, and retention/retry of a failed retired-module close during shutdown. This is cache reclamation tied to artifact invalidation, not an LRU or capacity-based eviction policy; no cache budget or eviction policy is being selected ahead of Issue #20 approval.
+
+
+## 24. Bounded WASI execution admission queue (2026-12-18)
+
+The optional per-instance `execution_limits` configuration now also accepts `max_waiters`. When `max_concurrent` slots are occupied, at most the configured number of additional Execute callers may wait for admission. Further callers fail immediately with a queue-full error rather than accumulating unbounded blocked goroutines. `max_waiters` requires `max_concurrent`; both values must be positive integral values within platform capacity. Omitting `max_waiters` preserves the previous unbounded-wait compatibility behavior.
+
+The admission primitive tracks active and waiting counts under its mutex and uses a generation notification channel to wake waiters when a slot is released. Cancellation removes a caller from the waiter count. The bound is on queued calls per capability-runtime instance; it is not a process-wide limit and does not bound caller goroutines created before they invoke Execute.
+
+Tests cover parsing, queue-full rejection, cancellation/dequeue accounting, slot reuse, and rejection of a waiter limit without an execution concurrency ceiling.
