@@ -110,12 +110,9 @@ func TestConcurrentCompilationIsCoalesced(t *testing.T) {
 			t.Fatalf("only %d callers reached the compile cache", n)
 		}
 	}
-	time.Sleep(25 * time.Millisecond)
-	if got := runtime.calls.Load(); got != 1 {
-		close(runtime.release)
-		wg.Wait()
-		t.Fatalf("CompileModule called %d times for one entrypoint, want 1", got)
-	}
+	// Release only after every caller has reached compiledModule. Waiting
+	// for all results below makes the exact CompileModule call count a
+	// deterministic assertion; no scheduler-dependent sleep is needed.
 	close(runtime.release)
 
 	wg.Wait()
