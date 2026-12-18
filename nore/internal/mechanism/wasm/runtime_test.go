@@ -444,7 +444,7 @@ func TestOutputCaptureEnforcesSharedCombinedBudget(t *testing.T) {
 }
 
 func TestOutputCaptureSnapshotsAreSafeDuringConcurrentWrites(t *testing.T) {
-	capture := newOutputCapture(1<<20)
+	capture := newOutputCapture(1 << 20)
 	payload := bytes.Repeat([]byte("x"), 128)
 	const writers = 4
 	const writesPerWorker = 200
