@@ -494,9 +494,9 @@ func TestParseRequestLimit(t *testing.T) {
 
 func TestParseModuleLimit(t *testing.T) {
 	tests := []struct {
-		name string
-		config map[string]any
-		want int64
+		name    string
+		config  map[string]any
+		want    int64
 		wantErr bool
 	}{
 		{name: "omitted"},
@@ -510,51 +510,77 @@ func TestParseModuleLimit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := parseModuleLimit(tt.config)
-			if (err != nil) != tt.wantErr { t.Fatalf("parseModuleLimit error = %v, wantErr %v", err, tt.wantErr) }
-			if err == nil && got != tt.want { t.Fatalf("limit = %d, want %d", got, tt.want) }
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseModuleLimit error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if err == nil && got != tt.want {
+				t.Fatalf("limit = %d, want %d", got, tt.want)
+			}
 		})
 	}
 }
 
 func TestWASIExecutionRejectsOversizedModuleBeforeCompilation(t *testing.T) {
 	rt, err := New()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	module, err := os.ReadFile(fixtures.echo)
-	if err != nil { t.Fatalf("read echo fixture: %v", err) }
+	if err != nil {
+		t.Fatalf("read echo fixture: %v", err)
+	}
 	entrypoint := filepath.Join(t.TempDir(), "module-limit.wasm")
-	if err := os.WriteFile(entrypoint, module, 0o600); err != nil { t.Fatalf("write isolated echo fixture: %v", err) }
+	if err := os.WriteFile(entrypoint, module, 0o600); err != nil {
+		t.Fatalf("write isolated echo fixture: %v", err)
+	}
 	spec := newSpec("example:echo", entrypoint)
 	spec.Config = map[string]any{"module_limits": map[string]any{"max_bytes": 1}}
 	inst, err := rt.Start(context.Background(), spec)
-	if err != nil { t.Fatalf("Start: %v", err) }
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
 	defer inst.Close(context.Background())
 
 	_, err = inst.Execute(context.Background(), &capabilityrt.Request{Params: map[string]any{"value": "small request"}})
 	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("configured module limit is 1 bytes")) {
 		t.Fatalf("Execute error = %v, want module size rejection", err)
 	}
-	if rt.shared.hasCompiled(entrypoint) { t.Fatal("oversized module was compiled") }
+	if rt.shared.hasCompiled(entrypoint) {
+		t.Fatal("oversized module was compiled")
+	}
 }
 
 func TestWASIHealthRejectsOversizedCachedModule(t *testing.T) {
 	rt, err := New()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	module, err := os.ReadFile(fixtures.echo)
-	if err != nil { t.Fatalf("read echo fixture: %v", err) }
+	if err != nil {
+		t.Fatalf("read echo fixture: %v", err)
+	}
 	entrypoint := filepath.Join(t.TempDir(), "cached-module-limit.wasm")
-	if err := os.WriteFile(entrypoint, module, 0o600); err != nil { t.Fatalf("write isolated echo fixture: %v", err) }
+	if err := os.WriteFile(entrypoint, module, 0o600); err != nil {
+		t.Fatalf("write isolated echo fixture: %v", err)
+	}
 
 	// First instance compiles the artifact without a size ceiling.
 	first, err := rt.Start(context.Background(), newSpec("example:echo", entrypoint))
-	if err != nil { t.Fatalf("Start first instance: %v", err) }
-	if err := first.Health(context.Background()); err != nil { t.Fatalf("initial Health: %v", err) }
+	if err != nil {
+		t.Fatalf("Start first instance: %v", err)
+	}
+	if err := first.Health(context.Background()); err != nil {
+		t.Fatalf("initial Health: %v", err)
+	}
 	_ = first.Close(context.Background())
 
 	// A second instance must apply its own host limit even on a warm cache hit.
 	spec := newSpec("example:echo", entrypoint)
 	spec.Config = map[string]any{"module_limits": map[string]any{"max_bytes": 1}}
 	second, err := rt.Start(context.Background(), spec)
-	if err != nil { t.Fatalf("Start limited instance: %v", err) }
+	if err != nil {
+		t.Fatalf("Start limited instance: %v", err)
+	}
 	defer second.Close(context.Background())
 	if err := second.Health(context.Background()); err == nil || !bytes.Contains([]byte(err.Error()), []byte("configured module limit is 1 bytes")) {
 		t.Fatalf("Health error = %v, want cached module size rejection", err)
@@ -563,10 +589,14 @@ func TestWASIHealthRejectsOversizedCachedModule(t *testing.T) {
 
 func TestStartRejectsInvalidModuleLimitConfiguration(t *testing.T) {
 	rt, err := New()
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	spec := newSpec("example:echo", fixtures.echo)
 	spec.Config = map[string]any{"module_limits": map[string]any{"max_bytes": 0}}
-	if _, err := rt.Start(context.Background(), spec); err == nil { t.Fatal("Start accepted zero module limit") }
+	if _, err := rt.Start(context.Background(), spec); err == nil {
+		t.Fatal("Start accepted zero module limit")
+	}
 }
 
 func TestWASIExecutionRejectsOversizedRequestBeforeCompilation(t *testing.T) {
