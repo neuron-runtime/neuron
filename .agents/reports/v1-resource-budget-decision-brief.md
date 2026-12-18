@@ -474,3 +474,7 @@ The close wait is bounded by the caller's context. If that context expires, admi
 Regression coverage verifies that queued work is rejected, active work is allowed to drain before Close returns, new work is rejected after closure, and a canceled Close can be retried after active work finishes.
 
 The integration-level shutdown regression now holds a non-terminating guest inside `Execute`, verifies that a short `Close` context expires rather than returning early, confirms the timed-out close has still stopped new instance work, cancels the running invocation, and retries `Close` successfully. This covers the complete instance-admission-to-shared-runtime operation path rather than only the admission primitive.
+
+## 31. Deterministic cancellation for WASI instance close (2026-12-18)
+
+Instance shutdown now checks an already-canceled close context after stopping admission and before waiting on the drain channel. This removes a select race where both the caller context and an already-completed drain could be ready and Go could nondeterministically return success. A canceled Close still leaves admission stopped and can be retried with a live context. Regression coverage verifies both the returned cancellation and the retained closed-admission state.
