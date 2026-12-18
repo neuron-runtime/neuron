@@ -1000,3 +1000,92 @@ func TestParseExecutionTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestExecutionAdmissionCloseRejectsWaitersAndDrainsActiveCalls(t *testing.T) {
+	admission := newExecutionAdmission(1, 2)
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("acquire active slot: %v", err)
+	}
+
+	waiterResult := make(chan error, 1)
+	go func() {
+		waiterResult <- admission.acquire(context.Background())
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		admission.mu.Lock()
+		waiting := admission.waiting
+		admission.mu.Unlock()
+		if waiting == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("waiter did not enter the admission queue")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	closeResult := make(chan error, 1)
+	go func() {
+		closeResult <- admission.close(context.Background())
+	}()
+	select {
+	case err := <-waiterResult:
+		if !errors.Is(err, errExecutionAdmissionClosed) {
+			t.Fatalf("queued waiter error = %v, want closed-instance error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("instance close did not reject queued waiter")
+	}
+	select {
+	case err := <-closeResult:
+		t.Fatalf("Close returned before active call drained: %v", err)
+	default:
+	}
+
+	admission.release()
+	select {
+	case err := <-closeResult:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not finish after active call drained")
+	}
+	if err := admission.acquire(context.Background()); !errors.Is(err, errExecutionAdmissionClosed) {
+		t.Fatalf("acquire after Close = %v, want closed-instance error", err)
+	}
+}
+
+func TestExecutionAdmissionCloseCanBeRetriedAfterContextCancellation(t *testing.T) {
+	admission := newExecutionAdmission(0)
+	if err := admission.acquire(context.Background()); err != nil {
+		t.Fatalf("acquire unlimited slot: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	closeResult := make(chan error, 1)
+	go func() {
+		closeResult <- admission.close(ctx)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		admission.mu.Lock()
+		closing := admission.closing
+		admission.mu.Unlock()
+		if closing {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Close did not stop admission")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if err := <-closeResult; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Close with canceled context = %v, want context.Canceled", err)
+	}
+	admission.release()
+	if err := admission.close(context.Background()); err != nil {
+		t.Fatalf("retry Close after drain: %v", err)
+	}
+}
