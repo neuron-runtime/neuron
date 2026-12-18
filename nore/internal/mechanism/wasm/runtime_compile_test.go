@@ -550,11 +550,18 @@ func TestCompiledCacheRejectsArtifactChangedAfterCompilation(t *testing.T) {
 		t.Fatalf("retired module count = %d, want 1", got)
 	}
 	if err := shared.beginOperation(); err != nil {
-		t.Fatalf("begin operation holding retired module: %v", err)
+		t.Fatalf("begin first operation holding retired module: %v", err)
+	}
+	if err := shared.beginOperation(); err != nil {
+		t.Fatalf("begin second operation holding retired module: %v", err)
+	}
+	shared.endOperation()
+	if got := compiled.closed.Load(); got != 0 {
+		t.Fatalf("retired module closed with another operation active: close calls = %d", got)
 	}
 	shared.endOperation()
 	if got := compiled.closed.Load(); got != 1 {
-		t.Errorf("retired module close calls after drain = %d, want 1", got)
+		t.Errorf("retired module close calls after final drain = %d, want 1", got)
 	}
 	if got := len(shared.retired); got != 0 {
 		t.Errorf("retired module handles after successful cleanup = %d, want 0", got)
