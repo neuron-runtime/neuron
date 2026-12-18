@@ -379,7 +379,6 @@ func TestDifferentEntrypointsCompileInParallel(t *testing.T) {
 	}
 }
 
-
 type closeCountingCompileModule struct {
 	compileTestModule
 	closed atomic.Int32
