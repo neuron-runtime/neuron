@@ -562,13 +562,14 @@ func (r *Provider) Close(ctx context.Context) error {
 // no ceiling was supplied; this preserves existing behavior until V1 policy
 // approves defaults. Limits affect retained host output, not guest execution.
 type outputLimits struct {
-	stdoutBytes int64
-	stderrBytes int64
+	stdoutBytes   int64
+	stderrBytes   int64
+	combinedBytes int64
 }
 
 // parseOutputLimits reads provider-specific host configuration. The nested
-// output_limits object accepts stdout_bytes and stderr_bytes as positive
-// integral byte counts. Unknown keys are rejected to catch configuration typos.
+// output_limits object accepts stdout_bytes, stderr_bytes and combined_bytes
+// as positive integral byte counts. Unknown keys are rejected to catch typos.
 func parseOutputLimits(config map[string]any) (outputLimits, error) {
 	var limits outputLimits
 	if len(config) == 0 {
@@ -592,6 +593,8 @@ func parseOutputLimits(config map[string]any) (outputLimits, error) {
 			limits.stdoutBytes = limit
 		case "stderr_bytes":
 			limits.stderrBytes = limit
+		case "combined_bytes":
+			limits.combinedBytes = limit
 		default:
 			return limits, fmt.Errorf("unknown output limit %q", key)
 		}
@@ -816,36 +819,78 @@ func parsePositiveByteLimit(value any) (int64, error) {
 	return 0, fmt.Errorf("must be a positive integral byte count")
 }
 
-// outputCapture retains at most limit bytes while continuing to report writes
-// as successful. Continuing to drain prevents guest-side short writes from
-// changing execution semantics; overflow is surfaced by the host after _start.
-// A zero limit intentionally means unbounded legacy capture.
+// outputBudget coordinates a single retained-byte ceiling across stdout and
+// stderr. It is separate from each stream's local ceiling because both streams
+// can independently remain below their limits while exceeding the aggregate.
+type outputBudget struct {
+	limit    int64
+	used     int64
+	overflow bool
+	mu       sync.Mutex
+}
+
+func (b *outputBudget) reserve(requested int) int {
+	if b == nil || b.limit == 0 {
+		return requested
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	remaining := b.limit - b.used
+	kept := requested
+	if remaining <= 0 {
+		kept = 0
+	} else if int64(kept) > remaining {
+		kept = int(remaining)
+	}
+	b.used += int64(kept)
+	if kept < requested {
+		b.overflow = true
+	}
+	return kept
+}
+
+// outputCapture retains at most its stream limit and the shared aggregate
+// budget while continuing to report writes as successful. Draining prevents
+// guest-side short writes from changing execution semantics. Zero limits
+// preserve the legacy unbounded behavior.
 type outputCapture struct {
 	bytes.Buffer
 	limit    int64
+	budget   *outputBudget
 	overflow bool
 }
 
-func newOutputCapture(limit int64) *outputCapture { return &outputCapture{limit: limit} }
+func newOutputCapture(limit int64, budgets ...*outputBudget) *outputCapture {
+	var budget *outputBudget
+	if len(budgets) > 0 {
+		budget = budgets[0]
+	}
+	return &outputCapture{limit: limit, budget: budget}
+}
 
 func (w *outputCapture) Write(p []byte) (int, error) {
-	if w.limit == 0 {
-		return w.Buffer.Write(p)
-	}
-	remaining := w.limit - int64(w.Len())
-	if remaining > 0 {
-		keep := len(p)
-		if int64(keep) > remaining {
+	keep := len(p)
+	if w.limit > 0 {
+		remaining := w.limit - int64(w.Len())
+		if remaining <= 0 {
+			keep = 0
+		} else if int64(keep) > remaining {
 			keep = int(remaining)
-		}
-		if _, err := w.Buffer.Write(p[:keep]); err != nil {
-			return 0, err
 		}
 		if keep < len(p) {
 			w.overflow = true
 		}
-	} else if len(p) > 0 {
-		w.overflow = true
+	}
+	if w.budget != nil {
+		aggregateKeep := w.budget.reserve(keep)
+		if aggregateKeep < keep {
+			keep = aggregateKeep
+		}
+	}
+	if keep > 0 {
+		if _, err := w.Buffer.Write(p[:keep]); err != nil {
+			return 0, err
+		}
 	}
 	return len(p), nil
 }
@@ -940,8 +985,9 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 		profile.RequestBytes = int64(len(stdin))
 	}
 
-	stdout := newOutputCapture(i.outputLimits.stdoutBytes)
-	stderr := newOutputCapture(i.outputLimits.stderrBytes)
+	outputBudget := &outputBudget{limit: i.outputLimits.combinedBytes}
+	stdout := newOutputCapture(i.outputLimits.stdoutBytes, outputBudget)
+	stderr := newOutputCapture(i.outputLimits.stderrBytes, outputBudget)
 
 	moduleConfig := wazero.NewModuleConfig().
 		WithName("").
@@ -1066,6 +1112,9 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	}
 	if stderr.overflow {
 		return nil, fmt.Errorf("capability runtime %s: stderr exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.stderrBytes)
+	}
+	if outputBudget.overflow {
+		return nil, fmt.Errorf("capability runtime %s: combined stdout and stderr exceeded configured capture limit of %d bytes", i.type_, i.outputLimits.combinedBytes)
 	}
 
 	// A WASI command exits by calling proc_exit: exit code zero means success
