@@ -1127,9 +1127,11 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	// instance's configured budget and whatever the caller left on its own
 	// deadline, so a caller can always shorten an execution but never extend it.
 	timeout := i.timeout
+	hostTimeoutApplies := true
 	if deadline, ok := ctx.Deadline(); ok {
 		if remaining := time.Until(deadline); remaining < timeout {
 			timeout = remaining
+			hostTimeoutApplies = false
 		}
 	}
 
@@ -1262,12 +1264,12 @@ func (i *instance) execute(ctx context.Context, req *capabilityrt.Request, profi
 	// Preserve the caller's cancellation/deadline as the primary error when
 	// it is the event that ended execution. Only report the host-configured
 	// timeout when its derived deadline expired while the caller is still live.
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, ctxErr)
-	}
 	if runErr := runCtx.Err(); runErr != nil {
-		if errors.Is(runErr, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("capability runtime %s: timed out after %s", i.type_, timeout)
+		if errors.Is(runErr, context.DeadlineExceeded) && hostTimeoutApplies {
+			return nil, fmt.Errorf("capability runtime %s: timed out after %s", i.type_, i.timeout)
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("capability runtime %s: %w", i.type_, ctxErr)
 		}
 		return nil, fmt.Errorf("capability runtime %s: %w", i.type_, runErr)
 	}
