@@ -96,6 +96,7 @@ type wasmRuntime struct {
 	mu           sync.RWMutex // guards compiled modules, compilation and lifecycle
 	compiled     map[string]wazero.CompiledModule
 	compiledInfo map[string]os.FileInfo
+	compiledHash map[string][32]byte
 	compiling    map[string]*moduleCompile
 	retired      []wazero.CompiledModule
 
@@ -165,6 +166,7 @@ func (w *wasmRuntime) retireCachedModule(entrypoint string, expected wazero.Comp
 	}
 	delete(w.compiled, entrypoint)
 	delete(w.compiledInfo, entrypoint)
+	delete(w.compiledHash, entrypoint)
 	w.retired = append(w.retired, expected)
 }
 
@@ -189,6 +191,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 		w.mu.RLock()
 		mod, ok := w.compiled[entrypoint]
 		info := w.compiledInfo[entrypoint]
+		digest := w.compiledHash[entrypoint]
 		w.mu.RUnlock()
 		if ok {
 			current, err := os.Stat(entrypoint)
@@ -196,9 +199,9 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 				w.retireCachedModule(entrypoint, mod)
 				return nil, fmt.Errorf("stat cached WASI module %s: %w", entrypoint, err)
 			}
-			if !sameModuleFile(info, current) {
+			if !sameModuleFile(info, current) || verifyFrozenModuleDigest(entrypoint, info, digest) != nil {
 				w.retireCachedModule(entrypoint, mod)
-				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
+				return nil, fmt.Errorf("%w: WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", errModuleArtifactChanged, entrypoint)
 			}
 			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil {
 				return nil, err
@@ -211,15 +214,16 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 		// miss and before this caller acquired the write lock.
 		if mod, ok := w.compiled[entrypoint]; ok {
 			info := w.compiledInfo[entrypoint]
+			digest := w.compiledHash[entrypoint]
 			w.mu.Unlock()
 			current, err := os.Stat(entrypoint)
 			if err != nil {
 				w.retireCachedModule(entrypoint, mod)
 				return nil, fmt.Errorf("stat cached WASI module %s: %w", entrypoint, err)
 			}
-			if !sameModuleFile(info, current) {
+			if !sameModuleFile(info, current) || verifyFrozenModuleDigest(entrypoint, info, digest) != nil {
 				w.retireCachedModule(entrypoint, mod)
-				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
+				return nil, fmt.Errorf("%w: WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", errModuleArtifactChanged, entrypoint)
 			}
 			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil {
 				return nil, err
@@ -304,8 +308,12 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 			if w.compiledInfo == nil {
 				w.compiledInfo = make(map[string]os.FileInfo)
 			}
+			if w.compiledHash == nil {
+				w.compiledHash = make(map[string][32]byte)
+			}
 			w.compiled[entrypoint] = compiled
 			w.compiledInfo[entrypoint] = afterRead
+			w.compiledHash[entrypoint] = sha256.Sum256(bin)
 		}
 		call.module = compiled
 		call.err = err
@@ -367,6 +375,13 @@ func readFrozenModule(entrypoint string, maxBytes ...int64) ([]byte, os.FileInfo
 // an in-place rewrite can preserve the inode, size, and modification time
 // while changing the bytes that the compiler consumed.
 func verifyFrozenModule(entrypoint string, expectedInfo os.FileInfo, expectedBytes []byte) error {
+	return verifyFrozenModuleDigest(entrypoint, expectedInfo, sha256.Sum256(expectedBytes))
+}
+
+// verifyFrozenModuleDigest verifies a cached artifact against the digest of
+// the exact bytes originally compiled. It streams at most one byte beyond the
+// expected length, detecting both content changes and appended data.
+func verifyFrozenModuleDigest(entrypoint string, expectedInfo os.FileInfo, expectedDigest [32]byte) error {
 	file, err := os.Open(entrypoint)
 	if err != nil {
 		return errors.Join(errModuleArtifactChanged, fmt.Errorf("open WASI module %s after compilation: %w", entrypoint, err))
@@ -381,7 +396,7 @@ func verifyFrozenModule(entrypoint string, expectedInfo os.FileInfo, expectedByt
 		return fmt.Errorf("%w: WASI module entrypoint %s changed while being compiled", errModuleArtifactChanged, entrypoint)
 	}
 	digest := sha256.New()
-	_, readErr := io.Copy(digest, io.LimitReader(file, int64(len(expectedBytes))+1))
+	_, readErr := io.Copy(digest, io.LimitReader(file, expectedInfo.Size()+1))
 	after, afterErr := file.Stat()
 	closeErr := file.Close()
 	if err := errors.Join(readErr, afterErr, closeErr); err != nil {
@@ -394,7 +409,6 @@ func verifyFrozenModule(entrypoint string, expectedInfo os.FileInfo, expectedByt
 	if !sameModuleFile(before, after) || !sameModuleFile(after, current) {
 		return fmt.Errorf("%w: WASI module entrypoint %s changed while being compiled", errModuleArtifactChanged, entrypoint)
 	}
-	expectedDigest := sha256.Sum256(expectedBytes)
 	if !bytes.Equal(digest.Sum(nil), expectedDigest[:]) {
 		return fmt.Errorf("%w: WASI module entrypoint %s contents changed while being compiled", errModuleArtifactChanged, entrypoint)
 	}
@@ -536,6 +550,7 @@ func (w *wasmRuntime) closeAttempt(ctx context.Context) error {
 		// those handles so a later shutdown attempt can retry them.
 		clear(w.compiled)
 		clear(w.compiledInfo)
+		clear(w.compiledHash)
 		w.retired = nil
 		w.closed = true
 	}
