@@ -726,7 +726,7 @@ func TestWASIExecutionRejectsCombinedOutputOverflow(t *testing.T) {
 	_, err = inst.Execute(context.Background(), &capabilityrt.Request{
 		Params: map[string]any{"value": "output exceeds aggregate budget"},
 	})
-	if err == nil || !strings.Contains(err.Error(), "combined stdout and stderr exceeded configured capture limit of 8 bytes") {
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("combined stdout and stderr exceeded configured capture limit of 8 bytes")) {
 		t.Fatalf("Execute error = %v, want aggregate output overflow", err)
 	}
 }
