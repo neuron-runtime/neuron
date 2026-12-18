@@ -877,6 +877,12 @@ func (a *executionAdmission) close(ctx context.Context) error {
 	drained := a.drained
 	a.mu.Unlock()
 
+	// Prefer an already-canceled caller context deterministically, even when
+	// the drain channel is also ready. Admission remains closed so Close can
+	// be retried with a live context.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
