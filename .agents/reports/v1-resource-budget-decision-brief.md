@@ -451,3 +451,10 @@ Regression coverage verifies FIFO order across multiple waiters, rejects bypass 
 The stdout/stderr capture writer now keeps its backing buffer private and synchronizes all supported reads as well as writes. Length, string, byte-slice and overflow snapshots acquire the same mutex used by guest writes. Byte snapshots are copied, so protocol decoding or diagnostic consumers cannot retain a mutable alias into the capture buffer or mutate bytes retained by the host.
 
 This closes the remaining unsynchronized read paths around output capture. The execution path checks overflow through the synchronized accessor and decodes a stable byte snapshot. Regression coverage runs concurrent writers while repeatedly taking all snapshot types, verifies the final retained byte count, and confirms returned byte slices cannot mutate captured output.
+
+
+## 28. Host-configured WASI guest execution timeout (2026-12-18)
+
+WASI instances can now set an explicit execution_limits.timeout_ms in provider configuration. The value is validated as a positive integral millisecond count and rejected if it cannot fit in time.Duration. The setting controls guest execution only; cold compilation retains its separate compile budget, and a caller-provided earlier deadline still takes precedence. Omitting the setting preserves the existing provider timeout, so no new V1 default is introduced.
+
+Regression coverage includes omitted, integer, integral-float, zero, fractional, invalid-object and duration-overflow parsing, Start-time rejection of invalid configuration, and an end-to-end non-terminating guest fixture that must be interrupted by the configured timeout.
