@@ -187,6 +187,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 		if ok {
 			current, err := os.Stat(entrypoint)
 			if err != nil {
+				w.retireCachedModule(entrypoint, mod)
 				return nil, fmt.Errorf("stat cached WASI module %s: %w", entrypoint, err)
 			}
 			if !sameModuleFile(info, current) {
@@ -207,6 +208,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 			w.mu.Unlock()
 			current, err := os.Stat(entrypoint)
 			if err != nil {
+				w.retireCachedModule(entrypoint, mod)
 				return nil, fmt.Errorf("stat cached WASI module %s: %w", entrypoint, err)
 			}
 			if !sameModuleFile(info, current) {
@@ -418,15 +420,14 @@ func (w *wasmRuntime) close(ctx context.Context) error {
 	defer w.mu.Unlock()
 
 	var closeErrs []error
+	failedRetired := make([]wazero.CompiledModule, 0, len(w.retired))
 	for _, mod := range w.retired {
 		if err := mod.Close(ctx); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("close retired compiled module: %w", err))
-			continue
+			failedRetired = append(failedRetired, mod)
 		}
 	}
-	if len(closeErrs) == 0 {
-		w.retired = nil
-	}
+	w.retired = failedRetired
 	for key, mod := range w.compiled {
 		if err := mod.Close(ctx); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("close compiled module %s: %w", key, err))
