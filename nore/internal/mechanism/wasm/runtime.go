@@ -96,6 +96,7 @@ type wasmRuntime struct {
 	compiled     map[string]wazero.CompiledModule
 	compiledInfo map[string]os.FileInfo
 	compiling    map[string]*moduleCompile
+	retired      []wazero.CompiledModule
 
 	closeMu     sync.Mutex
 	active      int
@@ -122,12 +123,44 @@ func (w *wasmRuntime) beginOperation() error {
 // final active operation has left the runtime.
 func (w *wasmRuntime) endOperation() {
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	if w.active == 1 && len(w.retired) > 0 {
+		// Keep this operation admitted while retired compiled modules are
+		// closed. Shutdown must not close the Wazero runtime concurrently.
+		retired := w.retired
+		w.retired = nil
+		w.mu.Unlock()
+
+		var failed []wazero.CompiledModule
+		for _, mod := range retired {
+			if err := mod.Close(context.Background()); err != nil {
+				failed = append(failed, mod)
+			}
+		}
+
+		w.mu.Lock()
+		w.retired = append(w.retired, failed...)
+	}
 	w.active--
 	if w.closing && w.active == 0 && !w.drainClosed {
 		close(w.drained)
 		w.drainClosed = true
 	}
+	w.mu.Unlock()
+}
+
+// retireCachedModule removes a stale artifact from future lookups and defers
+// closing its compiled code until all operations that could have obtained it
+// have drained. The cache identity check prevents a stale observer from
+// retiring a newer compilation installed by another caller.
+func (w *wasmRuntime) retireCachedModule(entrypoint string, expected wazero.CompiledModule) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if current, ok := w.compiled[entrypoint]; !ok || current != expected {
+		return
+	}
+	delete(w.compiled, entrypoint)
+	delete(w.compiledInfo, entrypoint)
+	w.retired = append(w.retired, expected)
 }
 
 // compiledModule returns the compiled module for a frozen entrypoint path,
@@ -157,6 +190,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 				return nil, fmt.Errorf("stat cached WASI module %s: %w", entrypoint, err)
 			}
 			if !sameModuleFile(info, current) {
+				w.retireCachedModule(entrypoint, mod)
 				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
 			}
 			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil {
@@ -176,6 +210,7 @@ func (w *wasmRuntime) compiledModule(ctx context.Context, entrypoint string, max
 				return nil, fmt.Errorf("stat cached WASI module %s: %w", entrypoint, err)
 			}
 			if !sameModuleFile(info, current) {
+				w.retireCachedModule(entrypoint, mod)
 				return nil, fmt.Errorf("WASI module entrypoint %s changed after compilation; frozen module artifacts must not be modified", entrypoint)
 			}
 			if err := enforceModuleSizeLimit(entrypoint, current.Size(), moduleLimit); err != nil {
@@ -383,6 +418,15 @@ func (w *wasmRuntime) close(ctx context.Context) error {
 	defer w.mu.Unlock()
 
 	var closeErrs []error
+	for _, mod := range w.retired {
+		if err := mod.Close(ctx); err != nil {
+			closeErrs = append(closeErrs, fmt.Errorf("close retired compiled module: %w", err))
+			continue
+		}
+	}
+	if len(closeErrs) == 0 {
+		w.retired = nil
+	}
 	for key, mod := range w.compiled {
 		if err := mod.Close(ctx); err != nil {
 			closeErrs = append(closeErrs, fmt.Errorf("close compiled module %s: %w", key, err))
@@ -399,6 +443,7 @@ func (w *wasmRuntime) close(ctx context.Context) error {
 		// those handles so a later shutdown attempt can retry them.
 		clear(w.compiled)
 		clear(w.compiledInfo)
+		w.retired = nil
 		w.closed = true
 	}
 	return errors.Join(closeErrs...)
