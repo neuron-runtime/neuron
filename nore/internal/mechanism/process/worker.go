@@ -257,7 +257,6 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 		workers := make([]*worker, len(p.workers))
 		copy(workers, p.workers)
 		p.workers = nil
-		teardownErr := p.teardownErr
 		onShutdown := p.onShutdown
 		p.mu.Unlock()
 
@@ -281,6 +280,10 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 
 		p.mu.Lock()
 		p.reserved = 0
+		// Startup cleanup can fail after shutdown has closed admission but
+		// before the final reserved launch releases its WaitGroup slot. Read
+		// teardownErr only after starts.Wait so those failures cannot be lost.
+		teardownErr := p.teardownErr
 		p.mu.Unlock()
 
 		var errs []error
