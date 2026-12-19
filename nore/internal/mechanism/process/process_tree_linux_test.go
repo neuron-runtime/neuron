@@ -64,6 +64,40 @@ func TestKillProcessTreeIsIdempotentAfterExit(t *testing.T) {
 	}
 }
 
+func TestTerminateWorkerDescendantsAfterLeaderExit(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "sleep 60 & echo $!; exit 0")
+	configureProcessCommand(cmd)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		_ = killProcessTree(cmd.Process)
+		_ = cmd.Wait()
+		t.Fatalf("read descendant PID: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		_ = killProcessTree(cmd.Process)
+		_ = cmd.Wait()
+		t.Fatalf("parse descendant PID %q: %v", line, err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wait for exited worker leader: %v", err)
+	}
+	if !processIsRunning(pid) {
+		t.Fatalf("descendant %d unexpectedly exited with worker leader", pid)
+	}
+	if err := terminateWorkerDescendants(cmd.Process); err != nil {
+		t.Fatalf("terminate descendants after worker leader exit: %v", err)
+	}
+	assertProcessStopped(t, pid)
+}
+
 func TestLegacyTimeoutKillsProcessGroupDescendants(t *testing.T) {
 	pidFile := t.TempDir() + "/descendant.pid"
 	script := t.TempDir() + "/runtime.sh"

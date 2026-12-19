@@ -975,13 +975,16 @@ func awaitWorkerExit(done <-chan workerWaitResult, timeout time.Duration, termin
 	if terminate == nil {
 		return workerWaitResult{}, errors.New("process provider: worker shutdown timed out and no termination function is available")
 	}
-	_ = terminate()
+	terminateErr := terminate()
 	timer.Reset(timeout)
 	select {
 	case result := <-done:
-		return result, nil
+		return result, terminateErr
 	case <-timer.C:
-		return workerWaitResult{}, fmt.Errorf("process provider: worker did not exit within %s after forced termination", timeout)
+		return workerWaitResult{}, errors.Join(
+			fmt.Errorf("process provider: worker did not exit within %s after forced termination", timeout),
+			terminateErr,
+		)
 	}
 }
 
@@ -1006,6 +1009,12 @@ func (w *worker) shutdown(ctx context.Context) error {
 		// even if Wait is still blocked.
 		if w.cancelProc != nil {
 			w.cancelProc()
+		}
+		// A worker can exit unexpectedly while leaving descendants in its
+		// process group. Terminate the group before Wait reaps the leader, so
+		// its process-group ID cannot be recycled before descendant cleanup.
+		if err := terminateWorkerDescendants(w.process); err != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("terminate capability runtime worker descendants: %w", err))
 		}
 
 		waitResult := make(chan workerWaitResult, 1)
@@ -1046,8 +1055,14 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}
 	}
 
-	_ = os.RemoveAll(w.socketDir)
+	if err := os.RemoveAll(w.socketDir); err != nil {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("remove capability runtime worker socket directory: %w", err))
+	}
 
-	w.logger.Info("stopped capability runtime worker")
+	if shutdownErr != nil {
+		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
+	} else {
+		w.logger.Info("stopped capability runtime worker")
+	}
 	return shutdownErr
 }

@@ -35,3 +35,10 @@ func killProcessTree(process *os.Process) error {
 	}
 	return err
 }
+
+// terminateWorkerDescendants kills the worker process group even when the
+// group leader has already exited. Call before Wait reaps the leader so the
+// process-group ID remains allocated while descendants are being terminated.
+func terminateWorkerDescendants(process *os.Process) error {
+	return killProcessTree(process)
+}
