@@ -90,6 +90,11 @@ type workerPool struct {
 	shutdownOnce sync.Once
 	shutdownErr  error
 
+	// teardownErr records failures from workers discarded before pool shutdown.
+	// Such a failure closes admission and prevents generation-pin release: the
+	// worker may have descendants whose containment could not be confirmed.
+	teardownErr error
+
 	// generationPin is owned by this shared pool, not by any individual
 	// provider.Instance handle. It remains held until every worker has stopped.
 	generationPin io.Closer
@@ -252,6 +257,7 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 		workers := make([]*worker, len(p.workers))
 		copy(workers, p.workers)
 		p.workers = nil
+		teardownErr := p.teardownErr
 		onShutdown := p.onShutdown
 		p.mu.Unlock()
 
@@ -278,6 +284,9 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 		p.mu.Unlock()
 
 		var errs []error
+		if teardownErr != nil {
+			errs = append(errs, teardownErr)
+		}
 		for _, w := range workers {
 			if err := w.close(ctx); err != nil {
 				errs = append(errs, err)
@@ -447,11 +456,21 @@ func (p *workerPool) discardWorker(w *worker) {
 	if w == nil {
 		return
 	}
-	_ = w.close(context.Background())
+	closeErr := w.close(context.Background())
 
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	if closeErr != nil {
+		p.teardownErr = errors.Join(p.teardownErr, fmt.Errorf("discard capability runtime %s worker: %w", p.type_, closeErr))
+		// A failed containment close means the worker's descendants may still
+		// be able to access this generation. Stop admitting replacement workers
+		// and keep the pool pin until shutdown quarantines it.
+		p.markClosedLocked()
+	}
 	p.removeWorkerLocked(w)
+	p.mu.Unlock()
+	if closeErr != nil {
+		p.cancelLifetime()
+	}
 }
 
 // removeWorkerLocked drops a worker from the pool's set. The caller holds mu.

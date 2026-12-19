@@ -1347,6 +1347,61 @@ func TestWorkerCloseReplaysTeardownFailureToPoolShutdown(t *testing.T) {
 	}
 }
 
+type failingWorkerContainment struct { err error }
+func (c failingWorkerContainment) Close() error { return c.err }
+
+func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t *testing.T) {
+	wantErr := errors.New("descendant containment could not be closed")
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:discard-containment-failure"},
+		capabilityrt.ProtocolV1,
+		1,
+		slog.New(slog.DiscardHandler),
+		pin,
+	)
+	w := &worker{
+		containment: failingWorkerContainment{err: wantErr},
+		logger: slog.New(slog.DiscardHandler),
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, w)
+	pool.mu.Unlock()
+
+	pool.discardWorker(w)
+
+	pool.mu.Lock()
+	closed := pool.closed
+	remaining := len(pool.workers)
+	pool.mu.Unlock()
+	if !closed {
+		t.Fatal("pool remained open after worker containment teardown failed")
+	}
+	if remaining != 0 {
+		t.Fatalf("workers remaining = %d, want discarded worker removed", remaining)
+	}
+	if err := pool.shutdown(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("pool shutdown error = %v, want original containment failure %v", err, wantErr)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 after uncertain descendant teardown", got)
+	}
+
+	retainedWorkerGenerationPins.Lock()
+	found := false
+	for i, retained := range retainedWorkerGenerationPins.pins {
+		if retained == pin {
+			found = true
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+	if !found {
+		t.Fatal("generation pin was not quarantined after discarded worker teardown failed")
+	}
+}
+
 type failingGenerationPin struct {
 	mu     sync.Mutex
 	closes int
