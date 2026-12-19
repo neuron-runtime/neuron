@@ -284,7 +284,7 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 			}
 		}
 		if len(errs) > 0 {
-			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %v", p.type_, errs)
+			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %w", p.type_, errors.Join(errs...))
 			retainWorkerGenerationPin(p.generationPin)
 			p.generationPin = nil
 			return
