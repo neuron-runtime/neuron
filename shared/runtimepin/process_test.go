@@ -119,6 +119,45 @@ func startLockHelper(t *testing.T, path, mode string) (release func()) {
 	return nil
 }
 
+type cancelOnThirdErrContext struct {
+	done      chan struct{}
+	checks    int
+	cancelled bool
+}
+
+func (c *cancelOnThirdErrContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *cancelOnThirdErrContext) Done() <-chan struct{} { return c.done }
+func (c *cancelOnThirdErrContext) Value(any) any { return nil }
+func (c *cancelOnThirdErrContext) Err() error {
+	c.checks++
+	if c.checks >= 3 {
+		if !c.cancelled {
+			close(c.done)
+			c.cancelled = true
+		}
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestAcquireReleasesLockWhenContextCancelsAfterOSAcquisition(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "generation.lock")
+	ctx := &cancelOnThirdErrContext{done: make(chan struct{})}
+	if _, err := Acquire(ctx, path, Shared); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Acquire with cancellation racing successful lock = %v, want context.Canceled", err)
+	}
+
+	collectorCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	collector, err := Acquire(collectorCtx, path, Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive lock after canceled acquisition = %v; canceled acquisition may have leaked its OS lock", err)
+	}
+	if err := collector.Close(); err != nil {
+		t.Fatalf("close exclusive lock: %v", err)
+	}
+}
+
 func TestCrossProcessSharedPinBlocksCollector(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "generation.lock")
 	release := startLockHelper(t, path, "shared")
