@@ -1,62 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 440" role="img" aria-labelledby="title desc">
-  <title id="title">AI-enabled application composition</title>
-  <desc id="desc">An assistant application Assembly groups three separately contracted capabilities: a model API, tools and services, and deterministic validation or policy code. The Assembly defines their inputs, outputs, and relationships.</desc>
-  <defs>
-    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#69737e"/><stop offset=".5" stop-color="#f0f2f5"/><stop offset="1" stop-color="#75808b"/></linearGradient>
-    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6f5c99"/><stop offset=".55" stop-color="#b29add"/><stop offset="1" stop-color="#685889"/></linearGradient>
-    <linearGradient id="violetPanel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#201a2b"/><stop offset="1" stop-color="#111018"/></linearGradient>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c5ccd4"/></marker>
-    <style>
-      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;fill:#8f99a5}
-      .headline{font-size:31px;font-weight:680;fill:#edf0f3}
-      .h{font-size:23px;font-weight:650;fill:#e6e9ee}
-      .copy{font-size:18px;fill:#adb6c0}
-      .meta{font-size:15px;font-weight:700;letter-spacing:1.2px;fill:#a4aeba}
-      .panel{fill:#11151a;stroke:#3c444e;stroke-width:1.4}
-      .wire{fill:none;stroke:url(#metal);stroke-width:2.1;stroke-linecap:round}
-      .motion{stroke-dasharray:8 15;animation:trace 7s linear infinite}
-      .violetMotion{stroke:url(#violet);stroke-dasharray:8 13;animation:trace 7s linear infinite}
-      @keyframes trace{to{stroke-dashoffset:-138}}
-      @media(prefers-reduced-motion:reduce){.motion,.violetMotion{animation:none!important}}
-      @media(max-width:600px){.h{font-size:27px}.copy{font-size:22px}.headline{font-size:35px}.meta{font-size:18px}}
-    </style>
-  </defs>
-  <rect width="960" height="440" rx="22" fill="#07080c"/>
-  <rect x="1" y="1" width="958" height="438" rx="21" fill="none" stroke="#303640"/>
-  <text x="38" y="42" class="eyebrow">APPLICATION PATTERN / AI SYSTEMS</text>
-  <text x="38" y="86" class="headline">Models, tools, and deterministic code share one contract model.</text>
-
-  <rect x="40" y="185" width="190" height="128" rx="15" class="panel"/>
-  <text x="63" y="220" class="meta">APPLICATION INPUT</text>
-  <text x="63" y="260" class="h">Context + task</text>
-  <text x="63" y="289" class="copy">typed request</text>
-
-  <path d="M230 250H272" class="wire motion" marker-end="url(#arrow)"/>
-  <rect x="278" y="112" width="642" height="274" rx="18" fill="#0e1115" stroke="#4b5560" stroke-width="1.4"/>
-  <text x="304" y="149" class="meta">ASSISTANT ASSEMBLY</text>
-  <text x="304" y="176" class="copy">The Assembly declares which capabilities participate and how results are bound.</text>
-  <path d="M360 211H830" stroke="#68727e" stroke-width="1.6" fill="none"/>
-  <path d="M395 211V235M595 211V235M795 211V235" class="wire"/>
-  <circle cx="395" cy="211" r="4" fill="#dce1e6"/>
-  <circle cx="595" cy="211" r="4" fill="#dce1e6"/>
-  <circle cx="795" cy="211" r="4" fill="#dce1e6"/>
-
-  <rect x="310" y="235" width="170" height="119" rx="12" fill="url(#violetPanel)" stroke="#8f79bc" stroke-width="1.6"/>
-  <text x="330" y="268" class="meta" fill="#c5b4e8">MODEL CAPABILITY</text>
-  <text x="330" y="303" class="h">Model API</text>
-  <text x="330" y="330" class="copy">inference contract</text>
-  <path d="M326 239H464" stroke="url(#violet)" stroke-width="2.3" class="violetMotion" fill="none"/>
-
-  <rect x="510" y="235" width="170" height="119" rx="12" class="panel"/>
-  <text x="530" y="268" class="meta">TOOL CAPABILITY</text>
-  <text x="530" y="303" class="h">Tools / APIs</text>
-  <text x="530" y="330" class="copy">service operations</text>
-
-  <rect x="710" y="235" width="180" height="119" rx="12" class="panel"/>
-  <text x="730" y="268" class="meta">DETERMINISTIC</text>
-  <text x="730" y="303" class="h">Policy + code</text>
-  <text x="730" y="330" class="copy">validation / rules</text>
-
-  <text x="598" y="414" text-anchor="middle" class="copy">The model is one capability boundary, not the application runtime itself.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="auto" viewBox="0 0 1040 480" role="img" aria-labelledby="t d">
+<title id="t">AI-enabled systems with deterministic tools and policy boundaries</title><desc id="d">A model capability sits inside a governed agent assembly. Tool capabilities, APIs, deterministic code, and policy checks form distinct surrounding layers with explicit permission gates.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#f0f0fb"/><stop offset=".52" stop-color="#f7f2ed"/><stop offset="1" stop-color="#e8f5f1"/></linearGradient><linearGradient id="brain" x2="1" y2="1"><stop stop-color="#7258c9"/><stop offset="1" stop-color="#a45bb7"/></linearGradient><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="9" stdDeviation="11" flood-color="#4d4776" flood-opacity=".16"/></filter><style>@keyframes orbit{to{transform:rotate(360deg)}}@keyframes glow{50%{opacity:.35}}.orbit{transform-origin:520px 242px;animation:orbit 44s linear infinite}.glow{animation:glow 3.8s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.orbit,.glow{animation:none}}</style></defs>
+<rect width="1040" height="480" rx="28" fill="url(#bg)"/>
+<text x="48" y="48" font-family="Inter,system-ui" font-size="14" font-weight="800" letter-spacing="2.2" fill="#685a9d">AI SYSTEMS · INTELLIGENCE WITH BOUNDARIES</text>
+<text x="48" y="74" font-family="Inter,system-ui" font-size="13" fill="#83849a">Model calls are one capability among tools, policy and deterministic operations.</text>
+<circle cx="520" cy="244" r="178" fill="none" stroke="#c4b9e7" stroke-width="2" stroke-dasharray="4 9"/><circle class="orbit" cx="520" cy="244" r="178" fill="none" stroke="#8d73cf" stroke-width="4" stroke-dasharray="2 15"/>
+<circle cx="520" cy="244" r="132" fill="#fff" fill-opacity=".45" stroke="#c6d6d5" stroke-width="1.5"/>
+<g filter="url(#s)"><path d="M520 163c-29-32-81-8-75 29-32 15-29 62 2 72-2 37 40 52 73 29 33 23 75 8 73-29 31-10 34-57 2-72 6-37-46-61-75-29Z" fill="url(#brain)"/><path d="M520 178v101M485 202c22-6 28 11 35 21 8-10 14-27 35-21M484 250c17-10 27-2 36 10 9-12 19-20 36-10" fill="none" stroke="#f7efff" stroke-width="3" stroke-linecap="round"/><text x="520" y="303" text-anchor="middle" fill="#4f4387" font-family="Inter,system-ui" font-size="14" font-weight="800">MODEL CAPABILITY</text><text x="520" y="321" text-anchor="middle" fill="#85809d" font-family="Inter,system-ui" font-size="11">reason · classify · generate</text></g>
+<g filter="url(#s)" font-family="Inter,system-ui">
+ <g><rect x="72" y="132" width="190" height="76" rx="17" fill="#fff" stroke="#9ccfc4"/><circle cx="105" cy="170" r="18" fill="#e4f6ef"/><path d="M96 170h18M105 161v18" stroke="#399a85" stroke-width="2.5"/><text x="136" y="165" fill="#394461" font-size="14" font-weight="700">Tools</text><text x="136" y="185" fill="#8790a3" font-size="11">search · read · act</text></g>
+ <g><rect x="778" y="132" width="190" height="76" rx="17" fill="#fff" stroke="#a9b9e8"/><circle cx="811" cy="170" r="18" fill="#e9efff"/><path d="M802 170h18M811 161v18" stroke="#5878c2" stroke-width="2.5"/><text x="842" y="165" fill="#394461" font-size="14" font-weight="700">External APIs</text><text x="842" y="185" fill="#8790a3" font-size="11">service capabilities</text></g>
+ <g><rect x="72" y="290" width="190" height="76" rx="17" fill="#fff" stroke="#e6c18b"/><circle cx="105" cy="328" r="18" fill="#fff1dc"/><path d="M97 328l6 6 11-13" fill="none" stroke="#c28a3e" stroke-width="2.5"/><text x="136" y="323" fill="#394461" font-size="14" font-weight="700">Policy checks</text><text x="136" y="343" fill="#8790a3" font-size="11">scope · validate</text></g>
+ <g><rect x="778" y="290" width="190" height="76" rx="17" fill="#fff" stroke="#e5a6b0"/><circle cx="811" cy="328" r="18" fill="#fff0f1"/><path d="M802 328h18M811 319v18" stroke="#cb6c82" stroke-width="2.5"/><text x="842" y="323" fill="#394461" font-size="14" font-weight="700">Code logic</text><text x="842" y="343" fill="#8790a3" font-size="11">deterministic rules</text></g>
+</g>
+<g fill="none" stroke-width="2.5" stroke-linecap="round"><path d="M262 170Q360 170 445 215" stroke="#43a18e"/><path d="M778 170Q680 170 595 215" stroke="#6686c7"/><path d="M262 328Q360 328 445 276" stroke="#c7954d"/><path d="M778 328Q680 328 595 276" stroke="#d07888"/></g>
+<g filter="url(#s)"><rect x="407" y="384" width="226" height="56" rx="16" fill="#293a70"/><path d="M431 411l8 8 15-18" fill="none" stroke="#a7e4ce" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><text x="466" y="407" fill="#fff" font-family="Inter,system-ui" font-size="13" font-weight="800">GOVERNED EXECUTION</text><text x="466" y="424" fill="#c8d2f3" font-family="Inter,system-ui" font-size="10">permissions + typed contracts</text></g>
+<path d="M520 322V384" stroke="#8b78c8" stroke-width="2.5" stroke-dasharray="4 6"/><circle class="glow" cx="520" cy="353" r="9" fill="#f4b85d"/>
+<g font-family="Inter,system-ui" font-size="11" fill="#7f8197"><text x="48" y="452">MODEL OUTPUTS DO NOT BYPASS THE ASSEMBLY'S CONTRACTS OR PERMISSIONS</text><text x="992" y="452" text-anchor="end">COMPOSABLE, NOT MAGIC</text></g>
 </svg>

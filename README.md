@@ -2,13 +2,6 @@
 
 ![Neuron](https://raw.githubusercontent.com/neuron-runtime/.github/main/profile/brand.png)
 
-<p align="center">
-  <a href="./docs/GETTING_STARTED.md"><img src="./assets/readme/buttons/getting-started.svg" alt="Getting started" height="46" /></a>
-  <a href="./docs/ARCHITECTURE.md"><img src="./assets/readme/buttons/architecture.svg" alt="Architecture" height="46" /></a>
-  <a href="./examples/README.md"><img src="./assets/readme/buttons/examples.svg" alt="Examples" height="46" /></a>
-  <a href="./application/README.md"><img src="./assets/readme/buttons/cli.svg" alt="CLI reference" height="46" /></a>
-</p>
-
 **Neuron is an open-source framework for building and operating software systems from composable, executable capabilities.**
 
 It gives developers a consistent way to define how software components work together, compile that composition into an execution plan, and run it through a managed runtime. The framework separates application design from the mechanisms used to execute each component, so systems can combine different languages and execution technologies without coupling their architecture to one implementation.
