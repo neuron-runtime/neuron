@@ -64,7 +64,7 @@ func TestKillProcessTreeIsIdempotentAfterExit(t *testing.T) {
 	}
 }
 
-func TestKillProcessTreeTerminatesDescendantsAfterLeaderExit(t *testing.T) {
+func TestKillProcessTreeTerminatesKnownDescendantsAfterLeaderExit(t *testing.T) {
 	cmd := exec.Command("/bin/sh", "-c", "sleep 60 & echo $!; exit 0")
 	configureProcessCommand(cmd)
 	stdout, err := cmd.StdoutPipe()
@@ -92,7 +92,7 @@ func TestKillProcessTreeTerminatesDescendantsAfterLeaderExit(t *testing.T) {
 	if !processIsRunning(pid) {
 		t.Fatalf("descendant %d unexpectedly exited with worker leader", pid)
 	}
-	if err := terminateWorkerDescendants(cmd.Process); err != nil {
+	if err := killProcessTree(cmd.Process); err != nil {
 		t.Fatalf("terminate descendants after worker leader exit: %v", err)
 	}
 	assertProcessStopped(t, pid)
@@ -123,7 +123,10 @@ func TestWaitWorkerDescendantsConfirmsProcessGroupExit(t *testing.T) {
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("wait for worker leader: %v", err)
 	}
-	if err := terminateWorkerDescendants(cmd.Process); err != nil {
+	if err := waitWorkerDescendants(cmd.Process, 40*time.Millisecond); err == nil {
+		t.Fatal("waitWorkerDescendants succeeded while a descendant remained in the process group")
+	}
+	if err := killProcessTree(cmd.Process); err != nil {
 		t.Fatalf("terminate worker descendants: %v", err)
 	}
 	if err := waitWorkerDescendants(cmd.Process, time.Second); err != nil {

@@ -60,10 +60,3 @@ func waitWorkerDescendants(process *os.Process, timeout time.Duration) error {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
-
-// terminateWorkerDescendants kills process-group members left behind after
-// the worker leader exits. The group remains addressable while descendants
-// exist, so this does not depend on the leader remaining unreaped.
-func terminateWorkerDescendants(process *os.Process) error {
-	return killProcessTree(process)
-}

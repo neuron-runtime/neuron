@@ -31,7 +31,3 @@ func killProcessTree(process *os.Process) error {
 // The Job Object Close operation below performs the authoritative descendant
 // wait on Windows; there is no portable process-group query equivalent here.
 func waitWorkerDescendants(process *os.Process, timeout time.Duration) error { return nil }
-
-// Windows Job Object ownership is authoritative for descendants. Its Close
-// operation terminates and joins remaining processes after the leader exits.
-func terminateWorkerDescendants(process *os.Process) error { return nil }
