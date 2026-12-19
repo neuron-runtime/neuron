@@ -85,6 +85,14 @@ func Acquire(ctx context.Context, path string, mode Mode) (*Lock, error) {
 		_ = file.Close()
 		return nil, fmt.Errorf("runtime pin: acquire %s lock: %w", mode, err)
 	}
+	// Cancellation can race with the final successful non-blocking OS lock
+	// attempt. Do not hand a newly acquired pin to a caller whose context has
+	// already ended; release both the kernel lock and its file handle first.
+	if err := ctx.Err(); err != nil {
+		releaseErr := releaseFileLock(file)
+		closeErr := file.Close()
+		return nil, fmt.Errorf("runtime pin: context ended after acquiring %s lock: %w", mode, errors.Join(err, releaseErr, closeErr))
+	}
 	return &Lock{file: file, path: filepath.Clean(path), mode: mode}, nil
 }
 
