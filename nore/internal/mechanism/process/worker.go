@@ -444,14 +444,6 @@ func (p *workerPool) releaseSlot() {
 	}
 }
 
-// discardWorker terminates a worker and removes it from the pool.
-//
-// It deliberately leaves the reserved-slot count alone. A reservation belongs to
-// a worker that is still starting; a live worker already converted its own
-// reservation into itself when startWorker added it to the pool. Freeing a slot
-// here while another goroutine holds a live reservation lets that reservation's
-// owner and a further leaser both start a worker, and the pool ends up with more
-// processes than maxWorkers.
 // recordTeardownFailure permanently closes admission after process cleanup
 // becomes uncertain. Shutdown will retain the generation pin rather than
 // allowing collection while an uncontained process may still be executing.
@@ -477,6 +469,14 @@ func (p *workerPool) closeStartingWorker(w *worker, cause error) error {
 	return cause
 }
 
+// discardWorker terminates a worker and removes it from the pool.
+//
+// It deliberately leaves the reserved-slot count alone. A reservation belongs to
+// a worker that is still starting; a live worker already converted its own
+// reservation into itself when startWorker added it to the pool. Freeing a slot
+// here while another goroutine holds a live reservation lets that reservation's
+// owner and a further leaser both start a worker, and the pool ends up with more
+// processes than maxWorkers.
 func (p *workerPool) discardWorker(w *worker) {
 	if w == nil {
 		return
