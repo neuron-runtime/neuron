@@ -43,7 +43,7 @@ The illustrations below show how the same composition model can support differen
 
 ![A data Assembly validates, transforms, enriches, and routes a record through typed capability boundaries.](./assets/readme/use-cases/data-pipelines.svg)
 
-#### Internal platforms and developer tooling
+#### Internal platforms and developement tools
 
 ![An operator assembles repeatable operational tasks from Neuron built-in capabilities and receives a structured result.](./assets/readme/use-cases/internal-platforms.svg)
 
