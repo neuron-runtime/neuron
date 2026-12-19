@@ -1274,6 +1274,79 @@ func TestSharedWorkerPoolOwnsOneGenerationPin(t *testing.T) {
 	}
 }
 
+type blockingWorkerContainment struct {
+	entered chan struct{}
+	release chan struct{}
+	err     error
+	once    sync.Once
+}
+
+func (c *blockingWorkerContainment) Close() error {
+	c.once.Do(func() { close(c.entered) })
+	<-c.release
+	return c.err
+}
+
+// TestWorkerCloseReplaysTeardownFailureToPoolShutdown covers the race where a
+// worker is being discarded while the pool concurrently shuts down. Every
+// caller must observe the same teardown result so the pool cannot release its
+// generation pin after another caller failed to stop the worker.
+func TestWorkerCloseReplaysTeardownFailureToPoolShutdown(t *testing.T) {
+	wantErr := errors.New("worker containment close failed")
+	containment := &blockingWorkerContainment{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+		err:     wantErr,
+	}
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:worker-close-race"},
+		capabilityrt.ProtocolV1,
+		1,
+		slog.New(slog.DiscardHandler),
+		pin,
+	)
+	worker := &worker{
+		containment: containment,
+		logger:      slog.New(slog.DiscardHandler),
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, worker)
+	pool.mu.Unlock()
+
+	firstClose := make(chan error, 1)
+	go func() { firstClose <- worker.close(context.Background()) }()
+	<-containment.entered
+
+	shutdownDone := make(chan error, 1)
+	go func() { shutdownDone <- pool.shutdown(context.Background()) }()
+	close(containment.release)
+
+	if err := <-firstClose; !errors.Is(err, wantErr) {
+		t.Fatalf("first worker close = %v, want %v", err, wantErr)
+	}
+	if err := <-shutdownDone; !errors.Is(err, wantErr) {
+		t.Fatalf("pool shutdown = %v, want the worker teardown failure %v", err, wantErr)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 while worker teardown is unconfirmed", got)
+	}
+
+	retainedWorkerGenerationPins.Lock()
+	found := false
+	for i, retained := range retainedWorkerGenerationPins.pins {
+		if retained == pin {
+			found = true
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+	if !found {
+		t.Fatal("generation pin was not quarantined after worker teardown failed")
+	}
+}
+
 type failingGenerationPin struct {
 	mu     sync.Mutex
 	closes int

@@ -764,6 +764,7 @@ type worker struct {
 	features    []string // features negotiated during Initialize; immutable after start
 	healthy     atomic.Bool
 	closeOnce   sync.Once
+	closeErr    error
 	logger      *slog.Logger
 }
 
@@ -909,11 +910,10 @@ func (w *worker) execute(ctx context.Context, req *capabilityrt.Request) (*capab
 // may be closed from the pool's shutdown path and from the request path that
 // discovered it unhealthy, and both must not race to reap the same process.
 func (w *worker) close(ctx context.Context) error {
-	var err error
 	w.closeOnce.Do(func() {
-		err = w.shutdown(ctx)
+		w.closeErr = w.shutdown(ctx)
 	})
-	return err
+	return w.closeErr
 }
 
 func (w *worker) shutdown(ctx context.Context) error {
