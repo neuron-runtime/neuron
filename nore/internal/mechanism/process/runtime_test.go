@@ -16,9 +16,11 @@ import (
 	"testing"
 	"time"
 
+	v1 "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1"
 	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	"github.com/neuron-runtime/neuron/shared/types/provider"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -986,14 +988,63 @@ func TestWorkerEnvIsAllowlisted(t *testing.T) {
 	}
 }
 
+type gracefulShutdownClient struct {
+	v1.CapabilityRuntimeServiceClient
+	onShutdown func()
+}
+
+func (c gracefulShutdownClient) Shutdown(context.Context, *v1.ShutdownRequest, ...grpc.CallOption) (*v1.ShutdownResponse, error) {
+	if c.onShutdown != nil {
+		c.onShutdown()
+	}
+	return &v1.ShutdownResponse{}, nil
+}
+
+func TestWorkerShutdownWaitsForGracefulExitBeforeTermination(t *testing.T) {
+	gracefulExit := make(chan struct{})
+	waitFinished := make(chan struct{})
+	cancelled := make(chan struct{})
+	forcedTermination := make(chan struct{}, 1)
+	w := &worker{
+		process: &os.Process{Pid: 12345},
+		wait: func() (*os.ProcessState, error) {
+			<-gracefulExit
+			close(waitFinished)
+			return nil, nil
+		},
+		client:        gracefulShutdownClient{onShutdown: func() { close(gracefulExit) }},
+		cancelProc:    func() { close(cancelled) },
+		terminateProc: func() error { forcedTermination <- struct{}{}; return nil },
+		socketDir:     t.TempDir(),
+		logger:        slog.New(slog.DiscardHandler),
+	}
+	if err := w.shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	select {
+	case <-waitFinished:
+	default:
+		t.Fatal("shutdown returned before graceful process wait completed")
+	}
+	select {
+	case <-cancelled:
+	default:
+		t.Fatal("process context was not released after wait completed")
+	}
+	select {
+	case <-forcedTermination:
+		t.Fatal("forced termination ran despite graceful worker exit")
+	default:
+	}
+}
+
 // TestShutdownIsBoundedWhenWorkerRefusesToExit is a regression test for a
 // shutdown hang. A worker process that ignores the graceful stop can only be
 // reclaimed by the forced-kill path. Shutdown must still complete in bounded
 // time, and must not leave the child process behind.
 //
-// It also covers the signal that the wait goroutine always closes its done
-// channel: a wait error that skipped the close would block shutdown forever
-// after the kill, because nothing would ever signal that the process is gone.
+// It also verifies that a non-zero process exit is delivered through the
+// wait-result channel and does not leave shutdown blocked after forced termination.
 func TestShutdownIsBoundedWhenWorkerRefusesToExit(t *testing.T) {
 	pool := newWorkerPool(
 		provider.Spec{Type: "example:stubborn", Version: "1.0.0", Entrypoint: fixtures.stubborn},
@@ -1039,12 +1090,13 @@ func TestShutdownIsBoundedWhenWorkerRefusesToExit(t *testing.T) {
 			err := cmd.Wait()
 			return cmd.ProcessState, err
 		},
-		cancelProc: stopProcess,
-		socketDir:  socketDir,
-		readyFile:  readyFile,
-		type_:      "example:stubborn",
-		version:    "1.0.0",
-		logger:     slog.Default(),
+		cancelProc:    stopProcess,
+		terminateProc: cmd.Cancel,
+		socketDir:     socketDir,
+		readyFile:     readyFile,
+		type_:         "example:stubborn",
+		version:       "1.0.0",
+		logger:        slog.Default(),
 	}
 
 	start := time.Now()

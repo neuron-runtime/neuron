@@ -28,11 +28,6 @@ func killProcessTree(process *os.Process) error {
 	return process.Kill()
 }
 
-// Windows Job Object ownership is the descendant-containment mechanism.
-// Closing that job after the primary process is reaped terminates remaining
-// descendants and waits for the active-process count to reach zero.
-func terminateWorkerDescendants(process *os.Process) error { return nil }
-
 // The Job Object Close operation below performs the authoritative descendant
 // wait on Windows; there is no portable process-group query equivalent here.
 func waitWorkerDescendants(process *os.Process, timeout time.Duration) error { return nil }
