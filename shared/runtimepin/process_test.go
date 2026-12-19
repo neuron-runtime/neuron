@@ -25,11 +25,11 @@ func TestLockSubprocessHelper(t *testing.T) {
 	}
 	lock, err := Acquire(context.Background(), path, mode)
 	if err != nil {
-		_ = os.WriteFile(ready, []byte("ERROR: "+err.Error()), 0o600)
+		_ = publishLockHelperState(ready, "ERROR: "+err.Error())
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := os.WriteFile(ready, []byte("READY"), 0o600); err != nil {
+	if err := publishLockHelperState(ready, "READY"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
@@ -42,6 +42,36 @@ func TestLockSubprocessHelper(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// publishLockHelperState writes a complete state file before making it visible
+// to the parent. A direct WriteFile exposes a zero-length/truncated file while
+// the child is still writing, which can make the parent misclassify readiness.
+func publishLockHelperState(path, state string) error {
+	temporary := path + ".tmp"
+	file, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := file.WriteString(state); err != nil {
+		_ = file.Close()
+		_ = os.Remove(temporary)
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		_ = os.Remove(temporary)
+		return err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(temporary)
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		_ = os.Remove(temporary)
+		return err
+	}
+	return nil
 }
 
 func startLockHelper(t *testing.T, path, mode string) (release func()) {
