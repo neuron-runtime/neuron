@@ -64,7 +64,7 @@ func TestKillProcessTreeIsIdempotentAfterExit(t *testing.T) {
 	}
 }
 
-func TestTerminateWorkerDescendantsAfterLeaderExit(t *testing.T) {
+func TestKillProcessTreeTerminatesDescendantsAfterLeaderExit(t *testing.T) {
 	cmd := exec.Command("/bin/sh", "-c", "sleep 60 & echo $!; exit 0")
 	configureProcessCommand(cmd)
 	stdout, err := cmd.StdoutPipe()

@@ -38,13 +38,6 @@ func killProcessTree(process *os.Process) error {
 	return err
 }
 
-// terminateWorkerDescendants kills the worker process group even when the
-// group leader has already exited. Call before Wait reaps the leader so the
-// process-group ID remains allocated while descendants are being terminated.
-func terminateWorkerDescendants(process *os.Process) error {
-	return killProcessTree(process)
-}
-
 // waitWorkerDescendants confirms the process group is empty after the group
 // leader has been reaped. A surviving or uninterruptible descendant keeps the
 // generation pin quarantined instead of allowing artifact collection.
@@ -66,4 +59,11 @@ func waitWorkerDescendants(process *os.Process, timeout time.Duration) error {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// terminateWorkerDescendants kills process-group members left behind after
+// the worker leader exits. The group remains addressable while descendants
+// exist, so this does not depend on the leader remaining unreaped.
+func terminateWorkerDescendants(process *os.Process) error {
+	return killProcessTree(process)
 }

@@ -725,15 +725,16 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			err := cmd.Wait()
 			return cmd.ProcessState, err
 		},
-		cancelProc:  stopProcess,
-		containment: containment,
-		socketPath:  socketPath,
-		socketDir:   socketDir,
-		readyFile:   readyFile,
-		type_:       p.type_,
-		version:     p.version,
-		digest:      p.digest,
-		logger:      p.logger.With("pid", cmd.Process.Pid),
+		cancelProc:    stopProcess,
+		terminateProc: cmd.Cancel,
+		containment:   containment,
+		socketPath:    socketPath,
+		socketDir:     socketDir,
+		readyFile:     readyFile,
+		type_:         p.type_,
+		version:       p.version,
+		digest:        p.digest,
+		logger:        p.logger.With("pid", cmd.Process.Pid),
 	}
 
 	if err := w.waitForReady(startCtx); err != nil {
@@ -787,23 +788,24 @@ func (p *workerPool) workerEnv() []string {
 
 // worker represents a single capability runtime process.
 type worker struct {
-	process     *os.Process
-	wait        func() (*os.ProcessState, error)
-	cancelProc  context.CancelFunc
-	containment io.Closer
-	socketPath  string
-	socketDir   string
-	readyFile   string
-	type_       string
-	version     string
-	digest      string
-	conn        *grpc.ClientConn
-	client      v1.CapabilityRuntimeServiceClient
-	features    []string // features negotiated during Initialize; immutable after start
-	healthy     atomic.Bool
-	closeOnce   sync.Once
-	closeErr    error
-	logger      *slog.Logger
+	process       *os.Process
+	wait          func() (*os.ProcessState, error)
+	cancelProc    context.CancelFunc
+	terminateProc func() error
+	containment   io.Closer
+	socketPath    string
+	socketDir     string
+	readyFile     string
+	type_         string
+	version       string
+	digest        string
+	conn          *grpc.ClientConn
+	client        v1.CapabilityRuntimeServiceClient
+	features      []string // features negotiated during Initialize; immutable after start
+	healthy       atomic.Bool
+	closeOnce     sync.Once
+	closeErr      error
+	logger        *slog.Logger
 }
 
 // waitForReady blocks until the capability runtime signals readiness or the context
@@ -994,27 +996,43 @@ func (w *worker) shutdown(ctx context.Context) error {
 
 	if w.client != nil {
 		shutdownCtx, cancel := context.WithTimeout(ctx, defaultShutdownTimeout)
-		defer cancel()
-		_, _ = w.client.Shutdown(shutdownCtx, &v1.ShutdownRequest{
+		_, err := w.client.Shutdown(shutdownCtx, &v1.ShutdownRequest{
 			TimeoutMs: int64(defaultShutdownTimeout.Milliseconds()),
 		})
+		cancel()
+		if err != nil {
+			// A failed RPC is not itself proof that the worker survived. The
+			// process wait below is authoritative; forced termination follows
+			// only if the worker does not exit within the grace period.
+			w.logger.Debug("capability runtime graceful shutdown request failed", "error", err)
+		}
 	}
 
 	if w.conn != nil {
-		_ = w.conn.Close()
+		if err := w.conn.Close(); err != nil {
+			w.logger.Debug("close capability runtime worker connection", "error", err)
+		}
 	}
 
 	if w.process != nil {
-		// Release the pool-owned process context first so the child is signalled
-		// even if Wait is still blocked.
-		if w.cancelProc != nil {
-			w.cancelProc()
+		terminate := func() error {
+			if w.terminateProc != nil {
+				err := w.terminateProc()
+				if errors.Is(err, os.ErrProcessDone) {
+					return nil
+				}
+				return err
+			}
+			return killProcessTree(w.process)
 		}
-		// A worker can exit unexpectedly while leaving descendants in its
-		// process group. Terminate the group before Wait reaps the leader, so
-		// its process-group ID cannot be recycled before descendant cleanup.
-		if err := terminateWorkerDescendants(w.process); err != nil {
-			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("terminate capability runtime worker descendants: %w", err))
+		// A worker without a connected protocol client cannot receive a
+		// graceful Shutdown request (for example, readiness/connect failures).
+		// Terminate it immediately rather than spending the grace interval.
+		terminationAttempted := w.client == nil
+		if terminationAttempted {
+			if err := terminate(); err != nil {
+				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("terminate capability runtime worker without shutdown client: %w", err))
+			}
 		}
 
 		waitResult := make(chan workerWaitResult, 1)
@@ -1030,8 +1048,18 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}()
 
 		result, waitErr := awaitWorkerExit(waitResult, defaultShutdownTimeout, func() error {
-			return killProcessTree(w.process)
+			if terminationAttempted {
+				return nil
+			}
+			terminationAttempted = true
+			return terminate()
 		})
+		if w.cancelProc != nil {
+			// Cancel only after Wait has completed (or timed out). Cancelling the
+			// CommandContext before this point invokes Cmd.Cancel and turns a
+			// graceful worker shutdown into an immediate process kill.
+			w.cancelProc()
+		}
 		if waitErr != nil {
 			shutdownErr = errors.Join(shutdownErr, waitErr)
 		}
@@ -1044,10 +1072,15 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}
 		if result.state != nil {
 			w.logger.Debug("capability runtime worker exited", "exit_code", result.state.ExitCode())
+			if err := terminateWorkerDescendants(w.process); err != nil {
+				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("terminate remaining capability runtime worker descendants: %w", err))
+			}
 			if err := waitWorkerDescendants(w.process, defaultShutdownTimeout); err != nil {
 				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker descendants: %w", err))
 			}
 		}
+	} else if w.cancelProc != nil {
+		w.cancelProc()
 	}
 
 	// Close process containment after reaping the primary worker. Windows
