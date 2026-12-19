@@ -126,8 +126,8 @@ type cancelOnThirdErrContext struct {
 }
 
 func (c *cancelOnThirdErrContext) Deadline() (time.Time, bool) { return time.Time{}, false }
-func (c *cancelOnThirdErrContext) Done() <-chan struct{} { return c.done }
-func (c *cancelOnThirdErrContext) Value(any) any { return nil }
+func (c *cancelOnThirdErrContext) Done() <-chan struct{}       { return c.done }
+func (c *cancelOnThirdErrContext) Value(any) any               { return nil }
 func (c *cancelOnThirdErrContext) Err() error {
 	c.checks++
 	if c.checks >= 3 {
