@@ -1044,6 +1044,9 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}
 		if result.state != nil {
 			w.logger.Debug("capability runtime worker exited", "exit_code", result.state.ExitCode())
+			if err := waitWorkerDescendants(w.process, defaultShutdownTimeout); err != nil {
+				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker descendants: %w", err))
+			}
 		}
 	}
 

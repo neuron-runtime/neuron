@@ -4,9 +4,11 @@ package process
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 // configureProcessCommand isolates a capability runtime in its own process
@@ -41,4 +43,27 @@ func killProcessTree(process *os.Process) error {
 // process-group ID remains allocated while descendants are being terminated.
 func terminateWorkerDescendants(process *os.Process) error {
 	return killProcessTree(process)
+}
+
+// waitWorkerDescendants confirms the process group is empty after the group
+// leader has been reaped. A surviving or uninterruptible descendant keeps the
+// generation pin quarantined instead of allowing artifact collection.
+func waitWorkerDescendants(process *os.Process, timeout time.Duration) error {
+	if process == nil {
+		return nil
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		err := syscall.Kill(-process.Pid, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("inspect worker process group %d: %w", process.Pid, err)
+		}
+		if !time.Now().Before(deadline) {
+			return fmt.Errorf("timed out waiting for worker process group %d to exit", process.Pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
