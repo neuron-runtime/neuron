@@ -1212,6 +1212,51 @@ func TestWorkerPoolsAreIsolatedByGenerationDigest(t *testing.T) {
 	}
 }
 
+func TestAwaitWorkerExitReturnsWhenProcessNeverReaps(t *testing.T) {
+	terminated := make(chan struct{})
+	started := time.Now()
+	result, err := awaitWorkerExit(make(chan workerWaitResult), 20*time.Millisecond, func() error {
+		close(terminated)
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "after forced termination") {
+		t.Fatalf("awaitWorkerExit error = %v, want bounded forced-termination timeout", err)
+	}
+	if result.state != nil || result.err != nil {
+		t.Fatalf("awaitWorkerExit result = %+v, want empty result on timeout", result)
+	}
+	select {
+	case <-terminated:
+	default:
+		t.Fatal("worker termination was not attempted after graceful timeout")
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("awaitWorkerExit took %s, want bounded return", elapsed)
+	}
+}
+
+func TestAwaitWorkerExitDoesNotTerminateWorkerThatExitsGracefully(t *testing.T) {
+	expected := workerWaitResult{err: errors.New("worker exit status")}
+	terminated := false
+	result, err := awaitWorkerExit(func() <-chan workerWaitResult {
+		done := make(chan workerWaitResult, 1)
+		done <- expected
+		return done
+	}(), time.Second, func() error {
+		terminated = true
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("awaitWorkerExit error = %v, want nil", err)
+	}
+	if result.err != expected.err {
+		t.Fatalf("wait result error = %v, want %v", result.err, expected.err)
+	}
+	if terminated {
+		t.Fatal("termination was attempted despite graceful process exit")
+	}
+}
+
 type countingGenerationPin struct {
 	mu     sync.Mutex
 	closes int
@@ -1363,7 +1408,7 @@ func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t 
 	)
 	w := &worker{
 		containment: failingWorkerContainment{err: wantErr},
-		logger: slog.New(slog.DiscardHandler),
+		logger:      slog.New(slog.DiscardHandler),
 	}
 	pool.mu.Lock()
 	pool.workers = append(pool.workers, w)

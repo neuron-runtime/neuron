@@ -954,6 +954,37 @@ func (w *worker) close(ctx context.Context) error {
 	return w.closeErr
 }
 
+type workerWaitResult struct {
+	state *os.ProcessState
+	err   error
+}
+
+// awaitWorkerExit bounds both graceful waiting and the wait after forced
+// termination. A process stuck in an uninterruptible kernel state must not
+// hang provider shutdown forever; the returned error causes the pool to retain
+// its generation pin until process exit can be established.
+func awaitWorkerExit(done <-chan workerWaitResult, timeout time.Duration, terminate func() error) (workerWaitResult, error) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case result := <-done:
+		return result, nil
+	case <-timer.C:
+	}
+
+	if terminate == nil {
+		return workerWaitResult{}, errors.New("process provider: worker shutdown timed out and no termination function is available")
+	}
+	_ = terminate()
+	timer.Reset(timeout)
+	select {
+	case result := <-done:
+		return result, nil
+	case <-timer.C:
+		return workerWaitResult{}, fmt.Errorf("process provider: worker did not exit within %s after forced termination", timeout)
+	}
+}
+
 func (w *worker) shutdown(ctx context.Context) error {
 	w.healthy.Store(false)
 	var shutdownErr error
@@ -977,12 +1008,8 @@ func (w *worker) shutdown(ctx context.Context) error {
 			w.cancelProc()
 		}
 
-		done := make(chan struct{})
+		waitResult := make(chan workerWaitResult, 1)
 		go func() {
-			// Signal completion on every path. Shutdown blocks on <-done after
-			// killing a worker that ignored the graceful stop, so a wait error
-			// that skipped this close would hang shutdown forever.
-			defer close(done)
 			var state *os.ProcessState
 			var waitErr error
 			if w.wait != nil {
@@ -990,20 +1017,24 @@ func (w *worker) shutdown(ctx context.Context) error {
 			} else {
 				state, waitErr = w.process.Wait()
 			}
-			if waitErr != nil {
-				w.logger.Debug("capability runtime worker wait failed", "error", waitErr)
-				return
-			}
-			if state != nil {
-				w.logger.Debug("capability runtime worker exited", "exit_code", state.ExitCode())
-			}
+			waitResult <- workerWaitResult{state: state, err: waitErr}
 		}()
 
-		select {
-		case <-done:
-		case <-time.After(defaultShutdownTimeout):
-			_ = killProcessTree(w.process)
-			<-done
+		result, waitErr := awaitWorkerExit(waitResult, defaultShutdownTimeout, func() error {
+			return killProcessTree(w.process)
+		})
+		if waitErr != nil {
+			shutdownErr = errors.Join(shutdownErr, waitErr)
+		}
+		if result.err != nil {
+			var exitErr *exec.ExitError
+			if result.state == nil && !errors.As(result.err, &exitErr) {
+				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker: %w", result.err))
+			}
+			w.logger.Debug("capability runtime worker wait completed with error", "error", result.err)
+		}
+		if result.state != nil {
+			w.logger.Debug("capability runtime worker exited", "exit_code", result.state.ExitCode())
 		}
 	}
 
