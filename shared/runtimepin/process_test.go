@@ -25,11 +25,11 @@ func TestLockSubprocessHelper(t *testing.T) {
 	}
 	lock, err := Acquire(context.Background(), path, mode)
 	if err != nil {
-		_ = os.WriteFile(ready, []byte("ERROR: "+err.Error()), 0o600)
+		_ = publishLockHelperState(ready, "ERROR: "+err.Error())
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := os.WriteFile(ready, []byte("READY"), 0o600); err != nil {
+	if err := publishLockHelperState(ready, "READY"); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
@@ -42,6 +42,36 @@ func TestLockSubprocessHelper(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// publishLockHelperState writes a complete state file before making it visible
+// to the parent. A direct WriteFile exposes a zero-length/truncated file while
+// the child is still writing, which can make the parent misclassify readiness.
+func publishLockHelperState(path, state string) error {
+	temporary := path + ".tmp"
+	file, err := os.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := file.WriteString(state); err != nil {
+		_ = file.Close()
+		_ = os.Remove(temporary)
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		_ = os.Remove(temporary)
+		return err
+	}
+	if err := file.Close(); err != nil {
+		_ = os.Remove(temporary)
+		return err
+	}
+	if err := os.Rename(temporary, path); err != nil {
+		_ = os.Remove(temporary)
+		return err
+	}
+	return nil
 }
 
 func startLockHelper(t *testing.T, path, mode string) (release func()) {
@@ -87,6 +117,45 @@ func startLockHelper(t *testing.T, path, mode string) (release func()) {
 	_ = cmd.Wait()
 	t.Fatal("timed out waiting for lock helper")
 	return nil
+}
+
+type cancelOnThirdErrContext struct {
+	done      chan struct{}
+	checks    int
+	cancelled bool
+}
+
+func (c *cancelOnThirdErrContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *cancelOnThirdErrContext) Done() <-chan struct{}       { return c.done }
+func (c *cancelOnThirdErrContext) Value(any) any               { return nil }
+func (c *cancelOnThirdErrContext) Err() error {
+	c.checks++
+	if c.checks >= 3 {
+		if !c.cancelled {
+			close(c.done)
+			c.cancelled = true
+		}
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestAcquireReleasesLockWhenContextCancelsAfterOSAcquisition(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "generation.lock")
+	ctx := &cancelOnThirdErrContext{done: make(chan struct{})}
+	if _, err := Acquire(ctx, path, Shared); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Acquire with cancellation racing successful lock = %v, want context.Canceled", err)
+	}
+
+	collectorCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	collector, err := Acquire(collectorCtx, path, Exclusive)
+	if err != nil {
+		t.Fatalf("exclusive lock after canceled acquisition = %v; canceled acquisition may have leaked its OS lock", err)
+	}
+	if err := collector.Close(); err != nil {
+		t.Fatalf("close exclusive lock: %v", err)
+	}
 }
 
 func TestCrossProcessSharedPinBlocksCollector(t *testing.T) {

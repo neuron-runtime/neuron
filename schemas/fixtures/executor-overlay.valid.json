@@ -1,0 +1,14 @@
+{
+  "apiVersion": "neuron/executor/v1",
+  "kind": "executor",
+  "metadata": {
+    "module": "@acme/release-automation",
+    "executor": "release-core"
+  },
+  "launcher": {
+    "command": "/bin/sh",
+    "args": [
+      "{entrypoint}"
+    ]
+  }
+}

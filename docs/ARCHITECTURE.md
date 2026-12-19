@@ -46,6 +46,8 @@ The separation between **Capability** and **Capability Runtime** is the load-bea
 
 ## Design goals
 
+A primary V1 product rule sits above the implementation goals below: **the public API must make the common workflow simple**. A user should not need to understand Neuron's internal compilers, registries, stores, process backends or protocol envelopes to build and run an Assembly. Defaults and generated metadata should absorb that complexity. Advanced controls remain available without becoming mandatory ceremony, and simplicity must not weaken correctness, determinism, security or isolation.
+
 In priority order:
 
 1. **Correctness** — behavior is defined, bounded, and tested at the right boundary.
@@ -165,7 +167,7 @@ The version reported by `neuron version` and `nore --version` comes from a singl
 
 ## Assembly definition
 
-An **Assembly** is a composition of capabilities and the explicit relationships between them. The canonical YAML form mirrors the manifest structure: project identity and authoring settings live in `neuron.config.yaml`, while the Assembly composition lives in `assembly.yaml` and referenced capability files.
+An **Assembly** is a composition of capabilities and the explicit relationships between them. The examples in this section describe the legacy source model for the current implementation; the V1 document-kind and Module/Executor contract is defined in [Modules and Executors](./MODULES.md). V1 project configuration uses `apiVersion: neuron/project/v1`, `kind: project`; Assembly source uses `apiVersion: neuron/assembly/v1`, `kind: assembly`; Module and Executor documents use their corresponding lowercase kinds.
 
 ```yaml
 # assemblies/order-processing/assembly.yaml
@@ -234,7 +236,7 @@ Execution flows along the bindings. Each binding declares what data flows betwee
 
 ### YAML
 
-The YAML surface is the canonical, zero-tooling authoring experience. A project is a directory with `neuron.config.yaml` pointing at a `kind: Assembly` entry file (`assembly.yaml` by default). The project configuration owns the Assembly identity (`name` and `version`) as well as the authoring language, entry file, and runtime defaults — identity is settled in project configuration **before** the source is canonicalized. `neuron init` scaffolds it, and `neuron build` consumes it. The maintained runnable project reference is the TypeScript [release-pipeline flagship](../examples/release_pipeline/README.md); it exercises the same canonical Assembly model through the TypeScript SDK.
+The YAML surface is the canonical, zero-tooling authoring experience. A project is a directory with `neuron.config.yaml` (V1 target: `apiVersion: neuron/project/v1`, `kind: project`) pointing at a legacy `kind: Assembly` entry file (`assembly.yaml` by default). The V1 target uses `apiVersion: neuron/assembly/v1`, `kind: assembly`. The project configuration owns the Assembly identity (`name` and `version`) as well as the authoring language, entry file, and runtime defaults — identity is settled in project configuration **before** the source is canonicalized. `neuron init` scaffolds it, and `neuron build` consumes it. The maintained runnable project reference is the TypeScript [release-pipeline flagship](../examples/release_pipeline/README.md); it exercises the same canonical Assembly model through the TypeScript SDK.
 
 ### TypeScript — the SDK
 

@@ -5,10 +5,18 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "apiVersion",
+    "kind",
     "lockVersion",
     "modules"
   ],
   "properties": {
+    "apiVersion": {
+      "const": "neuron/module-lock/v1"
+    },
+    "kind": {
+      "const": "module-lock"
+    },
     "lockVersion": {
       "const": 1
     },
@@ -39,6 +47,10 @@
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
     },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
     "module": {
       "type": "object",
       "additionalProperties": false,
@@ -57,8 +69,7 @@
           "minLength": 1
         },
         "version": {
-          "type": "string",
-          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-((?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+          "$ref": "#/$defs/version"
         },
         "source": {
           "type": "object",
@@ -81,18 +92,22 @@
               "minLength": 1
             },
             "repository": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "release": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "asset": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             }
           }
         },
         "registry": {
-          "type": "string"
+          "type": "string",
+          "minLength": 1
         },
         "archive": {
           "type": "object",
@@ -124,12 +139,16 @@
             "pattern": "^@[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$"
           },
           "additionalProperties": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1
           }
         },
         "executors": {
           "type": "object",
           "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*$"
+          },
           "additionalProperties": {
             "type": "object",
             "additionalProperties": false,
@@ -145,25 +164,20 @@
               "runtime": {
                 "enum": [
                   "process",
-                  "wasm",
-                  "container",
-                  "remote"
+                  "wasm"
                 ]
               },
               "artifacts": {
                 "type": "object",
                 "minProperties": 1,
                 "propertyNames": {
-                  "pattern": "^[a-z0-9]+-[a-z0-9]+$"
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)+$"
                 },
                 "additionalProperties": {
                   "$ref": "#/$defs/digest"
                 }
               }
             }
-          },
-          "propertyNames": {
-            "pattern": "^[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)*$"
           }
         }
       }

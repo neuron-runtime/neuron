@@ -90,6 +90,11 @@ type workerPool struct {
 	shutdownOnce sync.Once
 	shutdownErr  error
 
+	// teardownErr records failures from workers discarded before pool shutdown.
+	// Such a failure closes admission and prevents generation-pin release: the
+	// worker may have descendants whose containment could not be confirmed.
+	teardownErr error
+
 	// generationPin is owned by this shared pool, not by any individual
 	// provider.Instance handle. It remains held until every worker has stopped.
 	generationPin io.Closer
@@ -275,16 +280,23 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 
 		p.mu.Lock()
 		p.reserved = 0
+		// Startup cleanup can fail after shutdown has closed admission but
+		// before the final reserved launch releases its WaitGroup slot. Read
+		// teardownErr only after starts.Wait so those failures cannot be lost.
+		teardownErr := p.teardownErr
 		p.mu.Unlock()
 
 		var errs []error
+		if teardownErr != nil {
+			errs = append(errs, teardownErr)
+		}
 		for _, w := range workers {
 			if err := w.close(ctx); err != nil {
 				errs = append(errs, err)
 			}
 		}
 		if len(errs) > 0 {
-			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %v", p.type_, errs)
+			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %w", p.type_, errors.Join(errs...))
 			retainWorkerGenerationPin(p.generationPin)
 			p.generationPin = nil
 			return
@@ -435,6 +447,31 @@ func (p *workerPool) releaseSlot() {
 	}
 }
 
+// recordTeardownFailure permanently closes admission after process cleanup
+// becomes uncertain. Shutdown will retain the generation pin rather than
+// allowing collection while an uncontained process may still be executing.
+func (p *workerPool) recordTeardownFailure(err error) {
+	if err == nil {
+		return
+	}
+	p.mu.Lock()
+	p.teardownErr = errors.Join(p.teardownErr, err)
+	p.markClosedLocked()
+	p.mu.Unlock()
+	p.cancelLifetime()
+}
+
+// closeStartingWorker is used before a worker has been published in p.workers.
+// Its cleanup error must be promoted to pool state because shutdown's worker
+// snapshot cannot otherwise observe a process that failed during startup.
+func (p *workerPool) closeStartingWorker(w *worker, cause error) error {
+	if closeErr := w.close(context.Background()); closeErr != nil {
+		p.recordTeardownFailure(fmt.Errorf("teardown capability runtime %s worker after startup failure: %w", p.type_, closeErr))
+		return errors.Join(cause, fmt.Errorf("worker teardown failed: %w", closeErr))
+	}
+	return cause
+}
+
 // discardWorker terminates a worker and removes it from the pool.
 //
 // It deliberately leaves the reserved-slot count alone. A reservation belongs to
@@ -447,11 +484,13 @@ func (p *workerPool) discardWorker(w *worker) {
 	if w == nil {
 		return
 	}
-	_ = w.close(context.Background())
-
+	closeErr := w.close(context.Background())
+	if closeErr != nil {
+		p.recordTeardownFailure(fmt.Errorf("discard capability runtime %s worker: %w", p.type_, closeErr))
+	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.removeWorkerLocked(w)
+	p.mu.Unlock()
 }
 
 // removeWorkerLocked drops a worker from the pool's set. The caller holds mu.
@@ -655,21 +694,28 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			_ = transferredPin.Close()
 		}
 		stopProcess()
-		_ = cmd.Wait()
-		os.RemoveAll(socketDir)
-		return nil, fmt.Errorf("establish capability runtime process containment: %w", err)
+		killErr := killProcessTree(cmd.Process)
+		waitErr := cmd.Wait()
+		cleanupErr := errors.Join(err, killErr, waitErr)
+		p.recordTeardownFailure(fmt.Errorf("establish and clean up capability runtime process containment: %w", cleanupErr))
+		_ = os.RemoveAll(socketDir)
+		return nil, fmt.Errorf("establish capability runtime process containment: %w", cleanupErr)
 	}
 	// The child now owns its inherited descriptor. Close the parent copy so
 	// the worker process is the independent pin holder after launch.
 	if transferredPin != nil {
 		if err := transferredPin.Close(); err != nil {
 			stopProcess()
+			var containmentErr error
 			if containment != nil {
-				_ = containment.Close()
+				containmentErr = containment.Close()
 			}
-			_ = cmd.Wait()
-			os.RemoveAll(socketDir)
-			return nil, fmt.Errorf("close parent worker pin descriptor: %w", err)
+			killErr := killProcessTree(cmd.Process)
+			waitErr := cmd.Wait()
+			cleanupErr := errors.Join(err, containmentErr, killErr, waitErr)
+			p.recordTeardownFailure(fmt.Errorf("clean up worker after parent generation-pin descriptor close failed: %w", cleanupErr))
+			_ = os.RemoveAll(socketDir)
+			return nil, fmt.Errorf("close parent worker pin descriptor: %w", cleanupErr)
 		}
 	}
 
@@ -691,30 +737,22 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	}
 
 	if err := w.waitForReady(startCtx); err != nil {
-		stopProcess()
-		w.close(context.Background())
-		return nil, fmt.Errorf("wait for capability runtime ready: %w", err)
+		return nil, p.closeStartingWorker(w, fmt.Errorf("wait for capability runtime ready: %w", err))
 	}
 
 	if err := w.connect(startCtx); err != nil {
-		stopProcess()
-		w.close(context.Background())
-		return nil, fmt.Errorf("connect to capability runtime: %w", err)
+		return nil, p.closeStartingWorker(w, fmt.Errorf("connect to capability runtime: %w", err))
 	}
 
 	if err := w.initialize(startCtx, p.protocol); err != nil {
-		stopProcess()
-		w.close(context.Background())
-		return nil, fmt.Errorf("initialize capability runtime: %w", err)
+		return nil, p.closeStartingWorker(w, fmt.Errorf("initialize capability runtime: %w", err))
 	}
 
 	// The reserved slot converts into a live worker here.
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		stopProcess()
-		w.close(context.Background())
-		return nil, fmt.Errorf("capability runtime %s: pool closed while starting worker", p.type_)
+		return nil, p.closeStartingWorker(w, fmt.Errorf("capability runtime %s: pool closed while starting worker", p.type_))
 	}
 	p.workers = append(p.workers, w)
 	if p.reserved > 0 {
@@ -764,6 +802,7 @@ type worker struct {
 	features    []string // features negotiated during Initialize; immutable after start
 	healthy     atomic.Bool
 	closeOnce   sync.Once
+	closeErr    error
 	logger      *slog.Logger
 }
 
@@ -909,11 +948,44 @@ func (w *worker) execute(ctx context.Context, req *capabilityrt.Request) (*capab
 // may be closed from the pool's shutdown path and from the request path that
 // discovered it unhealthy, and both must not race to reap the same process.
 func (w *worker) close(ctx context.Context) error {
-	var err error
 	w.closeOnce.Do(func() {
-		err = w.shutdown(ctx)
+		w.closeErr = w.shutdown(ctx)
 	})
-	return err
+	return w.closeErr
+}
+
+type workerWaitResult struct {
+	state *os.ProcessState
+	err   error
+}
+
+// awaitWorkerExit bounds both graceful waiting and the wait after forced
+// termination. A process stuck in an uninterruptible kernel state must not
+// hang provider shutdown forever; the returned error causes the pool to retain
+// its generation pin until process exit can be established.
+func awaitWorkerExit(done <-chan workerWaitResult, timeout time.Duration, terminate func() error) (workerWaitResult, error) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case result := <-done:
+		return result, nil
+	case <-timer.C:
+	}
+
+	if terminate == nil {
+		return workerWaitResult{}, errors.New("process provider: worker shutdown timed out and no termination function is available")
+	}
+	terminateErr := terminate()
+	timer.Reset(timeout)
+	select {
+	case result := <-done:
+		return result, terminateErr
+	case <-timer.C:
+		return workerWaitResult{}, errors.Join(
+			fmt.Errorf("process provider: worker did not exit within %s after forced termination", timeout),
+			terminateErr,
+		)
+	}
 }
 
 func (w *worker) shutdown(ctx context.Context) error {
@@ -938,13 +1010,15 @@ func (w *worker) shutdown(ctx context.Context) error {
 		if w.cancelProc != nil {
 			w.cancelProc()
 		}
+		// A worker can exit unexpectedly while leaving descendants in its
+		// process group. Terminate the group before Wait reaps the leader, so
+		// its process-group ID cannot be recycled before descendant cleanup.
+		if err := terminateWorkerDescendants(w.process); err != nil {
+			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("terminate capability runtime worker descendants: %w", err))
+		}
 
-		done := make(chan struct{})
+		waitResult := make(chan workerWaitResult, 1)
 		go func() {
-			// Signal completion on every path. Shutdown blocks on <-done after
-			// killing a worker that ignored the graceful stop, so a wait error
-			// that skipped this close would hang shutdown forever.
-			defer close(done)
 			var state *os.ProcessState
 			var waitErr error
 			if w.wait != nil {
@@ -952,20 +1026,27 @@ func (w *worker) shutdown(ctx context.Context) error {
 			} else {
 				state, waitErr = w.process.Wait()
 			}
-			if waitErr != nil {
-				w.logger.Debug("capability runtime worker wait failed", "error", waitErr)
-				return
-			}
-			if state != nil {
-				w.logger.Debug("capability runtime worker exited", "exit_code", state.ExitCode())
-			}
+			waitResult <- workerWaitResult{state: state, err: waitErr}
 		}()
 
-		select {
-		case <-done:
-		case <-time.After(defaultShutdownTimeout):
-			_ = killProcessTree(w.process)
-			<-done
+		result, waitErr := awaitWorkerExit(waitResult, defaultShutdownTimeout, func() error {
+			return killProcessTree(w.process)
+		})
+		if waitErr != nil {
+			shutdownErr = errors.Join(shutdownErr, waitErr)
+		}
+		if result.err != nil {
+			var exitErr *exec.ExitError
+			if result.state == nil && !errors.As(result.err, &exitErr) {
+				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker: %w", result.err))
+			}
+			w.logger.Debug("capability runtime worker wait completed with error", "error", result.err)
+		}
+		if result.state != nil {
+			w.logger.Debug("capability runtime worker exited", "exit_code", result.state.ExitCode())
+			if err := waitWorkerDescendants(w.process, defaultShutdownTimeout); err != nil {
+				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker descendants: %w", err))
+			}
 		}
 	}
 
@@ -977,8 +1058,14 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}
 	}
 
-	_ = os.RemoveAll(w.socketDir)
+	if err := os.RemoveAll(w.socketDir); err != nil {
+		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("remove capability runtime worker socket directory: %w", err))
+	}
 
-	w.logger.Info("stopped capability runtime worker")
+	if shutdownErr != nil {
+		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
+	} else {
+		w.logger.Info("stopped capability runtime worker")
+	}
 	return shutdownErr
 }

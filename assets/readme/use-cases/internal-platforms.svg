@@ -1,67 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 450" role="img" aria-labelledby="title desc">
-  <title id="title">Internal platform and developer tooling composition</title>
-  <desc id="desc">An operator selects from Neuron's built-in filesystem, command, HTTP, and set capabilities. A runbook Assembly composes those operations into a repeatable task, and the project runtime returns a structured result.</desc>
-  <defs>
-    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#69737e"/><stop offset=".5" stop-color="#eff2f5"/><stop offset="1" stop-color="#77828d"/></linearGradient>
-    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171c22"/><stop offset="1" stop-color="#0c0f13"/></linearGradient>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c5ccd4"/></marker>
-    <style>
-      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;fill:#8d98a4}
-      .headline{font-size:31px;font-weight:680;fill:#edf0f3}
-      .h{font-size:22px;font-weight:650;fill:#e5e9ed}
-      .copy{font-size:17px;fill:#adb6c0}
-      .meta{font-size:14px;font-weight:700;letter-spacing:1.1px;fill:#9da8b3}
-      .panel{fill:url(#surface);stroke:#3a424c;stroke-width:1.4}
-      .wire{fill:none;stroke:url(#metal);stroke-width:2.3;stroke-linecap:round}
-      .motion{stroke-dasharray:8 15;animation:trace 7s linear infinite}
-      @keyframes trace{to{stroke-dashoffset:-138}}
-      @media(prefers-reduced-motion:reduce){.motion{animation:none!important}}
-      @media(max-width:600px){.h{font-size:26px}.copy{font-size:21px}.headline{font-size:35px}.meta{font-size:17px}}
-    </style>
-  </defs>
-  <rect width="960" height="450" rx="22" fill="#080a0d"/>
-  <rect x="1" y="1" width="958" height="448" rx="21" fill="none" stroke="#303741"/>
-  <text x="38" y="42" class="eyebrow">APPLICATION PATTERN / INTERNAL PLATFORMS</text>
-  <text x="38" y="86" class="headline">Turn operational building blocks into repeatable tools.</text>
-
-  <rect x="38" y="126" width="258" height="274" rx="16" class="panel"/>
-  <text x="61" y="161" class="meta">BUILT-IN CAPABILITY PALETTE</text>
-  <rect x="59" y="184" width="98" height="77" rx="10" fill="#1a2026" stroke="#4a535e"/>
-  <text x="108" y="215" text-anchor="middle" class="h">fs</text>
-  <text x="108" y="242" text-anchor="middle" class="copy">filesystem</text>
-  <rect x="174" y="184" width="98" height="77" rx="10" fill="#1a2026" stroke="#4a535e"/>
-  <text x="223" y="215" text-anchor="middle" class="h">&gt;_</text>
-  <text x="223" y="242" text-anchor="middle" class="copy">command</text>
-  <rect x="59" y="280" width="98" height="77" rx="10" fill="#1a2026" stroke="#4a535e"/>
-  <text x="108" y="311" text-anchor="middle" class="h">HTTP</text>
-  <text x="108" y="338" text-anchor="middle" class="copy">http</text>
-  <rect x="174" y="280" width="98" height="77" rx="10" fill="#1a2026" stroke="#4a535e"/>
-  <text x="223" y="311" text-anchor="middle" class="h">{ }</text>
-  <text x="223" y="338" text-anchor="middle" class="copy">set</text>
-
-  <path d="M296 263H337" class="wire motion" marker-end="url(#arrow)"/>
-  <rect x="343" y="126" width="365" height="274" rx="16" fill="#0e1115" stroke="#4b5560" stroke-width="1.4"/>
-  <text x="367" y="161" class="meta">RUNBOOK ASSEMBLY</text>
-  <text x="367" y="192" class="h">Workspace inspection</text>
-  <rect x="367" y="214" width="317" height="44" rx="9" fill="#191e24" stroke="#48515c"/>
-  <circle cx="387" cy="236" r="5" fill="#d4dae1"/>
-  <text x="405" y="243" class="copy">Read project configuration</text>
-  <rect x="367" y="270" width="317" height="44" rx="9" fill="#191e24" stroke="#48515c"/>
-  <circle cx="387" cy="292" r="5" fill="#d4dae1"/>
-  <text x="405" y="299" class="copy">Run an approved command</text>
-  <rect x="367" y="326" width="317" height="44" rx="9" fill="#191e24" stroke="#48515c"/>
-  <circle cx="387" cy="348" r="5" fill="#d4dae1"/>
-  <text x="405" y="355" class="copy">Map a structured result</text>
-
-  <path d="M708 263H748" class="wire motion" marker-end="url(#arrow)"/>
-  <rect x="754" y="157" width="168" height="212" rx="15" class="panel"/>
-  <text x="777" y="194" class="meta">EXECUTION</text>
-  <text x="777" y="230" class="h">Neuron</text>
-  <text x="777" y="258" class="h">runtime</text>
-  <path d="M778 284H898" stroke="#414a55" stroke-width="1"/>
-  <text x="777" y="316" class="copy">structured</text>
-  <text x="777" y="341" class="copy">result</text>
-
-  <text x="480" y="430" text-anchor="middle" class="copy">The palette supplies operations. The Assembly supplies the repeatable task.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="auto" viewBox="0 0 1040 480" role="img" aria-labelledby="t d">
+<title id="t">Internal platform built from reusable operational capabilities</title><desc id="d">An operator workbench surrounds a central assembly canvas with a reusable capability catalog, execution controls, observability, and structured results. The operator composes a repeatable tool rather than scripting each step independently.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#f5f0e9"/><stop offset=".5" stop-color="#edf3f8"/><stop offset="1" stop-color="#f1edf9"/></linearGradient><linearGradient id="desk" x2="1" y2="1"><stop stop-color="#344f83"/><stop offset="1" stop-color="#5476ad"/></linearGradient><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="9" stdDeviation="11" flood-color="#435777" flood-opacity=".16"/></filter><style>@keyframes pulse{50%{opacity:.35}}@keyframes sweep{to{stroke-dashoffset:-40}}.pulse{animation:pulse 3.2s ease-in-out infinite}.sweep{stroke-dasharray:5 10;animation:sweep 4.2s linear infinite}@media(prefers-reduced-motion:reduce){.pulse,.sweep{animation:none}}</style></defs>
+<rect width="1040" height="480" rx="28" fill="url(#bg)"/>
+<text x="48" y="48" font-family="Inter,system-ui" font-size="14" font-weight="800" letter-spacing="2.2" fill="#586e96">INTERNAL PLATFORMS · REUSABLE OPERATIONS</text>
+<text x="48" y="74" font-family="Inter,system-ui" font-size="13" fill="#858da0">Turn operational building blocks into a repeatable, observable application.</text>
+<g filter="url(#s)"><rect x="292" y="112" width="456" height="278" rx="24" fill="url(#desk)"/><rect x="312" y="132" width="416" height="238" rx="15" fill="#f8fafc"/><rect x="312" y="132" width="416" height="37" rx="15" fill="#e8edf6"/><circle cx="333" cy="150" r="5" fill="#e68b81"/><circle cx="350" cy="150" r="5" fill="#e8c16d"/><circle cx="367" cy="150" r="5" fill="#76bba5"/><text x="699" y="154" text-anchor="end" fill="#6e7e9a" font-family="Inter,system-ui" font-size="10" font-weight="700">ASSEMBLY WORKSPACE</text>
+<rect x="334" y="190" width="110" height="70" rx="12" fill="#e5f3f1" stroke="#8fc9bc"/><path d="M351 211h76M351 224h50M351 237h62" stroke="#429b8b" stroke-width="3" stroke-linecap="round"/><text x="389" y="278" text-anchor="middle" fill="#42675f" font-family="Inter,system-ui" font-size="10" font-weight="700">INPUT</text>
+<rect x="464" y="190" width="110" height="70" rx="12" fill="#eeeafd" stroke="#b6a9df"/><path d="M481 211h76M481 224h50M481 237h62" stroke="#836dc4" stroke-width="3" stroke-linecap="round"/><text x="519" y="278" text-anchor="middle" fill="#675a94" font-family="Inter,system-ui" font-size="10" font-weight="700">CAPABILITY</text>
+<rect x="594" y="190" width="110" height="70" rx="12" fill="#fff1df" stroke="#e2c08e"/><path d="M611 211h76M611 224h50M611 237h62" stroke="#c18b44" stroke-width="3" stroke-linecap="round"/><text x="649" y="278" text-anchor="middle" fill="#8c6b40" font-family="Inter,system-ui" font-size="10" font-weight="700">RESULT</text>
+<path d="M444 225h20M574 225h20" stroke="#8195b4" stroke-width="3" stroke-linecap="round"/><circle class="pulse" cx="454" cy="225" r="7" fill="#6aa9a0"/><circle class="pulse" cx="584" cy="225" r="7" fill="#8d79c7"/>
+<rect x="334" y="302" width="370" height="46" rx="11" fill="#edf2f8"/><path d="M352 325h60M422 325h60M492 325h60" stroke="#8fa0b9" stroke-width="4" stroke-linecap="round"/><circle cx="670" cy="325" r="8" fill="#65b49b"/></g>
+<g filter="url(#s)" font-family="Inter,system-ui">
+ <rect x="52" y="151" width="190" height="92" rx="18" fill="#fff" stroke="#a5c9c0"/><circle cx="88" cy="197" r="20" fill="#e4f4ee"/><path d="M78 197h20M88 187v20" stroke="#429b87" stroke-width="2.5"/><text x="122" y="190" fill="#40516a" font-size="14" font-weight="800">Capability catalog</text><text x="122" y="211" fill="#8b96a5" font-size="11">reusable operations</text>
+ <rect x="798" y="151" width="190" height="92" rx="18" fill="#fff" stroke="#b5b0df"/><circle cx="834" cy="197" r="20" fill="#f0edfc"/><path d="M824 197h20M834 187v20" stroke="#806ec0" stroke-width="2.5"/><text x="868" y="190" fill="#40516a" font-size="14" font-weight="800">Execution control</text><text x="868" y="211" fill="#8b96a5" font-size="11">run · inspect · cancel</text>
+ <rect x="52" y="300" width="190" height="92" rx="18" fill="#fff" stroke="#e3c08d"/><circle cx="88" cy="346" r="20" fill="#fff2df"/><path d="M78 346h20M88 336v20" stroke="#c08b43" stroke-width="2.5"/><text x="122" y="339" fill="#40516a" font-size="14" font-weight="800">Telemetry</text><text x="122" y="360" fill="#8b96a5" font-size="11">events + lifecycle</text>
+ <rect x="798" y="300" width="190" height="92" rx="18" fill="#fff" stroke="#dfaeb6"/><circle cx="834" cy="346" r="20" fill="#fff0f2"/><path d="M824 346l7 7 14-16" fill="none" stroke="#c66d7e" stroke-width="2.5"/><text x="868" y="339" fill="#40516a" font-size="14" font-weight="800">Structured result</text><text x="868" y="360" fill="#8b96a5" font-size="11">inspectable output</text>
+</g>
+<g fill="none" stroke-width="2.5"><path d="M242 197H292" stroke="#4b9d91"/><path d="M748 197H798" stroke="#8473c5"/><path d="M242 346C266 346 270 326 292 326" stroke="#c3934c"/><path d="M748 326C770 326 774 346 798 346" stroke="#c87383"/></g>
+<g class="sweep" fill="none" stroke="#fff" stroke-width="2"><path d="M242 197H292"/><path d="M748 197H798"/></g>
+<text x="520" y="438" text-anchor="middle" fill="#8791a3" font-family="Inter,system-ui" font-size="11">COMPOSE FROM CONTRACTS · EXECUTE THROUGH RUNTIMES · OPERATE WITH VISIBILITY</text>
 </svg>

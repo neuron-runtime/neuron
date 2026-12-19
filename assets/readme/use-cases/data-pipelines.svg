@@ -1,59 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 960 430" role="img" aria-labelledby="title desc">
-  <title id="title">Data processing and decision pipeline</title>
-  <desc id="desc">A structured input record moves through capability contracts for validation, transformation, and enrichment with a routing decision. Each stage receives mapped data and returns a defined result.</desc>
-  <defs>
-    <linearGradient id="metal" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#69737e"/><stop offset=".5" stop-color="#eff2f5"/><stop offset="1" stop-color="#77828d"/></linearGradient>
-    <linearGradient id="surface" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#171c22"/><stop offset="1" stop-color="#0d1014"/></linearGradient>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#c5ccd4"/></marker>
-    <style>
-      text{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-      .eyebrow{font-size:15px;font-weight:700;letter-spacing:2px;fill:#8d98a4}
-      .headline{font-size:31px;font-weight:680;fill:#edf0f3}
-      .h{font-size:22px;font-weight:650;fill:#e5e9ed}
-      .copy{font-size:17px;fill:#adb6c0}
-      .meta{font-size:14px;font-weight:700;letter-spacing:1.1px;fill:#9da8b3}
-      .panel{fill:url(#surface);stroke:#3a424c;stroke-width:1.4}
-      .wire{fill:none;stroke:url(#metal);stroke-width:2.3;stroke-linecap:round}
-      .motion{stroke-dasharray:8 15;animation:trace 6.5s linear infinite}
-      @keyframes trace{to{stroke-dashoffset:-138}}
-      @media(prefers-reduced-motion:reduce){.motion{animation:none!important}}
-      @media(max-width:600px){.h{font-size:26px}.copy{font-size:21px}.headline{font-size:35px}.meta{font-size:17px}}
-    </style>
-  </defs>
-  <rect width="960" height="430" rx="22" fill="#080a0d"/>
-  <rect x="1" y="1" width="958" height="428" rx="21" fill="none" stroke="#303741"/>
-  <text x="38" y="42" class="eyebrow">APPLICATION PATTERN / DATA PROCESSING</text>
-  <text x="38" y="86" class="headline">Make each transformation an explicit capability.</text>
-
-  <rect x="40" y="165" width="184" height="164" rx="14" class="panel"/>
-  <text x="62" y="200" class="meta">INPUT RECORD</text>
-  <text x="62" y="236" class="h">Order payload</text>
-  <rect x="62" y="252" width="138" height="26" rx="6" fill="#20262d" stroke="#46505b"/>
-  <text x="75" y="270" font-size="14" fill="#d9dfe5">orderId</text>
-  <rect x="62" y="288" width="138" height="26" rx="6" fill="#20262d" stroke="#46505b"/>
-  <text x="75" y="306" font-size="14" fill="#d9dfe5">totalCents</text>
-
-  <path d="M224 247H278" class="wire motion" marker-end="url(#arrow)"/>
-  <rect x="284" y="118" width="636" height="248" rx="17" fill="#0e1115" stroke="#4a545f" stroke-width="1.4"/>
-  <text x="310" y="153" class="meta">DATA ASSEMBLY</text>
-  <text x="310" y="181" class="copy">Bindings map one capability result into the next capability input.</text>
-
-  <rect x="310" y="210" width="170" height="118" rx="12" class="panel"/>
-  <text x="331" y="244" class="meta">01 / VALIDATE</text>
-  <text x="331" y="278" class="h">Check schema</text>
-  <text x="331" y="305" class="copy">shape + invariants</text>
-
-  <path d="M480 269H510" class="wire motion" marker-end="url(#arrow)"/>
-  <rect x="514" y="210" width="170" height="118" rx="12" class="panel"/>
-  <text x="535" y="244" class="meta">02 / TRANSFORM</text>
-  <text x="535" y="278" class="h">Normalize</text>
-  <text x="535" y="305" class="copy">derive fields</text>
-
-  <path d="M684 269H714" class="wire motion" marker-end="url(#arrow)"/>
-  <rect x="718" y="210" width="170" height="118" rx="12" class="panel"/>
-  <text x="739" y="244" class="meta">03 / DECIDE</text>
-  <text x="739" y="278" class="h">Enrich + route</text>
-  <text x="739" y="305" class="copy">mapped result</text>
-
-  <text x="480" y="404" text-anchor="middle" class="copy">Typed inputs and outputs make each boundary inspectable and reusable.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="auto" viewBox="0 0 1040 480" role="img" aria-labelledby="t d">
+<title id="t">Data processing through typed capability boundaries</title><desc id="d">A structured record is inspected, split into independent validation and enrichment branches, recombined into a decision model, and routed to distinct outcomes. Each stage has a visible contract boundary.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#eef6f1"/><stop offset=".55" stop-color="#f4f3e9"/><stop offset="1" stop-color="#eaf0fa"/></linearGradient><linearGradient id="prism" x2="1" y2="1"><stop stop-color="#3e9e91"/><stop offset="1" stop-color="#4f78c2"/></linearGradient><filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#46665d" flood-opacity=".15"/></filter><style>@keyframes flow{to{stroke-dashoffset:-48}}@keyframes shine{50%{opacity:.35}}.flow{stroke-dasharray:6 11;animation:flow 4.8s linear infinite}.shine{animation:shine 3.4s ease-in-out infinite}@media(prefers-reduced-motion:reduce){.flow,.shine{animation:none}}</style></defs>
+<rect width="1040" height="480" rx="28" fill="url(#bg)"/>
+<text x="48" y="48" font-family="Inter,system-ui" font-size="14" font-weight="800" letter-spacing="2.2" fill="#477e70">DATA SYSTEMS · SHAPE THE INFORMATION, NOT JUST THE ROUTE</text>
+<text x="48" y="74" font-family="Inter,system-ui" font-size="13" fill="#7c8e8b">Branches can validate and enrich independently before a typed result is assembled.</text>
+<g filter="url(#s)" font-family="Inter,system-ui"><rect x="55" y="182" width="150" height="112" rx="18" fill="#fff" stroke="#9cc8b9"/><rect x="78" y="204" width="42" height="52" rx="6" fill="#e2f4eb"/><path d="M87 215h24M87 225h24M87 235h17M87 245h20" stroke="#3c9b83" stroke-width="2"/><text x="136" y="225" fill="#3e5264" font-size="13" font-weight="800">Raw record</text><text x="136" y="245" fill="#8a989b" font-size="10">input contract</text><text x="78" y="276" fill="#9aa5a4" font-size="9">JSON · event · payload</text></g>
+<g fill="none" stroke="#a8b8aa" stroke-width="2.5"><path d="M205 238C264 238 260 139 326 139"/><path d="M205 238C264 238 260 337 326 337"/></g>
+<g filter="url(#s)" font-family="Inter,system-ui">
+ <g><rect x="326" y="97" width="190" height="84" rx="18" fill="#fff" stroke="#a5c9bc"/><circle cx="361" cy="139" r="19" fill="#e3f4eb"/><path d="M350 139h22M361 128v22" stroke="#3b9983" stroke-width="2.5"/><text x="394" y="135" fill="#405267" font-size="14" font-weight="800">Validate</text><text x="394" y="155" fill="#89969b" font-size="10">schema + invariants</text></g>
+ <g><rect x="326" y="295" width="190" height="84" rx="18" fill="#fff" stroke="#c5b7e3"/><circle cx="361" cy="337" r="19" fill="#f0eafd"/><path d="M350 337h22M361 326v22" stroke="#866ac2" stroke-width="2.5"/><text x="394" y="333" fill="#405267" font-size="14" font-weight="800">Enrich</text><text x="394" y="353" fill="#89969b" font-size="10">lookup + derive</text></g>
+</g>
+<g fill="none" stroke="#a9b8b2" stroke-width="2.5"><path d="M516 139C581 139 562 238 626 238"/><path d="M516 337C581 337 562 238 626 238"/></g>
+<g class="flow" fill="none" stroke="#fff" stroke-width="2.5"><path d="M516 139C581 139 562 238 626 238"/><path d="M516 337C581 337 562 238 626 238"/></g>
+<g filter="url(#s)"><path d="M710 144 794 238 710 332 626 238Z" fill="url(#prism)"/><path d="M676 221h68M676 238h68M676 255h68" stroke="#fff" stroke-opacity=".8" stroke-width="3" stroke-linecap="round"/><text x="710" y="286" text-anchor="middle" fill="#fff" font-family="Inter,system-ui" font-size="12" font-weight="800">ASSEMBLE</text></g>
+<g filter="url(#s)" font-family="Inter,system-ui"><rect x="844" y="114" width="144" height="76" rx="17" fill="#fff" stroke="#a8c5df"/><circle cx="872" cy="152" r="15" fill="#e8f1fc"/><path d="M865 152h14M872 145v14" stroke="#5e8bc3" stroke-width="2"/><text x="898" y="149" fill="#405267" font-size="13" font-weight="800">Route A</text><text x="898" y="167" fill="#89969b" font-size="10">eligible</text><rect x="844" y="200" width="144" height="76" rx="17" fill="#fff" stroke="#e4c18e"/><circle cx="872" cy="238" r="15" fill="#fff2df"/><path d="M864 238h16" stroke="#c38b42" stroke-width="2"/><text x="898" y="235" fill="#405267" font-size="13" font-weight="800">Review</text><text x="898" y="253" fill="#89969b" font-size="10">needs context</text><rect x="844" y="286" width="144" height="76" rx="17" fill="#fff" stroke="#d8aab4"/><circle cx="872" cy="324" r="15" fill="#fff0f2"/><path d="M865 317l14 14M879 317l-14 14" stroke="#c76f83" stroke-width="2"/><text x="898" y="321" fill="#405267" font-size="13" font-weight="800">Reject</text><text x="898" y="339" fill="#89969b" font-size="10">invalid</text></g>
+<g fill="none" stroke-width="2.5"><path d="M794 238C820 238 820 152 844 152" stroke="#5b94bf"/><path d="M794 238H844" stroke="#c28d48"/><path d="M794 238C820 238 820 324 844 324" stroke="#c77587"/></g>
+<path class="shine" d="M710 126 810 238 710 350 610 238Z" fill="none" stroke="#fff" stroke-width="2" opacity=".6"/>
+<text x="520" y="437" text-anchor="middle" font-family="Inter,system-ui" font-size="11" fill="#7e918d">TYPED INPUTS · INDEPENDENT TRANSFORMS · EXPLICIT RESULT MAPPING</text>
 </svg>

@@ -830,3 +830,51 @@ research:
 # CI run 49138077590 on contract-map passed the schema-contract job and all
 # five other main CI jobs; .NET run 49138077544 passed. No production loader or
 # runtime behavior consumes these proposal schemas yet.
+
+# V1 runtime profiling increment (2026-12-14).
+# One substantial scope is developed on branch runtime-profile from main
+# 659bdc439783f669927dac595a9a25ec744a31fc; this branch name is scope-based,
+# not a Todo/task identifier. The user's intervening README visual-system
+# change was already merged through PR #40 and is present in the base main.
+#
+# Added opt-in WASI execution observations for module bytes, serialized request,
+# stdout/stderr, instantiation memory, 1 ms sampled linear-memory peak,
+# compilation/execution timing and shared compile-cache hit. Normal Execute
+# does not activate profiling or the sampler. Added a dedicated synthetic
+# 16 MiB WASI guest-allocation fixture and CI profile artifact job.
+#
+# Profile job passed on exact profiler commit 4421eac64f634d6e68f569aeb86c1680f2be631e
+# (workflow run 49277935133, artifact 16748360608, nine fixture samples).
+# It includes the checked-in release-pipeline fixture, small echo, synthetic
+# 64 KiB request, synthetic memory stress, four-way fixture concurrency and
+# synthetic CPU-timeout case. This is a fixture baseline, not production
+# traffic, supported-host capacity evidence or an approved V1 resource policy.
+# The Go workspace lane on that early commit stopped at gofmt before vet/tests;
+# formatting corrections and exact-current-head full CI validation remain
+# outstanding. No public contract, runtime quota or numeric default changed.
+
+# V1 runtime profiling exact-head validation follow-up.
+# On d2ecd837ef76a7949a5e62ca782ff6536cdede3a, PR CI run 49279418058 passed
+# all eight main jobs, including the Go race suite and WASI fixture profiler;
+# PR .NET workflow 49279418073 passed. PR profile artifact 16747996812.
+# Push CI run 49279322325 passed seven jobs but the Go workspace race suite
+# failed TestStopSweepsOnlyAfterRuntimeGoroutinesFinish in nore/internal/instance.
+# The same exact-head Go race suite passed in the PR-triggered run; record the
+# push discrepancy rather than treating all CI triggers as uniformly green.
+# Push .NET workflow 49279322269 passed. No contract or resource quota changed.
+
+# V1 WASI fixture profile exact-head revalidation (2026-12-15).
+# Consolidated scope head 23c666dac9773d32da4103c4013002c29026053a passed
+# push CI run 49280802716 and PR CI run 49280810701 (all eight jobs in each),
+# plus .NET push 49280802705 and PR 49280810732. Profile artifact 16746309604
+# contains nine observations on linux/amd64, Go 1.26.5, Wazero 1.12.0.
+# Checked-in release fixture: 496 request bytes, 615 stdout bytes, 2,752,512
+# initial and 3,407,872 sampled peak linear-memory bytes. Synthetic 64 KiB
+# request: 65,559 request bytes, 131,216 stdout bytes and 4,718,592 sampled
+# peak bytes. Synthetic 16 MiB guest allocation: 20,709,376 sampled peak
+# bytes. Four concurrent checked-in release fixtures each completed with
+# warm cache. Synthetic spin fixture was interrupted at 100 ms.
+# These are fixture observations and sampled lower bounds, not production
+# distributions or safe ceilings. Cache source-module bytes are not RSS.
+# Report section 13 records provenance and caveats. Issue #20 remains open;
+# no contract, runtime quota or numeric default changed.

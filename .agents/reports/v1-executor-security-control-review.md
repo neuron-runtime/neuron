@@ -248,3 +248,27 @@ The original review baseline above identified that directory-mode verification d
 - Provider regression tests exercise an unknown-length chunked HTTP response, a symlinked file URL, a large single-binary installation, and a traversal-style artifact filename. This closes the second whole-file buffering path found in the provider install surface, but does not impose a response-size or disk quota. Remote HTTP bodies and archive expansion remain subject to the resource-budget decision work.
 
 This is a focused hardening of the current V1 tree operations, not a new package identity scheme. The installed-tree digest continues to omit executable mode and empty directories; defining a canonical metadata-aware digest and cross-language golden vectors remains an Architect/Reviewer/Security decision. The branch is a draft pending CI and review. Remote HTTP response bodies remain unbounded by Neuron-owned byte ceilings; this follow-up does not claim otherwise. It also does not resolve missing byte/disk quotas, archive expansion limits, protocol I/O, WASI output and memory budgets, publisher authenticity, native OS permission isolation, or descendant lifetime guarantees. It does not close issue #20 or constitute Security approval.
+
+## 9. Current-main follow-up evidence (2026-12-14)
+
+The findings above describe the source baseline recorded in the report header. Rechecking the current `main` tree at `659bdc439783f669927dac595a9a25ec744a31fc` changes the status of SEC-1:
+
+### SEC-1 — Resolved in current main
+
+The legacy JSON process path no longer inherits `os.Environ()`. Both one-shot JSON and pooled gRPC children now use the shared `allowlistedEnvironment()` helper in `nore/internal/mechanism/process/environment.go`. The allowlist is limited to PATH, HOME, LANG, LC_ALL, TZ, TMPDIR, SSL_CERT_FILE and SSL_CERT_DIR; protocol/type/version metadata are appended explicitly by the legacy launcher.
+
+Regression tests in `nore/internal/mechanism/process/runtime_test.go` cover both transports with `NEURON_TEST_SECRET` and `AWS_SECRET_ACCESS_KEY` sentinel variables and verify that PATH remains available:
+
+- `TestLegacyJSONEnvironmentIsAllowlisted` (around lines 161–187).
+- `TestGRPCWorkerEnvironmentIsAllowlisted` (around lines 218–240).
+- `TestWorkerEnvIsAllowlisted` also directly checks the pooled worker environment.
+
+Exact-main validation: Go workspace and all seven main CI jobs passed on `659bdc439783f669927dac595a9a25ec744a31fc` (workflow run `49272846180`); the .NET SDK workflow passed on the same commit (run `49272845735`). These runs establish regression validation at that commit, not an independent security certification.
+
+### Remaining resource-related findings
+
+- **SEC-2 remains open.** PR #38's rooted tree traversal and streaming copies reduce symlink exposure and whole-file buffering, and the resource-corpus auditor now measures release candidates. Neither mechanism enforces download-byte, archive-entry, expanded-byte, protocol-output or aggregate staging quotas. The new `runtime-profile` branch adds opt-in WASI fixture measurements; it does not add resource ceilings.
+- **SEC-7 remains open.** The production WASI configuration still has no approved explicit memory-page or output ceilings. The new profiling path records module/request/stdout/stderr sizes, initial memory and a 1 ms sampled linear-memory peak for controlled CI fixtures. The sampled peak is only a lower bound and is not a safe maximum. No WASI quota, cache eviction or aggregate concurrency policy is enabled.
+- **SEC-3, SEC-4, SEC-5 and SEC-6 remain design/control blockers as described above.** This follow-up did not re-certify native-process permission isolation, descendant lifetime containment, the legacy digest's execution-metadata semantics or publisher authenticity.
+
+Issue #20 remains open. Neuron remains V1. No public contract or runtime resource policy is approved by this source update.

@@ -1,18 +1,14 @@
 {
+  "apiVersion": "neuron/module-lock/v1",
+  "kind": "module-lock",
   "lockVersion": 1,
-  "project": {
-    "name": "release-automation",
-    "version": "1.0.0"
-  },
   "modules": {
     "@acme/release-automation": {
       "requested": "^1.2.0",
-      "version": "1.2.3-rc.1+build.7",
+      "version": "1.2.3",
       "source": {
         "type": "github",
-        "identity": "acme/release-automation",
-        "repository": "acme/release-automation",
-        "release": "v1.2.3-rc.1"
+        "identity": "acme/release-automation"
       },
       "archive": {
         "sha256": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
@@ -22,12 +18,18 @@
       },
       "dependencies": {},
       "executors": {
-        "Bad Executor": {
+        "release-core": {
           "protocol": "neuron/executor/v1",
           "runtime": "process",
           "artifacts": {
-            "linux-x64": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "windows-arm64": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            "linux-amd64": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "Bad_ID": {
+          "protocol": "neuron/executor/v1",
+          "runtime": "process",
+          "artifacts": {
+            "linux-amd64": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
           }
         }
       }

@@ -401,6 +401,6 @@ jobs:
           set -euo pipefail
           python scripts/measure_resource_corpus.py \
             --input repository-fixture:release-control=examples/release_pipeline/fixtures/release.json \
-            --input repository-fixture:module-contract=schemas/fixtures/module.valid.json \
+            --input repository-fixture:module-contract=schemas/fixtures/module.source.valid.json \
             --output "$RUNNER_TEMP/resource-corpus-report.json"
           python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); assert report["schema_version"] == 1; assert report["overall"]["sample_count"] == 2' "$RUNNER_TEMP/resource-corpus-report.json"
