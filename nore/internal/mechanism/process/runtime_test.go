@@ -1347,7 +1347,8 @@ func TestWorkerCloseReplaysTeardownFailureToPoolShutdown(t *testing.T) {
 	}
 }
 
-type failingWorkerContainment struct { err error }
+type failingWorkerContainment struct{ err error }
+
 func (c failingWorkerContainment) Close() error { return c.err }
 
 func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t *testing.T) {
@@ -1399,6 +1400,56 @@ func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t 
 	retainedWorkerGenerationPins.Unlock()
 	if !found {
 		t.Fatal("generation pin was not quarantined after discarded worker teardown failed")
+	}
+}
+
+func TestStartingWorkerContainmentFailurePoisonsPool(t *testing.T) {
+	wantErr := errors.New("startup worker containment close failed")
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:starting-containment-failure"},
+		capabilityrt.ProtocolV1,
+		1,
+		slog.New(slog.DiscardHandler),
+		pin,
+	)
+	w := &worker{
+		containment: failingWorkerContainment{err: wantErr},
+		logger:      slog.New(slog.DiscardHandler),
+	}
+	gotErr := pool.closeStartingWorker(w, errors.New("worker initialization failed"))
+	if !errors.Is(gotErr, wantErr) {
+		t.Fatalf("startup cleanup error = %v, want containment error %v", gotErr, wantErr)
+	}
+
+	pool.mu.Lock()
+	closed := pool.closed
+	teardownErr := pool.teardownErr
+	pool.mu.Unlock()
+	if !closed {
+		t.Fatal("pool remained open after startup worker containment failure")
+	}
+	if !errors.Is(teardownErr, wantErr) {
+		t.Fatalf("pool teardown error = %v, want %v", teardownErr, wantErr)
+	}
+	if err := pool.shutdown(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("pool shutdown error = %v, want %v", err, wantErr)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin close count = %d, want 0", got)
+	}
+	retainedWorkerGenerationPins.Lock()
+	found := false
+	for i, retained := range retainedWorkerGenerationPins.pins {
+		if retained == pin {
+			found = true
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+	if !found {
+		t.Fatal("generation pin was not quarantined after startup teardown failure")
 	}
 }
 

@@ -452,25 +452,42 @@ func (p *workerPool) releaseSlot() {
 // here while another goroutine holds a live reservation lets that reservation's
 // owner and a further leaser both start a worker, and the pool ends up with more
 // processes than maxWorkers.
+// recordTeardownFailure permanently closes admission after process cleanup
+// becomes uncertain. Shutdown will retain the generation pin rather than
+// allowing collection while an uncontained process may still be executing.
+func (p *workerPool) recordTeardownFailure(err error) {
+	if err == nil {
+		return
+	}
+	p.mu.Lock()
+	p.teardownErr = errors.Join(p.teardownErr, err)
+	p.markClosedLocked()
+	p.mu.Unlock()
+	p.cancelLifetime()
+}
+
+// closeStartingWorker is used before a worker has been published in p.workers.
+// Its cleanup error must be promoted to pool state because shutdown's worker
+// snapshot cannot otherwise observe a process that failed during startup.
+func (p *workerPool) closeStartingWorker(w *worker, cause error) error {
+	if closeErr := w.close(context.Background()); closeErr != nil {
+		p.recordTeardownFailure(fmt.Errorf("teardown capability runtime %s worker after startup failure: %w", p.type_, closeErr))
+		return errors.Join(cause, fmt.Errorf("worker teardown failed: %w", closeErr))
+	}
+	return cause
+}
+
 func (p *workerPool) discardWorker(w *worker) {
 	if w == nil {
 		return
 	}
 	closeErr := w.close(context.Background())
-
-	p.mu.Lock()
 	if closeErr != nil {
-		p.teardownErr = errors.Join(p.teardownErr, fmt.Errorf("discard capability runtime %s worker: %w", p.type_, closeErr))
-		// A failed containment close means the worker's descendants may still
-		// be able to access this generation. Stop admitting replacement workers
-		// and keep the pool pin until shutdown quarantines it.
-		p.markClosedLocked()
+		p.recordTeardownFailure(fmt.Errorf("discard capability runtime %s worker: %w", p.type_, closeErr))
 	}
+	p.mu.Lock()
 	p.removeWorkerLocked(w)
 	p.mu.Unlock()
-	if closeErr != nil {
-		p.cancelLifetime()
-	}
 }
 
 // removeWorkerLocked drops a worker from the pool's set. The caller holds mu.
@@ -674,21 +691,28 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			_ = transferredPin.Close()
 		}
 		stopProcess()
-		_ = cmd.Wait()
-		os.RemoveAll(socketDir)
-		return nil, fmt.Errorf("establish capability runtime process containment: %w", err)
+		killErr := killProcessTree(cmd.Process)
+		waitErr := cmd.Wait()
+		cleanupErr := errors.Join(err, killErr, waitErr)
+		p.recordTeardownFailure(fmt.Errorf("establish and clean up capability runtime process containment: %w", cleanupErr))
+		_ = os.RemoveAll(socketDir)
+		return nil, fmt.Errorf("establish capability runtime process containment: %w", cleanupErr)
 	}
 	// The child now owns its inherited descriptor. Close the parent copy so
 	// the worker process is the independent pin holder after launch.
 	if transferredPin != nil {
 		if err := transferredPin.Close(); err != nil {
 			stopProcess()
+			var containmentErr error
 			if containment != nil {
-				_ = containment.Close()
+				containmentErr = containment.Close()
 			}
-			_ = cmd.Wait()
-			os.RemoveAll(socketDir)
-			return nil, fmt.Errorf("close parent worker pin descriptor: %w", err)
+			killErr := killProcessTree(cmd.Process)
+			waitErr := cmd.Wait()
+			cleanupErr := errors.Join(err, containmentErr, killErr, waitErr)
+			p.recordTeardownFailure(fmt.Errorf("clean up worker after parent generation-pin descriptor close failed: %w", cleanupErr))
+			_ = os.RemoveAll(socketDir)
+			return nil, fmt.Errorf("close parent worker pin descriptor: %w", cleanupErr)
 		}
 	}
 
@@ -710,30 +734,22 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	}
 
 	if err := w.waitForReady(startCtx); err != nil {
-		stopProcess()
-		w.close(context.Background())
-		return nil, fmt.Errorf("wait for capability runtime ready: %w", err)
+		return nil, p.closeStartingWorker(w, fmt.Errorf("wait for capability runtime ready: %w", err))
 	}
 
 	if err := w.connect(startCtx); err != nil {
-		stopProcess()
-		w.close(context.Background())
-		return nil, fmt.Errorf("connect to capability runtime: %w", err)
+		return nil, p.closeStartingWorker(w, fmt.Errorf("connect to capability runtime: %w", err))
 	}
 
 	if err := w.initialize(startCtx, p.protocol); err != nil {
-		stopProcess()
-		w.close(context.Background())
-		return nil, fmt.Errorf("initialize capability runtime: %w", err)
+		return nil, p.closeStartingWorker(w, fmt.Errorf("initialize capability runtime: %w", err))
 	}
 
 	// The reserved slot converts into a live worker here.
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		stopProcess()
-		w.close(context.Background())
-		return nil, fmt.Errorf("capability runtime %s: pool closed while starting worker", p.type_)
+		return nil, p.closeStartingWorker(w, fmt.Errorf("capability runtime %s: pool closed while starting worker", p.type_))
 	}
 	p.workers = append(p.workers, w)
 	if p.reserved > 0 {
