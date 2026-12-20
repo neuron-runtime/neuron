@@ -854,7 +854,8 @@ type worker struct {
 	client        v1.CapabilityRuntimeServiceClient
 	features      []string // features negotiated during Initialize; immutable after start
 	healthy       atomic.Bool
-	closeOnce     sync.Once
+	closeMu       sync.Mutex
+	closeDone     chan struct{}
 	closeErr      error
 	logger        *slog.Logger
 }
@@ -1001,10 +1002,47 @@ func (w *worker) execute(ctx context.Context, req *capabilityrt.Request) (*capab
 // may be closed from the pool's shutdown path and from the request path that
 // discovered it unhealthy, and both must not race to reap the same process.
 func (w *worker) close(ctx context.Context) error {
-	w.closeOnce.Do(func() {
-		w.closeErr = w.shutdown(ctx)
-	})
-	return w.closeErr
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	w.closeMu.Lock()
+	if w.closeDone == nil {
+		// Exactly one caller owns process teardown. Running it independently
+		// means a later caller with a shorter deadline can stop waiting without
+		// starting a second Wait, Shutdown RPC, or containment close.
+		w.closeDone = make(chan struct{})
+		done := w.closeDone
+		go func() {
+			err := w.shutdown(ctx)
+			w.closeMu.Lock()
+			w.closeErr = err
+			close(done)
+			w.closeMu.Unlock()
+		}()
+	}
+	done := w.closeDone
+	w.closeMu.Unlock()
+
+	select {
+	case <-done:
+		w.closeMu.Lock()
+		err := w.closeErr
+		w.closeMu.Unlock()
+		return err
+	case <-ctx.Done():
+		// The shared teardown continues under its original context. This
+		// caller's deadline governs only how long it waits for that result.
+		select {
+		case <-done:
+			w.closeMu.Lock()
+			err := w.closeErr
+			w.closeMu.Unlock()
+			return err
+		default:
+			return ctx.Err()
+		}
+	}
 }
 
 type workerWaitResult struct {

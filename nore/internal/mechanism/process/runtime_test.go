@@ -2134,3 +2134,41 @@ func TestPoolShutdownClosesWorkersConcurrently(t *testing.T) {
 		t.Fatalf("pool shutdown: %v", err)
 	}
 }
+
+
+func TestWorkerCloseHonorsEachCallersContext(t *testing.T) {
+	containment := &blockingWorkerContainment{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	w := &worker{
+		containment: containment,
+		logger:      slog.New(slog.DiscardHandler),
+	}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- w.close(context.Background()) }()
+	select {
+	case <-containment.entered:
+	case <-time.After(time.Second):
+		t.Fatal("first close did not enter containment teardown")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := w.close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second close = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("second close ignored its own context for %s", elapsed)
+	}
+
+	close(containment.release)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first close: %v", err)
+	}
+	if err := w.close(context.Background()); err != nil {
+		t.Fatalf("completed close did not replay its result: %v", err)
+	}
+}
