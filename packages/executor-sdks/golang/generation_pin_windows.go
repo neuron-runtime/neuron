@@ -66,6 +66,9 @@ func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) er
 	if !retained {
 		return errors.New("capability runtime: no generation pin is retained")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	root := os.Getenv(capabilityrt.EnvGenerationPinStoreRoot)
 	if root == "" {
 		return errors.New("capability runtime: generation pin store root is unavailable for Windows subprocess propagation")
