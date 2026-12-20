@@ -2803,4 +2803,3 @@ func TestReapStartedWorkerBoundsUnresponsiveWait(t *testing.T) {
 		t.Fatal("background process wait did not finish after release")
 	}
 }
-
