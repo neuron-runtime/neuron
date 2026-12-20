@@ -2814,4 +2814,3 @@ func TestReapStartedWorkerRequiresExitStatus(t *testing.T) {
 		t.Fatalf("reapStartedWorker error = %v, want missing exit-status error", err)
 	}
 }
-
