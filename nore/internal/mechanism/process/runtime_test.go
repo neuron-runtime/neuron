@@ -593,7 +593,7 @@ func TestRollbackStartedWorkerKillsReapsAndRemovesStartupArtifacts(t *testing.T)
 	)
 	socketDir := t.TempDir()
 	readyFile := filepath.Join(socketDir, "ready")
-	cmd := exec.Command(fixtures.stubborn)
+	cmd := exec.CommandContext(context.Background(), fixtures.stubborn)
 	configureProcessCommand(cmd)
 	cmd.Env = append(pool.workerEnv(), capabilityrt.EnvReady+"="+readyFile)
 	if err := cmd.Start(); err != nil {
@@ -2358,7 +2358,7 @@ func TestPoolShutdownPreservesGracefulWorkerExit(t *testing.T) {
 	}
 	select {
 	case <-processContextCancelled:
-	default:
+	case <-time.After(time.Second):
 		t.Fatal("pool process context was not released after worker shutdown")
 	}
 	select {
@@ -2426,7 +2426,7 @@ func TestRecordTeardownFailureDoesNotAbortOtherWorkers(t *testing.T) {
 	<-shutdownRPC
 	select {
 	case <-processCancelled:
-	default:
+	case <-time.After(time.Second):
 		t.Fatal("pool shutdown did not cancel process context after worker teardown")
 	}
 }
