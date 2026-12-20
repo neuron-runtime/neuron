@@ -59,9 +59,16 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
 
 // Windows process creation is suspended until Job Object assignment; context
 // cancellation is handled by the launch rollback path after this bounded setup.
-func containWorkerProcessContext(cmd *exec.Cmd, _ context.Context) (io.Closer, error) {
+func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer, error) {
 	if cmd == nil || cmd.Process == nil {
 		return nil, errors.New("process provider: started worker process is required")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		killErr := cmd.Process.Kill()
+		return nil, errors.Join(fmt.Errorf("contain suspended worker: %w", err), killErr)
 	}
 
 	job, err := windows.CreateJobObject(nil, nil)
@@ -118,6 +125,10 @@ func containWorkerProcessContext(cmd *exec.Cmd, _ context.Context) (io.Closer, e
 	thread, err := windows.OpenThread(windows.THREAD_SUSPEND_RESUME, false, threadID)
 	if err != nil {
 		return fail(fmt.Errorf("open suspended worker primary thread: %w", err))
+	}
+	if err := ctx.Err(); err != nil {
+		_ = windows.CloseHandle(thread)
+		return fail(fmt.Errorf("contain suspended worker: %w", err))
 	}
 	previousSuspendCount, resumeErr := windows.ResumeThread(thread)
 	closeThreadErr := windows.CloseHandle(thread)
