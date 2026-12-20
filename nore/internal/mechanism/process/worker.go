@@ -136,7 +136,7 @@ type workerPoolInstance struct {
 	mu            sync.Mutex
 	closed        bool
 	closeStarted  bool
-	closeDone     <-chan struct{}
+	closeDone     chan struct{}
 	closeWaitPool bool
 }
 
