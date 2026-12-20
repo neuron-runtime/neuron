@@ -354,8 +354,17 @@ func TestWindowsJobContainmentHonorsCanceledShutdownContext(t *testing.T) {
 	if !ok {
 		t.Fatalf("containment type = %T, want *windowsJobContainment", containment)
 	}
-	if err := job.CloseContext(ctx); err != nil && !errors.Is(err, context.Canceled) {
-		t.Fatalf("close canceled worker Job Object: %v", err)
+	if err := job.CloseContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("close canceled worker Job Object = %v, want context.Canceled", err)
+	}
+	if job.handle == 0 {
+		t.Fatal("canceled Job Object cleanup discarded the handle before exit was confirmed")
+	}
+	if err := job.CloseContext(context.Background()); err != nil {
+		t.Fatalf("retry worker Job Object cleanup: %v", err)
+	}
+	if job.handle != 0 {
+		t.Fatal("successful Job Object cleanup retained its handle")
 	}
 	closed = true
 	_ = cmd.Wait()
