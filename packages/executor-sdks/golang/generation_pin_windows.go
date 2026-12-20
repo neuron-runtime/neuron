@@ -149,7 +149,7 @@ func waitForGenerationPinReady(ctx context.Context, cmd *exec.Cmd, readyEvent wi
 			case windows.WAIT_OBJECT_0 + 1:
 				waitErr = errors.New("child exited before retaining its generation pin")
 				return
-			case windows.WAIT_TIMEOUT:
+			case uint32(windows.WAIT_TIMEOUT):
 				continue
 			default:
 				waitErr = fmt.Errorf("unexpected generation-pin wait result %#x", result)
