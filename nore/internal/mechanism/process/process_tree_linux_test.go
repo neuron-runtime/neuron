@@ -65,7 +65,7 @@ func TestKillProcessTreeIsIdempotentAfterExit(t *testing.T) {
 }
 
 func TestKillProcessTreeTerminatesKnownDescendantsAfterLeaderExit(t *testing.T) {
-	cmd := exec.Command("/bin/sh", "-c", "sleep 60 & echo $!; exit 0")
+	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", "sleep 60 & echo $!; exit 0")
 	configureProcessCommand(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -99,7 +99,7 @@ func TestKillProcessTreeTerminatesKnownDescendantsAfterLeaderExit(t *testing.T) 
 }
 
 func TestWaitWorkerDescendantsConfirmsProcessGroupExit(t *testing.T) {
-	cmd := exec.Command("/bin/sh", "-c", "sleep 60 & echo $!; exit 0")
+	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", "sleep 60 & echo $!; exit 0")
 	configureProcessCommand(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
