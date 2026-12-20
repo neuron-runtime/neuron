@@ -2251,6 +2251,62 @@ func TestPoolShutdownHonorsEachCallersContext(t *testing.T) {
 // TestPoolInstanceCloseHonorsEachCallersContext verifies a timed-out
 // Close call does not permanently cache its caller's deadline as the instance
 // teardown result. A later caller can join the same holder release.
+// TestPoolShutdownInitiatorDeadlineDoesNotCancelTeardown verifies that the
+// first caller's deadline only bounds that caller's wait. The pool must finish
+// worker containment cleanup and release its generation pin after a later
+// caller (or no caller) remains to wait for it.
+func TestPoolShutdownInitiatorDeadlineDoesNotCancelTeardown(t *testing.T) {
+	containment := &blockingWorkerContainment{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:shutdown-initiator-deadline"},
+		capabilityrt.ProtocolV1,
+		1,
+		slog.New(slog.DiscardHandler),
+		pin,
+	)
+	w := &worker{containment: containment, logger: slog.New(slog.DiscardHandler)}
+	w.healthy.Store(true)
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, w)
+	pool.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := pool.shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("initiating shutdown = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("initiating shutdown ignored its caller deadline for %s", elapsed)
+	}
+
+	select {
+	case <-containment.entered:
+	case <-time.After(time.Second):
+		t.Fatal("pool teardown did not continue after initiating caller returned")
+	}
+	if pin.closed.Load() {
+		t.Fatal("generation pin released while worker containment was still active")
+	}
+	close(containment.release)
+
+	select {
+	case <-pool.shutdownDone:
+	case <-time.After(time.Second):
+		t.Fatal("pool teardown did not complete after containment cleanup")
+	}
+	if !pin.closed.Load() {
+		t.Fatal("pool teardown did not release generation pin after successful cleanup")
+	}
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("later shutdown did not observe successful teardown: %v", err)
+	}
+}
+
 func TestPoolInstanceCloseHonorsEachCallersContext(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:instance-close-deadline"}, capabilityrt.ProtocolV1, 1, nil)
 	pool.starts.Add(1)

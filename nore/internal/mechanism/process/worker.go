@@ -304,8 +304,11 @@ func (p *workerPool) beginShutdown(ctx context.Context) <-chan struct{} {
 	p.shutdownMu.Lock()
 	if !p.shutdownStarted {
 		p.shutdownStarted = true
-		// The initiating caller's context governs actual worker teardown.
-		go p.shutdownWorkers(ctx)
+		// Teardown is a pool-owned transaction, not work owned by the
+		// caller that happened to trigger it. Each caller's context bounds
+		// only its wait in shutdown; worker shutdown uses its own bounded
+		// grace/termination policy and must finish even if this caller leaves.
+		go p.shutdownWorkers(context.Background())
 	}
 	done := p.shutdownDone
 	p.shutdownMu.Unlock()
