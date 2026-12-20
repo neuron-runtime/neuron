@@ -2769,3 +2769,38 @@ func TestWorkerCloseHonorsEachCallersContext(t *testing.T) {
 		t.Fatalf("completed close did not replay its result: %v", err)
 	}
 }
+
+func TestReapStartedWorkerBoundsUnresponsiveWait(t *testing.T) {
+	releaseWait := make(chan struct{})
+	waitReturned := make(chan struct{})
+	terminateCalled := make(chan struct{}, 1)
+
+	started := time.Now()
+	err := reapStartedWorker(func() (*os.ProcessState, error) {
+		defer close(waitReturned)
+		<-releaseWait
+		return nil, nil
+	}, func() error {
+		terminateCalled <- struct{}{}
+		return nil
+	}, 10*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "did not exit within") {
+		t.Fatalf("reapStartedWorker error = %v, want bounded post-termination timeout", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("rollback reaping exceeded its bound: %s", elapsed)
+	}
+	select {
+	case <-terminateCalled:
+	default:
+		t.Fatal("rollback did not retry process termination after the initial wait")
+	}
+
+	close(releaseWait)
+	select {
+	case <-waitReturned:
+	case <-time.After(time.Second):
+		t.Fatal("background process wait did not finish after release")
+	}
+}
+
