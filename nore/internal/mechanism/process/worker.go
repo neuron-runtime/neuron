@@ -97,7 +97,8 @@ type workerPool struct {
 
 	// generationPin is owned by this shared pool, not by any individual
 	// provider.Instance handle. It remains held until every worker has stopped.
-	generationPin io.Closer
+	generationPin     io.Closer
+	generationPinPath string
 
 	// transferGenerationPin creates an independent descriptor-backed lease for
 	// each worker process. Unix launch helpers attach it before the entrypoint
@@ -191,6 +192,9 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 		holders:             1,
 		logger:              logger,
 		generationPin:       generationPin,
+	}
+	if pathProvider, ok := generationPin.(interface{ PinPath() string }); ok {
+		pool.generationPinPath = pathProvider.PinPath()
 	}
 	if transferable, ok := generationPin.(interface {
 		ForkForTransfer(context.Context) (*os.File, error)
@@ -669,7 +673,16 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			os.RemoveAll(socketDir)
 			return nil, fmt.Errorf("attach worker generation pin: %w", err)
 		}
-		cmd.Env = append(cmd.Env, capabilityrt.EnvGenerationPinFD+"=3")
+		if p.generationPinPath == "" {
+			_ = transferredPin.Close()
+			stopProcess()
+			os.RemoveAll(socketDir)
+			return nil, errors.New("process provider: transferable generation pin has no lock-file path")
+		}
+		cmd.Env = append(cmd.Env,
+			capabilityrt.EnvGenerationPinFD+"=3",
+			capabilityrt.EnvGenerationPinPath+"="+p.generationPinPath,
+		)
 	}
 
 	if err := startCtx.Err(); err != nil {

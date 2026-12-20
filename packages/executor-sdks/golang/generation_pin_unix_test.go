@@ -33,6 +33,7 @@ func duplicateGenerationPinDescriptor(t *testing.T) int {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(capabilityrt.EnvGenerationPinPath, path)
 	fd, err := syscall.Dup(int(source.Fd()))
 	if err != nil {
 		_ = source.Close()
@@ -137,6 +138,49 @@ func TestRetainInheritedGenerationPinRejectsIdentityWithoutDescriptor(t *testing
 	}
 }
 
+func TestRetainInheritedGenerationPinRejectsDifferentRegularFile(t *testing.T) {
+	fd := duplicateGenerationPinDescriptor(t)
+	consumed := false
+	defer func() {
+		if !consumed {
+			_ = syscall.Close(fd)
+		}
+		resetInheritedGenerationPinForTest(t)
+	}()
+	wrongPath := filepath.Join(t.TempDir(), "wrong.lock")
+	if err := os.WriteFile(wrongPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setGenerationPinIdentity(t, "example:runtime", "1.2.3", "sha256:abc123")
+	t.Setenv(capabilityrt.EnvGenerationPinPath, wrongPath)
+	t.Setenv(capabilityrt.EnvGenerationPinFD, strconv.Itoa(fd))
+	consumed = true
+	if err := retainInheritedGenerationPin(); err == nil {
+		t.Fatal("retained a regular descriptor that does not identify the expected generation lock")
+	}
+	if inheritedGenerationPin != nil {
+		t.Fatal("mismatched lock-file descriptor was retained")
+	}
+}
+
+func TestRetainInheritedGenerationPinRequiresExpectedPath(t *testing.T) {
+	fd := duplicateGenerationPinDescriptor(t)
+	consumed := false
+	defer func() {
+		if !consumed {
+			_ = syscall.Close(fd)
+		}
+		resetInheritedGenerationPinForTest(t)
+	}()
+	setGenerationPinIdentity(t, "example:runtime", "1.2.3", "sha256:abc123")
+	t.Setenv(capabilityrt.EnvGenerationPinPath, "")
+	t.Setenv(capabilityrt.EnvGenerationPinFD, strconv.Itoa(fd))
+	consumed = true
+	if err := retainInheritedGenerationPin(); err == nil {
+		t.Fatal("retained inherited descriptor without its expected lock-file path")
+	}
+}
+
 // TestGoSDKRetainsKernelGenerationLock proves the SDK keeps a real OS shared
 // lock alive after the original host lease and transfer-file wrapper are closed.
 func TestGoSDKRetainsKernelGenerationLock(t *testing.T) {
@@ -174,6 +218,7 @@ func TestGoSDKRetainsKernelGenerationLock(t *testing.T) {
 		resetInheritedGenerationPinForTest(t)
 	}()
 	setGenerationPinIdentity(t, "example:runtime", "1.2.3", "sha256:abc123")
+	t.Setenv(capabilityrt.EnvGenerationPinPath, lockPath)
 	t.Setenv(capabilityrt.EnvGenerationPinFD, strconv.Itoa(fd))
 
 	consumed = true

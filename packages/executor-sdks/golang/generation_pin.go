@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 
@@ -81,6 +82,12 @@ func retainInheritedGenerationPin() error {
 		inheritedGenerationPinFile = nil
 		return fmt.Errorf("clear inherited generation pin descriptor environment: %w", err)
 	}
+	if err := os.Unsetenv(capabilityrt.EnvGenerationPinPath); err != nil {
+		_ = pin.Close()
+		inheritedGenerationPin = nil
+		inheritedGenerationPinFile = nil
+		return fmt.Errorf("clear inherited generation pin path environment: %w", err)
+	}
 	return nil
 }
 
@@ -94,6 +101,21 @@ func validateInheritedGenerationPin(pin *os.File) error {
 	}
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("generation pin descriptor is not a regular lock file")
+	}
+
+	path := os.Getenv(capabilityrt.EnvGenerationPinPath)
+	if path == "" || !filepath.IsAbs(path) {
+		return fmt.Errorf("generation pin lock-file path is required and must be absolute")
+	}
+	pathInfo, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("inspect expected generation pin lock file: %w", err)
+	}
+	if !pathInfo.Mode().IsRegular() || pathInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("expected generation pin path is not a regular lock file")
+	}
+	if !os.SameFile(info, pathInfo) {
+		return fmt.Errorf("generation pin descriptor does not match expected lock file")
 	}
 
 	identity := []struct {
