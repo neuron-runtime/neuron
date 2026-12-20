@@ -69,8 +69,9 @@ type Provider struct {
 // acquisition may perform filesystem or cross-process locking and must never
 // run while Provider.mu is held. The reservation prevents duplicate pools.
 type poolCreation struct {
-	done chan struct{}
-	err  error
+	done   chan struct{}
+	cancel context.CancelFunc
+	err    error
 }
 
 // New returns a process provider ready to manage capability runtime workers.
@@ -159,18 +160,20 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 					return nil, ctx.Err()
 				}
 			}
-			creating := &poolCreation{done: make(chan struct{})}
+			acquireCtx, cancelAcquire := context.WithCancel(ctx)
+			creating := &poolCreation{done: make(chan struct{}), cancel: cancelAcquire}
 			r.creating[key] = creating
 			r.mu.Unlock()
 
 			var generationPin io.Closer
 			var acquireErr error
 			if spec.AcquireGenerationPin != nil {
-				generationPin, acquireErr = spec.AcquireGenerationPin(ctx)
+				generationPin, acquireErr = spec.AcquireGenerationPin(acquireCtx)
 			}
 			if acquireErr == nil {
-				acquireErr = ctx.Err()
+				acquireErr = acquireCtx.Err()
 			}
+			cancelAcquire()
 			if acquireErr != nil && generationPin != nil {
 				if closeErr := generationPin.Close(); closeErr != nil {
 					retainWorkerGenerationPin(generationPin)
@@ -194,8 +197,13 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			}
 
 			r.mu.Lock()
-			if acquireErr == nil && r.closed {
-				acquireErr = fmt.Errorf("process runtime provider is closed")
+			if r.closed {
+				closedErr := fmt.Errorf("process runtime provider is closed")
+				if acquireErr != nil {
+					acquireErr = errors.Join(closedErr, acquireErr)
+				} else {
+					acquireErr = closedErr
+				}
 			}
 			if acquireErr == nil {
 				r.pools[key] = pool
@@ -252,6 +260,9 @@ func (r *Provider) Close(ctx context.Context) error {
 			creations = append(creations, creation)
 		}
 		r.pools = make(map[string]*workerPool)
+		for _, creation := range creations {
+			creation.cancel()
+		}
 		go r.shutdownPools(ctx, pools, creations)
 	}
 	done := r.closeDone
