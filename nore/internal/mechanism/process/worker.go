@@ -1267,11 +1267,17 @@ func awaitWorkerExit(ctx context.Context, done <-chan workerWaitResult, timeout 
 		return workerWaitResult{}, errors.New("process provider: worker shutdown timed out and no termination function is available")
 	}
 	terminateErr := terminate()
-	timer.Reset(timeout)
+	// Use a fresh timer for the post-termination window. The graceful timer
+	// may have fired while terminate blocked (for example, while the OS was
+	// processing a process-tree kill). Reusing and resetting that timer can
+	// leave a stale tick observable on older Go timer implementations and
+	// incorrectly report that the worker failed to exit immediately.
+	terminationTimer := time.NewTimer(timeout)
+	defer terminationTimer.Stop()
 	select {
 	case result := <-done:
 		return result, terminateErr
-	case <-timer.C:
+	case <-terminationTimer.C:
 		return workerWaitResult{}, errors.Join(
 			fmt.Errorf("process provider: worker did not exit within %s after forced termination", timeout),
 			terminateErr,
