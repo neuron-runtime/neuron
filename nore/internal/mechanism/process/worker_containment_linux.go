@@ -22,6 +22,17 @@ import (
 // the cgroup before any capability-runtime code can create descendants.
 // Without a writable delegated cgroup that exposes cgroup.kill, Linux retains
 // the existing process-group fallback.
+func fallbackWorkerCommandStart(cmd *exec.Cmd, startErr error) bool {
+	if cmd == nil || cmd.SysProcAttr == nil || !cmd.SysProcAttr.Ptrace {
+		return false
+	}
+	if !errors.Is(startErr, syscall.EPERM) && !errors.Is(startErr, syscall.EACCES) {
+		return false
+	}
+	cmd.SysProcAttr.Ptrace = false
+	return true
+}
+
 func prepareWorkerCommand(cmd *exec.Cmd) error {
 	if cmd == nil {
 		return errors.New("process provider: worker command is nil")

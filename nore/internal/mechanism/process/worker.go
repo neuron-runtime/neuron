@@ -694,12 +694,18 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		return nil, fmt.Errorf("start capability runtime process: %w", err)
 	}
 	if err := cmd.Start(); err != nil {
-		if transferredPin != nil {
-			_ = transferredPin.Close()
+		if fallbackWorkerCommandStart(cmd, err) {
+			p.logger.Warn("delegated Linux cgroup launch unavailable; falling back to process-group containment", "error", err)
+			err = cmd.Start()
 		}
-		stopProcess()
-		os.RemoveAll(socketDir)
-		return nil, fmt.Errorf("start capability runtime process: %w", err)
+		if err != nil {
+			if transferredPin != nil {
+				_ = transferredPin.Close()
+			}
+			stopProcess()
+			os.RemoveAll(socketDir)
+			return nil, fmt.Errorf("start capability runtime process: %w", err)
+		}
 	}
 	containment, err := containWorkerProcess(cmd)
 	if err != nil {

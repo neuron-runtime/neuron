@@ -25,6 +25,25 @@ func writeFakeWorkerCgroup(t *testing.T, populated string) string {
 	return dir
 }
 
+func TestFallbackWorkerCommandStartOnlyDisablesPtraceForPermissionErrors(t *testing.T) {
+	cmd := exec.Command("/bin/true")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Ptrace: true}
+	if !fallbackWorkerCommandStart(cmd, syscall.EPERM) {
+		t.Fatal("fallbackWorkerCommandStart rejected ptrace permission error")
+	}
+	if cmd.SysProcAttr.Ptrace {
+		t.Fatal("ptrace remained enabled after fallback")
+	}
+
+	cmd.SysProcAttr.Ptrace = true
+	if fallbackWorkerCommandStart(cmd, errors.New("unrelated start failure")) {
+		t.Fatal("fallbackWorkerCommandStart accepted unrelated start failure")
+	}
+	if !cmd.SysProcAttr.Ptrace {
+		t.Fatal("ptrace was disabled for unrelated start failure")
+	}
+}
+
 func TestWorkerCgroupPopulatedState(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

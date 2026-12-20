@@ -17,6 +17,8 @@ import (
 
 // prepareWorkerCommand prevents capability-runtime code from running before
 // the process has been assigned to its kill-on-close Job Object.
+func fallbackWorkerCommandStart(cmd *exec.Cmd, startErr error) bool { return false }
+
 func prepareWorkerCommand(cmd *exec.Cmd) error {
 	if cmd == nil {
 		return errors.New("process provider: worker command is nil")
