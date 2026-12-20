@@ -377,28 +377,45 @@ func TestGoSDKRetainsKernelGenerationLock(t *testing.T) {
 func TestStartCommandWithGenerationPinPropagatesOwnership(t *testing.T) {
 	lockPath := filepath.Join(t.TempDir(), "generation.lock")
 	hostPin, err := runtimepin.Acquire(context.Background(), lockPath, runtimepin.Shared)
-	if err != nil { t.Fatalf("acquire host pin: %v", err) }
+	if err != nil {
+		t.Fatalf("acquire host pin: %v", err)
+	}
+	defer hostPin.Close()
+
 	transfer, err := hostPin.ForkForTransfer(context.Background())
-	if err != nil { t.Fatalf("fork worker pin: %v", err) }
+	if err != nil {
+		t.Fatalf("fork worker pin: %v", err)
+	}
 	fd, err := syscall.Dup(int(transfer.Fd()))
 	_ = transfer.Close()
-	if err != nil { t.Fatalf("duplicate worker pin for SDK process: %v", err) }
+	if err != nil {
+		t.Fatalf("duplicate worker pin for SDK process: %v", err)
+	}
 	setGenerationPinIdentity(t, "example:runtime", "1.2.3", "sha256:abc123")
 	t.Setenv(capabilityrt.EnvGenerationPinPath, lockPath)
 	t.Setenv(capabilityrt.EnvGenerationPinFD, strconv.Itoa(fd))
-	if err := RetainGenerationPin(); err != nil { t.Fatalf("retain worker pin: %v", err) }
+	if err := RetainGenerationPin(); err != nil {
+		t.Fatalf("retain worker pin: %v", err)
+	}
 
 	readyPath := filepath.Join(t.TempDir(), "descendant.ready")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSDKUnixGenerationPinWorkerHelper$")
 	cmd.Env = append(os.Environ(), unixPinWorkerHelperEnv+"=1", unixPinWorkerReadyEnv+"="+readyPath)
-	if err := StartCommandWithGenerationPin(cmd); err != nil { t.Fatalf("start pinned subprocess: %v", err) }
+	if err := StartCommandWithGenerationPin(cmd); err != nil {
+		t.Fatalf("start pinned subprocess: %v", err)
+	}
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- cmd.Wait() }()
 	childExited := false
-	defer func() { if !childExited { _ = cmd.Process.Kill(); <-waitDone } }()
-	deadline := time.NewTimer(10*time.Second)
+	defer func() {
+		if !childExited {
+			_ = cmd.Process.Kill()
+			<-waitDone
+		}
+	}()
+	deadline := time.NewTimer(10 * time.Second)
 	defer deadline.Stop()
-	ticker := time.NewTicker(20*time.Millisecond)
+	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		if _, err := os.Stat(readyPath); err == nil {
@@ -413,11 +430,14 @@ func TestStartCommandWithGenerationPinPropagatesOwnership(t *testing.T) {
 		case <-ticker.C:
 		}
 	}
+
 	resetInheritedGenerationPinForTest(t)
-	if err := hostPin.Close(); err != nil { t.Fatalf("close host generation pin: %v", err) }
-	probeCtx, cancel := context.WithTimeout(context.Background(), 180*time.Millisecond)
+	if err := hostPin.Close(); err != nil {
+		t.Fatalf("close host generation pin: %v", err)
+	}
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 180*time.Millisecond)
 	probe, probeErr := runtimepin.Acquire(probeCtx, lockPath, runtimepin.Exclusive)
-	cancel()
+	cancelProbe()
 	if probeErr == nil {
 		_ = probe.Close()
 		t.Fatal("collector acquired generation while subprocess retained its pin")
@@ -425,6 +445,7 @@ func TestStartCommandWithGenerationPinPropagatesOwnership(t *testing.T) {
 	if !errors.Is(probeErr, context.DeadlineExceeded) {
 		t.Fatalf("collector error = %v, want deadline exceeded", probeErr)
 	}
+
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatalf("kill pinned subprocess: %v", err)
 	}
@@ -433,7 +454,9 @@ func TestStartCommandWithGenerationPinPropagatesOwnership(t *testing.T) {
 	collectCtx, cancelCollect := context.WithTimeout(context.Background(), time.Second)
 	defer cancelCollect()
 	collector, err := runtimepin.Acquire(collectCtx, lockPath, runtimepin.Exclusive)
-	if err != nil { t.Fatalf("acquire collector pin after subprocess exit: %v", err) }
+	if err != nil {
+		t.Fatalf("acquire collector pin after subprocess exit: %v", err)
+	}
 	if err := collector.Close(); err != nil {
 		t.Fatalf("release collector pin: %v", err)
 	}
