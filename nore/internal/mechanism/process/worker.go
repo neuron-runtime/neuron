@@ -136,8 +136,8 @@ type workerPoolInstance struct {
 	mu          sync.Mutex
 	closed      bool
 	closeStarted bool
-	closeDone   chan struct{}
-	closeErr    error
+	closeDone      chan struct{}
+	closeWaitPool  bool
 }
 
 func newWorkerPoolInstance(pool *workerPool) *workerPoolInstance {
@@ -173,35 +173,25 @@ func (i *workerPoolInstance) Close(ctx context.Context) error {
 	if !i.closeStarted {
 		i.closeStarted = true
 		i.closed = true
-		i.closeDone = make(chan struct{})
-		done := i.closeDone
-		// Releasing a holder is a one-time ownership transition, but waiting
-		// for the shared pool teardown is per-caller. Keep the release operation
-		// alive if this caller's context expires so a later Close can join it.
-		go func() {
-			err := i.pool.release(ctx)
-			i.mu.Lock()
-			i.closeErr = err
-			close(done)
-			i.mu.Unlock()
-		}()
+		i.closeDone, i.closeWaitPool = i.pool.releaseStart(ctx)
 	}
 	done := i.closeDone
+	waitPool := i.closeWaitPool
 	i.mu.Unlock()
 
 	select {
 	case <-done:
-		i.mu.Lock()
-		err := i.closeErr
-		i.mu.Unlock()
-		return err
+		if waitPool {
+			return i.pool.shutdownErr
+		}
+		return nil
 	case <-ctx.Done():
 		select {
 		case <-done:
-			i.mu.Lock()
-			err := i.closeErr
-			i.mu.Unlock()
-			return err
+			if waitPool {
+				return i.pool.shutdownErr
+			}
+			return nil
 		default:
 			return ctx.Err()
 		}
@@ -280,7 +270,7 @@ func (p *workerPool) tryAcquire() bool {
 // any one instance's shutdown taking down the others.
 //
 // It is safe to call more times than acquire: the pool is torn down at most once.
-func (p *workerPool) release(ctx context.Context) error {
+func (p *workerPool) releaseStart(ctx context.Context) (<-chan struct{}, bool) {
 	p.mu.Lock()
 	if p.holders > 0 {
 		p.holders--
@@ -295,9 +285,11 @@ func (p *workerPool) release(ctx context.Context) error {
 	p.mu.Unlock()
 
 	if !last {
-		return nil
+		done := make(chan struct{})
+		close(done)
+		return done, false
 	}
-	return p.shutdown(ctx)
+	return p.beginShutdown(ctx), true
 }
 
 // shutdown terminates every worker in the pool. It is idempotent across
