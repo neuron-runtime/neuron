@@ -1922,7 +1922,7 @@ func TestProviderClosePreservesEveryPoolShutdownError(t *testing.T) {
 	}
 }
 
- 
+
 // TestProviderCloseShutsDownIndependentPoolsConcurrently ensures a slow
 // Executor pool cannot consume the shutdown window before other pools begin
 // teardown. Each pool's shutdown callback is reached before either is released.
