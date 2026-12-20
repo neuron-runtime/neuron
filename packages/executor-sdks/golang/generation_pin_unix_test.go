@@ -5,6 +5,7 @@ package capabilityruntime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -186,6 +187,10 @@ func TestRetainInheritedGenerationPinRequiresExpectedPath(t *testing.T) {
 const (
 	unixPinWorkerHelperEnv = "NEURON_TEST_UNIX_GENERATION_PIN_HELPER"
 	unixPinWorkerReadyEnv  = "NEURON_TEST_UNIX_GENERATION_PIN_READY"
+	unixPinHostHelperEnv   = "NEURON_TEST_UNIX_GENERATION_PIN_HOST_HELPER"
+	unixPinHostReadyEnv    = "NEURON_TEST_UNIX_GENERATION_PIN_HOST_READY"
+	unixPinHostWorkerReady = "NEURON_TEST_UNIX_GENERATION_PIN_HOST_WORKER_READY"
+	unixPinHostLockPathEnv = "NEURON_TEST_UNIX_GENERATION_PIN_HOST_LOCK_PATH"
 )
 
 // TestSDKUnixGenerationPinWorkerHelper is executed in a separate process to
@@ -301,6 +306,147 @@ func TestGenerationPinSurvivesHostLeaseCloseAcrossExec(t *testing.T) {
 	}
 	if err := exclusive.Close(); err != nil {
 		t.Fatalf("release exclusive collector pin: %v", err)
+	}
+}
+
+
+// TestSDKUnixGenerationPinHostCrashHelper starts a worker with an inherited
+// generation pin, publishes its PID, and exits without closing the host lease.
+// The outer test observes whether the worker's kernel lock survives host death.
+func TestSDKUnixGenerationPinHostCrashHelper(t *testing.T) {
+	if os.Getenv(unixPinHostHelperEnv) != "1" {
+		return
+	}
+	fail := func(err error) {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	lockPath := os.Getenv(unixPinHostLockPathEnv)
+	hostPin, err := runtimepin.Acquire(context.Background(), lockPath, runtimepin.Shared)
+	if err != nil {
+		fail(fmt.Errorf("host helper acquire generation pin: %w", err))
+	}
+	transfer, err := hostPin.ForkForTransfer(context.Background())
+	if err != nil {
+		fail(fmt.Errorf("host helper fork generation pin: %w", err))
+	}
+	workerReady := os.Getenv(unixPinHostWorkerReady)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSDKUnixGenerationPinWorkerHelper$")
+	cmd.ExtraFiles = []*os.File{transfer}
+	cmd.Env = append(os.Environ(),
+		unixPinWorkerHelperEnv+"=1",
+		unixPinWorkerReadyEnv+"="+workerReady,
+		capabilityrt.EnvGenerationPinFD+"=3",
+		capabilityrt.EnvGenerationPinPath+"="+lockPath,
+		capabilityrt.EnvGenerationPinType+"=example:crash-worker",
+		capabilityrt.EnvGenerationPinVersion+"=1.2.3",
+		capabilityrt.EnvGenerationPinDigest+"=sha256:abc123",
+		capabilityrt.EnvType+"=example:crash-worker",
+		capabilityrt.EnvVersion+"=1.2.3",
+		capabilityrt.EnvDigest+"=sha256:abc123",
+	)
+	if err := cmd.Start(); err != nil {
+		_ = transfer.Close()
+		fail(fmt.Errorf("host helper start worker: %w", err))
+	}
+	if err := transfer.Close(); err != nil {
+		_ = cmd.Process.Kill()
+		fail(fmt.Errorf("host helper close transfer descriptor: %w", err))
+	}
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(workerReady); err == nil {
+			break
+		}
+		select {
+		case <-deadline.C:
+			_ = cmd.Process.Kill()
+			fail(errors.New("host helper timed out waiting for worker pin readiness"))
+		case <-ticker.C:
+		}
+	}
+	if err := os.WriteFile(os.Getenv(unixPinHostReadyEnv), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
+		_ = cmd.Process.Kill()
+		fail(fmt.Errorf("host helper publish worker PID: %w", err))
+	}
+	// Deliberately bypass deferred cleanup and process-level Close calls.
+	os.Exit(0)
+}
+
+// TestGenerationPinSurvivesHostCrash verifies the real crash boundary: the
+// host process exits without releasing its lease, but the worker's transferred
+// descriptor continues to exclude an exclusive collector until the worker dies.
+func TestGenerationPinSurvivesHostCrash(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	hostReady := filepath.Join(t.TempDir(), "host.ready")
+	workerReady := filepath.Join(t.TempDir(), "worker.ready")
+	host := exec.Command(os.Args[0], "-test.run=^TestSDKUnixGenerationPinHostCrashHelper$")
+	host.Env = append(os.Environ(),
+		unixPinHostHelperEnv+"=1",
+		unixPinHostReadyEnv+"="+hostReady,
+		unixPinHostWorkerReady+"="+workerReady,
+		unixPinHostLockPathEnv+"="+lockPath,
+	)
+	if err := host.Start(); err != nil {
+		t.Fatalf("start host crash helper: %v", err)
+	}
+	hostDone := make(chan error, 1)
+	go func() { hostDone <- host.Wait() }()
+	select {
+	case err := <-hostDone:
+		if err != nil {
+			t.Fatalf("host crash helper: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		_ = host.Process.Kill()
+		<-hostDone
+		t.Fatal("timed out waiting for host helper to exit")
+	}
+	data, err := os.ReadFile(hostReady)
+	if err != nil {
+		t.Fatalf("read orphan worker PID: %v", err)
+	}
+	pid, err := strconv.Atoi(string(data))
+	if err != nil || pid <= 0 {
+		t.Fatalf("invalid orphan worker PID %q", data)
+	}
+	worker, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatalf("find orphan worker process: %w", err)
+	}
+	workerExited := false
+	defer func() {
+		if !workerExited {
+			_ = worker.Kill()
+		}
+	}()
+
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	probe, probeErr := runtimepin.Acquire(probeCtx, lockPath, runtimepin.Exclusive)
+	cancelProbe()
+	if probeErr == nil {
+		_ = probe.Close()
+		t.Fatal("exclusive collector acquired generation after host crash while orphan worker retained its pin")
+	}
+	if !errors.Is(probeErr, context.DeadlineExceeded) {
+		t.Fatalf("exclusive collector error after host crash = %v, want deadline exceeded", probeErr)
+	}
+
+	if err := worker.Kill(); err != nil {
+		t.Fatalf("terminate orphan worker: %w", err)
+	}
+	workerExited = true
+	collectCtx, cancelCollect := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancelCollect()
+	exclusive, err := runtimepin.Acquire(collectCtx, lockPath, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("acquire generation after orphan worker exit: %v", err)
+	}
+	if err := exclusive.Close(); err != nil {
+		t.Fatalf("release collector pin after orphan worker exit: %v", err)
 	}
 }
 
