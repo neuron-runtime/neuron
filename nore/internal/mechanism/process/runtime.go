@@ -222,7 +222,7 @@ func (r *Provider) Close(ctx context.Context) error {
 		}
 	}
 	if len(errs) > 0 {
-		r.closeErr = fmt.Errorf("close process runtime: %v", errs)
+		r.closeErr = fmt.Errorf("close process runtime: %w", errors.Join(errs...))
 	}
 	close(done)
 	return r.closeErr

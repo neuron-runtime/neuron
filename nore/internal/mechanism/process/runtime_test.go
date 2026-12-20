@@ -1885,3 +1885,39 @@ func TestWorkerStartFailureReleasesTransferredGenerationPin(t *testing.T) {
 	}
 	_ = exclusive.Close()
 }
+
+ 
+// TestProviderClosePreservesEveryPoolShutdownError verifies provider-level
+// teardown retains the identity of failures from every pool. Callers need
+// errors.Is/errors.As to distinguish cancellation, process-reaping failures,
+// and generation-pin quarantine rather than parsing a flattened error string.
+func TestProviderClosePreservesEveryPoolShutdownError(t *testing.T) {
+	firstErr := errors.New("first pool teardown failed")
+	secondErr := errors.New("second pool teardown failed")
+
+	first := newWorkerPool(provider.Spec{Type: "example:first"}, capabilityrt.ProtocolV1, 1, nil)
+	first.teardownErr = firstErr
+	second := newWorkerPool(provider.Spec{Type: "example:second"}, capabilityrt.ProtocolV1, 1, nil)
+	second.teardownErr = secondErr
+
+	rt := New(nil)
+	rt.pools = map[string]*workerPool{
+		"first":  first,
+		"second": second,
+	}
+
+	closeErr := rt.Close(context.Background())
+	if closeErr == nil {
+		t.Fatal("Provider.Close() = nil, want aggregated pool teardown errors")
+	}
+	for _, want := range []error{firstErr, secondErr} {
+		if !errors.Is(closeErr, want) {
+			t.Errorf("Provider.Close() error %v does not preserve cause %v", closeErr, want)
+		}
+	}
+
+	// Concurrent/repeated Close callers observe the same completed result.
+	if repeatedErr := rt.Close(context.Background()); !errors.Is(repeatedErr, firstErr) || !errors.Is(repeatedErr, secondErr) {
+		t.Errorf("repeated Provider.Close() error = %v, want both original causes", repeatedErr)
+	}
+}
