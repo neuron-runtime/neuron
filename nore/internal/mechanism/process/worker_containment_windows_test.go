@@ -3,6 +3,8 @@
 package process
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -226,6 +228,95 @@ func TestWindowsJobCrashParentHelper(t *testing.T) {
 			os.Exit(0)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+
+func TestWindowsJobContainmentHonorsCanceledShutdownContext(t *testing.T) {
+	dir := t.TempDir()
+	pidPath := filepath.Join(dir, "descendant.pid")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWindowsJobParentHelper$")
+	cmd.Env = append(os.Environ(),
+		windowsJobParentHelperEnv+"=1",
+		windowsJobChildPIDPathEnv+"="+pidPath,
+	)
+	if err := prepareWorkerCommand(cmd); err != nil {
+		t.Fatalf("prepare suspended worker: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start suspended worker: %v", err)
+	}
+	containment, err := containWorkerProcess(cmd)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("contain worker process: %v", err)
+	}
+	closed := false
+	defer func() {
+		if !closed {
+			_ = containment.Close()
+			_ = cmd.Wait()
+		}
+	}()
+
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	var childPID uint32
+	for childPID == 0 {
+		data, readErr := os.ReadFile(pidPath)
+		if readErr == nil {
+			value, parseErr := strconv.ParseUint(string(data), 10, 32)
+			if parseErr != nil || value == 0 {
+				t.Fatalf("invalid descendant PID %q", data)
+			}
+			childPID = uint32(value)
+			break
+		}
+		select {
+		case <-deadline.C:
+			t.Fatal("timed out waiting for worker descendant PID")
+		case <-ticker.C:
+		}
+	}
+
+	workerHandle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(cmd.Process.Pid))
+	if err != nil {
+		t.Fatalf("open worker process for wait: %v", err)
+	}
+	defer windows.CloseHandle(workerHandle)
+	childHandle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, childPID)
+	if err != nil {
+		t.Fatalf("open descendant process for wait: %v", err)
+	}
+	defer windows.CloseHandle(childHandle)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	job, ok := containment.(*windowsJobContainment)
+	if !ok {
+		t.Fatalf("containment type = %T, want *windowsJobContainment", containment)
+	}
+	if err := job.CloseContext(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("close canceled worker Job Object: %v", err)
+	}
+	closed = true
+	_ = cmd.Wait()
+
+	for name, handle := range map[string]windows.Handle{
+		"worker": workerHandle,
+		"descendant": childHandle,
+	} {
+		result, err := windows.WaitForSingleObject(handle, 5000)
+		if err != nil {
+			t.Errorf("wait for %s exit after canceled cleanup: %v", name, err)
+			continue
+		}
+		if result != windows.WAIT_OBJECT_0 {
+			t.Errorf("%s process survived canceled Job Object cleanup (wait result %#x)", name, result)
+		}
 	}
 }
 
