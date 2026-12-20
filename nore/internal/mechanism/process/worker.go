@@ -72,6 +72,12 @@ type workerPool struct {
 	lifetimeCtx    context.Context
 	cancelLifetime context.CancelFunc
 
+	// startCtx cancels in-flight worker startup without terminating workers
+	// that have already completed their readiness handshake. Process lifetime
+	// remains active until graceful worker shutdown has completed.
+	startCtx     context.Context
+	cancelStarts context.CancelFunc
+
 	// mu guards the worker set, the reserved slot count, and the holder
 	// refcount. It is never held across a worker start, a network call, or any
 	// other blocking operation.
@@ -172,6 +178,7 @@ func (i *workerPoolInstance) Close(ctx context.Context) error {
 // removes one.
 func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *slog.Logger, generationPins ...io.Closer) *workerPool {
 	lifetimeCtx, cancelLifetime := context.WithCancel(context.Background())
+	startCtx, cancelStarts := context.WithCancel(context.Background())
 	var generationPin io.Closer
 	if len(generationPins) > 0 {
 		generationPin = generationPins[0]
@@ -189,6 +196,8 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 		closedCh:            make(chan struct{}),
 		lifetimeCtx:         lifetimeCtx,
 		cancelLifetime:      cancelLifetime,
+		startCtx:            startCtx,
+		cancelStarts:        cancelStarts,
 		holders:             1,
 		logger:              logger,
 		generationPin:       generationPin,
@@ -264,10 +273,11 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 		onShutdown := p.onShutdown
 		p.mu.Unlock()
 
-		// Cancel processes that are already running and startup attempts that
-		// have not yet registered a worker. This happens before the wait so
-		// shutdown does not sit through the full startup deadline.
-		p.cancelLifetime()
+		// Cancel only in-flight startup attempts before joining them. The
+		// process lifetime context also drives exec.CommandContext cancellation;
+		// cancelling it here would kill already-ready workers before they can
+		// receive the graceful Shutdown RPC below.
+		p.cancelStarts()
 
 		// Deregister before waiting for in-flight starts or reaping workers.
 		// The owner takes its own lock here; Start takes the owner lock before
@@ -299,6 +309,9 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 				errs = append(errs, err)
 			}
 		}
+		// All published workers have now completed their graceful/forced
+		// shutdown path. Release the pool process context only after that point.
+		p.cancelLifetime()
 		if len(errs) > 0 {
 			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %w", p.type_, errors.Join(errs...))
 			retainWorkerGenerationPin(p.generationPin)
@@ -462,6 +475,7 @@ func (p *workerPool) recordTeardownFailure(err error) {
 	p.teardownErr = errors.Join(p.teardownErr, err)
 	p.markClosedLocked()
 	p.mu.Unlock()
+	p.cancelStarts()
 	p.cancelLifetime()
 }
 
@@ -615,7 +629,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	// trigger its creation. The request still bounds readiness and handshake;
 	// pool shutdown cancels both the process context and that startup context.
 	startCtx, cancelStart := context.WithTimeout(ctx, defaultStartTimeout)
-	stopStartOnPoolClose := context.AfterFunc(p.lifetimeCtx, cancelStart)
+	stopStartOnPoolClose := context.AfterFunc(p.startCtx, cancelStart)
 	defer func() {
 		stopStartOnPoolClose()
 		cancelStart()

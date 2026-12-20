@@ -1956,3 +1956,60 @@ func TestProviderCloseShutsDownIndependentPoolsConcurrently(t *testing.T) {
 		t.Fatalf("Provider.Close: %v", err)
 	}
 }
+
+
+// TestPoolShutdownPreservesGracefulWorkerExit verifies that pool shutdown
+// cancels pending starts without cancelling the process context of workers
+// that have already completed startup. The worker must receive Shutdown and
+// exit before CommandContext cancellation becomes observable.
+func TestPoolShutdownPreservesGracefulWorkerExit(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:graceful-pool"}, capabilityrt.ProtocolV1, 1, logger)
+
+	processContextCancelled := make(chan struct{})
+	context.AfterFunc(pool.lifetimeCtx, func() { close(processContextCancelled) })
+
+	gracefulExit := make(chan struct{})
+	shutdownRPC := make(chan struct{})
+	worker := &worker{
+		process: &os.Process{Pid: 12345},
+		wait: func() (*os.ProcessState, error) {
+			<-gracefulExit
+			return nil, nil
+		},
+		client: gracefulShutdownClient{onShutdown: func() {
+			select {
+			case <-processContextCancelled:
+				close(shutdownRPC)
+				return
+			default:
+			}
+			close(shutdownRPC)
+			close(gracefulExit)
+		}},
+		cancelProc: func() {},
+		terminateProc: func() error {
+			return errors.New("unexpected forced termination")
+		},
+		socketDir: t.TempDir(),
+		logger: logger,
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, worker)
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("pool shutdown: %v", err)
+	}
+	<-shutdownRPC
+	select {
+	case <-processContextCancelled:
+	default:
+		t.Fatal("pool process context was not released after worker shutdown")
+	}
+	select {
+	case <-gracefulExit:
+	default:
+		t.Fatal("worker did not exit through the graceful shutdown RPC")
+	}
+}
