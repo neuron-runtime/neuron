@@ -1267,7 +1267,7 @@ func TestWorkerPoolsAreIsolatedByGenerationDigest(t *testing.T) {
 func TestAwaitWorkerExitReturnsWhenProcessNeverReaps(t *testing.T) {
 	terminated := make(chan struct{})
 	started := time.Now()
-	result, err := awaitWorkerExit(make(chan workerWaitResult), 20*time.Millisecond, func() error {
+	result, err := awaitWorkerExit(context.Background(), make(chan workerWaitResult), 20*time.Millisecond, func() error {
 		close(terminated)
 		return nil
 	})
@@ -1287,10 +1287,61 @@ func TestAwaitWorkerExitReturnsWhenProcessNeverReaps(t *testing.T) {
 	}
 }
 
+func TestAwaitWorkerExitHonorsShutdownContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan workerWaitResult)
+	terminated := make(chan struct{})
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		cancel()
+	}()
+	started := time.Now()
+	result, err := awaitWorkerExit(ctx, done, time.Minute, func() error {
+		close(terminated)
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "after forced termination") {
+		t.Fatalf("awaitWorkerExit error = %v, want bounded post-termination timeout", err)
+	}
+	if result.state != nil || result.err != nil {
+		t.Fatalf("awaitWorkerExit result = %+v, want empty result", result)
+	}
+	select {
+	case <-terminated:
+	default:
+		t.Fatal("shutdown context cancellation did not trigger forced termination")
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("context cancellation was not honored promptly: %s", elapsed)
+	}
+}
+
+func TestAwaitWorkerExitPrefersCompletedWaitOnCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	expected := workerWaitResult{err: errors.New("worker exited")}
+	done := make(chan workerWaitResult, 1)
+	done <- expected
+	terminated := false
+	result, err := awaitWorkerExit(ctx, done, time.Second, func() error {
+		terminated = true
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("awaitWorkerExit error = %v, want nil", err)
+	}
+	if result.err != expected.err {
+		t.Fatalf("wait result error = %v, want %v", result.err, expected.err)
+	}
+	if terminated {
+		t.Fatal("termination was attempted after Wait had already completed")
+	}
+}
+
 func TestAwaitWorkerExitDoesNotTerminateWorkerThatExitsGracefully(t *testing.T) {
 	expected := workerWaitResult{err: errors.New("worker exit status")}
 	terminated := false
-	result, err := awaitWorkerExit(func() <-chan workerWaitResult {
+	result, err := awaitWorkerExit(context.Background(), func() <-chan workerWaitResult {
 		done := make(chan workerWaitResult, 1)
 		done <- expected
 		return done

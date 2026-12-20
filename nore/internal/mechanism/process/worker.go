@@ -965,13 +965,35 @@ type workerWaitResult struct {
 // termination. A process stuck in an uninterruptible kernel state must not
 // hang provider shutdown forever; the returned error causes the pool to retain
 // its generation pin until process exit can be established.
-func awaitWorkerExit(done <-chan workerWaitResult, timeout time.Duration, terminate func() error) (workerWaitResult, error) {
+func awaitWorkerExit(ctx context.Context, done <-chan workerWaitResult, timeout time.Duration, terminate func() error) (workerWaitResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
+
+	// Prefer an already completed Wait over a simultaneous cancellation or
+	// timeout. This avoids reporting a forced termination when the process
+	// exited naturally at the same time the caller's deadline expired.
 	select {
 	case result := <-done:
 		return result, nil
+	default:
+	}
+
+	select {
+	case result := <-done:
+		return result, nil
+	case <-ctx.Done():
 	case <-timer.C:
+	}
+
+	// Recheck before terminating: Wait may have completed while the context
+	// cancellation and timer became ready.
+	select {
+	case result := <-done:
+		return result, nil
+	default:
 	}
 
 	if terminate == nil {
@@ -1047,7 +1069,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 			waitResult <- workerWaitResult{state: state, err: waitErr}
 		}()
 
-		result, waitErr := awaitWorkerExit(waitResult, defaultShutdownTimeout, func() error {
+		result, waitErr := awaitWorkerExit(ctx, waitResult, defaultShutdownTimeout, func() error {
 			if terminationAttempted {
 				return nil
 			}
