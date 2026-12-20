@@ -85,7 +85,7 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 		capabilityrt.EnvGenerationPinFD:        "",
 		capabilityrt.EnvGenerationPinPath:      "",
 		capabilityrt.EnvGenerationPinStoreRoot: root,
-		generationPinReadyEventEnv: eventName,
+		generationPinReadyEventEnv:             eventName,
 	}
 	for _, key := range []string{
 		capabilityrt.EnvGenerationPinType, capabilityrt.EnvGenerationPinVersion, capabilityrt.EnvGenerationPinDigest,
