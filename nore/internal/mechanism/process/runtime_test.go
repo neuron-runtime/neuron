@@ -1296,7 +1296,7 @@ func TestAwaitWorkerExitHonorsShutdownContext(t *testing.T) {
 		cancel()
 	}()
 	started := time.Now()
-	result, err := awaitWorkerExit(ctx, done, time.Minute, func() error {
+	result, err := awaitWorkerExit(ctx, done, 40*time.Millisecond, func() error {
 		close(terminated)
 		return nil
 	})
