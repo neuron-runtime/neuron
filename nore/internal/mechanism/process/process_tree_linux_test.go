@@ -135,7 +135,6 @@ func TestWaitWorkerDescendantsConfirmsProcessGroupExit(t *testing.T) {
 	assertProcessStopped(t, pid)
 }
 
-
 func TestWaitWorkerDescendantsHonorsCanceledContext(t *testing.T) {
 	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", "sleep 60 & echo $!; exit 0")
 	configureProcessCommand(cmd)
