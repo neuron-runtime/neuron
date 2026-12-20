@@ -127,10 +127,23 @@ func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer,
 	if err := writeCgroupPID(filepath.Join(dir, "cgroup.procs"), cmd.Process.Pid); err != nil {
 		return fail(fmt.Errorf("assign worker to cgroup: %w", err), false)
 	}
-	if err := resumeContainedWorkerContext(ctx, cmd.Process.Pid, syscall.PtraceDetach); err != nil {
+	if err := resumeContainedWorkerContext(ctx, cmd.Process.Pid, detachContainedWorker); err != nil {
 		return fail(fmt.Errorf("resume worker after cgroup assignment: %w", err), true)
 	}
 	return cgroup, nil
+}
+
+// detachContainedWorker releases the exec trace after the worker has been
+// moved into its dedicated cgroup. ESRCH means the tracee is no longer in a
+// ptrace-stop (most commonly because it exited while the parent was handling
+// the stop); it is safe to continue because cgroup assignment is already
+// complete and the cgroup remains the authoritative containment boundary.
+func detachContainedWorker(pid int) error {
+	err := syscall.PtraceDetach(pid)
+	if errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	return err
 }
 
 // resumeContainedWorkerContext makes the final cancellation check after cgroup
