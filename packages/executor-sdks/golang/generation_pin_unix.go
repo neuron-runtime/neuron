@@ -67,7 +67,7 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 	childFD := 3 + len(cmd.ExtraFiles)
 	cmd.ExtraFiles = append(cmd.ExtraFiles, transfer)
 	values := map[string]string{
-		capabilityrt.EnvGenerationPinFD: strconv.Itoa(childFD),
+		capabilityrt.EnvGenerationPinFD:   strconv.Itoa(childFD),
 		capabilityrt.EnvGenerationPinPath: path,
 	}
 	for _, key := range []string{
