@@ -193,55 +193,61 @@ func (r *Provider) Close(ctx context.Context) error {
 	}
 
 	r.mu.Lock()
-	if r.closed {
-		done := r.closeDone
-		r.mu.Unlock()
+	if !r.closed {
+		// Closing is terminal. Remove the pools from the index before
+		// launching teardown so a concurrent Start cannot escape this pass.
+		r.closed = true
+		pools := make([]*workerPool, 0, len(r.pools))
+		for _, p := range r.pools {
+			pools = append(pools, p)
+		}
+		r.pools = make(map[string]*workerPool)
+		go r.shutdownPools(ctx, pools)
+	}
+	done := r.closeDone
+	r.mu.Unlock()
+
+	select {
+	case <-done:
+		r.mu.RLock()
+		err := r.closeErr
+		r.mu.RUnlock()
+		return err
+	case <-ctx.Done():
 		select {
 		case <-done:
-			return r.closeErr
-		case <-ctx.Done():
+			r.mu.RLock()
+			err := r.closeErr
+			r.mu.RUnlock()
+			return err
+		default:
 			return ctx.Err()
 		}
 	}
+}
 
-	// Closing is terminal. Mark the provider closed before removing its pools
-	// from the index so a concurrent Start cannot create a pool that escapes
-	// this shutdown pass.
-	r.closed = true
-	done := r.closeDone
-	pools := make([]*workerPool, 0, len(r.pools))
-	for _, p := range r.pools {
-		pools = append(pools, p)
-	}
-	r.pools = make(map[string]*workerPool)
-	r.mu.Unlock()
-
-	// Pools are independent lifecycle domains. Shut them down concurrently so
-	// one unresponsive Executor cannot serialize the shutdown budget for every
-	// other Executor hosted by this provider.
-	var shutdowns sync.WaitGroup
-	errs := make(chan error, len(pools))
+// shutdownPools waits for the actual completion of every pool teardown. It
+// does not confuse a caller timing out while waiting with teardown completing.
+func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool) {
+	// Start all independent lifecycle domains before joining any of them.
+	done := make([]<-chan struct{}, 0, len(pools))
 	for _, pool := range pools {
-		shutdowns.Add(1)
-		go func(pool *workerPool) {
-			defer shutdowns.Done()
-			if err := pool.shutdown(ctx); err != nil {
-				errs <- err
-			}
-		}(pool)
+		done = append(done, pool.beginShutdown(ctx))
 	}
-	shutdowns.Wait()
-	close(errs)
+	for _, completed := range done {
+		<-completed
+	}
 
 	var shutdownErrs []error
-	for err := range errs {
-		shutdownErrs = append(shutdownErrs, err)
+	for _, pool := range pools {
+		if pool.shutdownErr != nil {
+			shutdownErrs = append(shutdownErrs, pool.shutdownErr)
+		}
 	}
 	if len(shutdownErrs) > 0 {
 		r.closeErr = fmt.Errorf("close process runtime: %w", errors.Join(shutdownErrs...))
 	}
-	close(done)
-	return r.closeErr
+	close(r.closeDone)
 }
 
 func instanceKey(typ, version, digest string) string {

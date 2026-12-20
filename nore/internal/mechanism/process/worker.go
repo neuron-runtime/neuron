@@ -302,21 +302,26 @@ func (p *workerPool) release(ctx context.Context) error {
 
 // shutdown terminates every worker in the pool. It is idempotent across
 // provider-level forced teardown and per-instance final-holder release.
-func (p *workerPool) shutdown(ctx context.Context) error {
+func (p *workerPool) beginShutdown(ctx context.Context) <-chan struct{} {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-
 	p.shutdownMu.Lock()
 	if !p.shutdownStarted {
 		p.shutdownStarted = true
-		// The initiating caller's context governs actual worker teardown. All
-		// callers, including the initiator, independently bound their wait below.
+		// The initiating caller's context governs actual worker teardown.
 		go p.shutdownWorkers(ctx)
 	}
 	done := p.shutdownDone
 	p.shutdownMu.Unlock()
+	return done
+}
 
+func (p *workerPool) shutdown(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	done := p.beginShutdown(ctx)
 	select {
 	case <-done:
 		return p.shutdownErr
