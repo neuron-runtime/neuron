@@ -63,16 +63,21 @@ func terminateAndReapPinnedCommand(cmd *exec.Cmd) error {
 	if cmd == nil || cmd.Process == nil {
 		return nil
 	}
-	var killErr error
+	var cancelErr error
 	if cmd.Cancel != nil {
-		killErr = cmd.Cancel()
-	} else {
-		killErr = cmd.Process.Kill()
+		cancelErr = cmd.Cancel()
+		if errors.Is(cancelErr, os.ErrProcessDone) {
+			cancelErr = nil
+		}
 	}
+	// A custom cancellation hook may be graceful or may fail. This path is
+	// used only when ownership handoff has already failed, so force-stop the
+	// direct child as a final guarantee before waiting to reap it.
+	killErr := cmd.Process.Kill()
 	if errors.Is(killErr, os.ErrProcessDone) {
 		killErr = nil
 	}
-	return errors.Join(killErr, cmd.Wait())
+	return errors.Join(cancelErr, killErr, cmd.Wait())
 }
 
 func setCommandEnvironment(cmd *exec.Cmd, values map[string]string) {
