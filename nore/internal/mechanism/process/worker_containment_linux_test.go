@@ -5,6 +5,7 @@ package process
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -121,6 +122,60 @@ func TestFallbackWorkerCommandStartOnlyDisablesPtraceForPermissionErrors(t *test
 	}
 	if !cmd.SysProcAttr.Ptrace {
 		t.Fatal("ptrace was disabled for unrelated start failure")
+	}
+}
+
+func TestProbeWorkerCgroupRootChecksRequiredControlFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		missing    string
+		removeFail bool
+		want       bool
+	}{
+		{name: "all controls accessible", want: true},
+		{name: "missing process membership", missing: "cgroup.procs"},
+		{name: "missing kill control", missing: "cgroup.kill"},
+		{name: "missing event state", missing: "cgroup.events"},
+		{name: "probe cleanup failure", removeFail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			mkdirTemp := func(parent, pattern string) (string, error) {
+				dir, err := os.MkdirTemp(parent, pattern)
+				if err != nil {
+					return "", err
+				}
+				for _, name := range []string{"cgroup.procs", "cgroup.kill", "cgroup.events"} {
+					if name == tc.missing {
+						continue
+					}
+					if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+						return "", err
+					}
+				}
+				return dir, nil
+			}
+			openFile := func(path string, flags int) (io.Closer, error) {
+				return os.OpenFile(path, flags, 0)
+			}
+			remove := func(path string) error {
+				if tc.removeFail {
+					return errors.New("simulated cgroup probe cleanup failure")
+				}
+				return os.Remove(path)
+			}
+			got := probeWorkerCgroupRootWith(root, mkdirTemp, openFile, remove)
+			if got != tc.want {
+				t.Fatalf("probeWorkerCgroupRootWith = %v, want %v", got, tc.want)
+			}
+			entries, err := os.ReadDir(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.removeFail && len(entries) != 0 {
+				t.Fatalf("probe left %d entries behind", len(entries))
+			}
+		})
 	}
 }
 
