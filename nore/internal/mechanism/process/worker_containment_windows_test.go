@@ -231,6 +231,59 @@ func TestWindowsJobCrashParentHelper(t *testing.T) {
 	}
 }
 
+// TestWindowsFailedContainmentSetupReapsTheEntireJob verifies the failure
+// cleanup primitive does not return while a worker descendant remains active.
+func TestWindowsFailedContainmentSetupReapsTheEntireJob(t *testing.T) {
+	dir := t.TempDir()
+	pidPath := filepath.Join(dir, "descendant.pid")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWindowsJobParentHelper$")
+	cmd.Env = append(os.Environ(),
+		windowsJobParentHelperEnv+"=1",
+		windowsJobChildPIDPathEnv+"="+pidPath,
+	)
+	if err := prepareWorkerCommand(cmd); err != nil {
+		t.Fatalf("prepare suspended worker: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start suspended worker: %v", err)
+	}
+	containment, err := containWorkerProcess(cmd)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("contain worker process: %v", err)
+	}
+	job, ok := containment.(*windowsJobContainment)
+	if !ok {
+		t.Fatalf("containment type = %T, want *windowsJobContainment", containment)
+	}
+
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(pidPath); err == nil {
+			break
+		}
+		select {
+		case <-deadline.C:
+			_ = job.Close()
+			_ = cmd.Wait()
+			t.Fatal("timed out waiting for worker descendant PID")
+		case <-ticker.C:
+		}
+	}
+
+	if err := terminateAndCloseWorkerJob(job.handle); err != nil {
+		t.Fatalf("terminate failed-setup Job Object: %v", err)
+	}
+	job.handle = 0
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wait for worker after failed-setup cleanup: %v", err)
+	}
+}
+
 func TestWindowsJobContainmentHonorsCanceledShutdownContext(t *testing.T) {
 	dir := t.TempDir()
 	pidPath := filepath.Join(dir, "descendant.pid")

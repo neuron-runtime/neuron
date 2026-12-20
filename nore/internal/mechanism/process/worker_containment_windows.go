@@ -60,19 +60,21 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
 
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
-		_ = cmd.Process.Kill()
-		return nil, fmt.Errorf("create worker Job Object: %w", err)
+		killErr := cmd.Process.Kill()
+		return nil, errors.Join(fmt.Errorf("create worker Job Object: %w", err), killErr)
 	}
 
 	assigned := false
 	fail := func(cause error) (io.Closer, error) {
+		var cleanupErr error
 		if assigned {
-			_ = windows.TerminateJobObject(job, 1)
+			cleanupErr = terminateAndCloseWorkerJob(job)
 		} else {
-			_ = cmd.Process.Kill()
+			killErr := cmd.Process.Kill()
+			closeErr := windows.CloseHandle(job)
+			cleanupErr = errors.Join(killErr, closeErr)
 		}
-		_ = windows.CloseHandle(job)
-		return nil, cause
+		return nil, errors.Join(cause, cleanupErr)
 	}
 
 	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
@@ -124,6 +126,56 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
 	}
 
 	return &windowsJobContainment{handle: job}, nil
+}
+
+// terminateAndCloseWorkerJob is used when containment setup fails after
+// assignment. Closing KILL_ON_JOB_CLOSE is a final safety net, but it is not
+// sufficient evidence that descendants have exited before the caller releases
+// generation resources. Confirm the Job Object's active-process count reaches
+// zero before returning success.
+func terminateAndCloseWorkerJob(job windows.Handle) error {
+	if job == 0 {
+		return nil
+	}
+	var errs []error
+	queryActive := func() (uint32, error) {
+		var accounting windowsJobAccounting
+		if err := windows.QueryInformationJobObject(
+			job,
+			windows.JobObjectBasicAccountingInformation,
+			uintptr(unsafe.Pointer(&accounting)),
+			uint32(unsafe.Sizeof(accounting)),
+			nil,
+		); err != nil {
+			return 0, fmt.Errorf("query worker Job Object during failed setup: %w", err)
+		}
+		return accounting.ActiveProcesses, nil
+	}
+
+	active, err := queryActive()
+	if err != nil {
+		errs = append(errs, err)
+	} else if active > 0 {
+		if err := windows.TerminateJobObject(job, 1); err != nil {
+			errs = append(errs, fmt.Errorf("terminate worker Job Object after setup failure: %w", err))
+		}
+		deadline := time.Now().Add(defaultShutdownTimeout)
+		for active > 0 && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+			active, err = queryActive()
+			if err != nil {
+				errs = append(errs, err)
+				break
+			}
+		}
+		if err == nil && active > 0 {
+			errs = append(errs, fmt.Errorf("worker Job Object still has %d active processes after %s", active, defaultShutdownTimeout))
+		}
+	}
+	if err := windows.CloseHandle(job); err != nil {
+		errs = append(errs, fmt.Errorf("close failed worker Job Object: %w", err))
+	}
+	return errors.Join(errs...)
 }
 
 func suspendedPrimaryThreadID(processID uint32) (uint32, error) {
