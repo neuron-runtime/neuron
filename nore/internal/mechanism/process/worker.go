@@ -800,7 +800,10 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 	}
 	if cmd != nil && cmd.Process != nil {
 		if err := reapStartedWorker(
-			cmd.Wait,
+			func() (*os.ProcessState, error) {
+				err := cmd.Wait()
+				return cmd.ProcessState, err
+			},
 			func() error { return killProcessTree(cmd.Process) },
 			defaultShutdownTimeout,
 		); err != nil {
