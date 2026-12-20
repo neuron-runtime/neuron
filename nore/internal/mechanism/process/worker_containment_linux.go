@@ -91,13 +91,12 @@ func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer,
 			cancel()
 		} else {
 			// The tracee has not been released to execute uncontained code.
-			// Queue SIGKILL before detaching so an assignment failure cannot
-			// briefly resume the worker outside its intended cgroup.
-			if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("kill uncontained traced worker: %w", err))
-			}
-			if err := syscall.PtraceDetach(cmd.Process.Pid); err != nil && !errors.Is(err, syscall.ESRCH) {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("detach killed worker: %w", err))
+			// Never detach it unless SIGKILL was successfully queued (or the
+			// process is already gone). If Kill fails for a reason other than
+			// ProcessDone, keep the tracee stopped so startup rollback can retry
+			// termination; detaching here would let uncontained code run.
+			if err := killAndDetachUnassignedWorker(cmd.Process.Pid, cmd.Process.Kill, syscall.PtraceDetach); err != nil {
+				cleanupErr = errors.Join(cleanupErr, err)
 			}
 		}
 		removeErr := os.Remove(dir)
@@ -131,6 +130,23 @@ func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer,
 		return fail(fmt.Errorf("resume worker after cgroup assignment: %w", err), true)
 	}
 	return cgroup, nil
+}
+
+// killAndDetachUnassignedWorker keeps a tracee stopped if termination cannot
+// be queued. Detaching after a failed kill would release an uncontained worker
+// to execute arbitrary entrypoint code outside the intended cgroup.
+func killAndDetachUnassignedWorker(pid int, kill func() error, detach func(int) error) error {
+	if kill == nil || detach == nil {
+		return errors.New("process provider: kill and detach operations are required")
+	}
+	killErr := kill()
+	if killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
+		return fmt.Errorf("kill uncontained traced worker: %w", killErr)
+	}
+	if err := detach(pid); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("detach killed worker: %w", err)
+	}
+	return nil
 }
 
 // detachContainedWorker releases the exec trace after the worker has been
