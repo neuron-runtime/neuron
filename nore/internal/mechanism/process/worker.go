@@ -871,7 +871,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	}
 	containment, err := containWorkerProcess(cmd)
 	if err != nil {
-		cleanupErr := p.rollbackStartedWorker(cmd, stopProcess, transferredPin, nil, socketDir)
+		cleanupErr := p.rollbackStartedWorker(cmd, stopProcess, transferredPin, containment, socketDir)
 		return nil, errors.Join(fmt.Errorf("establish capability runtime process containment: %w", err), cleanupErr)
 	}
 	// The child now owns its inherited descriptor. Close the parent copy so

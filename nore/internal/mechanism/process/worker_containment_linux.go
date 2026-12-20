@@ -92,7 +92,13 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
 		if err := os.Remove(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove failed worker cgroup: %w", err))
 		}
-		return nil, errors.Join(cause, cleanupErr)
+		if cleanupErr != nil {
+			// Preserve ownership when any part of rollback is uncertain. The
+			// caller will retry cgroup.kill, emptiness confirmation and removal
+			// as part of its process-start rollback transaction.
+			return cgroup, errors.Join(cause, cleanupErr)
+		}
+		return nil, cause
 	}
 
 	if err := waitForWorkerExecStop(cmd.Process.Pid); err != nil {
