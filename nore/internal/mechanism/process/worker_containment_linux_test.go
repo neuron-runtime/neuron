@@ -27,9 +27,9 @@ func writeFakeWorkerCgroup(t *testing.T, populated string) string {
 
 func TestWorkerCgroupPopulatedState(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		state string
-		want bool
+		name    string
+		state   string
+		want    bool
 		wantErr bool
 	}{
 		{name: "empty", state: "0", want: false},

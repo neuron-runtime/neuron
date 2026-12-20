@@ -162,8 +162,8 @@ func delegatedWorkerCgroupRoot() string {
 }
 
 type linuxWorkerCgroup struct {
-	path string
-	mu sync.Mutex
+	path   string
+	mu     sync.Mutex
 	closed bool
 }
 

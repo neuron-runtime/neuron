@@ -157,6 +157,13 @@ func (j *windowsJobContainment) Close() error {
 	return j.CloseContext(context.Background())
 }
 
+// WaitForWorkerDescendants uses the Job Object as the authoritative process
+// tree. Closing the final handle terminates and joins descendants, including
+// processes that have changed their process group or session.
+func (j *windowsJobContainment) WaitForWorkerDescendants(ctx context.Context) error {
+	return j.CloseContext(ctx)
+}
+
 func (j *windowsJobContainment) CloseContext(ctx context.Context) error {
 	if j == nil || j.handle == 0 {
 		return nil
