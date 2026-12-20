@@ -377,8 +377,6 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	p.mu.Lock()
 	p.reserved = 0
 	teardownErr := p.teardownErr
-	retainedContainments := append([]io.Closer(nil), p.retainedContainments...)
-	p.retainedContainments = nil
 	p.mu.Unlock()
 
 	var errs []error
@@ -395,6 +393,12 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		go func(w *worker) {
 			defer workerShutdowns.Done()
 			if err := w.close(ctx); err != nil {
+				// A failed worker close may leave its native containment handle
+				// live (for example, a Windows Job Object whose active-process
+				// query was interrupted). Preserve ownership before the worker
+				// leaves this shutdown transaction so the retry below can reclaim
+				// it rather than letting the worker object become unreachable.
+				p.retainWorkerContainment(w.containment)
 				workerErrors <- err
 			}
 		}(w)
@@ -404,6 +408,14 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	for err := range workerErrors {
 		errs = append(errs, err)
 	}
+
+	// Snapshot after published workers have also been closed: their shutdown
+	// may have discovered a containment handle that needs a retry. Taking this
+	// snapshot earlier would miss those handles and lose ownership at return.
+	p.mu.Lock()
+	retainedContainments := append([]io.Closer(nil), p.retainedContainments...)
+	p.retainedContainments = nil
+	p.mu.Unlock()
 
 	// Retry cleanup for containers whose initial startup rollback could not
 	// confirm termination. The original teardown failure remains recorded:
