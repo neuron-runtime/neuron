@@ -68,7 +68,7 @@ type workerPool struct {
 	closedCh chan struct{}
 
 	// lifetimeCtx owns child process lifetime independently of an Execute
-	// request. Shutdown cancels it before joining in-flight worker starts.
+	// request. Shutdown keeps it active while published workers receive their graceful Shutdown RPC and are reaped, then cancels it during finalization.
 	lifetimeCtx    context.Context
 	cancelLifetime context.CancelFunc
 
