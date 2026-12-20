@@ -89,16 +89,19 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
 				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("detach killed worker: %w", err))
 			}
 		}
-		if err := os.Remove(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
-			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove failed worker cgroup: %w", err))
+		removeErr := os.Remove(dir)
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove failed worker cgroup: %w", removeErr))
 		}
-		if cleanupErr != nil {
-			// Preserve ownership when any part of rollback is uncertain. The
+		if removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+			// The cgroup still exists, so preserve its cleanup handle. The
 			// caller will retry cgroup.kill, emptiness confirmation and removal
 			// as part of its process-start rollback transaction.
 			return cgroup, errors.Join(cause, cleanupErr)
 		}
-		return nil, cause
+		// The cgroup directory is gone. Remaining process cleanup is owned by
+		// the caller's process wait/termination transaction, not this handle.
+		return nil, errors.Join(cause, cleanupErr)
 	}
 
 	if err := waitForWorkerExecStop(cmd.Process.Pid); err != nil {
