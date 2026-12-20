@@ -2289,7 +2289,7 @@ func TestPoolShutdownInitiatorDeadlineDoesNotCancelTeardown(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("pool teardown did not continue after initiating caller returned")
 	}
-	if pin.closed.Load() {
+	if pin.closeCount() != 0 {
 		t.Fatal("generation pin released while worker containment was still active")
 	}
 	close(containment.release)
@@ -2299,7 +2299,7 @@ func TestPoolShutdownInitiatorDeadlineDoesNotCancelTeardown(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("pool teardown did not complete after containment cleanup")
 	}
-	if !pin.closed.Load() {
+	if pin.closeCount() != 1 {
 		t.Fatal("pool teardown did not release generation pin after successful cleanup")
 	}
 	if err := pool.shutdown(context.Background()); err != nil {
