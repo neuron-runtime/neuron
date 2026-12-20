@@ -551,6 +551,52 @@ func TestConcurrentProviderStartsShareOnePinAcquisition(t *testing.T) {
 	}
 }
 
+// TestProviderCloseCancelsCooperativePinAcquisition verifies provider shutdown
+// propagates cancellation to an in-flight generation-pin acquisition instead
+// of waiting for the Start caller's independent context to expire.
+func TestProviderCloseCancelsCooperativePinAcquisition(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	spec := provider.Spec{
+		Type: "example:cancellable-pin-acquisition", Version: "1.0.0", Digest: "sha256:cancellable-pin",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+			close(entered)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	startDone := make(chan error, 1)
+	go func() {
+		_, err := r.Start(context.Background(), spec)
+		startDone <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("Start did not enter generation-pin acquisition")
+	}
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- r.Close(context.Background()) }()
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("Provider.Close: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Provider.Close did not cancel and join pin acquisition")
+	}
+	if err := <-startDone; err == nil || !strings.Contains(err.Error(), "provider is closed") {
+		t.Fatalf("Start after Provider.Close cancellation = %v, want provider-closed error", err)
+	}
+}
+
 func TestProviderCloseDoesNotWaitOnGenerationPinAcquisitionUnderProviderLock(t *testing.T) {
 	root := t.TempDir()
 	entrypoint := filepath.Join(root, "runtime")
