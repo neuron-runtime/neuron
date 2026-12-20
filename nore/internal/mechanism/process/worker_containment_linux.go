@@ -312,6 +312,12 @@ func probeWorkerCgroupRootWith(
 			probeErr = errors.Join(probeErr, fmt.Errorf("close %s: %w", file.name, closeErr))
 		}
 	}
+	// The disposable cgroup is empty, so writing "1" to cgroup.kill is
+	// harmless and verifies the operation used during real teardown rather
+	// than treating a successful O_WRONLY open as sufficient evidence.
+	if killErr := writeCgroupKill(filepath.Join(probe, "cgroup.kill")); killErr != nil {
+		probeErr = errors.Join(probeErr, fmt.Errorf("exercise cgroup.kill: %w", killErr))
+	}
 	if removeErr := remove(probe); removeErr != nil {
 		// Do not enable traced launches when the capability probe leaves
 		// state behind. A leaked probe directory is evidence that cleanup
@@ -448,8 +454,7 @@ func (c *linuxWorkerCgroup) CloseContext(ctx context.Context) error {
 	return nil
 }
 
-func (c *linuxWorkerCgroup) terminate() error {
-	path := filepath.Join(c.path, "cgroup.kill")
+func writeCgroupKill(path string) error {
 	file, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
@@ -463,6 +468,10 @@ func (c *linuxWorkerCgroup) terminate() error {
 		closeErr = fmt.Errorf("close %s: %w", path, closeErr)
 	}
 	return errors.Join(writeErr, closeErr)
+}
+
+func (c *linuxWorkerCgroup) terminate() error {
+	return writeCgroupKill(filepath.Join(c.path, "cgroup.kill"))
 }
 
 func (c *linuxWorkerCgroup) waitEmpty(ctx context.Context) error {
