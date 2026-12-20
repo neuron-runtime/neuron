@@ -586,9 +586,9 @@ func TestRollbackStartedWorkerKillsReapsAndRemovesStartupArtifacts(t *testing.T)
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	var containmentClosed atomic.Bool
+	containmentClosed := false
 	containment := workerContainmentFunc(func() error {
-		containmentClosed.Store(true)
+		containmentClosed = true
 		return nil
 	})
 	if err := pool.rollbackStartedWorker(cmd, func() {}, nil, containment, socketDir); err != nil {
@@ -597,7 +597,7 @@ func TestRollbackStartedWorkerKillsReapsAndRemovesStartupArtifacts(t *testing.T)
 	if cmd.ProcessState == nil {
 		t.Fatal("rollback returned without reaping the worker process")
 	}
-	if !containmentClosed.Load() {
+	if !containmentClosed {
 		t.Fatal("rollback did not close worker containment")
 	}
 	if _, err := os.Stat(socketDir); !errors.Is(err, os.ErrNotExist) {
