@@ -472,3 +472,31 @@ func TestWindowsJobContainmentKillsDescendantsOnHostCrash(t *testing.T) {
 		}
 	}
 }
+
+
+func TestWindowsWorkerContainmentRejectsCancelledStartupBeforeResume(t *testing.T) {
+	cmd := exec.Command("cmd.exe", "/c", "ping -n 30 127.0.0.1 >NUL")
+	if err := prepareWorkerCommand(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	containment, err := containWorkerProcessContext(cmd, ctx)
+	if err == nil {
+		if containment != nil {
+			_ = containment.Close()
+		}
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatal("containWorkerProcessContext succeeded with cancelled startup")
+	}
+	if containment != nil {
+		_ = containment.Close()
+	}
+	if waitErr := cmd.Wait(); waitErr == nil {
+		t.Fatal("cancelled suspended worker exited successfully")
+	}
+}
