@@ -133,11 +133,11 @@ type workerPool struct {
 type workerPoolInstance struct {
 	pool *workerPool
 
-	mu          sync.Mutex
-	closed      bool
-	closeStarted bool
-	closeDone      chan struct{}
-	closeWaitPool  bool
+	mu            sync.Mutex
+	closed        bool
+	closeStarted  bool
+	closeDone     <-chan struct{}
+	closeWaitPool bool
 }
 
 func newWorkerPoolInstance(pool *workerPool) *workerPoolInstance {
@@ -643,6 +643,20 @@ drainDone:
 			p.releaseSlot()
 			return nil, err
 		}
+		// startWorker publishes the worker before returning. Shutdown may
+		// snapshot and begin closing it in the interval before this caller gets
+		// the result. Recheck admission so an already-closing worker is never
+		// leased to a request after pool shutdown has begun.
+		p.mu.Lock()
+		closed := p.closed
+		p.mu.Unlock()
+		if closed {
+			return nil, fmt.Errorf("capability runtime %s: pool closed while leasing newly started worker", p.type_)
+		}
+		if !w.healthy.Load() {
+			p.discardWorker(w)
+			return nil, fmt.Errorf("capability runtime %s: newly started worker became unhealthy before lease", p.type_)
+		}
 		return w, nil
 	}
 
@@ -924,7 +938,7 @@ type worker struct {
 	features      []string // features negotiated during Initialize; immutable after start
 	healthy       atomic.Bool
 	closeMu       sync.Mutex
-	closeDone     chan struct{}
+	closeDone     <-chan struct{}
 	closeErr      error
 	logger        *slog.Logger
 }
