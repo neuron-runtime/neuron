@@ -2181,6 +2181,21 @@ func TestPoolShutdownClosesWorkersConcurrently(t *testing.T) {
 // TestPoolShutdownHonorsEachCallersContext verifies a caller can stop
 // waiting for shutdown while startup cleanup continues to own the generation
 // pin. A later caller can still observe the single shared teardown result.
+func TestPoolDoesNotLeaseWorkerPublishedBeforeShutdown(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:publication-race"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	worker := &worker{}
+	worker.healthy.Store(true)
+
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, worker)
+	pool.markClosedLocked()
+	pool.mu.Unlock()
+
+	if err := pool.admitStartedWorker(worker); err == nil {
+		t.Fatal("admitted a newly published worker after pool shutdown began")
+	}
+}
+
 func TestPoolShutdownHonorsEachCallersContext(t *testing.T) {
 	reader, pin, err := os.Pipe()
 	if err != nil {

@@ -647,15 +647,8 @@ drainDone:
 		// snapshot and begin closing it in the interval before this caller gets
 		// the result. Recheck admission so an already-closing worker is never
 		// leased to a request after pool shutdown has begun.
-		p.mu.Lock()
-		closed := p.closed
-		p.mu.Unlock()
-		if closed {
-			return nil, fmt.Errorf("capability runtime %s: pool closed while leasing newly started worker", p.type_)
-		}
-		if !w.healthy.Load() {
-			p.discardWorker(w)
-			return nil, fmt.Errorf("capability runtime %s: newly started worker became unhealthy before lease", p.type_)
+		if err := p.admitStartedWorker(w); err != nil {
+			return nil, err
 		}
 		return w, nil
 	}
@@ -902,6 +895,26 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	)
 
 	return w, nil
+}
+
+// admitStartedWorker closes the publication-to-lease race. A worker is
+// inserted into the pool before startWorker returns so shutdown can always
+// discover it; shutdown may therefore begin between publication and delivery
+// to the initiating request. Never lease a worker once admission has closed.
+func (p *workerPool) admitStartedWorker(w *worker) error {
+	p.mu.Lock()
+	closed := p.closed
+	p.mu.Unlock()
+	if closed {
+		return fmt.Errorf("capability runtime %s: pool closed while leasing newly started worker", p.type_)
+	}
+	if w == nil || !w.healthy.Load() {
+		if w != nil {
+			p.discardWorker(w)
+		}
+		return fmt.Errorf("capability runtime %s: newly started worker became unhealthy before lease", p.type_)
+	}
+	return nil
 }
 
 // workerEnv builds the environment for a capability runtime child process.
