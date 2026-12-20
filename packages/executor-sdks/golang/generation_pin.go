@@ -89,9 +89,7 @@ func retainInheritedGenerationPin() error {
 			return fmt.Errorf("acquire validated generation pin in worker process: %w", err)
 		}
 		inheritedGenerationPin = pin
-		if pathProvider, ok := pin.(interface{ PinPath() string }); ok {
-			inheritedGenerationPinPath = pathProvider.PinPath()
-		}
+		inheritedGenerationPinPath = pin.PinPath()
 		return nil
 	}
 
