@@ -1,0 +1,151 @@
+//go:build linux
+
+package process
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"strconv"
+	"testing"
+)
+
+func writeFakeWorkerCgroup(t *testing.T, populated string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "cgroup.events"), []byte("populated "+populated+"\nfrozen 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cgroup.kill"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestWorkerCgroupPopulatedState(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		state string
+		want bool
+		wantErr bool
+	}{
+		{name: "empty", state: "0", want: false},
+		{name: "populated", state: "1", want: true},
+		{name: "invalid", state: "unknown", wantErr: true},
+		{name: "missing", state: "", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeFakeWorkerCgroup(t, tc.state)
+			got, err := workerCgroupPopulated(dir)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("workerCgroupPopulated error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err == nil && got != tc.want {
+				t.Fatalf("workerCgroupPopulated = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLinuxWorkerCgroupCloseRemovesEmptyCgroup(t *testing.T) {
+	dir := writeFakeWorkerCgroup(t, "0")
+	cgroup := &linuxWorkerCgroup{path: dir}
+	if err := cgroup.CloseContext(context.Background()); err != nil {
+		t.Fatalf("CloseContext: %v", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cgroup directory stat error = %v, want not-exist", err)
+	}
+	if err := cgroup.Close(); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+}
+
+func TestLinuxWorkerCgroupCancellationStillIssuesKill(t *testing.T) {
+	dir := writeFakeWorkerCgroup(t, "1")
+	cgroup := &linuxWorkerCgroup{path: dir}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := cgroup.CloseContext(ctx)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("CloseContext error = %v, want context.Canceled", err)
+	}
+	kill, readErr := os.ReadFile(filepath.Join(dir, "cgroup.kill"))
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if strings.TrimSpace(string(kill)) != "1" {
+		t.Fatalf("cgroup.kill = %q, want 1", kill)
+	}
+	if _, statErr := os.Stat(dir); statErr != nil {
+		t.Fatalf("cgroup removed before emptiness was confirmed: %v", statErr)
+	}
+}
+
+func TestLinuxWorkerCgroupMalformedEventsDoNotReleaseContainment(t *testing.T) {
+	dir := writeFakeWorkerCgroup(t, "invalid")
+	cgroup := &linuxWorkerCgroup{path: dir}
+	if err := cgroup.Close(); err == nil {
+		t.Fatal("Close succeeded with malformed cgroup.events")
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("cgroup directory removed despite uncertain population: %v", err)
+	}
+}
+
+func TestLinuxCgroupContainmentKillsEscapedSessionDescendant(t *testing.T) {
+	if delegatedWorkerCgroupRoot() == "" {
+		t.Skip("no writable delegated cgroup v2 with cgroup.kill")
+	}
+	cmd := exec.Command("/bin/sh", "-c", "setsid /bin/sh -c 'sleep 60 & echo $!; wait' & wait")
+	configureProcessCommand(cmd)
+	if err := prepareWorkerCommand(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Ptrace {
+		t.Skip("delegated cgroup disappeared before process preparation")
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	containment, err := containWorkerProcess(cmd)
+	if err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("establish cgroup containment: %v", err)
+	}
+	line := make([]byte, 64)
+	n, readErr := stdout.Read(line)
+	if readErr != nil {
+		_ = containment.Close()
+		_ = cmd.Wait()
+		t.Fatalf("read escaped descendant PID: %v", readErr)
+	}
+	fields := strings.Fields(string(line[:n]))
+	if len(fields) == 0 {
+		_ = containment.Close()
+		_ = cmd.Wait()
+		t.Fatalf("missing escaped descendant PID in %q", line[:n])
+	}
+	if _, err := os.Stat(filepath.Join("/proc", fields[0])); err != nil {
+		_ = containment.Close()
+		_ = cmd.Wait()
+		t.Fatalf("escaped descendant %s did not start: %v", fields[0], err)
+	}
+	if err := containment.Close(); err != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("close cgroup containment: %v", err)
+	}
+	_ = cmd.Wait()
+	if pid, err := strconv.Atoi(fields[0]); err == nil {
+		assertProcessStopped(t, pid)
+	}
+}

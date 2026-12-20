@@ -1122,7 +1122,15 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}
 		if result.state != nil {
 			w.logger.Debug("capability runtime worker exited", "exit_code", result.state.ExitCode())
-			if err := waitWorkerDescendantsContext(ctx, w.process, defaultShutdownTimeout); err != nil {
+			if containment, ok := w.containment.(interface {
+				WaitForWorkerDescendants(context.Context) error
+			}); ok {
+				// Linux cgroup v2 and Windows Job Objects can account for
+				// descendants even after they leave the worker's process group.
+				if err := containment.WaitForWorkerDescendants(ctx); err != nil {
+					shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker descendants: %w", err))
+				}
+			} else if err := waitWorkerDescendantsContext(ctx, w.process, defaultShutdownTimeout); err != nil {
 				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker descendants: %w", err))
 			}
 		}
