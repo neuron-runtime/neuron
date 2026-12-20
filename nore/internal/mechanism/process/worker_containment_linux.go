@@ -126,6 +126,13 @@ func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer,
 	if err := writeCgroupPID(filepath.Join(dir, "cgroup.procs"), cmd.Process.Pid); err != nil {
 		return fail(fmt.Errorf("assign worker to cgroup: %w", err), false)
 	}
+	assigned, err := workerCgroupContainsPID(dir, cmd.Process.Pid)
+	if err != nil {
+		return fail(fmt.Errorf("verify worker cgroup assignment: %w", err), true)
+	}
+	if !assigned {
+		return fail(fmt.Errorf("verify worker cgroup assignment: PID %d is absent from cgroup.procs", cmd.Process.Pid), true)
+	}
 	if err := resumeContainedWorkerContext(ctx, cmd.Process.Pid, detachContainedWorker); err != nil {
 		return fail(fmt.Errorf("resume worker after cgroup assignment: %w", err), true)
 	}
@@ -519,6 +526,30 @@ func (c *linuxWorkerCgroup) waitEmpty(ctx context.Context) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// workerCgroupContainsPID confirms that the stopped worker is actually a
+// member of its dedicated cgroup before ptrace is detached and its entrypoint
+// can execute. A successful cgroup.procs write is expected to be sufficient,
+// but read-back makes unexpected kernel/filesystem behavior fail closed.
+func workerCgroupContainsPID(path string, pid int) (bool, error) {
+	if pid <= 0 {
+		return false, fmt.Errorf("invalid worker PID %d", pid)
+	}
+	data, err := os.ReadFile(filepath.Join(path, "cgroup.procs"))
+	if err != nil {
+		return false, err
+	}
+	for _, field := range strings.Fields(string(data)) {
+		memberPID, parseErr := strconv.Atoi(field)
+		if parseErr != nil || memberPID <= 0 {
+			return false, fmt.Errorf("invalid PID %q in cgroup.procs", field)
+		}
+		if memberPID == pid {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func workerCgroupPopulated(path string) (bool, error) {
