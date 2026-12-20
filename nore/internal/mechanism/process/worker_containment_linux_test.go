@@ -269,9 +269,8 @@ func TestLinuxCgroupContainmentKillsEscapedSessionDescendant(t *testing.T) {
 	}
 }
 
-
 func TestResolveCgroup2MountAcceptsMountpointEndingInEscapedCharacter(t *testing.T) {
-	mountInfo := "29 23 0:26 / /run/cgroup\\\\040 rw - cgroup2 cgroup rw"
+	mountInfo := "29 23 0:26 / /run/cgroup\\040 rw - cgroup2 cgroup rw"
 	got, ok := resolveCgroup2Mount(mountInfo, "/worker")
 	if !ok || got != "/run/cgroup /worker" {
 		t.Fatalf("resolveCgroup2Mount = (%q, %v), want (%q, true)", got, ok, "/run/cgroup /worker")
@@ -279,7 +278,7 @@ func TestResolveCgroup2MountAcceptsMountpointEndingInEscapedCharacter(t *testing
 }
 
 func TestUnescapeMountInfoPathRejectsTruncatedEscape(t *testing.T) {
-	for _, value := range []string{"/run/cgroup\\\\", "/run/cgroup\\\\04", "/run/cgroup\\\\0x0"} {
+	for _, value := range []string{"/run/cgroup\\", "/run/cgroup\\04", "/run/cgroup\\0x0"} {
 		if got, ok := unescapeMountInfoPath(value); ok {
 			t.Errorf("unescapeMountInfoPath(%q) = (%q, true), want rejection", value, got)
 		}
