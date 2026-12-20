@@ -706,6 +706,71 @@ func (p *workerPool) returnWorker(w *worker) {
 	}
 }
 
+// cleanupUnstartedWorker releases resources acquired before cmd.Start succeeds.
+// Every error path before process creation uses this helper so descriptor and
+// temporary-directory cleanup failures are visible to pool shutdown.
+func (p *workerPool) cleanupUnstartedWorker(socketDir string, stopProcess context.CancelFunc, transferredPin *os.File) error {
+	var cleanupErr error
+	if transferredPin != nil {
+		if err := transferredPin.Close(); err != nil {
+			retainWorkerGenerationPin(transferredPin)
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close unstarted worker generation-pin descriptor: %w", err))
+		}
+	}
+	if stopProcess != nil {
+		stopProcess()
+	}
+	if err := os.RemoveAll(socketDir); err != nil {
+		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove unstarted worker socket directory: %w", err))
+	}
+	if cleanupErr != nil {
+		p.recordTeardownFailure(fmt.Errorf("roll back unstarted capability runtime worker: %w", cleanupErr))
+	}
+	return cleanupErr
+}
+
+// rollbackStartedWorker reclaims every resource acquired after cmd.Start. The
+// process is killed before containment is closed, then waited exactly once.
+// ExitError is expected after an intentional kill; inability to reap the
+// process, close containment, or remove the socket directory is not.
+func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.CancelFunc, transferredPin *os.File, containment io.Closer, socketDir string) error {
+	var cleanupErr error
+	if transferredPin != nil {
+		if err := transferredPin.Close(); err != nil {
+			retainWorkerGenerationPin(transferredPin)
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close worker generation-pin descriptor: %w", err))
+		}
+	}
+	if stopProcess != nil {
+		stopProcess()
+	}
+	if cmd != nil && cmd.Process != nil {
+		if err := killProcessTree(cmd.Process); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("terminate failed worker process: %w", err))
+		}
+	}
+	if containment != nil {
+		if err := closeWorkerContainment(context.Background(), containment); err != nil {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close failed worker containment: %w", err))
+		}
+	}
+	if cmd != nil && cmd.Process != nil {
+		if err := cmd.Wait(); err != nil {
+			var exitErr *exec.ExitError
+			if !errors.As(err, &exitErr) && !errors.Is(err, os.ErrProcessDone) {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("reap failed worker process: %w", err))
+			}
+		}
+	}
+	if err := os.RemoveAll(socketDir); err != nil {
+		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove failed worker socket directory: %w", err))
+	}
+	if cleanupErr != nil {
+		p.recordTeardownFailure(fmt.Errorf("roll back started capability runtime worker: %w", cleanupErr))
+	}
+	return cleanupErr
+}
+
 // startWorker launches a new worker process and connects to it via gRPC.
 //
 // The caller must already hold a capacity slot reserved via reserveSlot.
@@ -740,9 +805,8 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	cmd := exec.CommandContext(processCtx, p.entrypoint)
 	configureProcessCommand(cmd)
 	if err := prepareWorkerCommand(cmd); err != nil {
-		stopProcess()
-		os.RemoveAll(socketDir)
-		return nil, fmt.Errorf("prepare capability runtime process: %w", err)
+		cleanupErr := p.cleanupUnstartedWorker(socketDir, stopProcess, nil)
+		return nil, errors.Join(fmt.Errorf("prepare capability runtime process: %w", err), cleanupErr)
 	}
 	cmd.Env = append(p.workerEnv(),
 		capabilityrt.EnvProtocol+"="+p.protocol,
@@ -774,21 +838,16 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	if p.transferGenerationPin != nil && workerPinTransferSupported() {
 		transferredPin, err = p.transferGenerationPin(startCtx)
 		if err != nil {
-			stopProcess()
-			os.RemoveAll(socketDir)
-			return nil, fmt.Errorf("fork worker generation pin: %w", err)
+			cleanupErr := p.cleanupUnstartedWorker(socketDir, stopProcess, nil)
+			return nil, errors.Join(fmt.Errorf("fork worker generation pin: %w", err), cleanupErr)
 		}
 		if err := attachWorkerGenerationPin(cmd, transferredPin); err != nil {
-			_ = transferredPin.Close()
-			stopProcess()
-			os.RemoveAll(socketDir)
-			return nil, fmt.Errorf("attach worker generation pin: %w", err)
+			cleanupErr := p.cleanupUnstartedWorker(socketDir, stopProcess, transferredPin)
+			return nil, errors.Join(fmt.Errorf("attach worker generation pin: %w", err), cleanupErr)
 		}
 		if p.generationPinPath == "" {
-			_ = transferredPin.Close()
-			stopProcess()
-			os.RemoveAll(socketDir)
-			return nil, errors.New("process provider: transferable generation pin has no lock-file path")
+			cleanupErr := p.cleanupUnstartedWorker(socketDir, stopProcess, transferredPin)
+			return nil, errors.Join(errors.New("process provider: transferable generation pin has no lock-file path"), cleanupErr)
 		}
 		cmd.Env = append(cmd.Env,
 			capabilityrt.EnvGenerationPinFD+"=3",
@@ -797,12 +856,8 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	}
 
 	if err := startCtx.Err(); err != nil {
-		if transferredPin != nil {
-			_ = transferredPin.Close()
-		}
-		stopProcess()
-		os.RemoveAll(socketDir)
-		return nil, fmt.Errorf("start capability runtime process: %w", err)
+		cleanupErr := p.cleanupUnstartedWorker(socketDir, stopProcess, transferredPin)
+		return nil, errors.Join(fmt.Errorf("start capability runtime process: %w", err), cleanupErr)
 	}
 	if err := cmd.Start(); err != nil {
 		if fallbackWorkerCommandStart(cmd, err) {
@@ -810,42 +865,22 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			err = cmd.Start()
 		}
 		if err != nil {
-			if transferredPin != nil {
-				_ = transferredPin.Close()
-			}
-			stopProcess()
-			os.RemoveAll(socketDir)
-			return nil, fmt.Errorf("start capability runtime process: %w", err)
+			cleanupErr := p.cleanupUnstartedWorker(socketDir, stopProcess, transferredPin)
+			return nil, errors.Join(fmt.Errorf("start capability runtime process: %w", err), cleanupErr)
 		}
 	}
 	containment, err := containWorkerProcess(cmd)
 	if err != nil {
-		if transferredPin != nil {
-			_ = transferredPin.Close()
-		}
-		stopProcess()
-		killErr := killProcessTree(cmd.Process)
-		waitErr := cmd.Wait()
-		cleanupErr := errors.Join(err, killErr, waitErr)
-		p.recordTeardownFailure(fmt.Errorf("establish and clean up capability runtime process containment: %w", cleanupErr))
-		_ = os.RemoveAll(socketDir)
-		return nil, fmt.Errorf("establish capability runtime process containment: %w", cleanupErr)
+		cleanupErr := p.rollbackStartedWorker(cmd, stopProcess, transferredPin, nil, socketDir)
+		return nil, errors.Join(fmt.Errorf("establish capability runtime process containment: %w", err), cleanupErr)
 	}
 	// The child now owns its inherited descriptor. Close the parent copy so
 	// the worker process is the independent pin holder after launch.
 	if transferredPin != nil {
 		if err := transferredPin.Close(); err != nil {
-			stopProcess()
-			var containmentErr error
-			if containment != nil {
-				containmentErr = containment.Close()
-			}
-			killErr := killProcessTree(cmd.Process)
-			waitErr := cmd.Wait()
-			cleanupErr := errors.Join(err, containmentErr, killErr, waitErr)
-			p.recordTeardownFailure(fmt.Errorf("clean up worker after parent generation-pin descriptor close failed: %w", cleanupErr))
-			_ = os.RemoveAll(socketDir)
-			return nil, fmt.Errorf("close parent worker pin descriptor: %w", cleanupErr)
+			retainWorkerGenerationPin(transferredPin)
+			cleanupErr := p.rollbackStartedWorker(cmd, stopProcess, nil, containment, socketDir)
+			return nil, errors.Join(fmt.Errorf("close parent worker pin descriptor: %w", err), cleanupErr)
 		}
 	}
 

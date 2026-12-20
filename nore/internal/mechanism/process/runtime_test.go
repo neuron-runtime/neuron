@@ -554,6 +554,40 @@ func TestConcurrentProviderStartsShareOnePinAcquisition(t *testing.T) {
 // TestProviderCloseCancelsCooperativePinAcquisition verifies provider shutdown
 // propagates cancellation to an in-flight generation-pin acquisition instead
 // of waiting for the Start caller's independent context to expire.
+func TestCleanupUnstartedWorkerReleasesTransferredPinAndSocketDirectory(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:launch-rollback"}, capabilityrt.ProtocolV1, 1, logger)
+	socketDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(socketDir, "partial"), []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pinPath := filepath.Join(t.TempDir(), "pin")
+	pin, err := os.Create(pinPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled := false
+	cleanupErr := pool.cleanupUnstartedWorker(socketDir, func() { cancelled = true }, pin)
+	if cleanupErr != nil {
+		t.Fatalf("cleanupUnstartedWorker: %v", cleanupErr)
+	}
+	if !cancelled {
+		t.Fatal("process lifetime context was not cancelled")
+	}
+	if _, err := os.Stat(socketDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("socket directory still exists: %v", err)
+	}
+	if _, err := pin.Stat(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("transferred pin descriptor remains open: %v", err)
+	}
+	pool.mu.Lock()
+	teardownErr := pool.teardownErr
+	pool.mu.Unlock()
+	if teardownErr != nil {
+		t.Fatalf("successful rollback recorded teardown failure: %v", teardownErr)
+	}
+}
+
 func TestProviderCloseCancelsCooperativePinAcquisition(t *testing.T) {
 	root := t.TempDir()
 	entrypoint := filepath.Join(root, "runtime")
