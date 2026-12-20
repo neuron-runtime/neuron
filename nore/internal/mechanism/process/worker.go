@@ -91,10 +91,14 @@ type workerPool struct {
 	// before waiting on this group, so no Add can race with Wait.
 	starts sync.WaitGroup
 
-	// shutdownOnce makes forced provider teardown and final-holder release share
-	// one complete teardown operation and one stable error result.
-	shutdownOnce sync.Once
-	shutdownErr  error
+	// shutdown is executed once in the background. Callers wait on the
+	// shared completion signal with their own contexts, so a caller deadline
+	// never strands another Close caller behind sync.Once or an unbounded
+	// startup join. The generation pin remains owned until finalization ends.
+	shutdownMu      sync.Mutex
+	shutdownStarted bool
+	shutdownDone    chan struct{}
+	shutdownErr     error
 
 	// teardownErr records failures from workers discarded before pool shutdown.
 	// Such a failure closes admission and prevents generation-pin release: the
@@ -194,6 +198,7 @@ func newWorkerPool(spec provider.Spec, protocol string, maxWorkers int, logger *
 		generationStoreRoot: spec.GenerationStoreRoot,
 		available:           make(chan *worker, maxWorkers),
 		closedCh:            make(chan struct{}),
+		shutdownDone:        make(chan struct{}),
 		lifetimeCtx:         lifetimeCtx,
 		cancelLifetime:      cancelLifetime,
 		startCtx:            startCtx,
@@ -263,84 +268,113 @@ func (p *workerPool) release(ctx context.Context) error {
 // shutdown terminates every worker in the pool. It is idempotent across
 // provider-level forced teardown and per-instance final-holder release.
 func (p *workerPool) shutdown(ctx context.Context) error {
-	p.shutdownOnce.Do(func() {
-		p.mu.Lock()
-		p.markClosedLocked()
-		p.holders = 0
-		workers := make([]*worker, len(p.workers))
-		copy(workers, p.workers)
-		p.workers = nil
-		onShutdown := p.onShutdown
-		p.mu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
 
-		// Cancel only in-flight startup attempts before joining them. The
-		// process lifetime context also drives exec.CommandContext cancellation;
-		// cancelling it here would kill already-ready workers before they can
-		// receive the graceful Shutdown RPC below.
-		p.cancelStarts()
+	p.shutdownMu.Lock()
+	if !p.shutdownStarted {
+		p.shutdownStarted = true
+		// The initiating caller's context governs actual worker teardown. All
+		// callers, including the initiator, independently bound their wait below.
+		go p.shutdownWorkers(ctx)
+	}
+	done := p.shutdownDone
+	p.shutdownMu.Unlock()
 
-		// Deregister before waiting for in-flight starts or reaping workers.
-		// The owner takes its own lock here; Start takes the owner lock before
-		// attempting to acquire a pool.
-		if onShutdown != nil {
-			onShutdown()
+	select {
+	case <-done:
+		return p.shutdownErr
+	case <-ctx.Done():
+		// Prefer a completed result when completion races the caller deadline.
+		select {
+		case <-done:
+			return p.shutdownErr
+		default:
+			return ctx.Err()
 		}
+	}
+}
 
-		// A reserved worker may still be launching or completing Initialize.
-		// Since closed is set under mu, no new reservation can be added after
-		// this Wait begins. A start that observes closed must tear down its
-		// child and release its reservation before shutdown proceeds.
-		p.starts.Wait()
+// shutdownWorkers owns the complete teardown transaction. It deliberately
+// outlives callers whose contexts expire while startup is still unwinding:
+// releasing the generation pin before those starts finish could permit
+// generation collection while a child process still references the files.
+func (p *workerPool) shutdownWorkers(ctx context.Context) {
+	defer close(p.shutdownDone)
 
-		p.mu.Lock()
-		p.reserved = 0
-		// Startup cleanup can fail after shutdown has closed admission but
-		// before the final reserved launch releases its WaitGroup slot. Read
-		// teardownErr only after starts.Wait so those failures cannot be lost.
-		teardownErr := p.teardownErr
-		p.mu.Unlock()
+	p.mu.Lock()
+	p.markClosedLocked()
+	p.holders = 0
+	workers := make([]*worker, len(p.workers))
+	copy(workers, p.workers)
+	p.workers = nil
+	onShutdown := p.onShutdown
+	p.mu.Unlock()
 
-		var errs []error
-		if teardownErr != nil {
-			errs = append(errs, teardownErr)
-		}
-		// Workers are independent processes. Reap them concurrently so one
-		// slow or unresponsive worker cannot consume the entire shutdown budget
-		// before the remaining workers receive their graceful Shutdown RPC.
-		var workerShutdowns sync.WaitGroup
-		workerErrors := make(chan error, len(workers))
-		for _, w := range workers {
-			workerShutdowns.Add(1)
-			go func(w *worker) {
-				defer workerShutdowns.Done()
-				if err := w.close(ctx); err != nil {
-					workerErrors <- err
-				}
-			}(w)
-		}
-		workerShutdowns.Wait()
-		close(workerErrors)
-		for err := range workerErrors {
-			errs = append(errs, err)
-		}
-		// All published workers have now completed their graceful/forced
-		// shutdown path. Release the pool process context only after that point.
-		p.cancelLifetime()
-		if len(errs) > 0 {
-			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %w", p.type_, errors.Join(errs...))
-			retainWorkerGenerationPin(p.generationPin)
-			p.generationPin = nil
-			return
-		}
-		if p.generationPin != nil {
-			if err := p.generationPin.Close(); err != nil {
-				p.shutdownErr = fmt.Errorf("release capability runtime %s worker-pool generation pin: %w", p.type_, err)
-				retainWorkerGenerationPin(p.generationPin)
+	// Cancel only in-flight startup attempts before joining them. The
+	// process lifetime context also drives exec.CommandContext cancellation;
+	// cancelling it here would kill already-ready workers before they can
+	// receive the graceful Shutdown RPC below.
+	p.cancelStarts()
+
+	// Deregister before waiting for in-flight starts or reaping workers.
+	if onShutdown != nil {
+		onShutdown()
+	}
+
+	// closed is set under mu before this wait, so no new reservation can be
+	// added. A start that observes closed must tear down its child and release
+	// its reservation before shutdown proceeds. This join is intentionally
+	// not caller-context-cancellable: the generation pin cannot be released
+	// until every launch has relinquished ownership of its child.
+	p.starts.Wait()
+
+	p.mu.Lock()
+	p.reserved = 0
+	teardownErr := p.teardownErr
+	p.mu.Unlock()
+
+	var errs []error
+	if teardownErr != nil {
+		errs = append(errs, teardownErr)
+	}
+	// Workers are independent processes. Reap them concurrently so one slow
+	// worker cannot consume the entire shutdown budget before others receive
+	// their graceful Shutdown RPC.
+	var workerShutdowns sync.WaitGroup
+	workerErrors := make(chan error, len(workers))
+	for _, w := range workers {
+		workerShutdowns.Add(1)
+		go func(w *worker) {
+			defer workerShutdowns.Done()
+			if err := w.close(ctx); err != nil {
+				workerErrors <- err
 			}
-			p.generationPin = nil
+		}(w)
+	}
+	workerShutdowns.Wait()
+	close(workerErrors)
+	for err := range workerErrors {
+		errs = append(errs, err)
+	}
+
+	// All published workers have completed their graceful/forced shutdown
+	// path. Only now is it safe to release the process context and pool pin.
+	p.cancelLifetime()
+	if len(errs) > 0 {
+		p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %w", p.type_, errors.Join(errs...))
+		retainWorkerGenerationPin(p.generationPin)
+		p.generationPin = nil
+		return
+	}
+	if p.generationPin != nil {
+		if err := p.generationPin.Close(); err != nil {
+			p.shutdownErr = fmt.Errorf("release capability runtime %s worker-pool generation pin: %w", p.type_, err)
+			retainWorkerGenerationPin(p.generationPin)
 		}
-	})
-	return p.shutdownErr
+		p.generationPin = nil
+	}
 }
 
 // Execute leases an available worker, sends the request, and returns the worker

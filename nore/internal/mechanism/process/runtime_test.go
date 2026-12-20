@@ -2020,7 +2020,6 @@ func TestPoolShutdownPreservesGracefulWorkerExit(t *testing.T) {
 	}
 }
 
-
 // TestRecordTeardownFailureDoesNotAbortOtherWorkers verifies that one worker's
 // uncertain teardown closes pool admission without cancelling healthy workers'
 // process context before pool shutdown can send their graceful Shutdown RPC.
@@ -2084,7 +2083,6 @@ func TestRecordTeardownFailureDoesNotAbortOtherWorkers(t *testing.T) {
 	}
 }
 
-
 // TestPoolShutdownClosesWorkersConcurrently ensures a slow worker cannot
 // prevent other workers from receiving their graceful Shutdown RPC.
 func TestPoolShutdownClosesWorkersConcurrently(t *testing.T) {
@@ -2137,6 +2135,48 @@ func TestPoolShutdownClosesWorkersConcurrently(t *testing.T) {
 	}
 }
 
+// TestPoolShutdownHonorsEachCallersContext verifies a caller can stop
+// waiting for shutdown while startup cleanup continues to own the generation
+// pin. A later caller can still observe the single shared teardown result.
+func TestPoolShutdownHonorsEachCallersContext(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:shutdown-deadline"}, capabilityrt.ProtocolV1, 1, nil)
+	pool.starts.Add(1)
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- pool.shutdown(context.Background()) }()
+
+	select {
+	case <-pool.startCtx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("shutdown did not cancel pending starts")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := pool.shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second shutdown = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("second shutdown ignored its context for %s", elapsed)
+	}
+
+	// Startup owns the launch reservation until its cleanup path completes.
+	// Shutdown must not release the pool pin or publish completion before it.
+	select {
+	case <-pool.shutdownDone:
+		t.Fatal("shutdown completed while a startup reservation remained")
+	default:
+	}
+	pool.starts.Done()
+
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first shutdown: %v", err)
+	}
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("completed shutdown did not replay its result: %v", err)
+	}
+}
 
 func TestWorkerCloseHonorsEachCallersContext(t *testing.T) {
 	containment := &blockingWorkerContainment{
