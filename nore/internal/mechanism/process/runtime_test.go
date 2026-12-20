@@ -1422,9 +1422,8 @@ func TestSharedWorkerPoolOwnsOneGenerationPin(t *testing.T) {
 	}
 }
 
-
 type contextAwareWorkerContainment struct {
-	ctx context.Context
+	ctx    context.Context
 	called bool
 }
 
