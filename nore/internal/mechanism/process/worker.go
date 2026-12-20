@@ -842,14 +842,11 @@ func reapStartedWorker(
 		waitErr = fmt.Errorf("reap failed worker process: %w", waitErr)
 	}
 	if result.state == nil {
-		if result.err == nil {
-			waitErr = errors.Join(waitErr, errors.New("reap failed worker process: wait completed without an exit status"))
-		} else {
-			var exitErr *exec.ExitError
-			if !errors.As(result.err, &exitErr) && !errors.Is(result.err, os.ErrProcessDone) {
-				waitErr = errors.Join(waitErr, fmt.Errorf("reap failed worker process: %w", result.err))
-			}
+		missingStatusErr := errors.New("reap failed worker process: wait completed without an exit status")
+		if result.err != nil {
+			missingStatusErr = errors.Join(missingStatusErr, fmt.Errorf("wait for failed worker process: %w", result.err))
 		}
+		waitErr = errors.Join(waitErr, missingStatusErr)
 	}
 	return waitErr
 }
