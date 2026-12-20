@@ -341,6 +341,11 @@ func probeWorkerCgroupRootWith(
 	} else if populated {
 		probeErr = errors.Join(probeErr, errors.New("new cgroup unexpectedly reports populated processes"))
 	}
+	// Startup verifies membership by reading cgroup.procs before releasing
+	// the ptrace stop. Exercise that read path during capability discovery too.
+	if _, membershipErr := workerCgroupContainsPID(probe, 1); membershipErr != nil {
+		probeErr = errors.Join(probeErr, fmt.Errorf("read cgroup.procs state: %w", membershipErr))
+	}
 	// The disposable cgroup is empty, so writing "1" to cgroup.kill is
 	// harmless and verifies the operation used during real teardown rather
 	// than treating a successful O_WRONLY open as sufficient evidence.
