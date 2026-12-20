@@ -2190,6 +2190,42 @@ func TestPoolShutdownHonorsEachCallersContext(t *testing.T) {
 	}
 }
 
+// TestPoolInstanceCloseHonorsEachCallersContext verifies a timed-out
+// Close call does not permanently cache its caller's deadline as the instance
+// teardown result. A later caller can join the same holder release.
+func TestPoolInstanceCloseHonorsEachCallersContext(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:instance-close-deadline"}, capabilityrt.ProtocolV1, 1, nil)
+	pool.starts.Add(1)
+	instance := newWorkerPoolInstance(pool)
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- instance.Close(context.Background()) }()
+
+	select {
+	case <-pool.startCtx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("instance Close did not begin pool shutdown")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := instance.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second instance Close = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("second instance Close ignored its context for %s", elapsed)
+	}
+
+	pool.starts.Done()
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first instance Close: %v", err)
+	}
+	if err := instance.Close(context.Background()); err != nil {
+		t.Fatalf("later instance Close did not observe completed teardown: %v", err)
+	}
+}
+
 func TestWorkerCloseHonorsEachCallersContext(t *testing.T) {
 	containment := &blockingWorkerContainment{
 		entered: make(chan struct{}),
