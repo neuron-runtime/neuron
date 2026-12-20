@@ -554,6 +554,33 @@ func TestConcurrentProviderStartsShareOnePinAcquisition(t *testing.T) {
 // TestProviderCloseCancelsCooperativePinAcquisition verifies provider shutdown
 // propagates cancellation to an in-flight generation-pin acquisition instead
 // of waiting for the Start caller's independent context to expire.
+func TestPoolShutdownRetriesRetainedWorkerContainment(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:retained-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	attempts := 0
+	containment := workerContainmentFunc(func() error {
+		attempts++
+		if attempts == 1 {
+			return errors.New("simulated transient cgroup cleanup failure")
+		}
+		return nil
+	})
+	pool.retainWorkerContainment(containment)
+	pool.recordTeardownFailure(errors.New("startup rollback could not confirm containment cleanup"))
+	pool.shutdownWorkers(context.Background())
+	if attempts != 1 {
+		t.Fatalf("containment cleanup attempts = %d, want initial failure plus one shutdown retry", attempts)
+	}
+	if pool.shutdownErr == nil {
+		t.Fatal("shutdown discarded the original startup rollback failure")
+	}
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("successfully reclaimed containment remains retained: %d", retained)
+	}
+}
+
 func TestRollbackStartedWorkerKillsReapsAndRemovesStartupArtifacts(t *testing.T) {
 	pool := newWorkerPool(
 		provider.Spec{Type: "example:launch-rollback", Version: "1.0.0", Entrypoint: fixtures.stubborn},
