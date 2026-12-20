@@ -1422,6 +1422,45 @@ func TestSharedWorkerPoolOwnsOneGenerationPin(t *testing.T) {
 	}
 }
 
+
+type contextAwareWorkerContainment struct {
+	ctx context.Context
+	called bool
+}
+
+func (c *contextAwareWorkerContainment) Close() error {
+	return errors.New("legacy Close should not be called")
+}
+
+func (c *contextAwareWorkerContainment) CloseContext(ctx context.Context) error {
+	c.called = true
+	c.ctx = ctx
+	return nil
+}
+
+func TestCloseWorkerContainmentPropagatesShutdownContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	containment := &contextAwareWorkerContainment{}
+	if err := closeWorkerContainment(ctx, containment); err != nil {
+		t.Fatalf("closeWorkerContainment: %v", err)
+	}
+	if !containment.called {
+		t.Fatal("CloseContext was not selected for context-aware containment")
+	}
+	if containment.ctx != ctx {
+		t.Fatal("shutdown context was not propagated to containment")
+	}
+}
+
+func TestCloseWorkerContainmentSupportsLegacyClosers(t *testing.T) {
+	wantErr := errors.New("legacy containment close failed")
+	legacy := failingWorkerContainment{err: wantErr}
+	if err := closeWorkerContainment(context.Background(), legacy); !errors.Is(err, wantErr) {
+		t.Fatalf("closeWorkerContainment error = %v, want %v", err, wantErr)
+	}
+}
+
 type blockingWorkerContainment struct {
 	entered chan struct{}
 	release chan struct{}
