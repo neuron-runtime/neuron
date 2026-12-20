@@ -127,11 +127,11 @@ func TestFallbackWorkerCommandStartOnlyDisablesPtraceForPermissionErrors(t *test
 
 func TestProbeWorkerCgroupRootChecksRequiredControlFiles(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		missing    string
-		removeFail   bool
+		name          string
+		missing       string
+		removeFail    bool
 		killWriteFail bool
-		want         bool
+		want          bool
 	}{
 		{name: "all controls accessible", want: true},
 		{name: "missing process membership", missing: "cgroup.procs"},
