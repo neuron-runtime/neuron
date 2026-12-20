@@ -3,9 +3,9 @@
 package capabilityruntime
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"context"
 	"os"
 	"os/exec"
 	"strconv"
@@ -14,7 +14,7 @@ import (
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
-// StartCommandWithGenerationPin starts cmd with an independent descriptor
+// StartCommandWithGenerationPin starts cmd with an additional descriptor
 // reference to this process's generation pin. The child must call
 // RetainGenerationPin before accessing installed-generation files (Serve does
 // this automatically). The parent-side transfer descriptor is closed before
