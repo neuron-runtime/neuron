@@ -61,6 +61,9 @@ func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer,
 	if cmd == nil || cmd.Process == nil {
 		return nil, errors.New("process provider: started worker process is required")
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Ptrace {
 		return nil, nil
 	}
