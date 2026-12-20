@@ -5,6 +5,7 @@ package capabilityruntime
 import (
 	"errors"
 	"fmt"
+	"context"
 	"os"
 	"os/exec"
 	"strconv"
@@ -26,21 +27,41 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 		return fmt.Errorf("retain parent generation pin: %w", err)
 	}
 	inheritedGenerationPinMu.Lock()
-	pin := inheritedGenerationPinFile
+	pinFile := inheritedGenerationPinFile
+	pinOwner := inheritedGenerationPin
 	path := inheritedGenerationPinPath
-	if pin == nil || path == "" {
-		inheritedGenerationPinMu.Unlock()
+	inheritedGenerationPinMu.Unlock()
+
+	var transfer *os.File
+	if pinFile != nil {
+		fd, err := syscall.Dup(int(pinFile.Fd()))
+		if err != nil {
+			return fmt.Errorf("duplicate generation pin descriptor: %w", err)
+		}
+		transfer = os.NewFile(uintptr(fd), "neuron-generation-pin-transfer")
+		if transfer == nil {
+			_ = syscall.Close(fd)
+			return errors.New("capability runtime: duplicated generation pin descriptor is invalid")
+		}
+	} else if transferable, ok := pinOwner.(interface {
+		ForkForTransfer(context.Context) (*os.File, error)
+	}); ok {
+		var err error
+		transfer, err = transferable.ForkForTransfer(context.Background())
+		if err != nil {
+			return fmt.Errorf("fork generation pin for subprocess: %w", err)
+		}
+	} else {
 		return errors.New("capability runtime: no transferable Unix generation pin is retained")
 	}
-	fd, err := syscall.Dup(int(pin.Fd()))
-	inheritedGenerationPinMu.Unlock()
-	if err != nil {
-		return fmt.Errorf("duplicate generation pin descriptor: %w", err)
+	if path == "" {
+		if pathProvider, ok := pinOwner.(interface{ PinPath() string }); ok {
+			path = pathProvider.PinPath()
+		}
 	}
-	transfer := os.NewFile(uintptr(fd), "neuron-generation-pin-transfer")
-	if transfer == nil {
-		_ = syscall.Close(fd)
-		return errors.New("capability runtime: duplicated generation pin descriptor is invalid")
+	if path == "" {
+		_ = transfer.Close()
+		return errors.New("capability runtime: retained generation pin has no lock-file path")
 	}
 
 	childFD := 3 + len(cmd.ExtraFiles)
