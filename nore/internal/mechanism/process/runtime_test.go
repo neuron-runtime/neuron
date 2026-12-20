@@ -1885,8 +1885,6 @@ func TestWorkerStartFailureReleasesTransferredGenerationPin(t *testing.T) {
 	}
 	_ = exclusive.Close()
 }
-
-
 // TestProviderClosePreservesEveryPoolShutdownError verifies provider-level
 // teardown retains the identity of failures from every pool. Callers need
 // errors.Is/errors.As to distinguish cancellation, process-reaping failures,
@@ -1921,8 +1919,6 @@ func TestProviderClosePreservesEveryPoolShutdownError(t *testing.T) {
 		t.Errorf("repeated Provider.Close() error = %v, want both original causes", repeatedErr)
 	}
 }
-
-
 // TestProviderCloseShutsDownIndependentPoolsConcurrently ensures a slow
 // Executor pool cannot consume the shutdown window before other pools begin
 // teardown. Each pool's shutdown callback is reached before either is released.
