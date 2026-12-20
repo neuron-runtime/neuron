@@ -136,7 +136,7 @@ type workerPoolInstance struct {
 	mu            sync.Mutex
 	closed        bool
 	closeStarted  bool
-	closeDone     chan struct{}
+	closeDone     <-chan struct{}
 	closeWaitPool bool
 }
 
@@ -951,7 +951,7 @@ type worker struct {
 	features      []string // features negotiated during Initialize; immutable after start
 	healthy       atomic.Bool
 	closeMu       sync.Mutex
-	closeDone     <-chan struct{}
+	closeDone     chan struct{}
 	closeErr      error
 	logger        *slog.Logger
 }
