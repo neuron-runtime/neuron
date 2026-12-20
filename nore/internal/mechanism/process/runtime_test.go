@@ -2814,3 +2814,35 @@ func TestReapStartedWorkerRequiresExitStatus(t *testing.T) {
 		t.Fatalf("reapStartedWorker error = %v, want missing exit-status error", err)
 	}
 }
+func TestPublishStartedWorkerRejectsCancelledStartup(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:cancelled-publication"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	if !pool.reserveSlot() {
+		t.Fatal("reserveSlot() = false, want one startup reservation")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	worker := &worker{logger: slog.New(slog.DiscardHandler)}
+	worker.healthy.Store(true)
+	err := pool.publishStartedWorker(ctx, worker)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("publishStartedWorker error = %v, want context.Canceled", err)
+	}
+
+	pool.mu.Lock()
+	registered := len(pool.workers)
+	reserved := pool.reserved
+	pool.mu.Unlock()
+	if registered != 0 {
+		t.Fatalf("published workers = %d, want 0 after startup cancellation", registered)
+	}
+	if reserved != 1 {
+		t.Fatalf("reserved slots = %d, want startup caller to retain its reservation for rollback", reserved)
+	}
+
+	pool.releaseSlot()
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown after cancelled publication: %v", err)
+	}
+}
+
