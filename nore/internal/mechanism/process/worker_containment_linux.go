@@ -545,16 +545,17 @@ func workerCgroupContainsPID(path string, pid int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	contains := false
 	for _, field := range strings.Fields(string(data)) {
 		memberPID, parseErr := strconv.Atoi(field)
 		if parseErr != nil || memberPID <= 0 {
 			return false, fmt.Errorf("invalid PID %q in cgroup.procs", field)
 		}
 		if memberPID == pid {
-			return true, nil
+			contains = true
 		}
 	}
-	return false, nil
+	return contains, nil
 }
 
 func workerCgroupPopulated(path string) (bool, error) {
