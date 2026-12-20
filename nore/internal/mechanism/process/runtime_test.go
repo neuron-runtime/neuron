@@ -564,10 +564,13 @@ func TestPoolShutdownRetriesRetainedWorkerContainment(t *testing.T) {
 		}
 		return nil
 	})
+	if err := containment.Close(); err == nil {
+		t.Fatal("initial containment cleanup unexpectedly succeeded")
+	}
 	pool.retainWorkerContainment(containment)
 	pool.recordTeardownFailure(errors.New("startup rollback could not confirm containment cleanup"))
 	pool.shutdownWorkers(context.Background())
-	if attempts != 1 {
+	if attempts != 2 {
 		t.Fatalf("containment cleanup attempts = %d, want initial failure plus one shutdown retry", attempts)
 	}
 	if pool.shutdownErr == nil {
