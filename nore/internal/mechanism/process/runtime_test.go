@@ -1957,7 +1957,6 @@ func TestProviderCloseShutsDownIndependentPoolsConcurrently(t *testing.T) {
 	}
 }
 
-
 // TestPoolShutdownPreservesGracefulWorkerExit verifies that pool shutdown
 // cancels pending starts without cancelling the process context of workers
 // that have already completed startup. The worker must receive Shutdown and
