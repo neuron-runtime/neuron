@@ -133,10 +133,11 @@ type workerPool struct {
 type workerPoolInstance struct {
 	pool *workerPool
 
-	mu        sync.Mutex
-	closed    bool
-	closeOnce sync.Once
-	closeErr  error
+	mu          sync.Mutex
+	closed      bool
+	closeStarted bool
+	closeDone   chan struct{}
+	closeErr    error
 }
 
 func newWorkerPoolInstance(pool *workerPool) *workerPoolInstance {
@@ -164,13 +165,47 @@ func (i *workerPoolInstance) Health(ctx context.Context) error {
 }
 
 func (i *workerPoolInstance) Close(ctx context.Context) error {
-	i.closeOnce.Do(func() {
-		i.mu.Lock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	i.mu.Lock()
+	if !i.closeStarted {
+		i.closeStarted = true
 		i.closed = true
+		i.closeDone = make(chan struct{})
+		done := i.closeDone
+		// Releasing a holder is a one-time ownership transition, but waiting
+		// for the shared pool teardown is per-caller. Keep the release operation
+		// alive if this caller's context expires so a later Close can join it.
+		go func() {
+			err := i.pool.release(ctx)
+			i.mu.Lock()
+			i.closeErr = err
+			close(done)
+			i.mu.Unlock()
+		}()
+	}
+	done := i.closeDone
+	i.mu.Unlock()
+
+	select {
+	case <-done:
+		i.mu.Lock()
+		err := i.closeErr
 		i.mu.Unlock()
-		i.closeErr = i.pool.release(ctx)
-	})
-	return i.closeErr
+		return err
+	case <-ctx.Done():
+		select {
+		case <-done:
+			i.mu.Lock()
+			err := i.closeErr
+			i.mu.Unlock()
+			return err
+		default:
+			return ctx.Err()
+		}
+	}
 }
 
 // newWorkerPool constructs a pool with its availability channel sized to the
