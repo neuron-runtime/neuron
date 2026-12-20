@@ -411,6 +411,10 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	// uncertainty about process reaping or other failed rollback operations.
 	for _, containment := range retainedContainments {
 		if err := closeWorkerContainment(ctx, containment); err != nil {
+			// Keep the handle reachable even when the final retry fails. A
+			// future explicit recovery path can retry it; dropping this
+			// reference would orphan an addressable cgroup or Job Object.
+			p.retainWorkerContainment(containment)
 			errs = append(errs, fmt.Errorf("retry failed worker containment cleanup: %w", err))
 		}
 	}
