@@ -2344,7 +2344,7 @@ func TestPoolShutdownHonorsEachCallersContext(t *testing.T) {
 	}
 	defer reader.Close()
 
-	pool := newWorkerPool(provider.Spec{Type: "example:shutdown-deadline"}, capabilityrt.ProtocolV1, 1, pin)
+	pool := newWorkerPool(provider.Spec{Type: "example:shutdown-deadline"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
 	pool.starts.Add(1)
 
 	firstDone := make(chan error, 1)
