@@ -2081,3 +2081,56 @@ func TestRecordTeardownFailureDoesNotAbortOtherWorkers(t *testing.T) {
 		t.Fatal("pool shutdown did not cancel process context after worker teardown")
 	}
 }
+
+
+// TestPoolShutdownClosesWorkersConcurrently ensures a slow worker cannot
+// prevent other workers from receiving their graceful Shutdown RPC.
+func TestPoolShutdownClosesWorkersConcurrently(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:concurrent-workers"}, capabilityrt.ProtocolV1, 2, logger)
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	var workers []*worker
+
+	for i := 0; i < 2; i++ {
+		gracefulExit := make(chan struct{})
+		w := &worker{
+			process: &os.Process{Pid: 12345 + i},
+			wait: func() (*os.ProcessState, error) {
+				<-gracefulExit
+				return nil, nil
+			},
+			client: gracefulShutdownClient{onShutdown: func() {
+				entered <- struct{}{}
+				<-release
+				close(gracefulExit)
+			}},
+			cancelProc: func() {},
+			terminateProc: func() error {
+				return errors.New("unexpected forced termination")
+			},
+			socketDir: t.TempDir(),
+			logger: logger,
+		}
+		workers = append(workers, w)
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, workers...)
+	pool.mu.Unlock()
+
+	shutdownDone := make(chan error, 1)
+	go func() { shutdownDone <- pool.shutdown(context.Background()) }()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			close(release)
+			<-shutdownDone
+			t.Fatal("pool shutdown did not start every worker teardown concurrently")
+		}
+	}
+	close(release)
+	if err := <-shutdownDone; err != nil {
+		t.Fatalf("pool shutdown: %v", err)
+	}
+}

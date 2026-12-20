@@ -304,10 +304,24 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 		if teardownErr != nil {
 			errs = append(errs, teardownErr)
 		}
+		// Workers are independent processes. Reap them concurrently so one
+		// slow or unresponsive worker cannot consume the entire shutdown budget
+		// before the remaining workers receive their graceful Shutdown RPC.
+		var workerShutdowns sync.WaitGroup
+		workerErrors := make(chan error, len(workers))
 		for _, w := range workers {
-			if err := w.close(ctx); err != nil {
-				errs = append(errs, err)
-			}
+			workerShutdowns.Add(1)
+			go func(w *worker) {
+				defer workerShutdowns.Done()
+				if err := w.close(ctx); err != nil {
+					workerErrors <- err
+				}
+			}(w)
+		}
+		workerShutdowns.Wait()
+		close(workerErrors)
+		for err := range workerErrors {
+			errs = append(errs, err)
 		}
 		// All published workers have now completed their graceful/forced
 		// shutdown path. Release the pool process context only after that point.
