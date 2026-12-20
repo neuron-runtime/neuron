@@ -14,14 +14,15 @@ import (
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 )
 
-// StartCommandWithGenerationPin starts cmd with an additional descriptor
-// reference to this process's generation pin. The child must call
-// RetainGenerationPin before accessing installed-generation files (Serve does
-// this automatically). The parent-side transfer descriptor is closed before
-// this function returns. This propagates pin ownership, not process containment.
-func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
+// startCommandWithGenerationPinContext starts cmd with an additional descriptor
+// reference to this process's generation pin. The descriptor is present in the
+// child before its entrypoint runs, so the ownership handoff is complete at exec.
+func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) error {
 	if cmd == nil {
 		return errors.New("capability runtime: command is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := RetainGenerationPin(); err != nil {
 		return fmt.Errorf("retain parent generation pin: %w", err)
@@ -85,9 +86,10 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 		return errors.Join(fmt.Errorf("start pinned subprocess: %w", startErr), closeErr)
 	}
 	if closeErr != nil {
-		killErr := cmd.Process.Kill()
-		waitErr := cmd.Wait()
-		return errors.Join(fmt.Errorf("close parent generation-pin transfer descriptor: %w", closeErr), killErr, waitErr)
+		return errors.Join(fmt.Errorf("close parent generation-pin transfer descriptor: %w", closeErr), terminateAndReapPinnedCommand(cmd))
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err, terminateAndReapPinnedCommand(cmd))
 	}
 	return nil
 }

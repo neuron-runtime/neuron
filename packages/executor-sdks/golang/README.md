@@ -473,7 +473,12 @@ go func() {
 On Unix, the helper passes a duplicate of the held lock descriptor and the
 validated lock-file identity. On Windows, it passes the canonical store root
 and generation identity so the child acquires an independent shared lock.
-The parent closes its transfer handle once the child has started.
+The parent closes its transfer handle once the child has started. The
+`StartCommandWithGenerationPinContext(ctx, cmd)` variant makes the ownership
+handoff cancellable. On Windows it also detects an early child exit immediately
+instead of waiting for the full readiness timeout; if the handoff fails after
+launch, the helper terminates and reaps the child before returning. The original
+`StartCommandWithGenerationPin(cmd)` remains as a background-context wrapper.
 
 For a non-SDK child, implement the same platform-specific retention contract
 before accessing generation files; merely inheriting environment variables is

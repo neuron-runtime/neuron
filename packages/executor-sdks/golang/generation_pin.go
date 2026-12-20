@@ -32,6 +32,48 @@ var (
 // It is safe to call more than once in a process.
 func RetainGenerationPin() error { return retainInheritedGenerationPin() }
 
+// StartCommandWithGenerationPinContext starts cmd with an independent
+// generation-pin reference and observes ctx while establishing ownership.
+// If startup fails after the process starts, the helper terminates and reaps
+// that process before returning. On Unix the descriptor is already held by
+// the child at the exec boundary; on Windows the child must signal after it
+// acquires its independent LockFileEx lease.
+func StartCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return startCommandWithGenerationPinContext(ctx, cmd)
+}
+
+// StartCommandWithGenerationPin is the compatibility wrapper for callers that
+// do not need to cancel the ownership handoff.
+func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
+	return StartCommandWithGenerationPinContext(context.Background(), cmd)
+}
+
+// terminateAndReapPinnedCommand is used only after a helper has started cmd
+// but cannot establish the child's pin ownership. It prefers the command's
+// configured cancellation hook so process-provider commands retain their
+// platform-specific termination behavior.
+func terminateAndReapPinnedCommand(cmd *exec.Cmd) error {
+	if cmd == nil || cmd.Process == nil {
+		return nil
+	}
+	var killErr error
+	if cmd.Cancel != nil {
+		killErr = cmd.Cancel()
+	} else {
+		killErr = cmd.Process.Kill()
+	}
+	if errors.Is(killErr, os.ErrProcessDone) {
+		killErr = nil
+	}
+	return errors.Join(killErr, cmd.Wait())
+}
+
 func setCommandEnvironment(cmd *exec.Cmd, values map[string]string) {
 	env := cmd.Env
 	if env == nil {

@@ -63,6 +63,19 @@ func resetInheritedGenerationPinForTest(t *testing.T) {
 	}
 }
 
+func TestStartCommandWithGenerationPinContextRejectsCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	marker := filepath.Join(t.TempDir(), "started")
+	cmd := exec.Command("/bin/sh", "-c", "touch "+marker)
+	if err := StartCommandWithGenerationPinContext(ctx, cmd); !errors.Is(err, context.Canceled) {
+		t.Fatalf("StartCommandWithGenerationPinContext error = %v, want context.Canceled", err)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("command marker stat error = %v, want file not found", err)
+	}
+}
+
 func TestRetainInheritedGenerationPinKeepsDescriptorAlive(t *testing.T) {
 	fd := duplicateGenerationPinDescriptor(t)
 	consumed := false

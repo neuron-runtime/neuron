@@ -22,6 +22,7 @@ const (
 	windowsPinHelperEnv = "NEURON_TEST_SDK_GENERATION_PIN_HELPER"
 	windowsPinReadyEnv  = "NEURON_TEST_SDK_GENERATION_PIN_READY"
 	windowsPinRootEnv   = "NEURON_TEST_SDK_GENERATION_PIN_ROOT"
+	windowsPinExitEnv   = "NEURON_TEST_SDK_GENERATION_PIN_EXIT_BEFORE_RETAIN"
 )
 
 // TestSDKWindowsGenerationPinHelper is run as a child process by the test
@@ -46,6 +47,9 @@ func TestSDKWindowsGenerationPinHelper(t *testing.T) {
 	if os.Getenv(windowsPinHelperEnv) != "1" {
 		return
 	}
+	if os.Getenv(windowsPinExitEnv) == "1" {
+		return
+	}
 	if err := retainInheritedGenerationPin(); err != nil {
 		t.Fatalf("retain child generation pin: %v", err)
 	}
@@ -55,6 +59,86 @@ func TestSDKWindowsGenerationPinHelper(t *testing.T) {
 	for {
 		time.Sleep(time.Hour)
 		runtime.KeepAlive(inheritedGenerationPin)
+	}
+}
+
+func setupWindowsSDKGenerationPinTest(t *testing.T) (string, string) {
+	t.Helper()
+	storeRoot := t.TempDir()
+	const typ, version = "example:windows-context-pin", "1.2.3"
+	digest := "sha256:" + strings.Repeat("b", 64)
+	typePath, err := capabilityrt.TypePath(typ)
+	if err != nil {
+		t.Fatalf("resolve capability type path: %v", err)
+	}
+	generationDir := filepath.Join(storeRoot, typePath, version, strings.TrimPrefix(digest, "sha256:"))
+	if err := os.MkdirAll(generationDir, 0o700); err != nil {
+		t.Fatalf("create installed generation fixture: %v", err)
+	}
+	installRecord, err := json.Marshal(map[string]string{"type": typ, "version": version, "digest": digest})
+	if err != nil {
+		t.Fatalf("encode install record: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(generationDir, capabilityrt.InstallFile), installRecord, 0o600); err != nil {
+		t.Fatalf("write install record: %v", err)
+	}
+	lockPath, err := runtimepin.LockPath(storeRoot, typ, version, digest)
+	if err != nil {
+		t.Fatalf("resolve canonical pin path: %v", err)
+	}
+	t.Setenv(capabilityrt.EnvGenerationPinFD, "")
+	t.Setenv(capabilityrt.EnvGenerationPinPath, "")
+	t.Setenv(capabilityrt.EnvGenerationPinStoreRoot, storeRoot)
+	t.Setenv(capabilityrt.EnvGenerationPinType, typ)
+	t.Setenv(capabilityrt.EnvGenerationPinVersion, version)
+	t.Setenv(capabilityrt.EnvGenerationPinDigest, digest)
+	t.Setenv(capabilityrt.EnvType, typ)
+	t.Setenv(capabilityrt.EnvVersion, version)
+	t.Setenv(capabilityrt.EnvDigest, digest)
+	if err := RetainGenerationPin(); err != nil {
+		t.Fatalf("retain parent generation pin: %v", err)
+	}
+	t.Cleanup(func() { resetWindowsInheritedGenerationPinForTest(t) })
+	return storeRoot, lockPath
+}
+
+// TestStartCommandWithGenerationPinReturnsWhenChildExits proves a child that
+// exits without retaining its pin is detected immediately, rather than
+// consuming the full readiness timeout.
+func TestStartCommandWithGenerationPinReturnsWhenChildExits(t *testing.T) {
+	setupWindowsSDKGenerationPinTest(t)
+	t.Setenv(windowsPinHelperEnv, "1")
+	t.Setenv(windowsPinExitEnv, "1")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSDKWindowsGenerationPinHelper$")
+	started := time.Now()
+	err := StartCommandWithGenerationPinContext(context.Background(), cmd)
+	if err == nil {
+		t.Fatal("StartCommandWithGenerationPinContext succeeded although child exited without retaining its pin")
+	}
+	if elapsed := time.Since(started); elapsed >= 3*time.Second {
+		t.Fatalf("child exit detection took %s, want prompt detection well below the 15-second timeout", elapsed)
+	}
+}
+
+// TestStartCommandWithGenerationPinHonorsContext proves cancellation while
+// waiting for the Windows child retention event terminates and reaps the child.
+func TestStartCommandWithGenerationPinHonorsContext(t *testing.T) {
+	setupWindowsSDKGenerationPinTest(t)
+	t.Setenv(windowsPinHelperEnv, "1")
+	t.Setenv(windowsPinExitEnv, "")
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSDKWindowsGenerationPinHelper$")
+	started := time.Now()
+	err := StartCommandWithGenerationPinContext(ctx, cmd)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("StartCommandWithGenerationPinContext error = %v, want context deadline exceeded", err)
+	}
+	if elapsed := time.Since(started); elapsed >= 3*time.Second {
+		t.Fatalf("canceled ownership handoff took %s, want prompt cancellation", elapsed)
+	}
+	if cmd.ProcessState == nil || !cmd.ProcessState.Exited() {
+		t.Fatal("child process was not reaped after canceled ownership handoff")
 	}
 }
 

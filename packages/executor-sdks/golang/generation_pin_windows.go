@@ -3,6 +3,7 @@
 package capabilityruntime
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -43,15 +44,18 @@ func notifyGenerationPinRetained() error {
 	return nil
 }
 
-// StartCommandWithGenerationPin starts cmd with the canonical generation
+// startCommandWithGenerationPinContext starts cmd with the canonical generation
 // identity and store root in its environment. Windows lock handles cannot be
 // inherited safely; a child calling RetainGenerationPin reacquires its own
 // shared pin. Serve does this automatically. The call waits until that pin is
 // acquired (up to 15 seconds), and kills/reaps the child if ownership cannot be
 // confirmed. This propagates pin ownership, not process containment.
-func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
+func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) error {
 	if cmd == nil {
 		return errors.New("capability runtime: command is nil")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := RetainGenerationPin(); err != nil {
 		return fmt.Errorf("retain parent generation pin: %w", err)
@@ -99,17 +103,59 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start pinned subprocess: %w", err)
 	}
-	waitResult, waitErr := windows.WaitForSingleObject(readyEvent, uint32(generationPinReadyTimeout/time.Millisecond))
-	if waitErr == nil && waitResult == windows.WAIT_OBJECT_0 {
-		return nil
-	}
-	killErr := cmd.Process.Kill()
-	waitErrProcess := cmd.Wait()
+	waitErr := waitForGenerationPinReady(ctx, cmd, readyEvent)
 	if waitErr != nil {
-		return errors.Join(fmt.Errorf("wait for child generation-pin readiness: %w", waitErr), killErr, waitErrProcess)
+		return errors.Join(fmt.Errorf("wait for child generation-pin readiness: %w", waitErr), terminateAndReapPinnedCommand(cmd))
 	}
-	if waitResult == uint32(windows.WAIT_TIMEOUT) {
-		return errors.Join(fmt.Errorf("child did not retain its generation pin within %s", generationPinReadyTimeout), killErr, waitErrProcess)
+	return nil
+}
+
+// waitForGenerationPinReady waits for either the child's retention event or
+// the child process itself to exit. The process handle is borrowed through
+// Process.WithHandle so it remains valid while the Win32 wait is in progress.
+func waitForGenerationPinReady(ctx context.Context, cmd *exec.Cmd, readyEvent windows.Handle) error {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	return errors.Join(fmt.Errorf("unexpected generation-pin readiness wait result %#x", waitResult), killErr, waitErrProcess)
+	deadline := time.Now().Add(generationPinReadyTimeout)
+	var waitErr error
+	handleErr := cmd.Process.WithHandle(func(processHandle uintptr) {
+		handles := []windows.Handle{readyEvent, windows.Handle(processHandle)}
+		for {
+			if err := ctx.Err(); err != nil {
+				waitErr = err
+				return
+			}
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				waitErr = fmt.Errorf("child did not retain its generation pin within %s", generationPinReadyTimeout)
+				return
+			}
+			waitMilliseconds := uint32(remaining / time.Millisecond)
+			if waitMilliseconds == 0 || waitMilliseconds > 50 {
+				waitMilliseconds = 50
+			}
+			result, err := windows.WaitForMultipleObjects(handles, false, waitMilliseconds)
+			if err != nil {
+				waitErr = fmt.Errorf("wait for generation-pin readiness handles: %w", err)
+				return
+			}
+			switch result {
+			case windows.WAIT_OBJECT_0:
+				return
+			case windows.WAIT_OBJECT_0 + 1:
+				waitErr = errors.New("child exited before retaining its generation pin")
+				return
+			case windows.WAIT_TIMEOUT:
+				continue
+			default:
+				waitErr = fmt.Errorf("unexpected generation-pin wait result %#x", result)
+				return
+			}
+		}
+	})
+	if handleErr != nil {
+		return errors.Join(waitErr, fmt.Errorf("access child process handle: %w", handleErr))
+	}
+	return waitErr
 }
