@@ -263,7 +263,7 @@ func (r *Provider) Close(ctx context.Context) error {
 		for _, creation := range creations {
 			creation.cancel()
 		}
-		go r.shutdownPools(ctx, pools, creations)
+		go r.shutdownPools(ctx, pools, creations...)
 	}
 	done := r.closeDone
 	r.mu.Unlock()
