@@ -346,6 +346,16 @@ func TestWorkerCgroupContainsPID(t *testing.T) {
 		}
 	})
 
+	t.Run("malformed trailing entry after member", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte("202\\nnot-a-pid\\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := workerCgroupContainsPID(dir, 202); err == nil {
+			t.Fatal("workerCgroupContainsPID accepted malformed trailing membership")
+		}
+	})
+
 	t.Run("invalid requested PID", func(t *testing.T) {
 		if _, err := workerCgroupContainsPID(t.TempDir(), 0); err == nil {
 			t.Fatal("workerCgroupContainsPID accepted PID zero")
