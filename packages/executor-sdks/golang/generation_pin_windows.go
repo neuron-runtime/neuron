@@ -108,7 +108,7 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 	if waitErr != nil {
 		return errors.Join(fmt.Errorf("wait for child generation-pin readiness: %w", waitErr), killErr, waitErrProcess)
 	}
-	if waitResult == windows.WAIT_TIMEOUT {
+	if waitResult == uint32(windows.WAIT_TIMEOUT) {
 		return errors.Join(fmt.Errorf("child did not retain its generation pin within %s", generationPinReadyTimeout), killErr, waitErrProcess)
 	}
 	return errors.Join(fmt.Errorf("unexpected generation-pin readiness wait result %#x", waitResult), killErr, waitErrProcess)
