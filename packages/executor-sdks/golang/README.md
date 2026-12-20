@@ -450,3 +450,34 @@ runtime. A descendant that continues accessing installed files after the
 worker exits needs its own independently retained pin or guaranteed
 termination. Do not treat this worker-level mechanism as process-tree
 containment.
+
+
+## Propagating generation ownership to subprocesses
+
+A worker's pin protects its installed generation while the worker is alive. It
+does not automatically protect files used by a subprocess after the worker
+exits. When a child process will read or execute files from the same installed
+generation, start it with the SDK helper and retain the pin in that child:
+
+```go
+cmd := exec.Command(toolPath, args...)
+if err := executor.StartCommandWithGenerationPin(cmd); err != nil {
+    return err
+}
+go func() {
+    // The child process must call executor.RetainGenerationPin() before
+    // opening generation files. Serve performs this automatically.
+}()
+```
+
+On Unix, the helper passes a duplicate of the held lock descriptor and the
+validated lock-file identity. On Windows, it passes the canonical store root
+and generation identity so the child acquires an independent shared lock.
+The parent closes its transfer handle once the child has started.
+
+For a non-SDK child, implement the same platform-specific retention contract
+before accessing generation files; merely inheriting environment variables is
+not sufficient. This API transfers generation ownership only. It does not
+contain, supervise, or terminate the child process. The caller remains
+responsible for process-tree lifecycle and must not release its own pin while
+its work is still active.

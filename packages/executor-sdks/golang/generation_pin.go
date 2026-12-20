@@ -6,6 +6,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"os/exec"
+	"sort"
+	"strings"
 	"strconv"
 	"sync"
 
@@ -20,7 +23,29 @@ var (
 	inheritedGenerationPinMu   sync.Mutex
 	inheritedGenerationPin     io.Closer
 	inheritedGenerationPinFile *os.File
+	inheritedGenerationPinPath string
 )
+
+// RetainGenerationPin retains the installed generation pin passed by Neuron or
+// propagated by StartCommandWithGenerationPin. Call it before a subprocess
+// accesses files from the installed generation. Serve calls it automatically.
+// It is safe to call more than once in a process.
+func RetainGenerationPin() error { return retainInheritedGenerationPin() }
+
+func setCommandEnvironment(cmd *exec.Cmd, values map[string]string) {
+	env := cmd.Env
+	if env == nil { env = os.Environ() }
+	keys := make([]string, 0, len(values))
+	for key := range values { keys = append(keys, key) }
+	sort.Strings(keys)
+	for _, key := range keys {
+		prefix := key + "="
+		filtered := env[:0]
+		for _, entry := range env { if !strings.HasPrefix(entry, prefix) { filtered = append(filtered, entry) } }
+		env = append(filtered, prefix + values[key])
+	}
+	cmd.Env = env
+}
 
 func retainInheritedGenerationPin() error {
 	inheritedGenerationPinMu.Lock()
@@ -56,6 +81,7 @@ func retainInheritedGenerationPin() error {
 			return fmt.Errorf("acquire validated generation pin in worker process: %w", err)
 		}
 		inheritedGenerationPin = pin
+		if pathProvider, ok := pin.(interface{ PinPath() string }); ok { inheritedGenerationPinPath = pathProvider.PinPath() }
 		return nil
 	}
 
@@ -74,18 +100,21 @@ func retainInheritedGenerationPin() error {
 
 	inheritedGenerationPin = pin
 	inheritedGenerationPinFile = pin
+	inheritedGenerationPinPath = os.Getenv(capabilityrt.EnvGenerationPinPath)
 	// Children launched with the default inherited environment must reacquire
 	// a fresh pin by store root rather than seeing a stale descriptor number.
 	if err := os.Unsetenv(capabilityrt.EnvGenerationPinFD); err != nil {
 		_ = pin.Close()
 		inheritedGenerationPin = nil
 		inheritedGenerationPinFile = nil
+		inheritedGenerationPinPath = ""
 		return fmt.Errorf("clear inherited generation pin descriptor environment: %w", err)
 	}
 	if err := os.Unsetenv(capabilityrt.EnvGenerationPinPath); err != nil {
 		_ = pin.Close()
 		inheritedGenerationPin = nil
 		inheritedGenerationPinFile = nil
+		inheritedGenerationPinPath = ""
 		return fmt.Errorf("clear inherited generation pin path environment: %w", err)
 	}
 	return nil

@@ -1,0 +1,59 @@
+//go:build aix || darwin || dragonfly || freebsd || linux || netbsd || openbsd || solaris
+
+package capabilityruntime
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"syscall"
+
+	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+)
+
+// StartCommandWithGenerationPin starts cmd with an independent descriptor
+// reference to this process's generation pin. The child must call
+// RetainGenerationPin before accessing installed-generation files (Serve does
+// this automatically). The parent-side transfer descriptor is closed before
+// this function returns. This propagates pin ownership, not process containment.
+func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
+	if cmd == nil { return errors.New("capability runtime: command is nil") }
+	if err := RetainGenerationPin(); err != nil { return fmt.Errorf("retain parent generation pin: %w", err) }
+	inheritedGenerationPinMu.Lock()
+	pin := inheritedGenerationPinFile
+	path := inheritedGenerationPinPath
+	if pin == nil || path == "" {
+		inheritedGenerationPinMu.Unlock()
+		return errors.New("capability runtime: no transferable Unix generation pin is retained")
+	}
+	fd, err := syscall.Dup(int(pin.Fd()))
+	inheritedGenerationPinMu.Unlock()
+	if err != nil { return fmt.Errorf("duplicate generation pin descriptor: %w", err) }
+	transfer := os.NewFile(uintptr(fd), "neuron-generation-pin-transfer")
+	if transfer == nil { _ = syscall.Close(fd); return errors.New("capability runtime: duplicated generation pin descriptor is invalid") }
+
+	childFD := 3 + len(cmd.ExtraFiles)
+	cmd.ExtraFiles = append(cmd.ExtraFiles, transfer)
+	values := map[string]string{
+		capabilityrt.EnvGenerationPinFD: strconv.Itoa(childFD),
+		capabilityrt.EnvGenerationPinPath: path,
+	}
+	for _, key := range []string{
+		capabilityrt.EnvGenerationPinType, capabilityrt.EnvGenerationPinVersion, capabilityrt.EnvGenerationPinDigest,
+		capabilityrt.EnvType, capabilityrt.EnvVersion, capabilityrt.EnvDigest,
+	} {
+		if value := os.Getenv(key); value != "" { values[key] = value }
+	}
+	setCommandEnvironment(cmd, values)
+	startErr := cmd.Start()
+	closeErr := transfer.Close()
+	if startErr != nil { return errors.Join(fmt.Errorf("start pinned subprocess: %w", startErr), closeErr) }
+	if closeErr != nil {
+		killErr := cmd.Process.Kill()
+		waitErr := cmd.Wait()
+		return errors.Join(fmt.Errorf("close parent generation-pin transfer descriptor: %w", closeErr), killErr, waitErr)
+	}
+	return nil
+}
