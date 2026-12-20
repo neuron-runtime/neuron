@@ -267,7 +267,26 @@ func delegatedWorkerCgroupRoot() string {
 // for writing, and that the probe can be removed. It does not move or signal
 // any process, so probing cannot alter the provider's own cgroup membership.
 func probeWorkerCgroupRoot(root string) bool {
-	probe, err := os.MkdirTemp(root, ".neuron-probe-")
+	return probeWorkerCgroupRootWith(
+		root,
+		os.MkdirTemp,
+		func(path string, flags int) (io.Closer, error) {
+			return os.OpenFile(path, flags, 0)
+		},
+		os.Remove,
+	)
+}
+
+func probeWorkerCgroupRootWith(
+	root string,
+	mkdirTemp func(string, string) (string, error),
+	openFile func(string, int) (io.Closer, error),
+	remove func(string) error,
+) bool {
+	if mkdirTemp == nil || openFile == nil || remove == nil {
+		return false
+	}
+	probe, err := mkdirTemp(root, ".neuron-probe-")
 	if err != nil {
 		return false
 	}
@@ -280,16 +299,20 @@ func probeWorkerCgroupRoot(root string) bool {
 		{name: "cgroup.kill", flags: os.O_WRONLY},
 		{name: "cgroup.events", flags: os.O_RDONLY},
 	} {
-		handle, openErr := os.OpenFile(filepath.Join(probe, file.name), file.flags, 0)
+		handle, openErr := openFile(filepath.Join(probe, file.name), file.flags)
 		if openErr != nil {
 			probeErr = errors.Join(probeErr, fmt.Errorf("open %s: %w", file.name, openErr))
+			continue
+		}
+		if handle == nil {
+			probeErr = errors.Join(probeErr, fmt.Errorf("open %s: returned a nil handle", file.name))
 			continue
 		}
 		if closeErr := handle.Close(); closeErr != nil {
 			probeErr = errors.Join(probeErr, fmt.Errorf("close %s: %w", file.name, closeErr))
 		}
 	}
-	if removeErr := os.Remove(probe); removeErr != nil {
+	if removeErr := remove(probe); removeErr != nil {
 		// Do not enable traced launches when the capability probe leaves
 		// state behind. A leaked probe directory is evidence that cleanup
 		// permissions are not sufficient for safe lifecycle management.
