@@ -799,11 +799,12 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		}
 	}
 	if cmd != nil && cmd.Process != nil {
-		if err := cmd.Wait(); err != nil {
-			var exitErr *exec.ExitError
-			if !errors.As(err, &exitErr) && !errors.Is(err, os.ErrProcessDone) {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("reap failed worker process: %w", err))
-			}
+		if err := reapStartedWorker(
+			cmd.Wait,
+			func() error { return killProcessTree(cmd.Process) },
+			defaultShutdownTimeout,
+		); err != nil {
+			cleanupErr = errors.Join(cleanupErr, err)
 		}
 	}
 	if err := os.RemoveAll(socketDir); err != nil {
@@ -813,6 +814,37 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		p.recordTeardownFailure(fmt.Errorf("roll back started capability runtime worker: %w", cleanupErr))
 	}
 	return cleanupErr
+}
+
+// reapStartedWorker bounds rollback reaping just like normal worker shutdown.
+ // A process stuck in an uninterruptible kernel state must not keep the
+ // provider's startup reservation and Close operation blocked indefinitely.
+ // The wait goroutine owns the sole Wait call after this function times out;
+ // teardown failure keeps the generation pin quarantined while it finishes.
+func reapStartedWorker(
+	wait func() (*os.ProcessState, error),
+	terminate func() error,
+	timeout time.Duration,
+) error {
+	if wait == nil {
+		return errors.New("process provider: worker wait operation is required")
+	}
+	done := make(chan workerWaitResult, 1)
+	go func() {
+		state, err := wait()
+		done <- workerWaitResult{state: state, err: err}
+	}()
+	result, waitErr := awaitWorkerExit(context.Background(), done, timeout, terminate)
+	if waitErr != nil {
+		waitErr = fmt.Errorf("reap failed worker process: %w", waitErr)
+	}
+	if result.err != nil {
+		var exitErr *exec.ExitError
+		if result.state == nil && !errors.As(result.err, &exitErr) && !errors.Is(result.err, os.ErrProcessDone) {
+			waitErr = errors.Join(waitErr, fmt.Errorf("reap failed worker process: %w", result.err))
+		}
+	}
+	return waitErr
 }
 
 // startWorker launches a new worker process and connects to it via gRPC.
