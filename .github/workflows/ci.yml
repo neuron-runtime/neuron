@@ -101,7 +101,7 @@ jobs:
 
       - name: Test Windows worker Job Object descendant containment
         working-directory: nore
-        run: go test ./internal/mechanism/process -run TestWindowsJobContainmentKills -count=1
+        run: go test ./internal/mechanism/process -run 'TestWindows(Job|Failed|Worker)' -count=1
 
       - name: Test Windows SDK generation pin lifecycle
         working-directory: packages/executor-sdks/golang
