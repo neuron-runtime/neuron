@@ -286,7 +286,6 @@ func TestUnescapeMountInfoPathRejectsTruncatedEscape(t *testing.T) {
 	}
 }
 
-
 // TestWaitForWorkerExecStopContextHonorsCancellation verifies ptrace wait
 // cannot pin startup indefinitely when the request or provider closes.
 func TestWaitForWorkerExecStopContextHonorsCancellation(t *testing.T) {
