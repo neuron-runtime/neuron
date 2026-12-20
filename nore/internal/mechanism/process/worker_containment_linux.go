@@ -170,7 +170,12 @@ func delegatedWorkerCgroupRoot() string {
 	if err != nil {
 		return ""
 	}
-	_ = os.Remove(probe)
+	if err := os.Remove(probe); err != nil {
+		// Do not enable traced launches when the capability probe leaves
+		// state behind. A leaked probe directory is evidence that cleanup
+		// permissions are not sufficient for safe lifecycle management.
+		return ""
+	}
 	return root
 }
 
@@ -181,6 +186,8 @@ func resolveCgroup2Mount(mountInfo, current string) (string, bool) {
 	if !filepath.IsAbs(current) {
 		return "", false
 	}
+	bestRoot := ""
+	bestMountPoint := ""
 	for _, line := range strings.Split(mountInfo, "\n") {
 		fields := strings.Fields(line)
 		separator := -1
@@ -213,9 +220,15 @@ func resolveCgroup2Mount(mountInfo, current string) (string, bool) {
 		if err != nil || within == ".." || strings.HasPrefix(within, ".."+string(os.PathSeparator)) {
 			continue
 		}
-		return resolved, true
+		if len(mountRoot) > len(bestRoot) {
+			bestRoot = mountRoot
+			bestMountPoint = resolved
+		}
 	}
-	return "", false
+	if bestMountPoint == "" {
+		return "", false
+	}
+	return bestMountPoint, true
 }
 
 func unescapeMountInfoPath(value string) (string, bool) {
@@ -327,22 +340,31 @@ func workerCgroupPopulated(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	found := false
+	populated := false
 	for _, line := range strings.Split(string(data), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 0 || fields[0] != "populated" {
 			continue
 		}
+		if found {
+			return false, errors.New("cgroup.events contains duplicate populated state")
+		}
+		found = true
 		if len(fields) != 2 {
 			return false, fmt.Errorf("invalid populated state line %q", line)
 		}
 		switch fields[1] {
 		case "0":
-			return false, nil
+			populated = false
 		case "1":
-			return true, nil
+			populated = true
 		default:
 			return false, fmt.Errorf("invalid populated value %q", fields[1])
 		}
 	}
-	return false, errors.New("cgroup.events does not contain populated state")
+	if !found {
+		return false, errors.New("cgroup.events does not contain populated state")
+	}
+	return populated, nil
 }

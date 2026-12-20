@@ -139,6 +139,27 @@ func TestLinuxWorkerCgroupCloseRemovesEmptyCgroup(t *testing.T) {
 	}
 }
 
+func TestResolveCgroup2MountPrefersMostSpecificMountRoot(t *testing.T) {
+	mountInfo := strings.Join([]string{
+		"29 23 0:26 / /sys/fs/cgroup rw - cgroup2 cgroup rw",
+		"30 23 0:26 /user.slice /run/cgroup-user rw - cgroup2 cgroup rw",
+	}, "\n")
+	got, ok := resolveCgroup2Mount(mountInfo, "/user.slice/neuron")
+	if !ok || got != "/run/cgroup-user/neuron" {
+		t.Fatalf("resolveCgroup2Mount = (%q, %v), want (%q, true)", got, ok, "/run/cgroup-user/neuron")
+	}
+}
+
+func TestWorkerCgroupPopulatedRejectsDuplicateState(t *testing.T) {
+	dir := writeFakeWorkerCgroup(t, "1")
+	if err := os.WriteFile(filepath.Join(dir, "cgroup.events"), []byte("populated 1\npopulated 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workerCgroupPopulated(dir); err == nil {
+		t.Fatal("workerCgroupPopulated accepted duplicate populated state")
+	}
+}
+
 func TestResolveCgroup2MountUsesMountRootAndEscapedMountpoint(t *testing.T) {
 	mountInfo := "29 23 0:26 /user.slice /run/cgroup\\040delegated rw,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw"
 	got, ok := resolveCgroup2Mount(mountInfo, "/user.slice/neuron")
