@@ -592,8 +592,8 @@ func TestPoolShutdownRetriesContainmentDiscoveredDuringWorkerClose(t *testing.T)
 	containment.mu.Lock()
 	attempts := containment.attempts
 	containment.mu.Unlock()
-	if attempts != 3 {
-		t.Fatalf("containment cleanup attempts = %d, want failed descendant wait, close, and pool retry", attempts)
+	if attempts != 2 {
+		t.Fatalf("containment cleanup attempts = %d, want failed worker close and pool retry", attempts)
 	}
 	if pool.shutdownErr == nil {
 		t.Fatal("shutdown discarded the initial containment failure after retry")
