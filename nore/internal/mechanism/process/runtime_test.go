@@ -554,6 +554,57 @@ func TestConcurrentProviderStartsShareOnePinAcquisition(t *testing.T) {
 // TestProviderCloseCancelsCooperativePinAcquisition verifies provider shutdown
 // propagates cancellation to an in-flight generation-pin acquisition instead
 // of waiting for the Start caller's independent context to expire.
+func TestRollbackStartedWorkerKillsReapsAndRemovesStartupArtifacts(t *testing.T) {
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:launch-rollback", Version: "1.0.0", Entrypoint: fixtures.stubborn},
+		capabilityrt.ProtocolV1,
+		1,
+		slog.New(slog.DiscardHandler),
+	)
+	socketDir := t.TempDir()
+	readyFile := filepath.Join(socketDir, "ready")
+	cmd := exec.Command(fixtures.stubborn)
+	configureProcessCommand(cmd)
+	cmd.Env = append(pool.workerEnv(), capabilityrt.EnvReady+"="+readyFile)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start stubborn worker fixture: %v", err)
+	}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil && cmd.Process != nil {
+			_ = killProcessTree(cmd.Process)
+			_ = cmd.Wait()
+		}
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(readyFile); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stubborn worker did not become ready")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	var containmentClosed atomic.Bool
+	containment := workerContainmentFunc(func() error {
+		containmentClosed.Store(true)
+		return nil
+	})
+	if err := pool.rollbackStartedWorker(cmd, func() {}, nil, containment, socketDir); err != nil {
+		t.Fatalf("rollbackStartedWorker: %v", err)
+	}
+	if cmd.ProcessState == nil {
+		t.Fatal("rollback returned without reaping the worker process")
+	}
+	if !containmentClosed.Load() {
+		t.Fatal("rollback did not close worker containment")
+	}
+	if _, err := os.Stat(socketDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("startup socket directory remains after rollback: %v", err)
+	}
+}
+
 func TestCleanupUnstartedWorkerReleasesTransferredPinAndSocketDirectory(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	pool := newWorkerPool(provider.Spec{Type: "example:launch-rollback"}, capabilityrt.ProtocolV1, 1, logger)
@@ -1752,6 +1803,10 @@ func TestWorkerCloseReplaysTeardownFailureToPoolShutdown(t *testing.T) {
 		t.Fatal("generation pin was not quarantined after worker teardown failed")
 	}
 }
+
+type workerContainmentFunc func() error
+
+func (f workerContainmentFunc) Close() error { return f() }
 
 type failingWorkerContainment struct{ err error }
 
