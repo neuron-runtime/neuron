@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func writeFakeWorkerCgroup(t *testing.T, populated string) string {
@@ -282,5 +283,44 @@ func TestUnescapeMountInfoPathRejectsTruncatedEscape(t *testing.T) {
 		if got, ok := unescapeMountInfoPath(value); ok {
 			t.Errorf("unescapeMountInfoPath(%q) = (%q, true), want rejection", value, got)
 		}
+	}
+}
+
+
+// TestWaitForWorkerExecStopContextHonorsCancellation verifies ptrace wait
+// cannot pin startup indefinitely when the request or provider closes.
+func TestWaitForWorkerExecStopContextHonorsCancellation(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "sleep 30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err := waitForWorkerExecStopContext(ctx, cmd.Process.Pid)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("waitForWorkerExecStopContext = %v, want deadline exceeded", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("ptrace stop wait ignored cancellation for %s", elapsed)
+	}
+	if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("kill child after cancelled wait: %v", err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("sleep child unexpectedly exited successfully")
+	}
+}
+
+func TestWaitForWorkerExecStopContextRejectsPreCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	started := time.Now()
+	err := waitForWorkerExecStopContext(ctx, 1)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("waitForWorkerExecStopContext = %v, want context.Canceled", err)
+	}
+	if elapsed := time.Since(started); elapsed > 100*time.Millisecond {
+		t.Fatalf("pre-cancelled ptrace wait took %s", elapsed)
 	}
 }
