@@ -204,6 +204,32 @@ func TestWorkerCgroupPopulatedState(t *testing.T) {
 	}
 }
 
+func TestLinuxWorkerCgroupTerminateUsesExistingControlFile(t *testing.T) {
+	dir := t.TempDir()
+	cgroup := &linuxWorkerCgroup{path: dir}
+	if err := cgroup.terminate(); err == nil {
+		t.Fatal("terminate succeeded without an existing cgroup.kill control file")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "cgroup.kill")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("terminate created a missing cgroup.kill file: stat error = %v", err)
+	}
+
+	control := filepath.Join(dir, "cgroup.kill")
+	if err := os.WriteFile(control, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cgroup.terminate(); err != nil {
+		t.Fatalf("terminate existing cgroup.kill control: %v", err)
+	}
+	data, err := os.ReadFile(control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "1" {
+		t.Fatalf("cgroup.kill contents = %q, want %q", data, "1")
+	}
+}
+
 func TestLinuxWorkerCgroupCloseRemovesEmptyCgroup(t *testing.T) {
 	dir := writeFakeWorkerCgroup(t, "0")
 	cgroup := &linuxWorkerCgroup{
