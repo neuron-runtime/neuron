@@ -414,7 +414,7 @@ func TestGenerationPinSurvivesHostCrash(t *testing.T) {
 	}
 	worker, err := os.FindProcess(pid)
 	if err != nil {
-		t.Fatalf("find orphan worker process: %w", err)
+		t.Fatalf("find orphan worker process: %v", err)
 	}
 	workerExited := false
 	defer func() {
@@ -435,7 +435,7 @@ func TestGenerationPinSurvivesHostCrash(t *testing.T) {
 	}
 
 	if err := worker.Kill(); err != nil {
-		t.Fatalf("terminate orphan worker: %w", err)
+		t.Fatalf("terminate orphan worker: %v", err)
 	}
 	workerExited = true
 	collectCtx, cancelCollect := context.WithTimeout(context.Background(), 3*time.Second)
