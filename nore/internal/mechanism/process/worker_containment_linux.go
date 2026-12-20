@@ -207,6 +207,7 @@ func resolveCgroup2Mount(mountInfo, current string) (string, bool) {
 			}
 			relative = strings.TrimPrefix(current, mountRoot)
 		}
+		relative = strings.TrimPrefix(relative, string(os.PathSeparator))
 		resolved := filepath.Clean(filepath.Join(mountPoint, relative))
 		within, err := filepath.Rel(mountPoint, resolved)
 		if err != nil || within == ".." || strings.HasPrefix(within, ".."+string(os.PathSeparator)) {
@@ -220,7 +221,7 @@ func resolveCgroup2Mount(mountInfo, current string) (string, bool) {
 func unescapeMountInfoPath(value string) (string, bool) {
 	var b strings.Builder
 	for i := 0; i < len(value); {
-		if value[i] != '\\\\' {
+		if value[i] != 92 {
 			b.WriteByte(value[i])
 			i++
 			continue
@@ -234,11 +235,11 @@ func unescapeMountInfoPath(value string) (string, bool) {
 		case "040":
 			decoded = ' '
 		case "011":
-			decoded = '\\t'
+			decoded = 9
 		case "012":
-			decoded = '\\n'
+			decoded = 10
 		case "134":
-			decoded = '\\\\'
+			decoded = 92
 		default:
 			return "", false
 		}
