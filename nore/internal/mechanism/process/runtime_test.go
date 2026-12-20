@@ -2803,3 +2803,15 @@ func TestReapStartedWorkerBoundsUnresponsiveWait(t *testing.T) {
 		t.Fatal("background process wait did not finish after release")
 	}
 }
+func TestReapStartedWorkerRequiresExitStatus(t *testing.T) {
+	err := reapStartedWorker(func() (*os.ProcessState, error) {
+		return nil, nil
+	}, func() error {
+		t.Fatal("termination called after wait already completed")
+		return nil
+	}, time.Second)
+	if err == nil || !strings.Contains(err.Error(), "without an exit status") {
+		t.Fatalf("reapStartedWorker error = %v, want missing exit-status error", err)
+	}
+}
+
