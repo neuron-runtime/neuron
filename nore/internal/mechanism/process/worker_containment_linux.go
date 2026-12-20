@@ -273,6 +273,7 @@ func probeWorkerCgroupRoot(root string) bool {
 		func(path string, flags int) (io.Closer, error) {
 			return os.OpenFile(path, flags, 0)
 		},
+		writeCgroupKill,
 		os.Remove,
 	)
 }
@@ -281,9 +282,10 @@ func probeWorkerCgroupRootWith(
 	root string,
 	mkdirTemp func(string, string) (string, error),
 	openFile func(string, int) (io.Closer, error),
+	writeKill func(string) error,
 	remove func(string) error,
 ) bool {
-	if mkdirTemp == nil || openFile == nil || remove == nil {
+	if mkdirTemp == nil || openFile == nil || writeKill == nil || remove == nil {
 		return false
 	}
 	probe, err := mkdirTemp(root, ".neuron-probe-")
@@ -315,7 +317,7 @@ func probeWorkerCgroupRootWith(
 	// The disposable cgroup is empty, so writing "1" to cgroup.kill is
 	// harmless and verifies the operation used during real teardown rather
 	// than treating a successful O_WRONLY open as sufficient evidence.
-	if killErr := writeCgroupKill(filepath.Join(probe, "cgroup.kill")); killErr != nil {
+	if killErr := writeKill(filepath.Join(probe, "cgroup.kill")); killErr != nil {
 		probeErr = errors.Join(probeErr, fmt.Errorf("exercise cgroup.kill: %w", killErr))
 	}
 	if removeErr := remove(probe); removeErr != nil {
