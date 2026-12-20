@@ -126,6 +126,7 @@ func TestStartCommandWithGenerationPinHonorsContext(t *testing.T) {
 	setupWindowsSDKGenerationPinTest(t)
 	t.Setenv(windowsPinHelperEnv, "1")
 	t.Setenv(windowsPinExitEnv, "")
+	t.Setenv(windowsPinReadyEnv, filepath.Join(t.TempDir(), "child.ready"))
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSDKWindowsGenerationPinHelper$")
