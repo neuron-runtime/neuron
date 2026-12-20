@@ -129,6 +129,7 @@ func TestProbeWorkerCgroupRootChecksRequiredControlFiles(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		missing       string
+		malformedEvents bool
 		removeFail    bool
 		killWriteFail bool
 		want          bool
@@ -137,6 +138,7 @@ func TestProbeWorkerCgroupRootChecksRequiredControlFiles(t *testing.T) {
 		{name: "missing process membership", missing: "cgroup.procs"},
 		{name: "missing kill control", missing: "cgroup.kill"},
 		{name: "missing event state", missing: "cgroup.events"},
+		{name: "malformed event state", malformedEvents: true},
 		{name: "kill write failure", killWriteFail: true},
 		{name: "probe cleanup failure", removeFail: true},
 	} {
@@ -151,7 +153,14 @@ func TestProbeWorkerCgroupRootChecksRequiredControlFiles(t *testing.T) {
 					if name == tc.missing {
 						continue
 					}
-					if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+					contents := []byte(nil)
+					if name == "cgroup.events" && !tc.malformedEvents {
+						contents = []byte("populated 0\nfrozen 0\n")
+					}
+					if name == "cgroup.events" && tc.malformedEvents {
+						contents = []byte("frozen 0\n")
+					}
+					if err := os.WriteFile(filepath.Join(dir, name), contents, 0o600); err != nil {
 						return "", err
 					}
 				}
