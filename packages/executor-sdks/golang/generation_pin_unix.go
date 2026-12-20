@@ -92,7 +92,6 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 	return nil
 }
 
-
 // notifyGenerationPinRetained is a no-op on Unix: the transferred lock
 // descriptor is already held by the child before it executes.
 func notifyGenerationPinRetained() error { return nil }
