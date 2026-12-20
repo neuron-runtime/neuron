@@ -26,6 +26,48 @@ func writeFakeWorkerCgroup(t *testing.T, populated string) string {
 	return dir
 }
 
+func TestWorkerExecTraceStopsBeforeEntrypointRuns(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "entrypoint-ran")
+	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", "touch "+marker)
+	configureProcessCommand(cmd)
+	cmd.SysProcAttr.Ptrace = true
+	if err := cmd.Start(); err != nil {
+		if errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EACCES) {
+			t.Skipf("host policy does not permit tracing an owned child: %v", err)
+		}
+		t.Fatalf("start traced worker: %v", err)
+	}
+	detached := false
+	waited := false
+	t.Cleanup(func() {
+		if !waited {
+			_ = cmd.Process.Kill()
+			if !detached {
+				_ = syscall.PtraceDetach(cmd.Process.Pid)
+			}
+			_ = cmd.Wait()
+		}
+	})
+
+	if err := waitForWorkerExecStop(cmd.Process.Pid); err != nil {
+		t.Fatalf("wait for exec stop: %v", err)
+	}
+	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("entrypoint marker exists before cgroup assignment: stat error = %v", err)
+	}
+	if err := syscall.PtraceDetach(cmd.Process.Pid); err != nil {
+		t.Fatalf("detach traced worker: %v", err)
+	}
+	detached = true
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wait for resumed worker: %v", err)
+	}
+	waited = true
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("entrypoint did not run after exec trace detach: %v", err)
+	}
+}
+
 func TestFallbackWorkerCommandStartOnlyDisablesPtraceForPermissionErrors(t *testing.T) {
 	cmd := exec.Command("/bin/true")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Ptrace: true}
