@@ -370,7 +370,6 @@ func TestGoSDKRetainsKernelGenerationLock(t *testing.T) {
 	_ = exclusive.Close()
 }
 
-
 // TestStartCommandWithGenerationPinPropagatesOwnership verifies that a worker
 // can explicitly pass its generation pin to a subprocess that continues using
 // the same installed generation after the worker itself releases its pin.
