@@ -48,7 +48,7 @@ func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) er
 		ForkForTransfer(context.Context) (*os.File, error)
 	}); ok {
 		var err error
-		transfer, err = transferable.ForkForTransfer(context.Background())
+		transfer, err = transferable.ForkForTransfer(ctx)
 		if err != nil {
 			return fmt.Errorf("fork generation pin for subprocess: %w", err)
 		}
@@ -63,6 +63,11 @@ func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) er
 	if path == "" {
 		_ = transfer.Close()
 		return errors.New("capability runtime: retained generation pin has no lock-file path")
+	}
+
+	if err := ctx.Err(); err != nil {
+		_ = transfer.Close()
+		return err
 	}
 
 	childFD := 3 + len(cmd.ExtraFiles)
