@@ -181,7 +181,7 @@ func TestProbeWorkerCgroupRootChecksRequiredControlFiles(t *testing.T) {
 				}
 				// Real cgroupfs control files are virtual entries removed with
 				// the cgroup directory. The regular-file fixture must remove
-					// its backing files to model that rmdir behavior.
+				// its backing files to model that rmdir behavior.
 				return os.RemoveAll(path)
 			}
 			got := probeWorkerCgroupRootWith(root, mkdirTemp, openFile, writeKill, remove)
