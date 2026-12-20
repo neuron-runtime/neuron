@@ -993,6 +993,13 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	if err := w.initialize(startCtx, p.protocol); err != nil {
 		return nil, p.closeStartingWorker(w, fmt.Errorf("initialize capability runtime: %w", err))
 	}
+	// The Initialize RPC can complete concurrently with request cancellation
+	// or the startup deadline. Do not publish a worker whose startup owner has
+	// already abandoned the launch; otherwise Execute immediately discards it
+	// after leasing it, paying the full process startup cost for no request.
+	if err := startCtx.Err(); err != nil {
+		return nil, p.closeStartingWorker(w, fmt.Errorf("capability runtime startup cancelled before publication: %w", err))
+	}
 
 	// The reserved slot converts into a live worker here.
 	p.mu.Lock()
