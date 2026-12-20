@@ -135,6 +135,49 @@ func TestWaitWorkerDescendantsConfirmsProcessGroupExit(t *testing.T) {
 	assertProcessStopped(t, pid)
 }
 
+
+func TestWaitWorkerDescendantsHonorsCanceledContext(t *testing.T) {
+	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", "sleep 60 & echo $!; exit 0")
+	configureProcessCommand(cmd)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		_ = killProcessTree(cmd.Process)
+		_ = cmd.Wait()
+		t.Fatalf("read descendant PID: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		_ = killProcessTree(cmd.Process)
+		_ = cmd.Wait()
+		t.Fatalf("parse descendant PID %q: %v", line, err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wait for worker leader: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := waitWorkerDescendantsContext(ctx, cmd.Process, time.Second); !errors.Is(err, context.Canceled) {
+		t.Fatalf("waitWorkerDescendantsContext error = %v, want context.Canceled", err)
+	}
+	if !processIsRunning(pid) {
+		t.Fatalf("descendant %d unexpectedly exited before cleanup", pid)
+	}
+	if err := killProcessTree(cmd.Process); err != nil {
+		t.Fatalf("terminate worker descendants: %v", err)
+	}
+	if err := waitWorkerDescendants(cmd.Process, time.Second); err != nil {
+		t.Fatalf("wait for worker descendants after termination: %v", err)
+	}
+	assertProcessStopped(t, pid)
+}
+
 func TestLegacyTimeoutKillsProcessGroupDescendants(t *testing.T) {
 	pidFile := t.TempDir() + "/descendant.pid"
 	script := t.TempDir() + "/runtime.sh"
