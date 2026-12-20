@@ -1886,7 +1886,7 @@ func TestWorkerStartFailureReleasesTransferredGenerationPin(t *testing.T) {
 	_ = exclusive.Close()
 }
 
- 
+
 // TestProviderClosePreservesEveryPoolShutdownError verifies provider-level
 // teardown retains the identity of failures from every pool. Callers need
 // errors.Is/errors.As to distinguish cancellation, process-reaping failures,

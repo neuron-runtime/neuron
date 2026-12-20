@@ -269,7 +269,7 @@ func TestLinuxCgroupContainmentKillsEscapedSessionDescendant(t *testing.T) {
 	}
 }
 
- 
+
 func TestResolveCgroup2MountAcceptsMountpointEndingInEscapedCharacter(t *testing.T) {
 	mountInfo := "29 23 0:26 / /run/cgroup\\\\040 rw - cgroup2 cgroup rw"
 	got, ok := resolveCgroup2Mount(mountInfo, "/worker")
