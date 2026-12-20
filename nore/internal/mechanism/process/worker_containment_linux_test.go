@@ -290,7 +290,7 @@ func TestUnescapeMountInfoPathRejectsTruncatedEscape(t *testing.T) {
 // TestWaitForWorkerExecStopContextHonorsCancellation verifies ptrace wait
 // cannot pin startup indefinitely when the request or provider closes.
 func TestWaitForWorkerExecStopContextHonorsCancellation(t *testing.T) {
-	cmd := exec.Command("/bin/sh", "-c", "sleep 30")
+	cmd := exec.Command("/bin/sh", "-c", "exec sleep 30")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
