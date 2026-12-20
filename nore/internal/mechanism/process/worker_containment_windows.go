@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -33,6 +34,7 @@ func prepareWorkerCommand(cmd *exec.Cmd) error {
 }
 
 type windowsJobContainment struct {
+	mu     sync.Mutex
 	handle windows.Handle
 }
 
@@ -82,6 +84,12 @@ func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer,
 		var cleanupErr error
 		if assigned {
 			cleanupErr = terminateAndCloseWorkerJob(job)
+			if cleanupErr != nil {
+				// Keep the Job handle reachable. The caller's launch rollback
+				// transaction will retry termination and close before it can
+				// release the generation pin.
+				return &windowsJobContainment{handle: job}, errors.Join(cause, cleanupErr)
+			}
 		} else {
 			killErr := cmd.Process.Kill()
 			closeErr := windows.CloseHandle(job)
@@ -154,7 +162,6 @@ func terminateAndCloseWorkerJob(job windows.Handle) error {
 	if job == 0 {
 		return nil
 	}
-	var errs []error
 	queryActive := func() (uint32, error) {
 		var accounting windowsJobAccounting
 		if err := windows.QueryInformationJobObject(
@@ -171,28 +178,31 @@ func terminateAndCloseWorkerJob(job windows.Handle) error {
 
 	active, err := queryActive()
 	if err != nil {
-		errs = append(errs, err)
-	} else if active > 0 {
+		return err
+	}
+	if active > 0 {
 		if err := windows.TerminateJobObject(job, 1); err != nil {
-			errs = append(errs, fmt.Errorf("terminate worker Job Object after setup failure: %w", err))
+			return fmt.Errorf("terminate worker Job Object after setup failure: %w", err)
 		}
 		deadline := time.Now().Add(defaultShutdownTimeout)
 		for active > 0 && time.Now().Before(deadline) {
 			time.Sleep(20 * time.Millisecond)
 			active, err = queryActive()
 			if err != nil {
-				errs = append(errs, err)
-				break
+				return err
 			}
 		}
-		if err == nil && active > 0 {
-			errs = append(errs, fmt.Errorf("worker Job Object still has %d active processes after %s", active, defaultShutdownTimeout))
+		if active > 0 {
+			return fmt.Errorf("worker Job Object still has %d active processes after %s", active, defaultShutdownTimeout)
 		}
 	}
+	// Do not close the final handle after an uncertain query/termination.
+	// KILL_ON_JOB_CLOSE is a safety net, not proof that descendants were
+	// observed exiting; retain the handle so the rollback owner can retry.
 	if err := windows.CloseHandle(job); err != nil {
-		errs = append(errs, fmt.Errorf("close failed worker Job Object: %w", err))
+		return fmt.Errorf("close failed worker Job Object: %w", err)
 	}
-	return errors.Join(errs...)
+	return nil
 }
 
 func suspendedPrimaryThreadID(processID uint32) (uint32, error) {
@@ -236,7 +246,12 @@ func (j *windowsJobContainment) WaitForWorkerDescendants(ctx context.Context) er
 }
 
 func (j *windowsJobContainment) CloseContext(ctx context.Context) error {
-	if j == nil || j.handle == 0 {
+	if j == nil {
+		return nil
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.handle == 0 {
 		return nil
 	}
 	if ctx == nil {
@@ -251,7 +266,13 @@ func (j *windowsJobContainment) CloseContext(ctx context.Context) error {
 	j.handle = 0
 
 	closeJob := func(cause error) error {
-		return errors.Join(cause, windows.CloseHandle(job))
+		closeErr := windows.CloseHandle(job)
+		if closeErr != nil {
+			// A failed CloseHandle leaves ownership uncertain. Preserve the
+			// handle on this object so pool shutdown can retry cleanup.
+			j.handle = job
+		}
+		return errors.Join(cause, closeErr)
 	}
 	terminated := false
 	for {
@@ -266,7 +287,11 @@ func (j *windowsJobContainment) CloseContext(ctx context.Context) error {
 			return closeJob(fmt.Errorf("query worker Job Object: %w", err))
 		}
 		if accounting.ActiveProcesses == 0 {
-			return windows.CloseHandle(job)
+			if err := windows.CloseHandle(job); err != nil {
+				j.handle = job
+				return fmt.Errorf("close worker Job Object: %w", err)
+			}
+			return nil
 		}
 		if !terminated {
 			if err := windows.TerminateJobObject(job, 1); err != nil {
