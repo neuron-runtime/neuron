@@ -115,6 +115,12 @@ func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer,
 	if err := waitForWorkerExecStopContext(ctx, cmd.Process.Pid); err != nil {
 		return fail(fmt.Errorf("wait for worker exec stop: %w", err), false)
 	}
+	// Cancellation may race with delivery of the ptrace exec-stop. Keep the
+	// tracee stopped and roll it back instead of assigning and releasing a
+	// worker whose startup transaction has already been cancelled.
+	if err := ctx.Err(); err != nil {
+		return fail(fmt.Errorf("worker startup cancelled before cgroup assignment: %w", err), false)
+	}
 	if err := writeCgroupPID(filepath.Join(dir, "cgroup.procs"), cmd.Process.Pid); err != nil {
 		return fail(fmt.Errorf("assign worker to cgroup: %w", err), false)
 	}
