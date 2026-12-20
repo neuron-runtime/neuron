@@ -137,24 +137,26 @@ func writeCgroupPID(path string, pid int) error {
 }
 
 func delegatedWorkerCgroupRoot() string {
-	data, err := os.ReadFile("/proc/self/cgroup")
+	cgroupData, err := os.ReadFile("/proc/self/cgroup")
 	if err != nil {
 		return ""
 	}
-	var relative string
-	for _, line := range strings.Split(string(data), "\n") {
+	var current string
+	for _, line := range strings.Split(string(cgroupData), "\n") {
 		if strings.HasPrefix(line, "0::") {
-			relative = strings.TrimPrefix(line, "0::")
+			current = strings.TrimPrefix(line, "0::")
 			break
 		}
 	}
-	if relative == "" || !filepath.IsAbs(relative) {
+	if !filepath.IsAbs(current) {
 		return ""
 	}
-	mount := "/sys/fs/cgroup"
-	root := filepath.Clean(filepath.Join(mount, relative))
-	rel, err := filepath.Rel(mount, root)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	mountInfo, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return ""
+	}
+	root, ok := resolveCgroup2Mount(string(mountInfo), current)
+	if !ok {
 		return ""
 	}
 	if _, err := os.Stat(filepath.Join(root, "cgroup.kill")); err != nil {
@@ -172,10 +174,85 @@ func delegatedWorkerCgroupRoot() string {
 	return root
 }
 
+// resolveCgroup2Mount maps the process's unified-hierarchy path through the
+// cgroup2 mount root. Hard-coding /sys/fs/cgroup is incorrect in containers,
+// bind-mounted cgroup namespaces, and hosts with a non-default mountpoint.
+func resolveCgroup2Mount(mountInfo, current string) (string, bool) {
+	if !filepath.IsAbs(current) {
+		return "", false
+	}
+	for _, line := range strings.Split(mountInfo, "\n") {
+		fields := strings.Fields(line)
+		separator := -1
+		for i, field := range fields {
+			if field == "-" {
+				separator = i
+				break
+			}
+		}
+		if separator < 6 || separator+1 >= len(fields) || fields[separator+1] != "cgroup2" {
+			continue
+		}
+		mountRoot, okRoot := unescapeMountInfoPath(fields[3])
+		mountPoint, okPoint := unescapeMountInfoPath(fields[4])
+		if !okRoot || !okPoint || !filepath.IsAbs(mountRoot) || !filepath.IsAbs(mountPoint) {
+			continue
+		}
+		mountRoot = filepath.Clean(mountRoot)
+		mountPoint = filepath.Clean(mountPoint)
+		relative := current
+		if mountRoot != "/" {
+			if current != mountRoot && !strings.HasPrefix(current, strings.TrimSuffix(mountRoot, "/")+"/") {
+				continue
+			}
+			relative = strings.TrimPrefix(current, mountRoot)
+		}
+		resolved := filepath.Clean(filepath.Join(mountPoint, relative))
+		within, err := filepath.Rel(mountPoint, resolved)
+		if err != nil || within == ".." || strings.HasPrefix(within, ".."+string(os.PathSeparator)) {
+			continue
+		}
+		return resolved, true
+	}
+	return "", false
+}
+
+func unescapeMountInfoPath(value string) (string, bool) {
+	var b strings.Builder
+	for i := 0; i < len(value); {
+		if value[i] != '\\\\' {
+			b.WriteByte(value[i])
+			i++
+			continue
+		}
+		if i+4 >= len(value) {
+			return "", false
+		}
+		encoded := value[i+1 : i+4]
+		var decoded byte
+		switch encoded {
+		case "040":
+			decoded = ' '
+		case "011":
+			decoded = '\\t'
+		case "012":
+			decoded = '\\n'
+		case "134":
+			decoded = '\\\\'
+		default:
+			return "", false
+		}
+		b.WriteByte(decoded)
+		i += 4
+	}
+	return b.String(), true
+}
+
 type linuxWorkerCgroup struct {
-	path   string
-	mu     sync.Mutex
-	closed bool
+	path     string
+	remove   func() error
+	mu       sync.Mutex
+	closed   bool
 }
 
 func (c *linuxWorkerCgroup) WaitForWorkerDescendants(ctx context.Context) error {
@@ -204,7 +281,11 @@ func (c *linuxWorkerCgroup) CloseContext(ctx context.Context) error {
 	if err := c.waitEmpty(ctx); err != nil {
 		return err
 	}
-	if err := os.Remove(c.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	remove := c.remove
+	if remove == nil {
+		remove = func() error { return os.Remove(c.path) }
+	}
+	if err := remove(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove worker cgroup %s: %w", c.path, err)
 	}
 	c.closed = true

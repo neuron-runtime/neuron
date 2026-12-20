@@ -114,7 +114,20 @@ func TestWorkerCgroupPopulatedState(t *testing.T) {
 
 func TestLinuxWorkerCgroupCloseRemovesEmptyCgroup(t *testing.T) {
 	dir := writeFakeWorkerCgroup(t, "0")
-	cgroup := &linuxWorkerCgroup{path: dir}
+	cgroup := &linuxWorkerCgroup{
+		path: dir,
+		// cgroupfs exposes virtual control files which disappear on rmdir;
+		// regular temporary files need explicit removal to model that behavior.
+		remove: func() error {
+			if err := os.Remove(filepath.Join(dir, "cgroup.events")); err != nil {
+				return err
+			}
+			if err := os.Remove(filepath.Join(dir, "cgroup.kill")); err != nil {
+				return err
+			}
+			return os.Remove(dir)
+		},
+	}
 	if err := cgroup.CloseContext(context.Background()); err != nil {
 		t.Fatalf("CloseContext: %v", err)
 	}
@@ -123,6 +136,29 @@ func TestLinuxWorkerCgroupCloseRemovesEmptyCgroup(t *testing.T) {
 	}
 	if err := cgroup.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
+	}
+}
+
+func TestResolveCgroup2MountUsesMountRootAndEscapedMountpoint(t *testing.T) {
+	mountInfo := "29 23 0:26 /user.slice /run/cgroup\\040delegated rw,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw"
+	got, ok := resolveCgroup2Mount(mountInfo, "/user.slice/neuron")
+	if !ok || got != "/run/cgroup delegated/neuron" {
+		t.Fatalf("resolveCgroup2Mount = (%q, %v), want (%q, true)", got, ok, "/run/cgroup delegated/neuron")
+	}
+}
+
+func TestResolveCgroup2MountRejectsPathOutsideMountRoot(t *testing.T) {
+	mountInfo := "29 23 0:26 /user.slice /sys/fs/cgroup rw - cgroup2 cgroup rw"
+	if got, ok := resolveCgroup2Mount(mountInfo, "/system.slice/neuron"); ok {
+		t.Fatalf("resolveCgroup2Mount = %q, true; want no matching mount", got)
+	}
+}
+
+func TestResolveCgroup2MountSupportsNamespaceRoot(t *testing.T) {
+	mountInfo := "29 23 0:26 / /custom/cgroup rw - cgroup2 cgroup rw"
+	got, ok := resolveCgroup2Mount(mountInfo, "/")
+	if !ok || got != "/custom/cgroup" {
+		t.Fatalf("resolveCgroup2Mount = (%q, %v), want (%q, true)", got, ok, "/custom/cgroup")
 	}
 }
 
