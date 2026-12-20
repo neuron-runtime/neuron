@@ -19,8 +19,12 @@ import (
 // this automatically). The parent-side transfer descriptor is closed before
 // this function returns. This propagates pin ownership, not process containment.
 func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
-	if cmd == nil { return errors.New("capability runtime: command is nil") }
-	if err := RetainGenerationPin(); err != nil { return fmt.Errorf("retain parent generation pin: %w", err) }
+	if cmd == nil {
+		return errors.New("capability runtime: command is nil")
+	}
+	if err := RetainGenerationPin(); err != nil {
+		return fmt.Errorf("retain parent generation pin: %w", err)
+	}
 	inheritedGenerationPinMu.Lock()
 	pin := inheritedGenerationPinFile
 	path := inheritedGenerationPinPath
@@ -30,9 +34,14 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 	}
 	fd, err := syscall.Dup(int(pin.Fd()))
 	inheritedGenerationPinMu.Unlock()
-	if err != nil { return fmt.Errorf("duplicate generation pin descriptor: %w", err) }
+	if err != nil {
+		return fmt.Errorf("duplicate generation pin descriptor: %w", err)
+	}
 	transfer := os.NewFile(uintptr(fd), "neuron-generation-pin-transfer")
-	if transfer == nil { _ = syscall.Close(fd); return errors.New("capability runtime: duplicated generation pin descriptor is invalid") }
+	if transfer == nil {
+		_ = syscall.Close(fd)
+		return errors.New("capability runtime: duplicated generation pin descriptor is invalid")
+	}
 
 	childFD := 3 + len(cmd.ExtraFiles)
 	cmd.ExtraFiles = append(cmd.ExtraFiles, transfer)
@@ -44,12 +53,16 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 		capabilityrt.EnvGenerationPinType, capabilityrt.EnvGenerationPinVersion, capabilityrt.EnvGenerationPinDigest,
 		capabilityrt.EnvType, capabilityrt.EnvVersion, capabilityrt.EnvDigest,
 	} {
-		if value := os.Getenv(key); value != "" { values[key] = value }
+		if value := os.Getenv(key); value != "" {
+			values[key] = value
+		}
 	}
 	setCommandEnvironment(cmd, values)
 	startErr := cmd.Start()
 	closeErr := transfer.Close()
-	if startErr != nil { return errors.Join(fmt.Errorf("start pinned subprocess: %w", startErr), closeErr) }
+	if startErr != nil {
+		return errors.Join(fmt.Errorf("start pinned subprocess: %w", startErr), closeErr)
+	}
 	if closeErr != nil {
 		killErr := cmd.Process.Kill()
 		waitErr := cmd.Wait()

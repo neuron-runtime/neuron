@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"os/exec"
+	"path/filepath"
 	"sort"
-	"strings"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/neuron-runtime/neuron/shared/runtimepin"
@@ -34,15 +34,23 @@ func RetainGenerationPin() error { return retainInheritedGenerationPin() }
 
 func setCommandEnvironment(cmd *exec.Cmd, values map[string]string) {
 	env := cmd.Env
-	if env == nil { env = os.Environ() }
+	if env == nil {
+		env = os.Environ()
+	}
 	keys := make([]string, 0, len(values))
-	for key := range values { keys = append(keys, key) }
+	for key := range values {
+		keys = append(keys, key)
+	}
 	sort.Strings(keys)
 	for _, key := range keys {
 		prefix := key + "="
 		filtered := env[:0]
-		for _, entry := range env { if !strings.HasPrefix(entry, prefix) { filtered = append(filtered, entry) } }
-		env = append(filtered, prefix + values[key])
+		for _, entry := range env {
+			if !strings.HasPrefix(entry, prefix) {
+				filtered = append(filtered, entry)
+			}
+		}
+		env = append(filtered, prefix+values[key])
 	}
 	cmd.Env = env
 }
@@ -81,7 +89,9 @@ func retainInheritedGenerationPin() error {
 			return fmt.Errorf("acquire validated generation pin in worker process: %w", err)
 		}
 		inheritedGenerationPin = pin
-		if pathProvider, ok := pin.(interface{ PinPath() string }); ok { inheritedGenerationPinPath = pathProvider.PinPath() }
+		if pathProvider, ok := pin.(interface{ PinPath() string }); ok {
+			inheritedGenerationPinPath = pathProvider.PinPath()
+		}
 		return nil
 	}
 

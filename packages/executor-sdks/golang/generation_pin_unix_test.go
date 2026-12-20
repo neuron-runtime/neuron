@@ -401,10 +401,15 @@ func TestStartCommandWithGenerationPinPropagatesOwnership(t *testing.T) {
 	ticker := time.NewTicker(20*time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if _, err := os.Stat(readyPath); err == nil { break }
+		if _, err := os.Stat(readyPath); err == nil {
+			break
+		}
 		select {
-		case err := <-waitDone: childExited = true; t.Fatalf("subprocess exited before retaining pin: %v", err)
-		case <-deadline.C: t.Fatal("timed out waiting for subprocess to retain pin")
+		case err := <-waitDone:
+			childExited = true
+			t.Fatalf("subprocess exited before retaining pin: %v", err)
+		case <-deadline.C:
+			t.Fatal("timed out waiting for subprocess to retain pin")
 		case <-ticker.C:
 		}
 	}
@@ -413,14 +418,23 @@ func TestStartCommandWithGenerationPinPropagatesOwnership(t *testing.T) {
 	probeCtx, cancel := context.WithTimeout(context.Background(), 180*time.Millisecond)
 	probe, probeErr := runtimepin.Acquire(probeCtx, lockPath, runtimepin.Exclusive)
 	cancel()
-	if probeErr == nil { _ = probe.Close(); t.Fatal("collector acquired generation while subprocess retained its pin") }
-	if !errors.Is(probeErr, context.DeadlineExceeded) { t.Fatalf("collector error = %v, want deadline exceeded", probeErr) }
-	if err := cmd.Process.Kill(); err != nil { t.Fatalf("kill pinned subprocess: %v", err) }
+	if probeErr == nil {
+		_ = probe.Close()
+		t.Fatal("collector acquired generation while subprocess retained its pin")
+	}
+	if !errors.Is(probeErr, context.DeadlineExceeded) {
+		t.Fatalf("collector error = %v, want deadline exceeded", probeErr)
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatalf("kill pinned subprocess: %v", err)
+	}
 	<-waitDone
 	childExited = true
 	collectCtx, cancelCollect := context.WithTimeout(context.Background(), time.Second)
 	defer cancelCollect()
 	collector, err := runtimepin.Acquire(collectCtx, lockPath, runtimepin.Exclusive)
 	if err != nil { t.Fatalf("acquire collector pin after subprocess exit: %v", err) }
-	if err := collector.Close(); err != nil { t.Fatalf("release collector pin: %v", err) }
+	if err := collector.Close(); err != nil {
+		t.Fatalf("release collector pin: %v", err)
+	}
 }
