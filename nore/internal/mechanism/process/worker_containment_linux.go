@@ -252,24 +252,50 @@ func delegatedWorkerCgroupRoot() string {
 	if !ok {
 		return ""
 	}
-	if _, err := os.Stat(filepath.Join(root, "cgroup.kill")); err != nil {
-		return ""
-	}
-
 	// A writable mode bit is not sufficient on cgroupfs (the mount may be
-	// read-only or the cgroup may not be delegated). Probe with a disposable
-	// child cgroup and remove it before enabling ptrace at process launch.
-	probe, err := os.MkdirTemp(root, ".neuron-probe-")
-	if err != nil {
-		return ""
-	}
-	if err := os.Remove(probe); err != nil {
-		// Do not enable traced launches when the capability probe leaves
-		// state behind. A leaked probe directory is evidence that cleanup
-		// permissions are not sufficient for safe lifecycle management.
+	// read-only or the cgroup may not be delegated). Probe the exact control
+	// files used by worker containment in a disposable child cgroup before
+	// enabling ptrace at process launch.
+	if !probeWorkerCgroupRoot(root) {
 		return ""
 	}
 	return root
+}
+
+// probeWorkerCgroupRoot verifies that a child cgroup can be created, that its
+// membership and event files are accessible, that cgroup.kill can be opened
+// for writing, and that the probe can be removed. It does not move or signal
+// any process, so probing cannot alter the provider's own cgroup membership.
+func probeWorkerCgroupRoot(root string) bool {
+	probe, err := os.MkdirTemp(root, ".neuron-probe-")
+	if err != nil {
+		return false
+	}
+	var probeErr error
+	for _, file := range []struct {
+		name  string
+		flags int
+	}{
+		{name: "cgroup.procs", flags: os.O_WRONLY},
+		{name: "cgroup.kill", flags: os.O_WRONLY},
+		{name: "cgroup.events", flags: os.O_RDONLY},
+	} {
+		handle, openErr := os.OpenFile(filepath.Join(probe, file.name), file.flags, 0)
+		if openErr != nil {
+			probeErr = errors.Join(probeErr, fmt.Errorf("open %s: %w", file.name, openErr))
+			continue
+		}
+		if closeErr := handle.Close(); closeErr != nil {
+			probeErr = errors.Join(probeErr, fmt.Errorf("close %s: %w", file.name, closeErr))
+		}
+	}
+	if removeErr := os.Remove(probe); removeErr != nil {
+		// Do not enable traced launches when the capability probe leaves
+		// state behind. A leaked probe directory is evidence that cleanup
+		// permissions are not sufficient for safe lifecycle management.
+		return false
+	}
+	return probeErr == nil
 }
 
 // resolveCgroup2Mount maps the process's unified-hierarchy path through the
