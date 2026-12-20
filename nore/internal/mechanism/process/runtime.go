@@ -205,6 +205,13 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 					acquireErr = closedErr
 				}
 			}
+			// Treat this check under the provider lock as the publication
+			// boundary. A caller cancelled while the pin was being acquired or
+			// the pool was being constructed must release the pin, not publish
+			// a pool that its initiating Start can no longer own.
+			if acquireErr == nil {
+				acquireErr = ctx.Err()
+			}
 			if acquireErr == nil {
 				r.pools[key] = pool
 			}
