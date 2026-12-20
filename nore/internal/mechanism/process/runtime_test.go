@@ -2017,3 +2017,67 @@ func TestPoolShutdownPreservesGracefulWorkerExit(t *testing.T) {
 		t.Fatal("worker did not exit through the graceful shutdown RPC")
 	}
 }
+
+
+// TestRecordTeardownFailureDoesNotAbortOtherWorkers verifies that one worker's
+// uncertain teardown closes pool admission without cancelling healthy workers'
+// process context before pool shutdown can send their graceful Shutdown RPC.
+func TestRecordTeardownFailureDoesNotAbortOtherWorkers(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:partial-teardown"}, capabilityrt.ProtocolV1, 1, logger)
+
+	startCancelled := make(chan struct{})
+	processCancelled := make(chan struct{})
+	context.AfterFunc(pool.startCtx, func() { close(startCancelled) })
+	context.AfterFunc(pool.lifetimeCtx, func() { close(processCancelled) })
+
+	pool.recordTeardownFailure(errors.New("one worker could not be reaped"))
+	select {
+	case <-startCancelled:
+	case <-time.After(time.Second):
+		t.Fatal("teardown failure did not cancel pending worker starts")
+	}
+	select {
+	case <-processCancelled:
+		t.Fatal("teardown failure cancelled the process context before pool shutdown")
+	default:
+	}
+
+	gracefulExit := make(chan struct{})
+	shutdownRPC := make(chan struct{})
+	worker := &worker{
+		process: &os.Process{Pid: 12345},
+		wait: func() (*os.ProcessState, error) {
+			<-gracefulExit
+			return nil, nil
+		},
+		client: gracefulShutdownClient{onShutdown: func() {
+			select {
+			case <-processCancelled:
+				t.Error("process context cancelled before graceful Shutdown RPC")
+			default:
+			}
+			close(shutdownRPC)
+			close(gracefulExit)
+		}},
+		cancelProc: func() {},
+		terminateProc: func() error {
+			return errors.New("unexpected forced termination")
+		},
+		socketDir: t.TempDir(),
+		logger: logger,
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, worker)
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); err == nil {
+		t.Fatal("pool shutdown succeeded despite the recorded teardown failure")
+	}
+	<-shutdownRPC
+	select {
+	case <-processCancelled:
+	default:
+		t.Fatal("pool shutdown did not cancel process context after worker teardown")
+	}
+}

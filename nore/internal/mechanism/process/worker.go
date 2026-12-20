@@ -475,8 +475,12 @@ func (p *workerPool) recordTeardownFailure(err error) {
 	p.teardownErr = errors.Join(p.teardownErr, err)
 	p.markClosedLocked()
 	p.mu.Unlock()
+	// Close admission and stop pending starts, but do not cancel the
+	// process-lifetime context here. Other already-published workers still need
+	// their graceful Shutdown RPC and bounded reaping path. Pool shutdown owns
+	// the eventual process-context cancellation after it has attempted each
+	// worker's teardown.
 	p.cancelStarts()
-	p.cancelLifetime()
 }
 
 // closeStartingWorker is used before a worker has been published in p.workers.
