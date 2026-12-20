@@ -225,8 +225,23 @@ func writeCgroupPID(path string, pid int) error {
 	if err != nil {
 		return err
 	}
-	_, writeErr := io.WriteString(file, strconv.Itoa(pid))
+	writeErr := writeCgroupControl(file, strconv.Itoa(pid))
 	return errors.Join(writeErr, file.Close())
+}
+
+// writeCgroupControl rejects short writes even when a writer incorrectly
+// returns a nil error. cgroupfs control files are command interfaces: silently
+// accepting a partial PID or kill command would make containment state
+// ambiguous.
+func writeCgroupControl(writer io.Writer, value string) error {
+	written, err := io.WriteString(writer, value)
+	if err != nil {
+		return err
+	}
+	if written != len(value) {
+		return io.ErrShortWrite
+	}
+	return nil
 }
 
 func delegatedWorkerCgroupRoot() string {
@@ -466,7 +481,7 @@ func writeCgroupKill(path string) error {
 	if err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
-	_, writeErr := io.WriteString(file, "1")
+	writeErr := writeCgroupControl(file, "1")
 	closeErr := file.Close()
 	if writeErr != nil {
 		writeErr = fmt.Errorf("write %s: %w", path, writeErr)
