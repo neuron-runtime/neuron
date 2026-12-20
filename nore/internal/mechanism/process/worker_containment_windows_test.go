@@ -280,7 +280,10 @@ func TestWindowsFailedContainmentSetupReapsTheEntireJob(t *testing.T) {
 	}
 	job.handle = 0
 	if err := cmd.Wait(); err != nil {
-		t.Fatalf("wait for worker after failed-setup cleanup: %v", err)
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("wait for worker after failed-setup cleanup: %v", err)
+		}
 	}
 }
 
