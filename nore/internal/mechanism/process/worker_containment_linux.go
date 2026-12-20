@@ -127,10 +127,26 @@ func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer,
 	if err := writeCgroupPID(filepath.Join(dir, "cgroup.procs"), cmd.Process.Pid); err != nil {
 		return fail(fmt.Errorf("assign worker to cgroup: %w", err), false)
 	}
-	if err := syscall.PtraceDetach(cmd.Process.Pid); err != nil {
+	if err := resumeContainedWorkerContext(ctx, cmd.Process.Pid, syscall.PtraceDetach); err != nil {
 		return fail(fmt.Errorf("resume worker after cgroup assignment: %w", err), true)
 	}
 	return cgroup, nil
+}
+
+// resumeContainedWorkerContext makes the final cancellation check after cgroup
+// assignment and immediately before releasing the ptrace stop. The caller must
+// keep the tracee stopped and roll back its cgroup if this check fails.
+func resumeContainedWorkerContext(ctx context.Context, pid int, resume func(int) error) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if resume == nil {
+		return errors.New("process provider: worker resume operation is required")
+	}
+	return resume(pid)
 }
 
 func waitForWorkerExecStop(pid int) error {
