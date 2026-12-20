@@ -449,7 +449,20 @@ func (c *linuxWorkerCgroup) CloseContext(ctx context.Context) error {
 }
 
 func (c *linuxWorkerCgroup) terminate() error {
-	return os.WriteFile(filepath.Join(c.path, "cgroup.kill"), []byte("1"), 0)
+	path := filepath.Join(c.path, "cgroup.kill")
+	file, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", path, err)
+	}
+	_, writeErr := io.WriteString(file, "1")
+	closeErr := file.Close()
+	if writeErr != nil {
+		writeErr = fmt.Errorf("write %s: %w", path, writeErr)
+	}
+	if closeErr != nil {
+		closeErr = fmt.Errorf("close %s: %w", path, closeErr)
+	}
+	return errors.Join(writeErr, closeErr)
 }
 
 func (c *linuxWorkerCgroup) waitEmpty(ctx context.Context) error {
