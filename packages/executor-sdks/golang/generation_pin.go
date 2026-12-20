@@ -90,6 +90,12 @@ func retainInheritedGenerationPin() error {
 		}
 		inheritedGenerationPin = pin
 		inheritedGenerationPinPath = pin.PinPath()
+		if err := notifyGenerationPinRetained(); err != nil {
+			_ = pin.Close()
+			inheritedGenerationPin = nil
+			inheritedGenerationPinPath = ""
+			return fmt.Errorf("notify parent that generation pin is retained: %w", err)
+		}
 		return nil
 	}
 
@@ -124,6 +130,13 @@ func retainInheritedGenerationPin() error {
 		inheritedGenerationPinFile = nil
 		inheritedGenerationPinPath = ""
 		return fmt.Errorf("clear inherited generation pin path environment: %w", err)
+	}
+	if err := notifyGenerationPinRetained(); err != nil {
+		_ = pin.Close()
+		inheritedGenerationPin = nil
+		inheritedGenerationPinFile = nil
+		inheritedGenerationPinPath = ""
+		return fmt.Errorf("notify parent that generation pin is retained: %w", err)
 	}
 	return nil
 }

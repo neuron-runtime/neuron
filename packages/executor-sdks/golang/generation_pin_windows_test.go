@@ -123,23 +123,8 @@ func TestSDKWindowsGenerationPinSurvivesHostLockClose(t *testing.T) {
 		}
 	}()
 
-	deadline := time.NewTimer(10 * time.Second)
-	defer deadline.Stop()
-	ticker := time.NewTicker(20 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		if _, err := os.Stat(readyPath); err == nil {
-			break
-		}
-		select {
-		case err := <-childDone:
-			childExited = true
-			t.Fatalf("child SDK exited before pin readiness: %v", err)
-		case <-deadline.C:
-			t.Fatal("timed out waiting for child SDK pin readiness")
-		case <-ticker.C:
-		}
-	}
+	// StartCommandWithGenerationPin must not return until the child owns
+	// an independent shared lock; otherwise closing the parent pin races GC.
 
 	if err := hostPin.Close(); err != nil {
 		t.Fatalf("close host generation pin: %v", err)
