@@ -250,10 +250,10 @@ func unescapeMountInfoPath(value string) (string, bool) {
 }
 
 type linuxWorkerCgroup struct {
-	path     string
-	remove   func() error
-	mu       sync.Mutex
-	closed   bool
+	path   string
+	remove func() error
+	mu     sync.Mutex
+	closed bool
 }
 
 func (c *linuxWorkerCgroup) WaitForWorkerDescendants(ctx context.Context) error {
