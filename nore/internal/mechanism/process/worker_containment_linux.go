@@ -219,16 +219,21 @@ func workerCgroupPopulated(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	for _, field := range strings.Fields(string(data)) {
-		if strings.HasPrefix(field, "populated ") {
-			switch strings.TrimPrefix(field, "populated ") {
-			case "0":
-				return false, nil
-			case "1":
-				return true, nil
-			default:
-				return false, fmt.Errorf("invalid populated value %q", strings.TrimPrefix(field, "populated "))
-			}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != "populated" {
+			continue
+		}
+		if len(fields) != 2 {
+			return false, fmt.Errorf("invalid populated state line %q", line)
+		}
+		switch fields[1] {
+		case "0":
+			return false, nil
+		case "1":
+			return true, nil
+		default:
+			return false, fmt.Errorf("invalid populated value %q", fields[1])
 		}
 	}
 	return false, errors.New("cgroup.events does not contain populated state")
