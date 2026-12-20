@@ -178,6 +178,9 @@ func (i *workerPoolInstance) Close(ctx context.Context) error {
 	done := i.closeDone
 	waitPool := i.closeWaitPool
 	i.mu.Unlock()
+	if !waitPool {
+		return nil
+	}
 
 	select {
 	case <-done:
