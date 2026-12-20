@@ -27,6 +27,21 @@ const (
 // TestSDKWindowsGenerationPinHelper is run as a child process by the test
 // below. It acquires its own LockFileEx shared lock from the canonical store
 // root and keeps the lease alive until terminated by the parent.
+func resetWindowsInheritedGenerationPinForTest(t *testing.T) {
+	t.Helper()
+	inheritedGenerationPinMu.Lock()
+	pin := inheritedGenerationPin
+	inheritedGenerationPin = nil
+	inheritedGenerationPinFile = nil
+	inheritedGenerationPinPath = ""
+	inheritedGenerationPinMu.Unlock()
+	if pin != nil {
+		if err := pin.Close(); err != nil {
+			t.Errorf("close retained Windows generation pin: %v", err)
+		}
+	}
+}
+
 func TestSDKWindowsGenerationPinHelper(t *testing.T) {
 	if os.Getenv(windowsPinHelperEnv) != "1" {
 		return
@@ -89,7 +104,7 @@ func TestSDKWindowsGenerationPinSurvivesHostLockClose(t *testing.T) {
 	if err := RetainGenerationPin(); err != nil {
 		t.Fatalf("retain parent generation pin through SDK: %v", err)
 	}
-	defer resetInheritedGenerationPinForTest(t)
+	defer resetWindowsInheritedGenerationPinForTest(t)
 
 	readyPath := filepath.Join(t.TempDir(), "pin.ready")
 	t.Setenv(windowsPinHelperEnv, "1")
@@ -129,7 +144,7 @@ func TestSDKWindowsGenerationPinSurvivesHostLockClose(t *testing.T) {
 	if err := hostPin.Close(); err != nil {
 		t.Fatalf("close host generation pin: %v", err)
 	}
-	resetInheritedGenerationPinForTest(t)
+	resetWindowsInheritedGenerationPinForTest(t)
 	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	probe, probeErr := runtimepin.Acquire(probeCtx, lockPath, runtimepin.Exclusive)
 	cancelProbe()
