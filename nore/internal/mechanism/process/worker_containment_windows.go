@@ -94,6 +94,13 @@ func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer,
 			killErr := cmd.Process.Kill()
 			closeErr := windows.CloseHandle(job)
 			cleanupErr = errors.Join(killErr, closeErr)
+			if closeErr != nil {
+				// The process was never assigned, so the Job is empty, but a
+				// failed CloseHandle still leaves a native resource whose
+				// ownership must remain explicit. Return it to startup rollback
+				// rather than losing the only retry handle.
+				return &windowsJobContainment{handle: job}, errors.Join(cause, cleanupErr)
+			}
 		}
 		return nil, errors.Join(cause, cleanupErr)
 	}
