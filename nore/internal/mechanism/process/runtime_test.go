@@ -473,6 +473,72 @@ func TestPoolIsSharedAcrossInstancesAndSurvivesHolderRelease(t *testing.T) {
 	}
 }
 
+// TestProviderCloseDoesNotWaitOnGenerationPinAcquisitionUnderProviderLock
+// verifies pin acquisition happens outside Provider.mu and that a pin acquired
+// after Close begins is released instead of publishing an unreachable pool.
+func TestProviderCloseDoesNotWaitOnGenerationPinAcquisitionUnderProviderLock(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	pin := &countingGenerationPin{}
+	spec := provider.Spec{
+		Type: "example:blocked-pin-acquisition", Version: "1.0.0", Digest: "sha256:blocked-pin",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+			close(entered)
+			select {
+			case <-release:
+				return pin, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	startDone := make(chan error, 1)
+	go func() {
+		_, err := r.Start(context.Background(), spec)
+		startDone <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("Start did not enter generation-pin acquisition")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := r.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close while pin acquisition is blocked = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("Close blocked on generation-pin acquisition for %s", elapsed)
+	}
+
+	close(release)
+	if err := <-startDone; err == nil || !strings.Contains(err.Error(), "provider is closed") {
+		t.Fatalf("Start after provider closure = %v, want provider-closed error", err)
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("late-acquired generation pin close count = %d, want 1", got)
+	}
+	if err := r.Close(context.Background()); err != nil {
+		t.Fatalf("final Close after startup reservation resolved: %v", err)
+	}
+	r.mu.RLock()
+	poolCount := len(r.pools)
+	creationCount := len(r.creating)
+	r.mu.RUnlock()
+	if poolCount != 0 || creationCount != 0 {
+		t.Fatalf("provider retained %d pools and %d creation reservations after Close", poolCount, creationCount)
+	}
+}
+
 func TestProviderCloseRejectsSubsequentStarts(t *testing.T) {
 	specs := []provider.Spec{
 		newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1),

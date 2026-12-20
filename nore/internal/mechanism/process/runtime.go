@@ -58,10 +58,19 @@ const (
 type Provider struct {
 	mu        sync.RWMutex
 	pools     map[string]*workerPool
+	creating  map[string]*poolCreation
 	logger    *slog.Logger
 	closed    bool
 	closeDone chan struct{}
 	closeErr  error
+}
+
+// poolCreation is a per-identity startup reservation. Generation-pin
+// acquisition may perform filesystem or cross-process locking and must never
+// run while Provider.mu is held. The reservation prevents duplicate pools.
+type poolCreation struct {
+	done chan struct{}
+	err  error
 }
 
 // New returns a process provider ready to manage capability runtime workers.
@@ -71,6 +80,7 @@ func New(logger *slog.Logger) *Provider {
 	}
 	return &Provider{
 		pools:     make(map[string]*workerPool),
+		creating:  make(map[string]*poolCreation),
 		logger:    logger,
 		closeDone: make(chan struct{}),
 	}
@@ -93,6 +103,9 @@ func (r *Provider) Descriptor() provider.Descriptor {
 // worker processes. The pool is created lazily on the first request. Start
 // rejects new instances after Provider.Close begins.
 func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Instance, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if spec.Entrypoint == "" {
 		return nil, fmt.Errorf("capability runtime %s: no entrypoint", spec.Type)
 	}
@@ -104,12 +117,8 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 	if protocol == "" {
 		protocol = capabilityrt.ProtocolV1
 	}
-
 	switch protocol {
 	case capabilityrt.ProtocolJSONV1:
-		// Legacy stdin/stdout JSON transport: each execution spawns a fresh
-		// process. This is the transport used by WASI capability runtimes and by
-		// process capability runtimes that predate the gRPC protocol.
 		r.mu.Lock()
 		if r.closed {
 			r.mu.Unlock()
@@ -119,64 +128,94 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 		r.mu.Unlock()
 		return instance, err
 	case capabilityrt.ProtocolV1:
-		// Canonical gRPC transport over Unix domain sockets with a pool of
-		// long-lived worker processes.
 		maxWorkers := spec.MaxWorkers
 		if maxWorkers <= 0 {
 			maxWorkers = defaultMaxWorkers
 		}
-
 		key := instanceKey(spec.Type, spec.Version, spec.Digest)
 
-		// Pools are shared by immutable capability runtime identity (type, version, digest) so that every instance
-		// of an assembly reuses the same warm workers instead of paying process
-		// startup per instance. Sharing makes the pool's lifetime a joint
-		// responsibility: it is refcounted by its holders and torn down only
-		// when the last holder releases it. Replacing or closing the pool
-		// outright here would terminate workers that other live instances are
-		// still executing on.
-		r.mu.Lock()
-		if r.closed {
-			r.mu.Unlock()
-			return nil, fmt.Errorf("process runtime provider is closed")
-		}
-		if existing, ok := r.pools[key]; ok {
-			if existing.tryAcquire() {
-				r.mu.Unlock()
-				return newWorkerPoolInstance(existing), nil
-			}
-			// The final holder may have begun shutdown before its onShutdown
-			// callback removes the pool from this index. Replace the stale entry
-			// now; the old callback checks identity and cannot delete this pool.
-			delete(r.pools, key)
-		}
-		var generationPin io.Closer
-		if spec.AcquireGenerationPin != nil {
-			pin, err := spec.AcquireGenerationPin(ctx)
-			if err != nil {
-				r.mu.Unlock()
-				return nil, fmt.Errorf("capability runtime %s: acquire worker-pool generation pin: %w", spec.Type, err)
-			}
-			generationPin = pin
-		}
-		pool := newWorkerPool(spec, protocol, maxWorkers,
-			r.logger.With("capability_runtime", spec.Type, "version", spec.Version, "digest", spec.Digest),
-			generationPin)
-		// Deregister the pool when it tears down, so the next Start for this
-		// capability runtime builds a fresh pool instead of receiving a closed
-		// one whose workers are already gone. The identity check matters: a
-		// teardown racing a later Start must not evict the newer pool.
-		pool.onShutdown = func() {
+		for {
 			r.mu.Lock()
-			if r.pools[key] == pool {
+			if r.closed {
+				r.mu.Unlock()
+				return nil, fmt.Errorf("process runtime provider is closed")
+			}
+			if existing, ok := r.pools[key]; ok {
+				if existing.tryAcquire() {
+					r.mu.Unlock()
+					return newWorkerPoolInstance(existing), nil
+				}
 				delete(r.pools, key)
 			}
+			if creating := r.creating[key]; creating != nil {
+				r.mu.Unlock()
+				select {
+				case <-creating.done:
+					if creating.err != nil {
+						return nil, creating.err
+					}
+					continue
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			creating := &poolCreation{done: make(chan struct{})}
+			r.creating[key] = creating
 			r.mu.Unlock()
-		}
-		r.pools[key] = pool
-		r.mu.Unlock()
 
-		return newWorkerPoolInstance(pool), nil
+			var generationPin io.Closer
+			var acquireErr error
+			if spec.AcquireGenerationPin != nil {
+				generationPin, acquireErr = spec.AcquireGenerationPin(ctx)
+			}
+			if acquireErr == nil {
+				acquireErr = ctx.Err()
+			}
+			if acquireErr != nil && generationPin != nil {
+				if closeErr := generationPin.Close(); closeErr != nil {
+					retainWorkerGenerationPin(generationPin)
+					acquireErr = errors.Join(acquireErr, fmt.Errorf("release generation pin after failed pool creation: %w", closeErr))
+				}
+				generationPin = nil
+			}
+
+			var pool *workerPool
+			if acquireErr == nil {
+				pool = newWorkerPool(spec, protocol, maxWorkers,
+					r.logger.With("capability_runtime", spec.Type, "version", spec.Version, "digest", spec.Digest),
+					generationPin)
+				pool.onShutdown = func() {
+					r.mu.Lock()
+					if r.pools[key] == pool {
+						delete(r.pools, key)
+					}
+					r.mu.Unlock()
+				}
+			}
+
+			r.mu.Lock()
+			if acquireErr == nil && r.closed {
+				acquireErr = fmt.Errorf("process runtime provider is closed")
+			}
+			if acquireErr == nil {
+				r.pools[key] = pool
+			}
+			delete(r.creating, key)
+			creating.err = acquireErr
+			close(creating.done)
+			r.mu.Unlock()
+
+			if acquireErr != nil {
+				if generationPin != nil {
+					if closeErr := generationPin.Close(); closeErr != nil {
+						retainWorkerGenerationPin(generationPin)
+						acquireErr = errors.Join(acquireErr, fmt.Errorf("release generation pin after rejected pool creation: %w", closeErr))
+					}
+				}
+				return nil, acquireErr
+			}
+			return newWorkerPoolInstance(pool), nil
+		}
 	default:
 		return nil, fmt.Errorf("capability runtime %s: unsupported protocol %q (supported: %q, %q)",
 			spec.Type, protocol, capabilityrt.ProtocolV1, capabilityrt.ProtocolJSONV1)
@@ -201,8 +240,12 @@ func (r *Provider) Close(ctx context.Context) error {
 		for _, p := range r.pools {
 			pools = append(pools, p)
 		}
+		creations := make([]*poolCreation, 0, len(r.creating))
+		for _, creation := range r.creating {
+			creations = append(creations, creation)
+		}
 		r.pools = make(map[string]*workerPool)
-		go r.shutdownPools(ctx, pools)
+		go r.shutdownPools(ctx, pools, creations)
 	}
 	done := r.closeDone
 	r.mu.Unlock()
@@ -228,11 +271,17 @@ func (r *Provider) Close(ctx context.Context) error {
 
 // shutdownPools waits for the actual completion of every pool teardown. It
 // does not confuse a caller timing out while waiting with teardown completing.
-func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool) {
-	// Start all independent lifecycle domains before joining any of them.
+func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool, creations ...*poolCreation) {
+	// Start existing pool teardown immediately; a blocked pin acquisition for
+	// another identity must not delay shutdown of already-published workers.
 	done := make([]<-chan struct{}, 0, len(pools))
 	for _, pool := range pools {
 		done = append(done, pool.beginShutdown(ctx))
+	}
+	// A Start reservation remains responsible for releasing a pin acquired
+	// after provider closure. Do not publish Close completion until it exits.
+	for _, creation := range creations {
+		<-creation.done
 	}
 	for _, completed := range done {
 		<-completed
