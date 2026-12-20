@@ -1890,6 +1890,49 @@ func TestWorkerStartFailureReleasesTransferredGenerationPin(t *testing.T) {
 // teardown retains the identity of failures from every pool. Callers need
 // errors.Is/errors.As to distinguish cancellation, process-reaping failures,
 // and generation-pin quarantine rather than parsing a flattened error string.
+// TestProviderCloseCanBeRejoinedAfterCallerDeadline verifies Provider.Close
+// does not publish completion merely because one caller stopped waiting. A
+// later Close call must be able to join the still-running pool teardown.
+func TestProviderCloseCanBeRejoinedAfterCallerDeadline(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:provider-close-deadline"}, capabilityrt.ProtocolV1, 1, nil)
+	pool.starts.Add(1)
+
+	rt := New(nil)
+	rt.pools = map[string]*workerPool{"provider-close": pool}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- rt.Close(context.Background()) }()
+
+	select {
+	case <-pool.startCtx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("Provider.Close did not begin pool shutdown")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := rt.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second Provider.Close = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("second Provider.Close ignored its context for %s", elapsed)
+	}
+	select {
+	case <-rt.closeDone:
+		t.Fatal("Provider.Close published completion while pool startup was still active")
+	default:
+	}
+
+	pool.starts.Done()
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first Provider.Close: %v", err)
+	}
+	if err := rt.Close(context.Background()); err != nil {
+		t.Fatalf("later Provider.Close did not observe completed teardown: %v", err)
+	}
+}
+
 func TestProviderClosePreservesEveryPoolShutdownError(t *testing.T) {
 	firstErr := errors.New("first pool teardown failed")
 	secondErr := errors.New("second pool teardown failed")
