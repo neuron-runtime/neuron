@@ -2139,7 +2139,13 @@ func TestPoolShutdownClosesWorkersConcurrently(t *testing.T) {
 // waiting for shutdown while startup cleanup continues to own the generation
 // pin. A later caller can still observe the single shared teardown result.
 func TestPoolShutdownHonorsEachCallersContext(t *testing.T) {
-	pool := newWorkerPool(provider.Spec{Type: "example:shutdown-deadline"}, capabilityrt.ProtocolV1, 1, nil)
+	reader, pin, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	pool := newWorkerPool(provider.Spec{Type: "example:shutdown-deadline"}, capabilityrt.ProtocolV1, 1, pin)
 	pool.starts.Add(1)
 
 	firstDone := make(chan error, 1)
@@ -2160,6 +2166,9 @@ func TestPoolShutdownHonorsEachCallersContext(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > time.Second {
 		t.Fatalf("second shutdown ignored its context for %s", elapsed)
 	}
+	if _, err := pin.Write([]byte("still pinned")); err != nil {
+		t.Fatalf("shutdown released generation pin while startup was still active: %v", err)
+	}
 
 	// Startup owns the launch reservation until its cleanup path completes.
 	// Shutdown must not release the pool pin or publish completion before it.
@@ -2175,6 +2184,9 @@ func TestPoolShutdownHonorsEachCallersContext(t *testing.T) {
 	}
 	if err := pool.shutdown(context.Background()); err != nil {
 		t.Fatalf("completed shutdown did not replay its result: %v", err)
+	}
+	if _, err := pin.Write([]byte("closed")); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("generation pin write after completed shutdown = %v, want os.ErrClosed", err)
 	}
 }
 
