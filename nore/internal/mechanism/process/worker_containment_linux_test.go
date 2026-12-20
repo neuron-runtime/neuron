@@ -69,6 +69,42 @@ func TestWorkerExecTraceStopsBeforeEntrypointRuns(t *testing.T) {
 	}
 }
 
+func TestKillAndDetachUnassignedWorkerDoesNotReleaseAfterKillFailure(t *testing.T) {
+	wantKillErr := errors.New("simulated kill failure")
+	detached := false
+	err := killAndDetachUnassignedWorker(123, func() error {
+		return wantKillErr
+	}, func(int) error {
+		detached = true
+		return nil
+	})
+	if !errors.Is(err, wantKillErr) {
+		t.Fatalf("cleanup error = %v, want kill failure", err)
+	}
+	if detached {
+		t.Fatal("unassigned tracee was detached after SIGKILL failed")
+	}
+}
+
+func TestKillAndDetachUnassignedWorkerDetachesAfterSuccessfulKill(t *testing.T) {
+	detached := false
+	err := killAndDetachUnassignedWorker(123, func() error {
+		return nil
+	}, func(pid int) error {
+		if pid != 123 {
+			t.Fatalf("detach PID = %d, want 123", pid)
+		}
+		detached = true
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("kill and detach: %v", err)
+	}
+	if !detached {
+		t.Fatal("successfully killed tracee was not detached")
+	}
+}
+
 func TestFallbackWorkerCommandStartOnlyDisablesPtraceForPermissionErrors(t *testing.T) {
 	cmd := exec.Command("/bin/true")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Ptrace: true}
