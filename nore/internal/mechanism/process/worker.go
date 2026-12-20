@@ -993,26 +993,13 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	if err := w.initialize(startCtx, p.protocol); err != nil {
 		return nil, p.closeStartingWorker(w, fmt.Errorf("initialize capability runtime: %w", err))
 	}
-	// The Initialize RPC can complete concurrently with request cancellation
-	// or the startup deadline. Do not publish a worker whose startup owner has
-	// already abandoned the launch; otherwise Execute immediately discards it
-	// after leasing it, paying the full process startup cost for no request.
-	if err := startCtx.Err(); err != nil {
-		return nil, p.closeStartingWorker(w, fmt.Errorf("capability runtime startup cancelled before publication: %w", err))
+	// Publish under the pool lifecycle lock only if startup still owns a
+	// live request context. Initialize may finish concurrently with caller
+	// cancellation; publishing in that case makes Execute lease and immediately
+	// discard a process that no request is waiting for.
+	if err := p.publishStartedWorker(startCtx, w); err != nil {
+		return nil, p.closeStartingWorker(w, err)
 	}
-
-	// The reserved slot converts into a live worker here.
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		return nil, p.closeStartingWorker(w, fmt.Errorf("capability runtime %s: pool closed while starting worker", p.type_))
-	}
-	p.workers = append(p.workers, w)
-	if p.reserved > 0 {
-		p.reserved--
-		p.starts.Done()
-	}
-	p.mu.Unlock()
 
 	p.logger.Info("started capability runtime worker",
 		"pid", cmd.Process.Pid,
@@ -1020,6 +1007,27 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	)
 
 	return w, nil
+}
+
+// publishStartedWorker converts a reserved startup slot into a published
+// worker while holding the same lock used to close pool admission. Checking the
+// startup context under that lock prevents a launch cancelled before publication
+// from entering the shared pool.
+func (p *workerPool) publishStartedWorker(ctx context.Context, w *worker) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("capability runtime startup cancelled before publication: %w", err)
+	}
+	if p.closed {
+		return fmt.Errorf("capability runtime %s: pool closed while starting worker", p.type_)
+	}
+	p.workers = append(p.workers, w)
+	if p.reserved > 0 {
+		p.reserved--
+		p.starts.Done()
+	}
+	return nil
 }
 
 // admitStartedWorker closes the publication-to-lease race. A worker is
