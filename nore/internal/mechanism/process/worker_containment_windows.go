@@ -232,8 +232,8 @@ func suspendedPrimaryThreadID(processID uint32) (uint32, error) {
 
 // Close terminates any descendants still in the Job Object and waits until
 // the active-process count reaches zero. CloseContext additionally observes
-// the provider shutdown deadline; closing the final Job handle always preserves
-// KILL_ON_JOB_CLOSE even when the caller stops waiting.
+// the provider shutdown deadline. If confirmation is interrupted, the
+// containment object retains its Job handle so shutdown can retry the join.
 func (j *windowsJobContainment) Close() error {
 	return j.CloseContext(context.Background())
 }
@@ -266,13 +266,13 @@ func (j *windowsJobContainment) CloseContext(ctx context.Context) error {
 	j.handle = 0
 
 	closeJob := func(cause error) error {
-		closeErr := windows.CloseHandle(job)
-		if closeErr != nil {
-			// A failed CloseHandle leaves ownership uncertain. Preserve the
-			// handle on this object so pool shutdown can retry cleanup.
-			j.handle = job
-		}
-		return errors.Join(cause, closeErr)
+		// A failed query, termination, or caller wait is not proof that the
+		// Job Object is empty. Keep the handle attached to this containment
+		// object so the pool's retained-containment path can retry. Closing it
+		// here would trigger KILL_ON_JOB_CLOSE but discard the only handle that
+		// can confirm every descendant has exited.
+		j.handle = job
+		return cause
 	}
 	terminated := false
 	for {
