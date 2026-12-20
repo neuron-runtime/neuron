@@ -239,7 +239,7 @@ func unescapeMountInfoPath(value string) (string, bool) {
 			i++
 			continue
 		}
-		if i+4 >= len(value) {
+		if i+4 > len(value) {
 			return "", false
 		}
 		encoded := value[i+1 : i+4]
