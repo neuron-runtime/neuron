@@ -179,7 +179,10 @@ func TestProbeWorkerCgroupRootChecksRequiredControlFiles(t *testing.T) {
 				if tc.removeFail {
 					return errors.New("simulated cgroup probe cleanup failure")
 				}
-				return os.Remove(path)
+				// Real cgroupfs control files are virtual entries removed with
+				// the cgroup directory. The regular-file fixture must remove
+					// its backing files to model that rmdir behavior.
+				return os.RemoveAll(path)
 			}
 			got := probeWorkerCgroupRootWith(root, mkdirTemp, openFile, writeKill, remove)
 			if got != tc.want {
