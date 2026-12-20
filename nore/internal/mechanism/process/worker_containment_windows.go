@@ -54,6 +54,12 @@ type windowsJobAccounting struct {
 // KILL_ON_JOB_CLOSE before resuming its primary thread. Any setup failure
 // terminates the suspended process and closes the Job Object.
 func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
+	return containWorkerProcessContext(cmd, context.Background())
+}
+
+// Windows process creation is suspended until Job Object assignment; context
+// cancellation is handled by the launch rollback path after this bounded setup.
+func containWorkerProcessContext(cmd *exec.Cmd, _ context.Context) (io.Closer, error) {
 	if cmd == nil || cmd.Process == nil {
 		return nil, errors.New("process provider: started worker process is required")
 	}
