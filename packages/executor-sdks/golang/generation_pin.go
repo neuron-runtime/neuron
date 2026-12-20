@@ -2,6 +2,7 @@ package capabilityruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
