@@ -3,6 +3,7 @@
 package process
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -148,17 +149,27 @@ func suspendedPrimaryThreadID(processID uint32) (uint32, error) {
 	return 0, errors.New("process provider: suspended worker primary thread was not found")
 }
 
-// Close terminates any descendants still in the Job Object, waits until the
-// active-process count reaches zero, then closes the final Job handle. A
-// timeout is returned to the pool, which retains the generation pin fail-closed.
+// Close terminates any descendants still in the Job Object and waits until
+// the active-process count reaches zero. CloseContext additionally observes
+// the provider shutdown deadline; closing the final Job handle always preserves
+// KILL_ON_JOB_CLOSE even when the caller stops waiting.
 func (j *windowsJobContainment) Close() error {
+	return j.CloseContext(context.Background())
+}
+
+func (j *windowsJobContainment) CloseContext(ctx context.Context) error {
 	if j == nil || j.handle == 0 {
 		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	job := j.handle
 	j.handle = 0
 
-	deadline := time.Now().Add(defaultShutdownTimeout)
+	closeJob := func(cause error) error {
+		return errors.Join(cause, windows.CloseHandle(job))
+	}
 	terminated := false
 	for {
 		var accounting windowsJobAccounting
@@ -169,23 +180,24 @@ func (j *windowsJobContainment) Close() error {
 			uint32(unsafe.Sizeof(accounting)),
 			nil,
 		); err != nil {
-			closeErr := windows.CloseHandle(job)
-			return errors.Join(fmt.Errorf("query worker Job Object: %w", err), closeErr)
+			return closeJob(fmt.Errorf("query worker Job Object: %w", err))
 		}
 		if accounting.ActiveProcesses == 0 {
 			return windows.CloseHandle(job)
 		}
 		if !terminated {
 			if err := windows.TerminateJobObject(job, 1); err != nil {
-				closeErr := windows.CloseHandle(job)
-				return errors.Join(fmt.Errorf("terminate remaining worker Job Object processes: %w", err), closeErr)
+				return closeJob(fmt.Errorf("terminate remaining worker Job Object processes: %w", err))
 			}
 			terminated = true
 		}
-		if time.Now().After(deadline) {
-			closeErr := windows.CloseHandle(job)
-			return errors.Join(errors.New("process provider: timed out waiting for worker Job Object processes to exit"), closeErr)
+		if err := ctx.Err(); err != nil {
+			return closeJob(fmt.Errorf("wait for worker Job Object processes: %w", err))
 		}
-		time.Sleep(20 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return closeJob(fmt.Errorf("wait for worker Job Object processes: %w", ctx.Err()))
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 }

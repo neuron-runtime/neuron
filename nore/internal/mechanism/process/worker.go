@@ -1012,6 +1012,21 @@ func awaitWorkerExit(ctx context.Context, done <-chan workerWaitResult, timeout 
 	}
 }
 
+// closeWorkerContainment lets platform containment implementations honor the
+// caller's shutdown deadline without widening the common io.Closer contract.
+// Legacy containment implementations remain supported.
+func closeWorkerContainment(ctx context.Context, containment io.Closer) error {
+	if containment == nil {
+		return nil
+	}
+	if closer, ok := containment.(interface {
+		CloseContext(context.Context) error
+	}); ok {
+		return closer.CloseContext(ctx)
+	}
+	return containment.Close()
+}
+
 func (w *worker) shutdown(ctx context.Context) error {
 	w.healthy.Store(false)
 	var shutdownErr error
@@ -1105,7 +1120,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 	// Close process containment after reaping the primary worker. Windows
 	// Job Object cleanup terminates and joins descendants still in the job.
 	if w.containment != nil {
-		if err := w.containment.Close(); err != nil {
+		if err := closeWorkerContainment(ctx, w.containment); err != nil {
 			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("close worker process containment: %w", err))
 		}
 	}
