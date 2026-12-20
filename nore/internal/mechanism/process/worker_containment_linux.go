@@ -57,16 +57,31 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
 	cgroup := &linuxWorkerCgroup{path: dir}
 
 	fail := func(cause error, assigned bool) (io.Closer, error) {
+		var cleanupErr error
 		if assigned {
-			_ = cgroup.terminate()
+			if err := cgroup.terminate(); err != nil {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("kill partially assigned worker cgroup: %w", err))
+			}
 			cleanupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = cgroup.waitEmpty(cleanupCtx)
+			if err := cgroup.waitEmpty(cleanupCtx); err != nil {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("wait for partially assigned worker cgroup: %w", err))
+			}
 			cancel()
 		} else {
-			_ = syscall.PtraceDetach(cmd.Process.Pid)
+			// The tracee has not been released to execute uncontained code.
+			// Queue SIGKILL before detaching so an assignment failure cannot
+			// briefly resume the worker outside its intended cgroup.
+			if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("kill uncontained traced worker: %w", err))
+			}
+			if err := syscall.PtraceDetach(cmd.Process.Pid); err != nil && !errors.Is(err, syscall.ESRCH) {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("detach killed worker: %w", err))
+			}
 		}
-		_ = os.Remove(dir)
-		return nil, cause
+		if err := os.Remove(dir); err != nil && !errors.Is(err, os.ErrNotExist) {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove failed worker cgroup: %w", err))
+		}
+		return nil, errors.Join(cause, cleanupErr)
 	}
 
 	if err := waitForWorkerExecStop(cmd.Process.Pid); err != nil {
