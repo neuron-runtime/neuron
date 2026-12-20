@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"syscall"
@@ -178,6 +179,127 @@ func TestRetainInheritedGenerationPinRequiresExpectedPath(t *testing.T) {
 	consumed = true
 	if err := retainInheritedGenerationPin(); err == nil {
 		t.Fatal("retained inherited descriptor without its expected lock-file path")
+	}
+}
+
+const (
+	unixPinWorkerHelperEnv = "NEURON_TEST_UNIX_GENERATION_PIN_HELPER"
+	unixPinWorkerReadyEnv  = "NEURON_TEST_UNIX_GENERATION_PIN_READY"
+)
+
+// TestSDKUnixGenerationPinWorkerHelper is executed in a separate process to
+// verify that the descriptor survives a real exec boundary.
+func TestSDKUnixGenerationPinWorkerHelper(t *testing.T) {
+	if os.Getenv(unixPinWorkerHelperEnv) != "1" {
+		return
+	}
+	if err := retainInheritedGenerationPin(); err != nil {
+		t.Fatalf("retain inherited worker generation pin: %v", err)
+	}
+	if err := os.WriteFile(os.Getenv(unixPinWorkerReadyEnv), []byte("ready"), 0o600); err != nil {
+		t.Fatalf("publish worker pin readiness: %v", err)
+	}
+	for {
+		time.Sleep(time.Hour)
+	}
+}
+
+// TestGenerationPinSurvivesHostLeaseCloseAcrossExec exercises the production
+// ExtraFiles handoff: after the parent closes both its original lease and its
+// transfer copy, the child must continue to exclude an exclusive collector.
+// Once the child exits, the collector must be able to acquire the lock.
+func TestGenerationPinSurvivesHostLeaseCloseAcrossExec(t *testing.T) {
+	lockPath := filepath.Join(t.TempDir(), "generation.lock")
+	hostPin, err := runtimepin.Acquire(context.Background(), lockPath, runtimepin.Shared)
+	if err != nil {
+		t.Fatalf("acquire host generation pin: %v", err)
+	}
+	transferred, err := hostPin.ForkForTransfer(context.Background())
+	if err != nil {
+		_ = hostPin.Close()
+		t.Fatalf("fork generation pin for worker: %v", err)
+	}
+
+	readyPath := filepath.Join(t.TempDir(), "worker.ready")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSDKUnixGenerationPinWorkerHelper$")
+	cmd.ExtraFiles = []*os.File{transferred}
+	cmd.Env = append(os.Environ(),
+		unixPinWorkerHelperEnv+"=1",
+		unixPinWorkerReadyEnv+"="+readyPath,
+		capabilityrt.EnvGenerationPinFD+"=3",
+		capabilityrt.EnvGenerationPinPath+"="+lockPath,
+		capabilityrt.EnvGenerationPinType+"=example:exec-worker",
+		capabilityrt.EnvGenerationPinVersion+"=1.2.3",
+		capabilityrt.EnvGenerationPinDigest+"=sha256:abc123",
+		capabilityrt.EnvType+"=example:exec-worker",
+		capabilityrt.EnvVersion+"=1.2.3",
+		capabilityrt.EnvDigest+"=sha256:abc123",
+	)
+	if err := cmd.Start(); err != nil {
+		_ = transferred.Close()
+		_ = hostPin.Close()
+		t.Fatalf("start worker helper process: %v", err)
+	}
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- cmd.Wait() }()
+	childExited := false
+	defer func() {
+		if !childExited {
+			_ = cmd.Process.Kill()
+			<-waitDone
+		}
+	}()
+	if err := transferred.Close(); err != nil {
+		_ = hostPin.Close()
+		t.Fatalf("close parent transfer descriptor: %v", err)
+	}
+	if err := hostPin.Close(); err != nil {
+		t.Fatalf("close host generation pin: %v", err)
+	}
+
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(readyPath); err == nil {
+			break
+		}
+		select {
+		case err := <-waitDone:
+			childExited = true
+			t.Fatalf("worker exited before retaining generation pin: %v", err)
+		case <-deadline.C:
+			t.Fatal("timed out waiting for worker generation pin readiness")
+		case <-ticker.C:
+		}
+	}
+
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 180*time.Millisecond)
+	probe, probeErr := runtimepin.Acquire(probeCtx, lockPath, runtimepin.Exclusive)
+	cancelProbe()
+	if probeErr == nil {
+		_ = probe.Close()
+		t.Fatal("exclusive collector acquired generation while exec'd worker retained its pin")
+	}
+	if !errors.Is(probeErr, context.DeadlineExceeded) {
+		t.Fatalf("exclusive collector error = %v, want context deadline exceeded", probeErr)
+	}
+
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatalf("terminate worker helper: %v", err)
+	}
+	<-waitDone
+	childExited = true
+
+	collectCtx, cancelCollect := context.WithTimeout(context.Background(), time.Second)
+	defer cancelCollect()
+	exclusive, err := runtimepin.Acquire(collectCtx, lockPath, runtimepin.Exclusive)
+	if err != nil {
+		t.Fatalf("acquire exclusive pin after worker exit: %v", err)
+	}
+	if err := exclusive.Close(); err != nil {
+		t.Fatalf("release exclusive collector pin: %v", err)
 	}
 }
 
