@@ -56,7 +56,7 @@ func TestWorkerExecTraceStopsBeforeEntrypointRuns(t *testing.T) {
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("entrypoint marker exists before cgroup assignment: stat error = %v", err)
 	}
-	if err := syscall.PtraceDetach(cmd.Process.Pid); err != nil {
+	if err := detachContainedWorker(cmd.Process.Pid); err != nil {
 		t.Fatalf("detach traced worker: %v", err)
 	}
 	detached = true
