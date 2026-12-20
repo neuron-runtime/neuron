@@ -1921,3 +1921,42 @@ func TestProviderClosePreservesEveryPoolShutdownError(t *testing.T) {
 		t.Errorf("repeated Provider.Close() error = %v, want both original causes", repeatedErr)
 	}
 }
+
+ 
+// TestProviderCloseShutsDownIndependentPoolsConcurrently ensures a slow
+// Executor pool cannot consume the shutdown window before other pools begin
+// teardown. Each pool's shutdown callback is reached before either is released.
+func TestProviderCloseShutsDownIndependentPoolsConcurrently(t *testing.T) {
+	first := newWorkerPool(provider.Spec{Type: "example:first"}, capabilityrt.ProtocolV1, 1, nil)
+	second := newWorkerPool(provider.Spec{Type: "example:second"}, capabilityrt.ProtocolV1, 1, nil)
+
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	first.onShutdown = func() {
+		entered <- struct{}{}
+		<-release
+	}
+	second.onShutdown = func() {
+		entered <- struct{}{}
+		<-release
+	}
+
+	rt := New(nil)
+	rt.pools = map[string]*workerPool{"first": first, "second": second}
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- rt.Close(context.Background()) }()
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			close(release)
+			<-closeDone
+			t.Fatal("Provider.Close did not start every pool shutdown concurrently")
+		}
+	}
+	close(release)
+	if err := <-closeDone; err != nil {
+		t.Fatalf("Provider.Close: %v", err)
+	}
+}

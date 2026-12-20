@@ -215,14 +215,29 @@ func (r *Provider) Close(ctx context.Context) error {
 	r.pools = make(map[string]*workerPool)
 	r.mu.Unlock()
 
-	var errs []error
-	for _, p := range pools {
-		if err := p.shutdown(ctx); err != nil {
-			errs = append(errs, err)
-		}
+	// Pools are independent lifecycle domains. Shut them down concurrently so
+	// one unresponsive Executor cannot serialize the shutdown budget for every
+	// other Executor hosted by this provider.
+	var shutdowns sync.WaitGroup
+	errs := make(chan error, len(pools))
+	for _, pool := range pools {
+		shutdowns.Add(1)
+		go func(pool *workerPool) {
+			defer shutdowns.Done()
+			if err := pool.shutdown(ctx); err != nil {
+				errs <- err
+			}
+		}(pool)
 	}
-	if len(errs) > 0 {
-		r.closeErr = fmt.Errorf("close process runtime: %w", errors.Join(errs...))
+	shutdowns.Wait()
+	close(errs)
+
+	var shutdownErrs []error
+	for err := range errs {
+		shutdownErrs = append(shutdownErrs, err)
+	}
+	if len(shutdownErrs) > 0 {
+		r.closeErr = fmt.Errorf("close process runtime: %w", errors.Join(shutdownErrs...))
 	}
 	close(done)
 	return r.closeErr
