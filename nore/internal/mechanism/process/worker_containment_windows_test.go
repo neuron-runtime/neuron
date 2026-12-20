@@ -473,7 +473,6 @@ func TestWindowsJobContainmentKillsDescendantsOnHostCrash(t *testing.T) {
 	}
 }
 
-
 func TestWindowsWorkerContainmentRejectsCancelledStartupBeforeResume(t *testing.T) {
 	cmd := exec.Command("cmd.exe", "/c", "ping -n 30 127.0.0.1 >NUL")
 	if err := prepareWorkerCommand(cmd); err != nil {
