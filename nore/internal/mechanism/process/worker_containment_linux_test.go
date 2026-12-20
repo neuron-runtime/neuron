@@ -129,13 +129,15 @@ func TestProbeWorkerCgroupRootChecksRequiredControlFiles(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
 		missing    string
-		removeFail bool
-		want       bool
+		removeFail   bool
+		killWriteFail bool
+		want         bool
 	}{
 		{name: "all controls accessible", want: true},
 		{name: "missing process membership", missing: "cgroup.procs"},
 		{name: "missing kill control", missing: "cgroup.kill"},
 		{name: "missing event state", missing: "cgroup.events"},
+		{name: "kill write failure", killWriteFail: true},
 		{name: "probe cleanup failure", removeFail: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -158,13 +160,19 @@ func TestProbeWorkerCgroupRootChecksRequiredControlFiles(t *testing.T) {
 			openFile := func(path string, flags int) (io.Closer, error) {
 				return os.OpenFile(path, flags, 0)
 			}
+			writeKill := func(path string) error {
+				if tc.killWriteFail {
+					return errors.New("simulated cgroup.kill write failure")
+				}
+				return writeCgroupKill(path)
+			}
 			remove := func(path string) error {
 				if tc.removeFail {
 					return errors.New("simulated cgroup probe cleanup failure")
 				}
 				return os.Remove(path)
 			}
-			got := probeWorkerCgroupRootWith(root, mkdirTemp, openFile, remove)
+			got := probeWorkerCgroupRootWith(root, mkdirTemp, openFile, writeKill, remove)
 			if got != tc.want {
 				t.Fatalf("probeWorkerCgroupRootWith = %v, want %v", got, tc.want)
 			}
