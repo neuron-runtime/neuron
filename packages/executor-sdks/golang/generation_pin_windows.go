@@ -46,8 +46,9 @@ func notifyGenerationPinRetained() error {
 // StartCommandWithGenerationPin starts cmd with the canonical generation
 // identity and store root in its environment. Windows lock handles cannot be
 // inherited safely; a child calling RetainGenerationPin reacquires its own
-// shared pin. Serve does this automatically. This propagates pin ownership,
-// not process containment.
+// shared pin. Serve does this automatically. The call waits until that pin is
+// acquired (up to 15 seconds), and kills/reaps the child if ownership cannot be
+// confirmed. This propagates pin ownership, not process containment.
 func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 	if cmd == nil {
 		return errors.New("capability runtime: command is nil")
@@ -74,7 +75,7 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 	if err != nil {
 		return fmt.Errorf("encode generation-pin readiness event name: %w", err)
 	}
-	readyEvent, err := windows.CreateEvent(nil, true, false, eventNamePtr)
+	readyEvent, err := windows.CreateEvent(nil, 1, 0, eventNamePtr)
 	if err != nil {
 		return fmt.Errorf("create generation-pin readiness event: %w", err)
 	}
