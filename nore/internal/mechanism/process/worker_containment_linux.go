@@ -314,6 +314,11 @@ func probeWorkerCgroupRootWith(
 			probeErr = errors.Join(probeErr, fmt.Errorf("close %s: %w", file.name, closeErr))
 		}
 	}
+	if populated, eventsErr := workerCgroupPopulated(probe); eventsErr != nil {
+		probeErr = errors.Join(probeErr, fmt.Errorf("read cgroup.events state: %w", eventsErr))
+	} else if populated {
+		probeErr = errors.Join(probeErr, errors.New("new cgroup unexpectedly reports populated processes"))
+	}
 	// The disposable cgroup is empty, so writing "1" to cgroup.kill is
 	// harmless and verifies the operation used during real teardown rather
 	// than treating a successful O_WRONLY open as sufficient evidence.
