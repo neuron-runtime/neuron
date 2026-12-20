@@ -311,6 +311,23 @@ func TestWaitForWorkerExecStopContextHonorsCancellation(t *testing.T) {
 	}
 }
 
+func TestResumeContainedWorkerContextRejectsCancellationBeforeExecRelease(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	resumed := false
+	err := resumeContainedWorkerContext(ctx, 123, func(int) error {
+		resumed = true
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("resumeContainedWorkerContext = %v, want context.Canceled", err)
+	}
+	if resumed {
+		t.Fatal("cancelled worker was released from its cgroup exec stop")
+	}
+}
+
 func TestWaitForWorkerExecStopContextRejectsPreCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
