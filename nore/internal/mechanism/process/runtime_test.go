@@ -476,6 +476,81 @@ func TestPoolIsSharedAcrossInstancesAndSurvivesHolderRelease(t *testing.T) {
 // TestProviderCloseDoesNotWaitOnGenerationPinAcquisitionUnderProviderLock
 // verifies pin acquisition happens outside Provider.mu and that a pin acquired
 // after Close begins is released instead of publishing an unreachable pool.
+// TestConcurrentProviderStartsShareOnePinAcquisition verifies that moving
+// generation-pin acquisition outside Provider.mu does not permit duplicate
+// pool construction for the same immutable runtime identity.
+func TestConcurrentProviderStartsShareOnePinAcquisition(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	pin := &countingGenerationPin{}
+	acquisitions := 0
+	spec := provider.Spec{
+		Type: "example:concurrent-pool-creation", Version: "1.0.0", Digest: "sha256:concurrent-pool",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			acquisitions++
+			close(entered)
+			<-release
+			return pin, nil
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	defer func() { _ = r.Close(context.Background()) }()
+
+	type startResult struct {
+		instance provider.Instance
+		err      error
+	}
+	results := make(chan startResult, 2)
+	go func() {
+		instance, err := r.Start(context.Background(), spec)
+		results <- startResult{instance: instance, err: err}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("first Start did not begin pin acquisition")
+	}
+	go func() {
+		instance, err := r.Start(context.Background(), spec)
+		results <- startResult{instance: instance, err: err}
+	}()
+	// Give the second Start an opportunity to join the in-flight reservation.
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+
+	first := <-results
+	second := <-results
+	if first.err != nil || second.err != nil {
+		t.Fatalf("concurrent Start errors: first=%v second=%v", first.err, second.err)
+	}
+	if acquisitions != 1 {
+		t.Fatalf("generation-pin acquisitions = %d, want exactly 1", acquisitions)
+	}
+	firstPool := poolForTest(t, first.instance)
+	secondPool := poolForTest(t, second.instance)
+	if firstPool != secondPool {
+		t.Fatal("concurrent Starts published distinct pools for the same identity")
+	}
+	if err := first.instance.Close(context.Background()); err != nil {
+		t.Fatalf("close first instance: %v", err)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("pin closed while second holder remained: close count %d", got)
+	}
+	if err := second.instance.Close(context.Background()); err != nil {
+		t.Fatalf("close second instance: %v", err)
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("pin close count after final holder = %d, want 1", got)
+	}
+}
+
 func TestProviderCloseDoesNotWaitOnGenerationPinAcquisitionUnderProviderLock(t *testing.T) {
 	root := t.TempDir()
 	entrypoint := filepath.Join(root, "runtime")

@@ -200,25 +200,18 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			if acquireErr == nil {
 				r.pools[key] = pool
 			}
-			r.mu.Unlock()
-
-			// Keep the creation reservation visible until every acquired pin
-			// has either transferred to a published pool or been released.
-			// Provider.Close joins this reservation before reporting completion.
-			if acquireErr != nil && generationPin != nil {
-				if closeErr := generationPin.Close(); closeErr != nil {
-					retainWorkerGenerationPin(generationPin)
-					acquireErr = errors.Join(acquireErr, fmt.Errorf("release generation pin after rejected pool creation: %w", closeErr))
-				}
-			}
-
-			r.mu.Lock()
 			delete(r.creating, key)
 			creating.err = acquireErr
 			close(creating.done)
 			r.mu.Unlock()
 
 			if acquireErr != nil {
+				if generationPin != nil {
+					if closeErr := generationPin.Close(); closeErr != nil {
+						retainWorkerGenerationPin(generationPin)
+						acquireErr = errors.Join(acquireErr, fmt.Errorf("release generation pin after rejected pool creation: %w", closeErr))
+					}
+				}
 				return nil, acquireErr
 			}
 			return newWorkerPoolInstance(pool), nil
