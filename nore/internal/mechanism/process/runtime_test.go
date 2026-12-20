@@ -2845,4 +2845,3 @@ func TestPublishStartedWorkerRejectsCancelledStartup(t *testing.T) {
 		t.Fatalf("shutdown after cancelled publication: %v", err)
 	}
 }
-
