@@ -105,6 +105,12 @@ type workerPool struct {
 	// worker may have descendants whose containment could not be confirmed.
 	teardownErr error
 
+	// retainedContainments keeps ownership of partially torn-down process
+	// containers until provider shutdown can make a final cleanup attempt.
+	// In particular, Linux cgroups remain addressable after a failed kill or
+	// emptiness wait and must not be orphaned when startup rollback returns.
+	retainedContainments []io.Closer
+
 	// generationPin is owned by this shared pool, not by any individual
 	// provider.Instance handle. It remains held until every worker has stopped.
 	generationPin     io.Closer
@@ -371,6 +377,8 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	p.mu.Lock()
 	p.reserved = 0
 	teardownErr := p.teardownErr
+	retainedContainments := append([]io.Closer(nil), p.retainedContainments...)
+	p.retainedContainments = nil
 	p.mu.Unlock()
 
 	var errs []error
@@ -395,6 +403,16 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	close(workerErrors)
 	for err := range workerErrors {
 		errs = append(errs, err)
+	}
+
+	// Retry cleanup for containers whose initial startup rollback could not
+	// confirm termination. The original teardown failure remains recorded:
+	// a successful retry reclaims the cgroup/Job Object, but does not erase
+	// uncertainty about process reaping or other failed rollback operations.
+	for _, containment := range retainedContainments {
+		if err := closeWorkerContainment(ctx, containment); err != nil {
+			errs = append(errs, fmt.Errorf("retry failed worker containment cleanup: %w", err))
+		}
 	}
 
 	// All published workers have completed their graceful/forced shutdown
@@ -553,6 +571,15 @@ func (p *workerPool) releaseSlot() {
 // recordTeardownFailure permanently closes admission after process cleanup
 // becomes uncertain. Shutdown will retain the generation pin rather than
 // allowing collection while an uncontained process may still be executing.
+func (p *workerPool) retainWorkerContainment(containment io.Closer) {
+	if containment == nil {
+		return
+	}
+	p.mu.Lock()
+	p.retainedContainments = append(p.retainedContainments, containment)
+	p.mu.Unlock()
+}
+
 func (p *workerPool) recordTeardownFailure(err error) {
 	if err == nil {
 		return
@@ -751,6 +778,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 	}
 	if containment != nil {
 		if err := closeWorkerContainment(context.Background(), containment); err != nil {
+			p.retainWorkerContainment(containment)
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close failed worker containment: %w", err))
 		}
 	}
