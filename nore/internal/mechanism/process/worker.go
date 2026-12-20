@@ -818,9 +818,9 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 
 // reapStartedWorker bounds rollback reaping just like normal worker shutdown.
 // A process stuck in an uninterruptible kernel state must not keep the
- // provider's startup reservation and Close operation blocked indefinitely.
- // The wait goroutine owns the sole Wait call after this function times out;
- // teardown failure keeps the generation pin quarantined while it finishes.
+// provider's startup reservation and Close operation blocked indefinitely.
+// The wait goroutine owns the sole Wait call after this function times out;
+// teardown failure keeps the generation pin quarantined while it finishes.
 func reapStartedWorker(
 	wait func() (*os.ProcessState, error),
 	terminate func() error,
