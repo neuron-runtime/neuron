@@ -310,6 +310,46 @@ func TestResolveCgroup2MountPrefersMostSpecificMountRoot(t *testing.T) {
 	}
 }
 
+func TestWorkerCgroupContainsPID(t *testing.T) {
+	t.Run("member present", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte("101\n202\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		contains, err := workerCgroupContainsPID(dir, 202)
+		if err != nil || !contains {
+			t.Fatalf("workerCgroupContainsPID = (%v, %v), want (true, nil)", contains, err)
+		}
+	})
+
+	t.Run("member absent", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte("101\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		contains, err := workerCgroupContainsPID(dir, 202)
+		if err != nil || contains {
+			t.Fatalf("workerCgroupContainsPID = (%v, %v), want (false, nil)", contains, err)
+		}
+	})
+
+	t.Run("malformed membership", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte("101\nnot-a-pid\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := workerCgroupContainsPID(dir, 202); err == nil {
+			t.Fatal("workerCgroupContainsPID accepted malformed membership")
+		}
+	})
+
+	t.Run("invalid requested PID", func(t *testing.T) {
+		if _, err := workerCgroupContainsPID(t.TempDir(), 0); err == nil {
+			t.Fatal("workerCgroupContainsPID accepted PID zero")
+		}
+	})
+}
+
 func TestWorkerCgroupPopulatedRejectsDuplicateState(t *testing.T) {
 	dir := writeFakeWorkerCgroup(t, "1")
 	if err := os.WriteFile(filepath.Join(dir, "cgroup.events"), []byte("populated 1\npopulated 0\n"), 0o600); err != nil {
