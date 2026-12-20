@@ -554,6 +554,58 @@ func TestConcurrentProviderStartsShareOnePinAcquisition(t *testing.T) {
 // TestProviderCloseCancelsCooperativePinAcquisition verifies provider shutdown
 // propagates cancellation to an in-flight generation-pin acquisition instead
 // of waiting for the Start caller's independent context to expire.
+type retryableWorkerContainment struct {
+	mu       sync.Mutex
+	attempts int
+}
+
+func (c *retryableWorkerContainment) Close() error {
+	return c.CloseContext(context.Background())
+}
+
+func (c *retryableWorkerContainment) WaitForWorkerDescendants(ctx context.Context) error {
+	return c.CloseContext(ctx)
+}
+
+func (c *retryableWorkerContainment) CloseContext(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.attempts++
+	if c.attempts == 1 {
+		return errors.New("simulated transient containment query failure")
+	}
+	return nil
+}
+
+func TestPoolShutdownRetriesContainmentDiscoveredDuringWorkerClose(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:published-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	containment := &retryableWorkerContainment{}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, &worker{
+		containment: containment,
+		logger:      slog.New(slog.DiscardHandler),
+	})
+	pool.mu.Unlock()
+
+	pool.shutdownWorkers(context.Background())
+
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 3 {
+		t.Fatalf("containment cleanup attempts = %d, want failed descendant wait, close, and pool retry", attempts)
+	}
+	if pool.shutdownErr == nil {
+		t.Fatal("shutdown discarded the initial containment failure after retry")
+	}
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("successfully retried containment remains retained: %d", retained)
+	}
+}
+
 func TestPoolShutdownRetriesRetainedWorkerContainment(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:retained-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	attempts := 0
