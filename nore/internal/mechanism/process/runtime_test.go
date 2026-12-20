@@ -563,14 +563,13 @@ func TestProviderCloseDoesNotWaitOnGenerationPinAcquisitionUnderProviderLock(t *
 	spec := provider.Spec{
 		Type: "example:blocked-pin-acquisition", Version: "1.0.0", Digest: "sha256:blocked-pin",
 		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
-		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
 			close(entered)
-			select {
-			case <-release:
-				return pin, nil
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			}
+			// Model an acquisition backend that cannot abort once its
+			// cross-process lock operation has begun. Close must still join
+			// it and release any pin it eventually returns.
+			<-release
+			return pin, nil
 		},
 	}
 	r := New(slog.New(slog.DiscardHandler))
