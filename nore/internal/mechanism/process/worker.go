@@ -901,7 +901,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			return nil, errors.Join(fmt.Errorf("start capability runtime process: %w", err), cleanupErr)
 		}
 	}
-	containment, err := containWorkerProcess(cmd)
+	containment, err := containWorkerProcessContext(cmd, startCtx)
 	if err != nil {
 		cleanupErr := p.rollbackStartedWorker(cmd, stopProcess, transferredPin, containment, socketDir)
 		return nil, errors.Join(fmt.Errorf("establish capability runtime process containment: %w", err), cleanupErr)
