@@ -33,7 +33,11 @@ func StartCommandWithGenerationPin(cmd *exec.Cmd) error {
 	if root == "" {
 		return errors.New("capability runtime: generation pin store root is unavailable for Windows subprocess propagation")
 	}
-	values := map[string]string{capabilityrt.EnvGenerationPinStoreRoot: root}
+	values := map[string]string{
+		capabilityrt.EnvGenerationPinFD:        "",
+		capabilityrt.EnvGenerationPinPath:      "",
+		capabilityrt.EnvGenerationPinStoreRoot: root,
+	}
 	for _, key := range []string{
 		capabilityrt.EnvGenerationPinType, capabilityrt.EnvGenerationPinVersion, capabilityrt.EnvGenerationPinDigest,
 		capabilityrt.EnvType, capabilityrt.EnvVersion, capabilityrt.EnvDigest,

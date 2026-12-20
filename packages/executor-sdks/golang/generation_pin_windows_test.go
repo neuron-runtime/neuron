@@ -72,24 +72,31 @@ func TestSDKWindowsGenerationPinSurvivesHostLockClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire host shared pin: %v", err)
 	}
+	defer hostPin.Close()
+
+	// Exercise the public SDK path: the parent retains its own generation
+	// lease, then StartCommandWithGenerationPin passes only canonical identity
+	// so the Windows child must acquire an independent LockFileEx lease.
+	t.Setenv(capabilityrt.EnvGenerationPinFD, "")
+	t.Setenv(capabilityrt.EnvGenerationPinPath, "")
+	t.Setenv(capabilityrt.EnvGenerationPinStoreRoot, storeRoot)
+	t.Setenv(capabilityrt.EnvGenerationPinType, typ)
+	t.Setenv(capabilityrt.EnvGenerationPinVersion, version)
+	t.Setenv(capabilityrt.EnvGenerationPinDigest, digest)
+	t.Setenv(capabilityrt.EnvType, typ)
+	t.Setenv(capabilityrt.EnvVersion, version)
+	t.Setenv(capabilityrt.EnvDigest, digest)
+	if err := RetainGenerationPin(); err != nil {
+		t.Fatalf("retain parent generation pin through SDK: %v", err)
+	}
+	defer resetInheritedGenerationPinForTest(t)
 
 	readyPath := filepath.Join(t.TempDir(), "pin.ready")
+	t.Setenv(windowsPinHelperEnv, "1")
+	t.Setenv(windowsPinReadyEnv, readyPath)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestSDKWindowsGenerationPinHelper$")
-	cmd.Env = append(os.Environ(),
-		windowsPinHelperEnv+"=1",
-		windowsPinReadyEnv+"="+readyPath,
-		capabilityrt.EnvGenerationPinFD+"=",
-		capabilityrt.EnvGenerationPinStoreRoot+"="+storeRoot,
-		capabilityrt.EnvGenerationPinType+"="+typ,
-		capabilityrt.EnvGenerationPinVersion+"="+version,
-		capabilityrt.EnvGenerationPinDigest+"="+digest,
-		capabilityrt.EnvType+"="+typ,
-		capabilityrt.EnvVersion+"="+version,
-		capabilityrt.EnvDigest+"="+digest,
-	)
-	if err := cmd.Start(); err != nil {
-		_ = hostPin.Close()
-		t.Fatalf("start child SDK process: %v", err)
+	if err := StartCommandWithGenerationPin(cmd); err != nil {
+		t.Fatalf("start child with generation pin: %v", err)
 	}
 	childDone := make(chan error, 1)
 	go func() { childDone <- cmd.Wait() }()
@@ -112,24 +119,23 @@ func TestSDKWindowsGenerationPinSurvivesHostLockClose(t *testing.T) {
 		select {
 		case err := <-childDone:
 			childExited = true
-			_ = hostPin.Close()
 			t.Fatalf("child SDK exited before pin readiness: %v", err)
 		case <-deadline.C:
-			_ = hostPin.Close()
 			t.Fatal("timed out waiting for child SDK pin readiness")
 		case <-ticker.C:
 		}
 	}
-	if err := hostPin.Close(); err != nil {
-		t.Fatalf("close host shared pin: %v", err)
-	}
 
+	if err := hostPin.Close(); err != nil {
+		t.Fatalf("close host generation pin: %v", err)
+	}
+	resetInheritedGenerationPinForTest(t)
 	probeCtx, cancelProbe := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	probe, probeErr := runtimepin.Acquire(probeCtx, lockPath, runtimepin.Exclusive)
 	cancelProbe()
 	if probeErr == nil {
 		_ = probe.Close()
-		t.Fatal("exclusive lock succeeded while child SDK retained its LockFileEx pin")
+		t.Fatal("exclusive lock succeeded while child SDK retained its independently acquired LockFileEx pin")
 	}
 	if !errors.Is(probeErr, context.DeadlineExceeded) {
 		t.Fatalf("exclusive lock error = %v, want context deadline exceeded", probeErr)
@@ -147,5 +153,7 @@ func TestSDKWindowsGenerationPinSurvivesHostLockClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire exclusive lock after child exit: %v", err)
 	}
-	_ = exclusive.Close()
+	if err := exclusive.Close(); err != nil {
+		t.Fatalf("release exclusive collector lock: %v", err)
+	}
 }
