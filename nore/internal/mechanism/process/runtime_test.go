@@ -1971,6 +1971,7 @@ func TestPoolShutdownPreservesGracefulWorkerExit(t *testing.T) {
 
 	gracefulExit := make(chan struct{})
 	shutdownRPC := make(chan struct{})
+	cancelledBeforeShutdown := make(chan struct{})
 	worker := &worker{
 		process: &os.Process{Pid: 12345},
 		wait: func() (*os.ProcessState, error) {
@@ -1980,8 +1981,7 @@ func TestPoolShutdownPreservesGracefulWorkerExit(t *testing.T) {
 		client: gracefulShutdownClient{onShutdown: func() {
 			select {
 			case <-processContextCancelled:
-				close(shutdownRPC)
-				return
+				close(cancelledBeforeShutdown)
 			default:
 			}
 			close(shutdownRPC)
@@ -2002,6 +2002,11 @@ func TestPoolShutdownPreservesGracefulWorkerExit(t *testing.T) {
 		t.Fatalf("pool shutdown: %v", err)
 	}
 	<-shutdownRPC
+	select {
+	case <-cancelledBeforeShutdown:
+		t.Fatal("pool cancelled the worker process context before its graceful Shutdown RPC")
+	default:
+	}
 	select {
 	case <-processContextCancelled:
 	default:
