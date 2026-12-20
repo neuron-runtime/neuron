@@ -378,7 +378,6 @@ func TestStartCommandWithGenerationPinPropagatesOwnership(t *testing.T) {
 	lockPath := filepath.Join(t.TempDir(), "generation.lock")
 	hostPin, err := runtimepin.Acquire(context.Background(), lockPath, runtimepin.Shared)
 	if err != nil { t.Fatalf("acquire host pin: %v", err) }
-	defer hostPin.Close()
 	transfer, err := hostPin.ForkForTransfer(context.Background())
 	if err != nil { t.Fatalf("fork worker pin: %v", err) }
 	fd, err := syscall.Dup(int(transfer.Fd()))
@@ -410,6 +409,7 @@ func TestStartCommandWithGenerationPinPropagatesOwnership(t *testing.T) {
 		}
 	}
 	resetInheritedGenerationPinForTest(t)
+	if err := hostPin.Close(); err != nil { t.Fatalf("close host generation pin: %v", err) }
 	probeCtx, cancel := context.WithTimeout(context.Background(), 180*time.Millisecond)
 	probe, probeErr := runtimepin.Acquire(probeCtx, lockPath, runtimepin.Exclusive)
 	cancel()
