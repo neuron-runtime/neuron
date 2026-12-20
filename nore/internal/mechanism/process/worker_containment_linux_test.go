@@ -221,6 +221,31 @@ func TestWorkerCgroupPopulatedState(t *testing.T) {
 	}
 }
 
+type cgroupControlWriteFunc func([]byte) (int, error)
+
+func (write cgroupControlWriteFunc) Write(value []byte) (int, error) {
+	return write(value)
+}
+
+func TestWriteCgroupControlRejectsShortWrites(t *testing.T) {
+	if err := writeCgroupControl(io.Discard, "1"); err != nil {
+		t.Fatalf("complete control write: %v", err)
+	}
+
+	if err := writeCgroupControl(cgroupControlWriteFunc(func(value []byte) (int, error) {
+		return len(value) - 1, nil
+	}), "123"); !errors.Is(err, io.ErrShortWrite) {
+		t.Fatalf("short control write error = %v, want io.ErrShortWrite", err)
+	}
+
+	wantErr := errors.New("simulated control write failure")
+	if err := writeCgroupControl(cgroupControlWriteFunc(func([]byte) (int, error) {
+		return 0, wantErr
+	}), "1"); !errors.Is(err, wantErr) {
+		t.Fatalf("control write error = %v, want %v", err, wantErr)
+	}
+}
+
 func TestLinuxWorkerCgroupTerminateUsesExistingControlFile(t *testing.T) {
 	dir := t.TempDir()
 	cgroup := &linuxWorkerCgroup{path: dir}
