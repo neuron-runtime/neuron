@@ -309,7 +309,6 @@ func TestGenerationPinSurvivesHostLeaseCloseAcrossExec(t *testing.T) {
 	}
 }
 
-
 // TestSDKUnixGenerationPinHostCrashHelper starts a worker with an inherited
 // generation pin, publishes its PID, and exits without closing the host lease.
 // The outer test observes whether the worker's kernel lock survives host death.
