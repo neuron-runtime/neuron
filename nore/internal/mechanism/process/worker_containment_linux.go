@@ -50,6 +50,14 @@ func prepareWorkerCommand(cmd *exec.Cmd) error {
 }
 
 func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
+	return containWorkerProcessContext(cmd, context.Background())
+}
+
+// containWorkerProcessContext makes the ptrace exec-stop wait part of the
+// startup transaction. If startup is cancelled while the tracee is stopped,
+// the failure path kills/detaches it and the caller remains responsible for
+// reaping it before releasing the generation pin.
+func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer, error) {
 	if cmd == nil || cmd.Process == nil {
 		return nil, errors.New("process provider: started worker process is required")
 	}
@@ -104,7 +112,7 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
 		return nil, errors.Join(cause, cleanupErr)
 	}
 
-	if err := waitForWorkerExecStop(cmd.Process.Pid); err != nil {
+	if err := waitForWorkerExecStopContext(ctx, cmd.Process.Pid); err != nil {
 		return fail(fmt.Errorf("wait for worker exec stop: %w", err), false)
 	}
 	if err := writeCgroupPID(filepath.Join(dir, "cgroup.procs"), cmd.Process.Pid); err != nil {
@@ -117,22 +125,44 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
 }
 
 func waitForWorkerExecStop(pid int) error {
+	return waitForWorkerExecStopContext(context.Background(), pid)
+}
+
+// waitForWorkerExecStopContext uses non-blocking waitpid polling because a
+// blocking Wait4 cannot be interrupted by Go context cancellation. The child
+// remains ptrace-stopped until the caller assigns it to its cgroup and detaches.
+func waitForWorkerExecStopContext(ctx context.Context, pid int) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		var status syscall.WaitStatus
-		waited, err := syscall.Wait4(pid, &status, syscall.WUNTRACED, nil)
+		waited, err := syscall.Wait4(pid, &status, syscall.WUNTRACED|syscall.WNOHANG, nil)
 		if errors.Is(err, syscall.EINTR) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if waited != pid {
+		if waited == pid {
+			if !status.Stopped() || status.StopSignal() != syscall.SIGTRAP {
+				return fmt.Errorf("worker PID %d stopped unexpectedly: %v", pid, status)
+			}
+			return nil
+		}
+		if waited != 0 {
 			return fmt.Errorf("waited for PID %d while expecting %d", waited, pid)
 		}
-		if !status.Stopped() || status.StopSignal() != syscall.SIGTRAP {
-			return fmt.Errorf("worker PID %d stopped unexpectedly: %v", pid, status)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
 		}
-		return nil
 	}
 }
 
