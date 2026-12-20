@@ -1640,6 +1640,42 @@ func TestAwaitWorkerExitReturnsWhenProcessNeverReaps(t *testing.T) {
 	}
 }
 
+// TestAwaitWorkerExitStartsPostTerminationBudgetAfterKillCompletes verifies
+// that a slow OS termination call does not consume the bounded wait window
+// used to confirm process exit.
+func TestAwaitWorkerExitStartsPostTerminationBudgetAfterKillCompletes(t *testing.T) {
+	const timeout = 30 * time.Millisecond
+	done := make(chan workerWaitResult, 1)
+	terminationStarted := make(chan struct{})
+	started := time.Now()
+
+	result, err := awaitWorkerExit(context.Background(), done, timeout, func() error {
+		close(terminationStarted)
+		// Simulate a process-tree termination call that itself takes longer
+		// than the graceful-exit budget.
+		time.Sleep(2 * timeout)
+		go func() {
+			time.Sleep(timeout / 2)
+			done <- workerWaitResult{state: &os.ProcessState{}}
+		}()
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("awaitWorkerExit after slow termination: %v", err)
+	}
+	if result.state == nil {
+		t.Fatal("awaitWorkerExit returned without the completed process state")
+	}
+	select {
+	case <-terminationStarted:
+	default:
+		t.Fatal("termination was not attempted")
+	}
+	if elapsed := time.Since(started); elapsed < 2*timeout {
+		t.Fatalf("awaitWorkerExit returned after %s; slow termination was not accounted for", elapsed)
+	}
+}
+
 func TestAwaitWorkerExitHonorsShutdownContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan workerWaitResult)
