@@ -100,3 +100,48 @@ func TestReapStartedWorkerPreservesTerminationErrorForContainmentDecision(t *tes
 		t.Fatalf("reap error = %v, want termination error %v for caller containment decision", err, terminationErr)
 	}
 }
+
+func TestProcessDiagnosticsRegistryHasHardBoundAndReportsEvictions(t *testing.T) {
+	lateWorkerReaps.Lock()
+	previous := lateWorkerReaps.records
+	previousDropped := lateWorkerReaps.dropped
+	lateWorkerReaps.records = make(map[uint64]ProcessDiagnostic, maxProcessDiagnostics+8)
+	lateWorkerReaps.dropped = 0
+	for id := uint64(1); id <= maxProcessDiagnostics+8; id++ {
+		state := "awaiting_reap"
+		if id%2 == 0 {
+			state = "reaped"
+		}
+		lateWorkerReaps.records[id] = ProcessDiagnostic{ID: id, State: state}
+	}
+	pruneProcessDiagnosticsLocked()
+	stats := ProcessDiagnosticStats{
+		Retained: len(lateWorkerReaps.records),
+		Dropped: lateWorkerReaps.dropped,
+	}
+	for _, record := range lateWorkerReaps.records {
+		if record.State == "awaiting_reap" {
+			stats.Pending++
+		}
+	}
+	lateWorkerReaps.records = previous
+	lateWorkerReaps.dropped = previousDropped
+	lateWorkerReaps.Unlock()
+
+	if stats.Retained != maxProcessDiagnostics || stats.Dropped != 8 {
+		t.Fatalf("diagnostic retention stats = %+v, want retained=%d dropped=8", stats, maxProcessDiagnostics)
+	}
+	if stats.Pending != maxProcessDiagnostics/2 {
+		t.Fatalf("pending records = %d, want %d", stats.Pending, maxProcessDiagnostics/2)
+	}
+}
+
+func TestProcessDiagnosticsStatsReportsPendingRecords(t *testing.T) {
+	before := ProcessDiagnosticsStats()
+	done := make(chan workerWaitResult)
+	trackLateWorkerReap(424247, "example", "1.2.3", "sha256:test", done)
+	after := ProcessDiagnosticsStats()
+	if after.Pending != before.Pending+1 || after.Retained != before.Retained+1 {
+		t.Fatalf("diagnostic stats before=%+v after=%+v", before, after)
+	}
+}

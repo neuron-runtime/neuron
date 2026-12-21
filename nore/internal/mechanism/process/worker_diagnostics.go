@@ -27,6 +27,7 @@ type ProcessDiagnostic struct {
 var lateWorkerReaps struct {
 	sync.Mutex
 	nextID  uint64
+	dropped uint64
 	records map[uint64]ProcessDiagnostic
 }
 
@@ -82,6 +83,10 @@ func pruneProcessDiagnosticsLocked() {
 	if len(lateWorkerReaps.records) <= maxProcessDiagnostics {
 		return
 	}
+	// Retain the newest records, preferring to evict completed observations
+	// before unresolved waits. The registry is diagnostic, not the owner of
+	// process or containment resources, so even unresolved records must have
+	// a hard memory bound under repeated stuck-process incidents.
 	ids := make([]uint64, 0, len(lateWorkerReaps.records))
 	for id, record := range lateWorkerReaps.records {
 		if record.State != "awaiting_reap" {
@@ -89,10 +94,43 @@ func pruneProcessDiagnosticsLocked() {
 		}
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	for len(lateWorkerReaps.records) > maxProcessDiagnostics && len(ids) > 0 {
+	for len(lateWorkerReaps.records) > maxProcessDiagnostics {
+		if len(ids) == 0 {
+			ids = make([]uint64, 0, len(lateWorkerReaps.records))
+			for id := range lateWorkerReaps.records {
+				ids = append(ids, id)
+			}
+			sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+		}
 		delete(lateWorkerReaps.records, ids[0])
 		ids = ids[1:]
+		lateWorkerReaps.dropped++
 	}
+}
+
+// ProcessDiagnosticStats summarizes registry retention and truncation. A
+// non-zero Dropped count means older diagnostic records were evicted to keep
+// process-local observability memory bounded; it says nothing about whether
+// the corresponding OS processes or containment resources still exist.
+type ProcessDiagnosticStats struct {
+	Retained int
+	Pending  int
+	Dropped  uint64
+}
+
+func ProcessDiagnosticsStats() ProcessDiagnosticStats {
+	lateWorkerReaps.Lock()
+	defer lateWorkerReaps.Unlock()
+	stats := ProcessDiagnosticStats{
+		Retained: len(lateWorkerReaps.records),
+		Dropped:  lateWorkerReaps.dropped,
+	}
+	for _, record := range lateWorkerReaps.records {
+		if record.State == "awaiting_reap" {
+			stats.Pending++
+		}
+	}
+	return stats
 }
 
 // ProcessDiagnostics returns a stable snapshot of late worker-reap records.
