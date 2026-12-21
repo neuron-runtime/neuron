@@ -830,9 +830,10 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 	if stopProcess != nil {
 		stopProcess()
 	}
+	var terminationErr error
 	if cmd != nil && cmd.Process != nil {
 		if err := killProcessTree(cmd.Process); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("terminate failed worker process: %w", err))
+			terminationErr = fmt.Errorf("terminate failed worker process: %w", err)
 		}
 	}
 	if containment != nil {
@@ -842,15 +843,19 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		}
 	}
 	if cmd != nil && cmd.Process != nil {
-		if err := reapStartedWorker(
+		reapErr := reapStartedWorker(
 			func() (*os.ProcessState, error) {
 				err := cmd.Wait()
 				return cmd.ProcessState, err
 			},
 			func() error { return killProcessTree(cmd.Process) },
 			defaultShutdownTimeout,
-		); err != nil {
-			cleanupErr = errors.Join(cleanupErr, err)
+		)
+		if reapErr != nil {
+			// A failed termination request is not a surviving-process proof.
+			// If Wait returns an exit status, the process is gone regardless
+			// of whether the earlier signal request was accepted.
+			cleanupErr = errors.Join(cleanupErr, terminationErr, reapErr)
 		}
 	}
 	if err := os.RemoveAll(socketDir); err != nil {
@@ -1499,9 +1504,10 @@ func (w *worker) shutdown(ctx context.Context) error {
 		// graceful Shutdown request (for example, readiness/connect failures).
 		// Terminate it immediately rather than spending the grace interval.
 		terminationAttempted := w.client == nil
+		var terminationErr error
 		if terminationAttempted {
 			if err := terminate(); err != nil {
-				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("terminate capability runtime worker without shutdown client: %w", err))
+				terminationErr = fmt.Errorf("terminate capability runtime worker without shutdown client: %w", err)
 			}
 		}
 
@@ -1542,6 +1548,10 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}
 		if result.state != nil {
 			processReaped = true
+			// The wait status is authoritative. A failed earlier signal
+			// request does not make shutdown unsafe once the process has
+			// independently exited and been reaped.
+			terminationErr = nil
 			w.logger.Debug("capability runtime worker exited", "exit_code", result.state.ExitCode())
 			// Linux cgroups and Windows Job Objects perform the authoritative
 			// descendant termination and join in CloseContext below. Calling
@@ -1560,6 +1570,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 		} else {
 			shutdownErr = errors.Join(shutdownErr, errors.New("wait for capability runtime worker: process exit was not confirmed"))
 		}
+		shutdownErr = errors.Join(shutdownErr, terminationErr)
 	} else if w.cancelProc != nil {
 		w.cancelProc()
 	}
