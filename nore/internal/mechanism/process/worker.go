@@ -400,7 +400,10 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 				// leaves this shutdown transaction so the retry below can reclaim
 				// it rather than letting the worker object become unreachable.
 				p.retainWorkerContainment(w.containment)
-				workerErrors <- err
+				var recoverable *recoverableContainmentError
+				if !errors.As(err, &recoverable) {
+					workerErrors <- err
+				}
 			}
 		}(w)
 	}
@@ -644,7 +647,13 @@ func (p *workerPool) recordTeardownFailure(err error) {
 // snapshot cannot otherwise observe a process that failed during startup.
 func (p *workerPool) closeStartingWorker(w *worker, cause error) error {
 	if closeErr := w.close(context.Background()); closeErr != nil {
-		p.recordTeardownFailure(fmt.Errorf("teardown capability runtime %s worker after startup failure: %w", p.type_, closeErr))
+		p.retainWorkerContainment(w.containment)
+		var recoverable *recoverableContainmentError
+		if errors.As(closeErr, &recoverable) {
+			p.recordRecoverableContainmentFailure(closeErr)
+		} else {
+			p.recordTeardownFailure(fmt.Errorf("teardown capability runtime %s worker after startup failure: %w", p.type_, closeErr))
+		}
 		return errors.Join(cause, fmt.Errorf("worker teardown failed: %w", closeErr))
 	}
 	return cause
@@ -664,7 +673,13 @@ func (p *workerPool) discardWorker(w *worker) {
 	}
 	closeErr := w.close(context.Background())
 	if closeErr != nil {
-		p.recordTeardownFailure(fmt.Errorf("discard capability runtime %s worker: %w", p.type_, closeErr))
+		p.retainWorkerContainment(w.containment)
+		var recoverable *recoverableContainmentError
+		if errors.As(closeErr, &recoverable) {
+			p.recordRecoverableContainmentFailure(closeErr)
+		} else {
+			p.recordTeardownFailure(fmt.Errorf("discard capability runtime %s worker: %w", p.type_, closeErr))
+		}
 	}
 	p.mu.Lock()
 	p.removeWorkerLocked(w)
@@ -1327,6 +1342,18 @@ func (w *worker) close(ctx context.Context) error {
 		}
 	}
 }
+
+// recoverableContainmentError identifies the narrow case where a worker
+// process is positively reaped and every non-containment cleanup succeeded,
+// but authoritative descendant cleanup needs another attempt. Pool retirement
+// retains the handle and decides whether recovery succeeded before releasing
+// the generation pin.
+type recoverableContainmentError struct {
+	err error
+}
+
+func (e *recoverableContainmentError) Error() string { return e.err.Error() }
+func (e *recoverableContainmentError) Unwrap() error { return e.err }
 
 type workerWaitResult struct {
 	state *os.ProcessState
