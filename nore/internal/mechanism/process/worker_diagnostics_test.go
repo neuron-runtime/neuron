@@ -8,6 +8,7 @@ import (
 )
 
 func TestLateWorkerReapDiagnosticsTrackPendingAndCompletedWait(t *testing.T) {
+	beforeStats := ProcessDiagnosticsStats()
 	releaseWait := make(chan struct{})
 	waitResult := make(chan struct{})
 	waitErr := errors.New("termination request did not confirm exit")
@@ -63,6 +64,10 @@ func TestLateWorkerReapDiagnosticsTrackPendingAndCompletedWait(t *testing.T) {
 			if got.State != ProcessDiagnosticReaped || got.CompletedAt.IsZero() {
 				t.Fatalf("unexpected completed diagnostic: %+v", got)
 			}
+			stats := ProcessDiagnosticsStats()
+			if stats.Reaped != beforeStats.Reaped+1 || stats.Pending != beforeStats.Pending {
+				t.Fatalf("terminal reap stats = %+v, want reaped=%d pending=%d", stats, beforeStats.Reaped+1, beforeStats.Pending)
+			}
 			return
 		}
 		time.Sleep(time.Millisecond)
@@ -71,6 +76,7 @@ func TestLateWorkerReapDiagnosticsTrackPendingAndCompletedWait(t *testing.T) {
 }
 
 func TestLateWorkerReapDiagnosticsRetainWaitFailure(t *testing.T) {
+	beforeStats := ProcessDiagnosticsStats()
 	done := make(chan workerWaitResult, 1)
 	trackLateWorkerReap(424243, "example", "1.2.3", "sha256:test", errors.New("wait timed out"), done)
 	done <- workerWaitResult{err: errors.New("wait failed")}
@@ -85,6 +91,10 @@ func TestLateWorkerReapDiagnosticsRetainWaitFailure(t *testing.T) {
 			}
 			if record.State != ProcessDiagnosticWaitFailed || record.WaitError == "" {
 				t.Fatalf("unexpected failed diagnostic: %+v", record)
+			}
+			stats := ProcessDiagnosticsStats()
+			if stats.WaitFailed != beforeStats.WaitFailed+1 || stats.Pending != beforeStats.Pending {
+				t.Fatalf("terminal wait-failure stats = %+v, want failed=%d pending=%d", stats, beforeStats.WaitFailed+1, beforeStats.Pending)
 			}
 			return
 		}
