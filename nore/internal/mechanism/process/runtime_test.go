@@ -1161,6 +1161,11 @@ func TestStartWaitsForPoolRetirementBeforeReplacement(t *testing.T) {
 	defer func() { _ = rt.Close(context.Background()) }()
 
 	spec := newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1)
+	var pinAcquisitions atomic.Int32
+	spec.AcquireGenerationPin = func(context.Context) (io.Closer, error) {
+		pinAcquisitions.Add(1)
+		return &countingGenerationPin{}, nil
+	}
 	first, err := rt.Start(context.Background(), spec)
 	if err != nil {
 		t.Fatal(err)
@@ -1205,6 +1210,9 @@ func TestStartWaitsForPoolRetirementBeforeReplacement(t *testing.T) {
 		t.Fatalf("Start returned before old pool retirement completed: %v", result.err)
 	case <-time.After(50 * time.Millisecond):
 	}
+	if got := pinAcquisitions.Load(); got != 1 {
+		t.Fatalf("generation-pin acquisitions while old pool was retiring = %d, want 1", got)
+	}
 
 	close(releaseShutdown)
 	if err := <-closeDone; err != nil {
@@ -1215,6 +1223,9 @@ func TestStartWaitsForPoolRetirementBeforeReplacement(t *testing.T) {
 		t.Fatalf("Start after old pool retirement: %v", result.err)
 	}
 	second := result.instance
+	if got := pinAcquisitions.Load(); got != 2 {
+		t.Fatalf("generation-pin acquisitions after old retirement = %d, want 2", got)
+	}
 	newPool := poolForTest(t, second)
 	if newPool == oldPool {
 		t.Fatal("Start returned the pool whose final holder had begun shutdown")
