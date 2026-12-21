@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -3103,5 +3104,86 @@ func TestConcurrentProviderStartDoesNotRetryAfterPinReleaseFailure(t *testing.T)
 	mu.Unlock()
 	if gotAcquisitions != 1 {
 		t.Fatalf("generation-pin acquisitions = %d, want 1 (rollback failure must block retry)", gotAcquisitions)
+	}
+}
+
+
+// TestProviderStartWaitsForPreviousPoolRetirement ensures a replacement pool
+// for the same runtime identity cannot acquire a generation pin until the
+// previous pool has completed worker and containment teardown.
+func TestProviderStartWaitsForPreviousPoolRetirement(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	retirementEntered := make(chan struct{})
+	releaseRetirement := make(chan struct{})
+	oldPool := newWorkerPool(
+		provider.Spec{Type: "example:retirement-barrier", Version: "1.0.0", Digest: "sha256:retirement"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler),
+	)
+	oldPool.onShutdown = func() {
+		close(retirementEntered)
+		<-releaseRetirement
+	}
+
+	r := New(slog.New(slog.DiscardHandler))
+	key := instanceKey("example:retirement-barrier", "1.0.0", "sha256:retirement")
+	r.pools[key] = oldPool
+	oldShutdown := oldPool.beginShutdown(context.Background())
+	select {
+	case <-retirementEntered:
+	case <-time.After(time.Second):
+		t.Fatal("previous pool did not enter shutdown")
+	}
+
+	var acquisitions atomic.Int32
+	spec := provider.Spec{
+		Type: "example:retirement-barrier", Version: "1.0.0",
+		Digest: "sha256:retirement",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			acquisitions.Add(1)
+			return &countingGenerationPin{}, nil
+		},
+	}
+	startDone := make(chan error, 1)
+	var instance provider.Instance
+	go func() {
+		var err error
+		instance, err = r.Start(context.Background(), spec)
+		startDone <- err
+	}()
+
+	// Start must observe the retiring pool and wait instead of beginning a
+	// second pin acquisition while old teardown is deliberately blocked.
+	select {
+	case err := <-startDone:
+		t.Fatalf("replacement Start returned before previous shutdown: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	if got := acquisitions.Load(); got != 0 {
+		t.Fatalf("generation-pin acquisitions before retirement completed = %d, want 0", got)
+	}
+
+	close(releaseRetirement)
+	select {
+	case <-oldShutdown:
+	case <-time.After(time.Second):
+		t.Fatal("previous pool shutdown did not complete")
+	}
+	if err := <-startDone; err != nil {
+		t.Fatalf("replacement Start after retirement: %v", err)
+	}
+	if got := acquisitions.Load(); got != 1 {
+		t.Fatalf("generation-pin acquisitions after retirement = %d, want 1", got)
+	}
+	if err := instance.Close(context.Background()); err != nil {
+		t.Fatalf("close replacement instance: %v", err)
+	}
+	if err := r.Close(context.Background()); err != nil {
+		t.Fatalf("close provider: %v", err)
 	}
 }

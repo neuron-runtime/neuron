@@ -59,6 +59,7 @@ type Provider struct {
 	mu        sync.RWMutex
 	pools     map[string]*workerPool
 	creating  map[string]*poolCreation
+	retiring  map[string]<-chan struct{}
 	logger    *slog.Logger
 	closed    bool
 	closeDone chan struct{}
@@ -85,6 +86,7 @@ func New(logger *slog.Logger) *Provider {
 	return &Provider{
 		pools:     make(map[string]*workerPool),
 		creating:  make(map[string]*poolCreation),
+		retiring:  make(map[string]<-chan struct{}),
 		logger:    logger,
 		closeDone: make(chan struct{}),
 	}
@@ -149,7 +151,27 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 					r.mu.Unlock()
 					return newWorkerPoolInstance(existing), nil
 				}
+				// The pool has closed admission but may still own live worker
+				// processes or containment handles. Keep its identity retired
+				// until shutdownDone closes; a replacement must not overlap it.
 				delete(r.pools, key)
+				if r.retiring[key] == nil {
+					r.retiring[key] = existing.shutdownDone
+				}
+			}
+			if retiring := r.retiring[key]; retiring != nil {
+				r.mu.Unlock()
+				select {
+				case <-retiring:
+					r.mu.Lock()
+					if r.retiring[key] == retiring {
+						delete(r.retiring, key)
+					}
+					r.mu.Unlock()
+					continue
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
 			}
 			if creating := r.creating[key]; creating != nil {
 				r.mu.Unlock()
@@ -212,6 +234,12 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 					r.mu.Lock()
 					if r.pools[key] == pool {
 						delete(r.pools, key)
+					}
+					// onShutdown runs at teardown initiation, not completion.
+					// Publish the retirement barrier before releasing the provider
+					// lock so concurrent Start calls cannot overlap pool lifetimes.
+					if r.retiring[key] == nil {
+						r.retiring[key] = pool.shutdownDone
 					}
 					r.mu.Unlock()
 				}
