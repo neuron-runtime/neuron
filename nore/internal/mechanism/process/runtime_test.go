@@ -1640,7 +1640,7 @@ func TestWorkerShutdownWaitsForGracefulExitBeforeTermination(t *testing.T) {
 		wait: func() (*os.ProcessState, error) {
 			<-gracefulExit
 			close(waitFinished)
-			return nil, nil
+			return &os.ProcessState{}, nil
 		},
 		client:        gracefulShutdownClient{onShutdown: func() { close(gracefulExit) }},
 		cancelProc:    func() { close(cancelled) },
@@ -2258,8 +2258,15 @@ func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t 
 		pin,
 	)
 	w := &worker{
-		containment: failingWorkerContainment{err: wantErr},
-		logger:      slog.New(slog.DiscardHandler),
+		// Model a started process whose wait result cannot prove an exit. A
+		// containment-close failure is recoverable only after the primary
+		// process has independently been reaped; this fixture must exercise
+		// the permanent fail-closed path instead.
+		process:       &os.Process{Pid: 424245},
+		wait:          func() (*os.ProcessState, error) { return nil, nil },
+		terminateProc: func() error { return nil },
+		containment:   failingWorkerContainment{err: wantErr},
+		logger:        slog.New(slog.DiscardHandler),
 	}
 	pool.mu.Lock()
 	pool.workers = append(pool.workers, w)
@@ -2730,7 +2737,7 @@ func TestPoolShutdownPreservesGracefulWorkerExit(t *testing.T) {
 		process: &os.Process{Pid: 12345},
 		wait: func() (*os.ProcessState, error) {
 			<-gracefulExit
-			return nil, nil
+			return &os.ProcessState{}, nil
 		},
 		client: gracefulShutdownClient{onShutdown: func() {
 			select {
@@ -2851,7 +2858,7 @@ func TestPoolShutdownClosesWorkersConcurrently(t *testing.T) {
 			process: &os.Process{Pid: 12345 + i},
 			wait: func() (*os.ProcessState, error) {
 				<-gracefulExit
-				return nil, nil
+				return &os.ProcessState{}, nil
 			},
 			client: gracefulShutdownClient{onShutdown: func() {
 				entered <- struct{}{}
