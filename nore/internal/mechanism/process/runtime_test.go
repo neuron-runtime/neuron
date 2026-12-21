@@ -734,6 +734,54 @@ func TestPoolShutdownRetriesRetainedWorkerContainment(t *testing.T) {
 	}
 }
 
+type retryableRetainedWorkerContainment struct {
+	mu       sync.Mutex
+	attempts int
+	failures int
+}
+
+func (c *retryableRetainedWorkerContainment) Close() error {
+	return c.CloseContext(context.Background())
+}
+
+func (c *retryableRetainedWorkerContainment) CloseContext(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.attempts++
+	if c.attempts <= c.failures {
+		return fmt.Errorf("simulated containment cleanup failure %d", c.attempts)
+	}
+	return nil
+}
+
+func TestPoolShutdownRetriesRetainedContextAwareContainment(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:retained-context-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	containment := &retryableRetainedWorkerContainment{failures: 2}
+	if err := containment.CloseContext(context.Background()); err == nil {
+		t.Fatal("initial containment cleanup unexpectedly succeeded")
+	}
+	pool.retainWorkerContainment(containment)
+	pool.recordTeardownFailure(errors.New("startup rollback could not confirm containment cleanup"))
+
+	pool.shutdownWorkers(context.Background())
+
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 3 {
+		t.Fatalf("containment cleanup attempts = %d, want initial failure, failed shutdown attempt, and successful shutdown retry", attempts)
+	}
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("successfully reclaimed containment remains retained: %d", retained)
+	}
+	if pool.shutdownErr == nil {
+		t.Fatal("shutdown discarded the original startup rollback uncertainty")
+	}
+}
+
 func TestRollbackStartedWorkerKillsReapsAndRemovesStartupArtifacts(t *testing.T) {
 	pool := newWorkerPool(
 		provider.Spec{Type: "example:launch-rollback", Version: "1.0.0", Entrypoint: fixtures.stubborn},
