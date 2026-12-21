@@ -117,7 +117,7 @@ func TestProcessDiagnosticsRegistryHasHardBoundAndReportsEvictions(t *testing.T)
 	pruneProcessDiagnosticsLocked()
 	stats := ProcessDiagnosticStats{
 		Retained: len(lateWorkerReaps.records),
-		Dropped: lateWorkerReaps.dropped,
+		Dropped:  lateWorkerReaps.dropped,
 	}
 	for _, record := range lateWorkerReaps.records {
 		if record.State == "awaiting_reap" {
