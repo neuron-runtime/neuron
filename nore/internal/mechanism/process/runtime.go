@@ -59,7 +59,7 @@ type Provider struct {
 	mu        sync.RWMutex
 	pools     map[string]*workerPool
 	creating  map[string]*poolCreation
-	retiring  map[string]<-chan struct{}
+	retiring  map[string]*workerPool
 	logger    *slog.Logger
 	closed    bool
 	closeDone chan struct{}
@@ -86,7 +86,7 @@ func New(logger *slog.Logger) *Provider {
 	return &Provider{
 		pools:     make(map[string]*workerPool),
 		creating:  make(map[string]*poolCreation),
-		retiring:  make(map[string]<-chan struct{}),
+		retiring:  make(map[string]*workerPool),
 		logger:    logger,
 		closeDone: make(chan struct{}),
 	}
@@ -156,13 +156,13 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 				// until shutdownDone closes; a replacement must not overlap it.
 				delete(r.pools, key)
 				if r.retiring[key] == nil {
-					r.retiring[key] = existing.shutdownDone
+					r.retiring[key] = existing
 				}
 			}
 			if retiring := r.retiring[key]; retiring != nil {
 				r.mu.Unlock()
 				select {
-				case <-retiring:
+				case <-retiring.shutdownDone:
 					r.mu.Lock()
 					if r.retiring[key] == retiring {
 						delete(r.retiring, key)
@@ -239,20 +239,20 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 					// Publish the retirement barrier before releasing the provider
 					// lock so concurrent Start calls cannot overlap pool lifetimes.
 					if r.retiring[key] == nil {
-						r.retiring[key] = pool.shutdownDone
+						r.retiring[key] = pool
 					}
 					r.mu.Unlock()
 					// Retire the barrier after completion even if this runtime
 					// identity is never started again. Start may also remove it
 					// first; the identity check makes both paths race-safe.
-					go func(done <-chan struct{}) {
-						<-done
+					go func(retired *workerPool) {
+						<-retired.shutdownDone
 						r.mu.Lock()
-						if r.retiring[key] == done {
+						if r.retiring[key] == retired {
 							delete(r.retiring, key)
 						}
 						r.mu.Unlock()
-					}(pool.shutdownDone)
+					}(pool)
 				}
 			}
 
@@ -333,7 +333,7 @@ func (r *Provider) Close(ctx context.Context) error {
 		// Pools removed from the active index may still be completing a
 		// final-holder shutdown. Provider.Close must join those retirements
 		// too, or it can report completion while old workers remain alive.
-		retirements := make([]<-chan struct{}, 0, len(r.retiring))
+		retirements := make([]*workerPool, 0, len(r.retiring))
 		for _, retirement := range r.retiring {
 			retirements = append(retirements, retirement)
 		}
@@ -367,7 +367,7 @@ func (r *Provider) Close(ctx context.Context) error {
 
 // shutdownPools waits for the actual completion of every pool teardown. It
 // does not confuse a caller timing out while waiting with teardown completing.
-func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool, creations []*poolCreation, retirements []<-chan struct{}) {
+func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool, creations []*poolCreation, retirements []*workerPool) {
 	// Start existing pool teardown immediately; a blocked pin acquisition for
 	// another identity must not delay shutdown of already-published workers.
 	done := make([]<-chan struct{}, 0, len(pools))
@@ -385,7 +385,10 @@ func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool, creat
 	// Join pools whose final instance already initiated shutdown and whose
 	// active-index entry was removed before Provider.Close acquired the lock.
 	for _, retired := range retirements {
-		<-retired
+		<-retired.shutdownDone
+		if retired.shutdownErr != nil {
+			shutdownErrs = append(shutdownErrs, retired.shutdownErr)
+		}
 	}
 
 	var shutdownErrs []error

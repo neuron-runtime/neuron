@@ -3207,7 +3207,7 @@ func TestProviderCloseJoinsAlreadyRetiringPools(t *testing.T) {
 	pool.onShutdown = func() {
 		r.mu.Lock()
 		delete(r.pools, key)
-		r.retiring[key] = pool.shutdownDone
+		r.retiring[key] = pool
 		r.mu.Unlock()
 		close(entered)
 		<-release
