@@ -850,6 +850,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			},
 			func() error { return killProcessTree(cmd.Process) },
 			defaultShutdownTimeout,
+			cmd.Process.Pid, p.type_, p.version, p.digest,
 		)
 		if reapErr != nil {
 			// A failed termination request is not a surviving-process proof.
@@ -887,6 +888,8 @@ func reapStartedWorker(
 	wait func() (*os.ProcessState, error),
 	terminate func() error,
 	timeout time.Duration,
+	pid int,
+	runtimeType, version, digest string,
 ) error {
 	if wait == nil {
 		return errors.New("process provider: worker wait operation is required")
@@ -897,17 +900,22 @@ func reapStartedWorker(
 		done <- workerWaitResult{state: state, err: err}
 	}()
 	result, waitErr := awaitWorkerExit(context.Background(), done, timeout, terminate)
+	// A non-nil ProcessState is the authoritative proof that cmd.Wait reaped
+	// the primary process. A termination callback can race with natural exit
+	// and report an error even though the process is already gone; that signal
+	// error must not turn a confirmed reap into a permanent pool quarantine.
+	if result.state != nil {
+		return nil
+	}
 	if waitErr != nil {
-		waitErr = fmt.Errorf("reap failed worker process: %w", waitErr)
+		trackLateWorkerReap(pid, runtimeType, version, digest, done)
+		return fmt.Errorf("reap failed worker process: %w", waitErr)
 	}
-	if result.state == nil {
-		missingStatusErr := errors.New("reap failed worker process: wait completed without an exit status")
-		if result.err != nil {
-			missingStatusErr = errors.Join(missingStatusErr, fmt.Errorf("wait for failed worker process: %w", result.err))
-		}
-		waitErr = errors.Join(waitErr, missingStatusErr)
+	missingStatusErr := errors.New("reap failed worker process: wait completed without an exit status")
+	if result.err != nil {
+		missingStatusErr = errors.Join(missingStatusErr, fmt.Errorf("wait for failed worker process: %w", result.err))
 	}
-	return waitErr
+	return missingStatusErr
 }
 
 // startWorker launches a new worker process and connects to it via gRPC.
