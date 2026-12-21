@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -939,7 +940,19 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		cleanupErr := p.cleanupUnstartedWorker(socketDir, stopProcess, transferredPin)
 		return nil, errors.Join(fmt.Errorf("start capability runtime process: %w", err), cleanupErr)
 	}
+	// PTRACE_TRACEME associates the child with the OS thread that starts it.
+	// Keep that thread locked through the parent's wait/ptrace-detach sequence:
+	// Go goroutines may otherwise migrate between Start, Wait4 and PtraceDetach,
+	// causing ESRCH and leaving the child permanently stopped at exec.
+	traceThreadLocked := cmd.SysProcAttr != nil && cmd.SysProcAttr.Ptrace
+	if traceThreadLocked {
+		runtime.LockOSThread()
+	}
 	if err := cmd.Start(); err != nil {
+		if traceThreadLocked {
+			runtime.UnlockOSThread()
+			traceThreadLocked = false
+		}
 		if fallbackWorkerCommandStart(cmd, err) {
 			p.logger.Warn("delegated Linux cgroup launch unavailable; falling back to process-group containment", "error", err)
 			err = cmd.Start()
@@ -950,6 +963,9 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		}
 	}
 	containment, err := containWorkerProcessContext(cmd, startCtx)
+	if traceThreadLocked {
+		runtime.UnlockOSThread()
+	}
 	if err != nil {
 		cleanupErr := p.rollbackStartedWorker(cmd, stopProcess, transferredPin, containment, socketDir)
 		return nil, errors.Join(fmt.Errorf("establish capability runtime process containment: %w", err), cleanupErr)
