@@ -3248,7 +3248,6 @@ func TestProviderCloseJoinsAlreadyRetiringPools(t *testing.T) {
 	}
 }
 
-
 // TestProviderStartRejectsReplacementAfterFailedPoolRetirement ensures that
 // completed-but-failed teardown remains a fail-closed identity tombstone.
 func TestProviderStartRejectsReplacementAfterFailedPoolRetirement(t *testing.T) {
@@ -3275,7 +3274,7 @@ func TestProviderStartRejectsReplacementAfterFailedPoolRetirement(t *testing.T) 
 	var acquisitions atomic.Int32
 	spec := provider.Spec{
 		Type: "example:failed-retirement", Version: "1.0.0",
-		Digest: "sha256:failed-retirement",
+		Digest:   "sha256:failed-retirement",
 		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
 		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
 			acquisitions.Add(1)
