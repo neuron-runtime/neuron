@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -29,6 +30,12 @@ func writeFakeWorkerCgroup(t *testing.T, populated string) string {
 }
 
 func TestWorkerExecTraceStopsBeforeEntrypointRuns(t *testing.T) {
+	// Ptrace relationships are tied to the tracer OS thread. Match production's
+	// Start -> Wait4 -> PtraceDetach critical section so this test cannot pass
+	// or hang depending on goroutine scheduling.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	marker := filepath.Join(t.TempDir(), "entrypoint-ran")
 	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", "touch "+marker)
 	configureProcessCommand(cmd)
