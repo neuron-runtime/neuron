@@ -591,3 +591,8 @@ func workerCgroupPopulated(path string) (bool, error) {
 	}
 	return populated, nil
 }
+
+func workerCommandNeedsThreadLock(cmd *exec.Cmd) bool {
+	return cmd != nil && cmd.SysProcAttr != nil && cmd.SysProcAttr.Ptrace
+}
+
