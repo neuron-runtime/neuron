@@ -903,7 +903,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		}
 	}
 
-	if containmentErr != nil && cleanupErr == nil {
+	if containmentErr != nil && cleanupErr == nil && processReaped {
 		// The primary process is positively reaped and every non-containment
 		// startup resource is reclaimed. This is recoverable: retain the
 		// authoritative handle and let pool shutdown retry it. Do not retain
