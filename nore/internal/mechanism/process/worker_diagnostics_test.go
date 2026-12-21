@@ -135,8 +135,13 @@ func TestProcessDiagnosticsRegistryHasHardBoundAndReportsEvictions(t *testing.T)
 		Dropped:  lateWorkerReaps.dropped,
 	}
 	for _, record := range lateWorkerReaps.records {
-		if record.State == "awaiting_reap" {
+		switch record.State {
+		case ProcessDiagnosticAwaitingReap:
 			stats.Pending++
+		case ProcessDiagnosticReaped:
+			stats.Reaped++
+		case ProcessDiagnosticWaitFailed:
+			stats.WaitFailed++
 		}
 	}
 	lateWorkerReaps.records = previous

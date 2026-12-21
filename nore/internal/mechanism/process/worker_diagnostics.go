@@ -133,10 +133,10 @@ func pruneProcessDiagnosticsLocked() {
 // the corresponding OS processes or containment resources still exist.
 type ProcessDiagnosticStats struct {
 	Retained int
-	Pending   int
-	Reaped    int
+	Pending    int
+	Reaped     int
 	WaitFailed int
-	Dropped   uint64
+	Dropped    uint64
 }
 
 func ProcessDiagnosticsStats() ProcessDiagnosticStats {
