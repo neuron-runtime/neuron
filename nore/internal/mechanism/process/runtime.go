@@ -72,6 +72,7 @@ type poolCreation struct {
 	done   chan struct{}
 	cancel context.CancelFunc
 	err    error
+	retry  bool
 }
 
 // New returns a process provider ready to manage capability runtime workers.
@@ -153,6 +154,13 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 				select {
 				case <-creating.done:
 					if creating.err != nil {
+						// The caller that owned the reservation may cancel its
+						// request while another caller is waiting. That cancellation
+						// must not fail an otherwise-live waiter: let it compete to
+						// create the pool with its own context.
+						if creating.retry && ctx.Err() == nil {
+							continue
+						}
 						return nil, creating.err
 					}
 					continue
@@ -230,6 +238,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			r.mu.Lock()
 			delete(r.creating, key)
 			creating.err = acquireErr
+			creating.retry = acquireErr != nil && ctx.Err() != nil && errors.Is(acquireErr, ctx.Err())
 			close(creating.done)
 			r.mu.Unlock()
 
