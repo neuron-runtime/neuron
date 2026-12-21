@@ -10,7 +10,7 @@ func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
 	before := ProcessCleanupIncidentsStats()
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424250, RuntimeType: "example", Version: "1.0.0", Digest: "sha256:incident",
-		State: ProcessCleanupIncidentAwaitingContainment,
+		State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, DescendantsConfirmed: false,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: false,
@@ -50,7 +50,7 @@ func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
 func TestProcessCleanupIncidentDoesNotEraseIndependentCleanupFailure(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424251, RuntimeType: "example", Version: "1.0.0", Digest: "sha256:incident-failed",
-		State: ProcessCleanupIncidentFailed,
+		State:         ProcessCleanupIncidentFailed,
 		ProcessReaped: false, DescendantsConfirmed: false,
 		GenerationPinDescriptorClosed: false, SocketDirectoryRemoved: true,
 		ContainmentClosed: false, Error: "process reap was not confirmed",
