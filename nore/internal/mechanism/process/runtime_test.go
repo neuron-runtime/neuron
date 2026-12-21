@@ -3059,7 +3059,7 @@ func TestReapStartedWorkerBoundsUnresponsiveWait(t *testing.T) {
 	}, func() error {
 		terminateCalled <- struct{}{}
 		return nil
-	}, 10*time.Millisecond)
+	}, 10*time.Millisecond, 424245, "test:unresponsive", "1.0.0", "sha256:test")
 	if err == nil || !strings.Contains(err.Error(), "did not exit within") {
 		t.Fatalf("reapStartedWorker error = %v, want bounded post-termination timeout", err)
 	}
@@ -3085,7 +3085,7 @@ func TestReapStartedWorkerRequiresExitStatus(t *testing.T) {
 	}, func() error {
 		t.Fatal("termination called after wait already completed")
 		return nil
-	}, time.Second)
+	}, time.Second, 424246, "test:missing-status", "1.0.0", "sha256:test")
 	if err == nil || !strings.Contains(err.Error(), "without an exit status") {
 		t.Fatalf("reapStartedWorker error = %v, want missing exit-status error", err)
 	}
