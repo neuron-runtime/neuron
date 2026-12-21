@@ -17,22 +17,22 @@ const (
 // worker cleanup transaction. It is diagnostic evidence, not permission to
 // release a generation pin: pool teardown still owns that decision.
 type ProcessCleanupIncident struct {
-	ID                         uint64
-	PID                        int
-	RuntimeType                string
-	Version                    string
-	Digest                     string
-	State                      string
-	StartedAt                  time.Time
-	CompletedAt                time.Time
-	ProcessReaped              bool
-	DescendantsConfirmed       bool
+	ID                            uint64
+	PID                           int
+	RuntimeType                   string
+	Version                       string
+	Digest                        string
+	State                         string
+	StartedAt                     time.Time
+	CompletedAt                   time.Time
+	ProcessReaped                 bool
+	DescendantsConfirmed          bool
 	GenerationPinDescriptorClosed bool
-	SocketDirectoryRemoved     bool
-	ContainmentClosed          bool
-	ContainmentAttempts        int
-	ContainmentError           string
-	Error                      string
+	SocketDirectoryRemoved        bool
+	ContainmentClosed             bool
+	ContainmentAttempts           int
+	ContainmentError              string
+	Error                         string
 }
 
 type retainedWorkerContainment struct {
@@ -173,7 +173,7 @@ func ProcessCleanupIncidentsStats() ProcessCleanupIncidentStats {
 	defer processCleanupIncidents.Unlock()
 	stats := ProcessCleanupIncidentStats{
 		Retained: len(processCleanupIncidents.records),
-		Dropped: processCleanupIncidents.dropped,
+		Dropped:  processCleanupIncidents.dropped,
 	}
 	for _, incident := range processCleanupIncidents.records {
 		switch incident.State {
