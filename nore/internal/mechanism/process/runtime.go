@@ -382,6 +382,7 @@ func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool, creat
 	for _, completed := range done {
 		<-completed
 	}
+	var shutdownErrs []error
 	// Join pools whose final instance already initiated shutdown and whose
 	// active-index entry was removed before Provider.Close acquired the lock.
 	for _, retired := range retirements {
@@ -391,7 +392,6 @@ func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool, creat
 		}
 	}
 
-	var shutdownErrs []error
 	for _, pool := range pools {
 		if pool.shutdownErr != nil {
 			shutdownErrs = append(shutdownErrs, pool.shutdownErr)

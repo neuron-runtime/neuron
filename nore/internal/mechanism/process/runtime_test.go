@@ -3201,6 +3201,8 @@ func TestProviderCloseJoinsAlreadyRetiringPools(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	pool := newWorkerPool(provider.Spec{Type: "example:already-retiring"}, capabilityrt.ProtocolV1, 1, nil)
+	wantErr := errors.New("retiring pool shutdown failed")
+	pool.teardownErr = wantErr
 	r := New(nil)
 	key := instanceKey("example:already-retiring", "", "")
 	r.pools[key] = pool
@@ -3240,8 +3242,8 @@ func TestProviderCloseJoinsAlreadyRetiringPools(t *testing.T) {
 	}
 	select {
 	case err := <-closeDone:
-		if err != nil {
-			t.Fatalf("Provider.Close: %v", err)
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("Provider.Close error = %v, want retiring pool error", err)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("Provider.Close did not join the already-retiring pool")
