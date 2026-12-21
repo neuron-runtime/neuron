@@ -436,6 +436,9 @@ func TestLinuxWorkerCgroupMalformedEventsDoNotReleaseContainment(t *testing.T) {
 }
 
 func TestLinuxCgroupContainmentKillsEscapedSessionDescendant(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	if delegatedWorkerCgroupRoot() == "" {
 		t.Skip("no writable delegated cgroup v2 with cgroup.kill")
 	}
