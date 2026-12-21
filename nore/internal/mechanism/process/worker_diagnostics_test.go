@@ -81,7 +81,7 @@ func TestLateWorkerReapDiagnosticsRetainWaitFailure(t *testing.T) {
 	t.Fatal("late wait failure was not reflected in diagnostics")
 }
 
-func TestReapStartedWorkerIgnoresTerminationErrorAfterConfirmedExit(t *testing.T) {
+func TestReapStartedWorkerPreservesTerminationErrorForContainmentDecision(t *testing.T) {
 	terminationErr := errors.New("termination request raced with exit")
 	releaseWait := make(chan struct{})
 	err := reapStartedWorker(
@@ -96,7 +96,7 @@ func TestReapStartedWorkerIgnoresTerminationErrorAfterConfirmedExit(t *testing.T
 		100*time.Millisecond,
 		424244, "example", "1.2.3", "sha256:test",
 	)
-	if err != nil {
-		t.Fatalf("confirmed process exit must take precedence over termination error: %v", err)
+	if !errors.Is(err, terminationErr) {
+		t.Fatalf("reap error = %v, want termination error %v for caller containment decision", err, terminationErr)
 	}
 }

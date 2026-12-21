@@ -852,10 +852,25 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			defaultShutdownTimeout,
 			cmd.Process.Pid, p.type_, p.version, p.digest,
 		)
-		if reapErr != nil {
-			// A failed termination request is not a surviving-process proof.
-			// If Wait returns an exit status, the process is gone regardless
-			// of whether the earlier signal request was accepted.
+		processReaped := cmd.ProcessState != nil
+		descendantsConfirmed := false
+		if processReaped {
+			if _, authoritative := containment.(interface {
+				CloseContext(context.Context) error
+			}); authoritative {
+				// The native container close above is authoritative only when
+				// it succeeded; a failed close leaves descendants unresolved.
+				descendantsConfirmed = containmentErr == nil
+			} else if err := waitWorkerDescendantsContext(context.Background(), cmd.Process, defaultShutdownTimeout); err != nil {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("confirm failed worker descendants exited: %w", err))
+			} else {
+				descendantsConfirmed = true
+			}
+		}
+		// Signal errors are recoverable only after both the primary process
+		// has been reaped and descendant containment has independently
+		// confirmed an empty process tree. A leader's exit alone is not enough.
+		if !processReaped || !descendantsConfirmed {
 			cleanupErr = errors.Join(cleanupErr, terminationErr, reapErr)
 		}
 	}
@@ -905,6 +920,9 @@ func reapStartedWorker(
 	// and report an error even though the process is already gone; that signal
 	// error must not turn a confirmed reap into a permanent pool quarantine.
 	if result.state != nil {
+		if waitErr != nil {
+			return fmt.Errorf("termination request failed after worker exit: %w", waitErr)
+		}
 		return nil
 	}
 	if waitErr != nil {
