@@ -17,3 +17,6 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) { return nil, nil }
 func containWorkerProcessContext(cmd *exec.Cmd, _ context.Context) (io.Closer, error) {
 	return containWorkerProcess(cmd)
 }
+
+func workerCommandNeedsThreadLock(*exec.Cmd) bool { return false }
+
