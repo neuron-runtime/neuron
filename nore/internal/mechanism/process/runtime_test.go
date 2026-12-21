@@ -700,7 +700,7 @@ func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T
 }
 
 func TestWorkerShutdownAcceptsReapedProcessAfterTerminationRequestFailure(t *testing.T) {
-	cmd := exec.Command("sh", "-c", "exit 0")
+	cmd := exec.Command(fixtures.envProbe)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start short-lived worker: %v", err)
 	}
