@@ -3107,7 +3107,6 @@ func TestConcurrentProviderStartDoesNotRetryAfterPinReleaseFailure(t *testing.T)
 	}
 }
 
-
 // TestProviderStartWaitsForPreviousPoolRetirement ensures a replacement pool
 // for the same runtime identity cannot acquire a generation pin until the
 // previous pool has completed worker and containment teardown.
@@ -3142,7 +3141,7 @@ func TestProviderStartWaitsForPreviousPoolRetirement(t *testing.T) {
 	var acquisitions atomic.Int32
 	spec := provider.Spec{
 		Type: "example:retirement-barrier", Version: "1.0.0",
-		Digest: "sha256:retirement",
+		Digest:   "sha256:retirement",
 		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
 		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
 			acquisitions.Add(1)
@@ -3193,7 +3192,6 @@ func TestProviderStartWaitsForPreviousPoolRetirement(t *testing.T) {
 		t.Fatalf("close provider: %v", err)
 	}
 }
-
 
 // TestProviderCloseJoinsAlreadyRetiringPools verifies provider shutdown does
 // not return while a pool removed from the active index is still tearing down.
