@@ -833,7 +833,11 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		stopProcess()
 	}
 	var terminationErr error
+	processReaped := false
+	descendantsConfirmed := false
+	pid := 0
 	if cmd != nil && cmd.Process != nil {
+		pid = cmd.Process.Pid
 		if err := killProcessTree(cmd.Process); err != nil && !errors.Is(err, os.ErrProcessDone) {
 			terminationErr = fmt.Errorf("terminate failed worker process: %w", err)
 		}
@@ -853,8 +857,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			defaultShutdownTimeout,
 			cmd.Process.Pid, p.type_, p.version, p.digest,
 		)
-		processReaped := cmd.ProcessState != nil
-		descendantsConfirmed := false
+		processReaped = cmd.ProcessState != nil
 		if processReaped {
 			if _, authoritative := containment.(interface {
 				CloseContext(context.Context) error
@@ -888,8 +891,8 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			incidentState = ProcessCleanupIncidentAwaitingContainment
 		}
 		incidentID = recordProcessCleanupIncident(ProcessCleanupIncident{
-			PID: cmd.Process.Pid, RuntimeType: p.type_, Version: p.version, Digest: p.digest,
-			ProcessReaped: cmd.ProcessState != nil, DescendantsConfirmed: descendantsConfirmed,
+			PID: pid, RuntimeType: p.type_, Version: p.version, Digest: p.digest,
+			ProcessReaped: processReaped, DescendantsConfirmed: descendantsConfirmed,
 			GenerationPinDescriptorClosed: transferredPinClosed,
 			SocketDirectoryRemoved: socketDirectoryRemoved,
 			ContainmentClosed: containmentErr == nil,
@@ -906,6 +909,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		// authoritative handle and let pool shutdown retry it. Do not retain
 		// the first close error as a permanent tombstone if that retry proves
 		// the cgroup/Job Object empty.
+		updateProcessCleanupIncidentState(incidentID, ProcessCleanupIncidentAwaitingContainment, containmentErr.Error())
 		p.recordRecoverableContainmentFailure(containmentErr)
 		return containmentErr
 	}
