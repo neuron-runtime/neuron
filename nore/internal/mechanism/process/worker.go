@@ -110,7 +110,7 @@ type workerPool struct {
 	// containers until provider shutdown can make a final cleanup attempt.
 	// In particular, Linux cgroups remain addressable after a failed kill or
 	// emptiness wait and must not be orphaned when startup rollback returns.
-	retainedContainments []io.Closer
+	retainedContainments []retainedWorkerContainment
 
 	// generationPin is owned by this shared pool, not by any individual
 	// provider.Instance handle. It remains held until every worker has stopped.
@@ -394,14 +394,11 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		go func(w *worker) {
 			defer workerShutdowns.Done()
 			if err := w.close(ctx); err != nil {
-				// A failed worker close may leave its native containment handle
-				// live (for example, a Windows Job Object whose active-process
-				// query was interrupted). Preserve ownership before the worker
-				// leaves this shutdown transaction so the retry below can reclaim
-				// it rather than letting the worker object become unreachable.
-				p.retainWorkerContainment(w.containment)
 				var recoverable *recoverableContainmentError
-				if !errors.As(err, &recoverable) {
+				if errors.As(err, &recoverable) {
+					p.retainWorkerContainmentIncident(w.containment, recoverable.incidentID)
+				} else {
+					p.retainWorkerContainment(w.containment)
 					workerErrors <- err
 				}
 			}
@@ -417,7 +414,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	// may have discovered a containment handle that needs a retry. Taking this
 	// snapshot earlier would miss those handles and lose ownership at return.
 	p.mu.Lock()
-	retainedContainments := append([]io.Closer(nil), p.retainedContainments...)
+	retainedContainments := append([]retainedWorkerContainment(nil), p.retainedContainments...)
 	p.retainedContainments = nil
 	p.mu.Unlock()
 
@@ -425,18 +422,14 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	// confirm termination. The original teardown failure remains recorded:
 	// a successful retry reclaims the cgroup/Job Object, but does not erase
 	// uncertainty about process reaping or other failed rollback operations.
-	for _, containment := range retainedContainments {
-		// Context-aware cgroup and Job Object cleanup is explicitly
-		// idempotent and preserves its handle after an incomplete close.
-		// Give a retained container the same bounded recovery opportunity
-		// as a published worker instead of making this final pass a weaker,
-		// single-attempt cleanup path.
-		if err := closeWorkerContainmentWithRetry(ctx, containment); err != nil {
-			// Keep the handle reachable even when the final retry fails. A
-			// future explicit recovery path can retry it; dropping this
-			// reference would orphan an addressable cgroup or Job Object.
-			p.retainWorkerContainment(containment)
+	for _, retained := range retainedContainments {
+		updateProcessCleanupContainmentAttempt(retained.incidentID, "")
+		if err := closeWorkerContainmentWithRetry(ctx, retained.closer); err != nil {
+			updateProcessCleanupContainmentResult(retained.incidentID, false, err)
+			p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 			errs = append(errs, fmt.Errorf("retry failed worker containment cleanup: %w", err))
+		} else {
+			updateProcessCleanupContainmentResult(retained.incidentID, true, nil)
 		}
 	}
 
@@ -597,11 +590,17 @@ func (p *workerPool) releaseSlot() {
 // becomes uncertain. Shutdown will retain the generation pin rather than
 // allowing collection while an uncontained process may still be executing.
 func (p *workerPool) retainWorkerContainment(containment io.Closer) {
+	p.retainWorkerContainmentIncident(containment, 0)
+}
+
+func (p *workerPool) retainWorkerContainmentIncident(containment io.Closer, incidentID uint64) {
 	if containment == nil {
 		return
 	}
 	p.mu.Lock()
-	p.retainedContainments = append(p.retainedContainments, containment)
+	p.retainedContainments = append(p.retainedContainments, retainedWorkerContainment{
+		closer: containment, incidentID: incidentID,
+	})
 	p.mu.Unlock()
 }
 
@@ -821,10 +820,13 @@ func (p *workerPool) cleanupUnstartedWorker(socketDir string, stopProcess contex
 func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.CancelFunc, transferredPin *os.File, containment io.Closer, socketDir string) error {
 	var cleanupErr error
 	var containmentErr error
+	transferredPinClosed := transferredPin == nil
 	if transferredPin != nil {
 		if err := transferredPin.Close(); err != nil {
 			retainWorkerGenerationPin(transferredPin)
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close worker generation-pin descriptor: %w", err))
+		} else {
+			transferredPinClosed = true
 		}
 	}
 	if stopProcess != nil {
@@ -838,7 +840,6 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 	}
 	if containment != nil {
 		if err := closeWorkerContainmentWithRetry(context.Background(), containment); err != nil {
-			p.retainWorkerContainment(containment)
 			containmentErr = fmt.Errorf("close failed worker containment: %w", err)
 		}
 	}
@@ -874,8 +875,29 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			cleanupErr = errors.Join(cleanupErr, terminationErr, reapErr)
 		}
 	}
+	socketDirectoryRemoved := true
 	if err := os.RemoveAll(socketDir); err != nil {
+		socketDirectoryRemoved = false
 		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove failed worker socket directory: %w", err))
+	}
+
+	var incidentID uint64
+	if containmentErr != nil || cleanupErr != nil {
+		incidentState := ProcessCleanupIncidentFailed
+		if containmentErr != nil && cleanupErr == nil {
+			incidentState = ProcessCleanupIncidentAwaitingContainment
+		}
+		incidentID = recordProcessCleanupIncident(ProcessCleanupIncident{
+			PID: cmd.Process.Pid, RuntimeType: p.type_, Version: p.version, Digest: p.digest,
+			ProcessReaped: cmd.ProcessState != nil, DescendantsConfirmed: descendantsConfirmed,
+			GenerationPinDescriptorClosed: transferredPinClosed,
+			SocketDirectoryRemoved: socketDirectoryRemoved,
+			ContainmentClosed: containmentErr == nil,
+			State: incidentState, Error: errors.Join(cleanupErr, containmentErr).Error(),
+		})
+		if containmentErr != nil {
+			p.retainWorkerContainmentIncident(containment, incidentID)
+		}
 	}
 
 	if containmentErr != nil && cleanupErr == nil {
@@ -1381,6 +1403,7 @@ func (w *worker) close(ctx context.Context) error {
 // the generation pin.
 type recoverableContainmentError struct {
 	err error
+	incidentID uint64
 }
 
 func (e *recoverableContainmentError) Error() string { return e.err.Error() }
@@ -1617,10 +1640,15 @@ func (w *worker) shutdown(ctx context.Context) error {
 
 	if containmentErr != nil && shutdownErr == nil && socketErr == nil && processReaped {
 		// Preserve the distinction between an unconfirmed process exit and a
-		// retryable native-container cleanup failure. Pool retirement retains
-		// the handle and can release the generation pin if the final
-		// authoritative close confirms there are no descendants.
-		recoverable := &recoverableContainmentError{err: containmentErr}
+		// retryable native-container cleanup failure.
+		incidentID := recordProcessCleanupIncident(ProcessCleanupIncident{
+			PID: w.process.Pid, RuntimeType: w.type_, Version: w.version, Digest: w.digest,
+			ProcessReaped: true, DescendantsConfirmed: false,
+			GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+			ContainmentClosed: false, State: ProcessCleanupIncidentAwaitingContainment,
+			Error: containmentErr.Error(),
+		})
+		recoverable := &recoverableContainmentError{err: containmentErr, incidentID: incidentID}
 		w.logger.Warn("capability runtime worker containment cleanup needs recovery", "error", recoverable)
 		return recoverable
 	}
