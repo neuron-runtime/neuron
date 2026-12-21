@@ -1153,11 +1153,10 @@ func TestProviderCloseRejectsStartAndJoinsConcurrentClose(t *testing.T) {
 	}
 }
 
-// TestStartReplacesPoolClosingBeforeDeregistration covers the window between a
-// pool marking itself closed and its owner removing it from the pool index. A
-// concurrent Start must create a fresh pool, and the old callback must not
-// remove that replacement.
-func TestStartReplacesPoolClosingBeforeDeregistration(t *testing.T) {
+// TestStartWaitsForPoolRetirementBeforeReplacement covers the window between a
+// pool closing admission and completing deregistration/teardown. A replacement
+// must not overlap the old generation's worker or containment lifetime.
+func TestStartWaitsForPoolRetirementBeforeReplacement(t *testing.T) {
 	rt := New(nil)
 	defer func() { _ = rt.Close(context.Background()) }()
 
@@ -1183,25 +1182,47 @@ func TestStartReplacesPoolClosingBeforeDeregistration(t *testing.T) {
 	go func() { closeDone <- first.Close(context.Background()) }()
 	<-shutdownEntered
 
-	second, err := rt.Start(context.Background(), spec)
-	if err != nil {
-		close(releaseShutdown)
-		t.Fatalf("Start while previous pool was closing: %v", err)
-	}
-	newPool := poolForTest(t, second)
-	if newPool == oldPool {
-		close(releaseShutdown)
-		t.Fatal("Start returned the pool whose final holder had begun shutdown")
+	startDone := make(chan struct {
+		instance provider.Instance
+		err      error
+	}, 1)
+	go func() {
+		instance, startErr := rt.Start(context.Background(), spec)
+		startDone <- struct {
+			instance provider.Instance
+			err      error
+		}{instance: instance, err: startErr}
+	}()
+
+	// The retiring identity remains reserved until worker/containment teardown
+	// completes. In particular, Start must not acquire a second generation pin
+	// or launch an overlapping worker while the old callback is blocked.
+	select {
+	case result := <-startDone:
+		if result.instance != nil {
+			_ = result.instance.Close(context.Background())
+		}
+		t.Fatalf("Start returned before old pool retirement completed: %v", result.err)
+	case <-time.After(50 * time.Millisecond):
 	}
 
 	close(releaseShutdown)
 	if err := <-closeDone; err != nil {
 		t.Fatalf("closing old pool: %v", err)
 	}
+	result := <-startDone
+	if result.err != nil {
+		t.Fatalf("Start after old pool retirement: %v", result.err)
+	}
+	second := result.instance
+	newPool := poolForTest(t, second)
+	if newPool == oldPool {
+		t.Fatal("Start returned the pool whose final holder had begun shutdown")
+	}
 
 	third, err := rt.Start(context.Background(), spec)
 	if err != nil {
-		t.Fatalf("Start after old pool deregistration: %v", err)
+		t.Fatalf("Start after replacement publication: %v", err)
 	}
 	if got := poolForTest(t, third); got != newPool {
 		t.Fatal("old shutdown callback removed or replaced the newer pool")
