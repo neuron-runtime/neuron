@@ -894,9 +894,9 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			PID: pid, RuntimeType: p.type_, Version: p.version, Digest: p.digest,
 			ProcessReaped: processReaped, DescendantsConfirmed: descendantsConfirmed,
 			GenerationPinDescriptorClosed: transferredPinClosed,
-			SocketDirectoryRemoved: socketDirectoryRemoved,
-			ContainmentClosed: containmentErr == nil,
-			State: incidentState, Error: errors.Join(cleanupErr, containmentErr).Error(),
+			SocketDirectoryRemoved:        socketDirectoryRemoved,
+			ContainmentClosed:             containmentErr == nil,
+			State:                         incidentState, Error: errors.Join(cleanupErr, containmentErr).Error(),
 		})
 		if containmentErr != nil {
 			p.retainWorkerContainmentIncident(containment, incidentID)
@@ -1406,7 +1406,7 @@ func (w *worker) close(ctx context.Context) error {
 // retains the handle and decides whether recovery succeeded before releasing
 // the generation pin.
 type recoverableContainmentError struct {
-	err error
+	err        error
 	incidentID uint64
 }
 
