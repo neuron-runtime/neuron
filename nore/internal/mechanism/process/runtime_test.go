@@ -638,6 +638,7 @@ func TestConcurrentProviderStartRetriesAfterCreatorCancellation(t *testing.T) {
 type retryableWorkerContainment struct {
 	mu       sync.Mutex
 	attempts int
+	failures int
 }
 
 func (c *retryableWorkerContainment) Close() error {
@@ -652,8 +653,12 @@ func (c *retryableWorkerContainment) CloseContext(context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.attempts++
-	if c.attempts == 1 {
-		return errors.New("simulated transient containment query failure")
+	failures := c.failures
+	if failures == 0 {
+		failures = 1
+	}
+	if c.attempts <= failures {
+		return fmt.Errorf("simulated transient containment query failure %d", c.attempts)
 	}
 	return nil
 }
@@ -814,31 +819,43 @@ func TestRollbackStartedWorkerKillsReapsAndRemovesStartupArtifacts(t *testing.T)
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	containment := &retryableWorkerContainment{}
-	if err := pool.rollbackStartedWorker(cmd, func() {}, nil, containment, socketDir); err != nil {
-		t.Fatalf("rollbackStartedWorker: %v", err)
-	}
-	containment.mu.Lock()
-	containmentAttempts := containment.attempts
-	containment.mu.Unlock()
-	if containmentAttempts != 2 {
-		t.Fatalf("containment cleanup attempts = %d, want one failed attempt and one successful retry", containmentAttempts)
-	}
-	pool.mu.Lock()
-	teardownErr := pool.teardownErr
-	retainedContainments := len(pool.retainedContainments)
-	pool.mu.Unlock()
-	if teardownErr != nil {
-		t.Fatalf("transient containment failure left pool quarantined after successful retry: %v", teardownErr)
-	}
-	if retainedContainments != 0 {
-		t.Fatalf("successfully cleaned containment remains retained: %d", retainedContainments)
+	containment := &retryableWorkerContainment{failures: 2}
+	rollbackErr := pool.rollbackStartedWorker(cmd, func() {}, nil, containment, socketDir)
+	if rollbackErr == nil {
+		t.Fatal("rollback unexpectedly hid persistent initial containment failures")
 	}
 	if cmd.ProcessState == nil {
 		t.Fatal("rollback returned without reaping the worker process")
 	}
 	if _, err := os.Stat(socketDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("startup socket directory remains after rollback: %v", err)
+	}
+
+	// Startup rollback has independently confirmed process reaping and
+	// reclaimed all non-containment resources. Pool retirement owns the
+	// retained authoritative handle and can clear this recoverable failure
+	// only after its final cleanup attempt succeeds.
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("pool shutdown did not recover retained containment: %v", err)
+	}
+	containment.mu.Lock()
+	containmentAttempts := containment.attempts
+	containment.mu.Unlock()
+	if containmentAttempts != 3 {
+		t.Fatalf("containment cleanup attempts = %d, want two rollback failures and one shutdown recovery", containmentAttempts)
+	}
+	pool.mu.Lock()
+	teardownErr := pool.teardownErr
+	retainedContainments := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if teardownErr != nil {
+		t.Fatalf("successful authoritative recovery left permanent teardown error: %v", teardownErr)
+	}
+	if retainedContainments != 0 {
+		t.Fatalf("successfully cleaned containment remains retained: %d", retainedContainments)
+	}
+	if pool.shutdownErr != nil {
+		t.Fatalf("pool shutdown retained recoverable containment failure: %v", pool.shutdownErr)
 	}
 }
 
