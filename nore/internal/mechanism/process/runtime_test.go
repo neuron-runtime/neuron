@@ -2931,12 +2931,13 @@ func TestPublishStartedWorkerRejectsCancelledStartup(t *testing.T) {
 type blockingCloseGenerationPin struct {
 	entered chan struct{}
 	release chan struct{}
+	err     error
 }
 
 func (p *blockingCloseGenerationPin) Close() error {
 	close(p.entered)
 	<-p.release
-	return nil
+	return p.err
 }
 
 // TestConcurrentProviderStartDoesNotRetryIndependentCancellationError ensures
@@ -3014,5 +3015,94 @@ func TestConcurrentProviderStartDoesNotRetryIndependentCancellationError(t *test
 	mu.Unlock()
 	if gotAcquisitions != 1 {
 		t.Fatalf("generation-pin acquisitions = %d, want 1 (no retry)", gotAcquisitions)
+	}
+}
+
+
+// TestConcurrentProviderStartDoesNotRetryAfterPinReleaseFailure verifies that
+// waiters receive the rollback failure instead of retrying pool creation when
+// the creator's generation pin cannot be released.
+func TestConcurrentProviderStartDoesNotRetryAfterPinReleaseFailure(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	releaseErr := errors.New("generation pin release failed")
+	pin := &blockingCloseGenerationPin{
+		entered: make(chan struct{}), release: make(chan struct{}), err: releaseErr,
+	}
+	var mu sync.Mutex
+	acquisitions := 0
+	spec := provider.Spec{
+		Type: "example:pin-release-failure", Version: "1.0.0",
+		Digest: "sha256:pin-release-failure",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+			mu.Lock()
+			acquisitions++
+			mu.Unlock()
+			<-ctx.Done()
+			return pin, ctx.Err()
+		},
+	}
+
+	r := New(slog.New(slog.DiscardHandler))
+	defer func() { _ = r.Close(context.Background()) }()
+
+	creatorCtx, cancelCreator := context.WithCancel(context.Background())
+	creatorResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(creatorCtx, spec)
+		creatorResult <- err
+	}()
+	// Wait until the acquisition callback is active before cancelling it.
+	deadline := time.After(time.Second)
+	for {
+		mu.Lock()
+		started := acquisitions
+		mu.Unlock()
+		if started == 1 {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("creator did not begin generation-pin acquisition")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	cancelCreator()
+	select {
+	case <-pin.entered:
+	case <-time.After(time.Second):
+		t.Fatal("creator did not enter generation-pin rollback")
+	}
+
+	waiterCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
+	waiterResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(waiterCtx, spec)
+		waiterResult <- err
+	}()
+	select {
+	case <-waiterCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("waiter did not join the active creation reservation")
+	}
+	close(pin.release)
+
+	if err := <-creatorResult; !errors.Is(err, releaseErr) {
+		t.Fatalf("creator Start error = %v, want generation-pin release failure", err)
+	}
+	if err := <-waiterResult; !errors.Is(err, releaseErr) {
+		t.Fatalf("waiter Start error = %v, want shared generation-pin release failure", err)
+	}
+	mu.Lock()
+	gotAcquisitions := acquisitions
+	mu.Unlock()
+	if gotAcquisitions != 1 {
+		t.Fatalf("generation-pin acquisitions = %d, want 1 (rollback failure must block retry)", gotAcquisitions)
 	}
 }

@@ -193,6 +193,10 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			cancelAcquire()
 			if acquireErr != nil && generationPin != nil {
 				if closeErr := generationPin.Close(); closeErr != nil {
+					// A failed rollback is not safe to retry: the old generation
+					// pin remains retained and the acquisition failure must be
+					// surfaced to every waiter on this reservation.
+					retryWaiters = false
 					retainWorkerGenerationPin(generationPin)
 					acquireErr = errors.Join(acquireErr, fmt.Errorf("release generation pin after failed pool creation: %w", closeErr))
 				}
@@ -239,6 +243,9 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			// joins this reservation before reporting completion.
 			if acquireErr != nil && generationPin != nil {
 				if closeErr := generationPin.Close(); closeErr != nil {
+					// The rejected pool's pin could not be released, so waiters
+					// must not start another acquisition as if rollback succeeded.
+					retryWaiters = false
 					retainWorkerGenerationPin(generationPin)
 					acquireErr = errors.Join(acquireErr, fmt.Errorf("release generation pin after rejected pool creation: %w", closeErr))
 				}
