@@ -6,6 +6,17 @@ import (
 	"time"
 )
 
+// ProcessDiagnosticAwaitingReap identifies a worker whose operating-system wait
+// has not yet returned.
+const ProcessDiagnosticAwaitingReap = "awaiting_reap"
+
+// ProcessDiagnosticReaped identifies a worker with a confirmed process exit.
+const ProcessDiagnosticReaped = "reaped"
+
+// ProcessDiagnosticWaitFailed identifies a wait that returned without a usable
+// process exit status.
+const ProcessDiagnosticWaitFailed = "wait_failed"
+
 // ProcessDiagnostic is a durable, read-only record for a worker whose startup
 // rollback timed out while waiting for the operating system to reap it.
 // A pending record is updated when the sole cmd.Wait owner eventually returns.
@@ -52,8 +63,8 @@ func trackLateWorkerReap(pid int, runtimeType, version, digest string, reapErr e
 	}
 	lateWorkerReaps.records[id] = ProcessDiagnostic{
 		ID: id, PID: pid, RuntimeType: runtimeType, Version: version,
-		Digest: digest, State: "awaiting_reap", StartedAt: time.Now().UTC(),
-		ReapError: reapError,
+		Digest: digest, State: ProcessDiagnosticAwaitingReap, StartedAt: time.Now().UTC(),
+		ExitCode: -1, ReapError: reapError,
 	}
 	pruneProcessDiagnosticsLocked()
 	lateWorkerReaps.Unlock()
@@ -61,13 +72,13 @@ func trackLateWorkerReap(pid int, runtimeType, version, digest string, reapErr e
 	go func() {
 		result := <-done
 		completed := time.Now().UTC()
-		recordState := "reaped"
+		recordState := ProcessDiagnosticReaped
 		waitError := ""
 		exitCode := -1
 		if result.state != nil {
 			exitCode = result.state.ExitCode()
 		} else {
-			recordState = "wait_failed"
+			recordState = ProcessDiagnosticWaitFailed
 			waitError = "wait completed without an exit status"
 		}
 		if result.err != nil {
@@ -97,7 +108,7 @@ func pruneProcessDiagnosticsLocked() {
 	// a hard memory bound under repeated stuck-process incidents.
 	ids := make([]uint64, 0, len(lateWorkerReaps.records))
 	for id, record := range lateWorkerReaps.records {
-		if record.State != "awaiting_reap" {
+		if record.State != ProcessDiagnosticAwaitingReap {
 			ids = append(ids, id)
 		}
 	}
@@ -122,8 +133,10 @@ func pruneProcessDiagnosticsLocked() {
 // the corresponding OS processes or containment resources still exist.
 type ProcessDiagnosticStats struct {
 	Retained int
-	Pending  int
-	Dropped  uint64
+	Pending   int
+	Reaped    int
+	WaitFailed int
+	Dropped   uint64
 }
 
 func ProcessDiagnosticsStats() ProcessDiagnosticStats {
@@ -134,8 +147,13 @@ func ProcessDiagnosticsStats() ProcessDiagnosticStats {
 		Dropped:  lateWorkerReaps.dropped,
 	}
 	for _, record := range lateWorkerReaps.records {
-		if record.State == "awaiting_reap" {
+		switch record.State {
+		case ProcessDiagnosticAwaitingReap:
 			stats.Pending++
+		case ProcessDiagnosticReaped:
+			stats.Reaped++
+		case ProcessDiagnosticWaitFailed:
+			stats.WaitFailed++
 		}
 	}
 	return stats

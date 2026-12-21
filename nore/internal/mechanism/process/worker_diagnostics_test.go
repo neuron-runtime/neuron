@@ -37,8 +37,8 @@ func TestLateWorkerReapDiagnosticsTrackPendingAndCompletedWait(t *testing.T) {
 		t.Fatal("timed-out worker reap was not registered")
 	}
 	if record.RuntimeType != "example" || record.Version != "1.2.3" ||
-		record.Digest != "sha256:test" || record.State != "awaiting_reap" ||
-		record.ReapError == "" || !record.CompletedAt.IsZero() {
+		record.Digest != "sha256:test" || record.State != ProcessDiagnosticAwaitingReap ||
+		record.ExitCode != -1 || record.ReapError == "" || !record.CompletedAt.IsZero() {
 		t.Fatalf("unexpected pending diagnostic: %+v", record)
 	}
 
@@ -54,13 +54,13 @@ func TestLateWorkerReapDiagnosticsTrackPendingAndCompletedWait(t *testing.T) {
 			if got.ID != record.ID {
 				continue
 			}
-			if got.State == "awaiting_reap" {
+			if got.State == ProcessDiagnosticAwaitingReap {
 				// Closing waitResult inside the fake Wait callback happens
 				// before the sole Wait owner can publish its result to the
 				// diagnostic updater. Keep waiting for that state transition.
 				break
 			}
-			if got.State != "reaped" || got.CompletedAt.IsZero() {
+			if got.State != ProcessDiagnosticReaped || got.CompletedAt.IsZero() {
 				t.Fatalf("unexpected completed diagnostic: %+v", got)
 			}
 			return
@@ -80,10 +80,10 @@ func TestLateWorkerReapDiagnosticsRetainWaitFailure(t *testing.T) {
 			if record.PID != 424243 {
 				continue
 			}
-			if record.State == "awaiting_reap" {
+			if record.State == ProcessDiagnosticAwaitingReap {
 				break
 			}
-			if record.State != "wait_failed" || record.WaitError == "" {
+			if record.State != ProcessDiagnosticWaitFailed || record.WaitError == "" {
 				t.Fatalf("unexpected failed diagnostic: %+v", record)
 			}
 			return
