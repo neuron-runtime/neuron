@@ -697,6 +697,16 @@ func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T
 	if pool.shutdownErr != nil {
 		t.Fatalf("pool shutdown retained recoverable worker containment failure: %v", pool.shutdownErr)
 	}
+	var recovered bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:published-containment-recovery" {
+			recovered = incident.State == ProcessCleanupIncidentRecovered &&
+				incident.ContainmentClosed && incident.ContainmentAttempts == 2
+		}
+	}
+	if !recovered {
+		t.Fatal("published-worker cleanup incident was not recovered after pool containment retry")
+	}
 }
 
 func TestWorkerShutdownAcceptsReapedProcessAfterTerminationRequestFailure(t *testing.T) {
