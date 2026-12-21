@@ -2351,6 +2351,16 @@ func TestStartingWorkerContainmentFailureRecoversDuringPoolRetirement(t *testing
 	if attempts != 2 {
 		t.Fatalf("containment close attempts = %d, want initial failure plus one retirement retry", attempts)
 	}
+	var recovered bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:starting-containment-recovery" {
+			recovered = incident.State == ProcessCleanupIncidentRecovered &&
+				incident.ContainmentClosed && incident.ContainmentAttempts == 2
+		}
+	}
+	if !recovered {
+		t.Fatal("startup containment incident was not marked recovered after the pool's successful retry")
+	}
 	if got := pin.closeCount(); got != 1 {
 		t.Fatalf("generation pin close count = %d, want 1 after authoritative containment retry", got)
 	}
