@@ -1892,6 +1892,46 @@ func TestSharedWorkerPoolOwnsOneGenerationPin(t *testing.T) {
 	}
 }
 
+type authoritativeWorkerContainment struct {
+	closeCalls int
+	waitCalls  int
+}
+
+func (c *authoritativeWorkerContainment) Close() error {
+	c.closeCalls++
+	return nil
+}
+
+func (c *authoritativeWorkerContainment) CloseContext(context.Context) error {
+	c.closeCalls++
+	return nil
+}
+
+func (c *authoritativeWorkerContainment) WaitForWorkerDescendants(context.Context) error {
+	c.waitCalls++
+	return errors.New("duplicate descendant teardown must not be invoked")
+}
+
+func TestWorkerShutdownUsesAuthoritativeContainmentExactlyOnce(t *testing.T) {
+	containment := &authoritativeWorkerContainment{}
+	w := &worker{
+		process:       &os.Process{Pid: 1},
+		wait:          func() (*os.ProcessState, error) { return &os.ProcessState{}, nil },
+		terminateProc: func() error { return os.ErrProcessDone },
+		containment:   containment,
+		logger:        slog.New(slog.DiscardHandler),
+	}
+	if err := w.shutdown(context.Background()); err != nil {
+		t.Fatalf("worker shutdown: %v", err)
+	}
+	if containment.waitCalls != 0 {
+		t.Fatalf("WaitForWorkerDescendants calls = %d, want 0; CloseContext owns the authoritative join", containment.waitCalls)
+	}
+	if containment.closeCalls != 1 {
+		t.Fatalf("containment close calls = %d, want exactly 1", containment.closeCalls)
+	}
+}
+
 type contextAwareWorkerContainment struct {
 	ctx    context.Context
 	called bool

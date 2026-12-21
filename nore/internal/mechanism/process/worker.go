@@ -1449,16 +1449,19 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}
 		if result.state != nil {
 			w.logger.Debug("capability runtime worker exited", "exit_code", result.state.ExitCode())
-			if containment, ok := w.containment.(interface {
-				WaitForWorkerDescendants(context.Context) error
-			}); ok {
-				// Linux cgroup v2 and Windows Job Objects can account for
-				// descendants even after they leave the worker's process group.
-				if err := containment.WaitForWorkerDescendants(ctx); err != nil {
+			// Linux cgroups and Windows Job Objects perform the authoritative
+			// descendant termination and join in CloseContext below. Calling
+			// WaitForWorkerDescendants here would run that same destructive
+			// operation twice; worse, a transient first failure would remain in
+			// shutdownErr even when the subsequent CloseContext retry succeeded.
+			// For process-group-only containment, retain the separate descendant
+			// confirmation because its Close method does not provide that proof.
+			if _, authoritative := w.containment.(interface {
+				CloseContext(context.Context) error
+			}); !authoritative {
+				if err := waitWorkerDescendantsContext(ctx, w.process, defaultShutdownTimeout); err != nil {
 					shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker descendants: %w", err))
 				}
-			} else if err := waitWorkerDescendantsContext(ctx, w.process, defaultShutdownTimeout); err != nil {
-				shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker descendants: %w", err))
 			}
 		}
 	} else if w.cancelProc != nil {
