@@ -1364,6 +1364,9 @@ func awaitWorkerExit(ctx context.Context, done <-chan workerWaitResult, timeout 
 // quarantine an otherwise clean generation forever. Legacy io.Closer
 // implementations have no retry contract and are closed exactly once.
 func closeWorkerContainmentWithRetry(ctx context.Context, containment io.Closer) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if _, retryable := containment.(interface {
 		CloseContext(context.Context) error
 	}); !retryable {

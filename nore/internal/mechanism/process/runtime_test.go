@@ -687,6 +687,23 @@ func TestWorkerShutdownRecoversTransientAuthoritativeContainmentFailure(t *testi
 	}
 }
 
+func TestCloseWorkerContainmentWithRetryHonorsCancelledContext(t *testing.T) {
+	containment := &retryableWorkerContainment{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := closeWorkerContainmentWithRetry(ctx, containment)
+	if err == nil {
+		t.Fatal("cancelled containment cleanup unexpectedly succeeded")
+	}
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 1 {
+		t.Fatalf("containment cleanup attempts = %d, want one attempt when caller context is cancelled", attempts)
+	}
+}
+
 func TestPoolShutdownRetriesRetainedWorkerContainment(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:retained-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	attempts := 0
