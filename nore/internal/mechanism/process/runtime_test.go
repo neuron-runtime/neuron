@@ -2306,6 +2306,40 @@ func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t 
 	}
 }
 
+func TestStartupRollbackWithoutConfirmedProcessExitRemainsFailClosed(t *testing.T) {
+	wantErr := errors.New("containment cleanup failed without a process exit proof")
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:rollback-without-process-proof"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	err := pool.rollbackStartedWorker(nil, nil, nil, failingWorkerContainment{err: wantErr}, t.TempDir())
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("rollback error = %v, want %v", err, wantErr)
+	}
+	pool.mu.Lock()
+	teardownErr := pool.teardownErr
+	pool.mu.Unlock()
+	if teardownErr == nil {
+		t.Fatal("rollback without a process-exit proof was treated as recoverable")
+	}
+	if err := pool.shutdown(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("pool shutdown error = %v, want retained containment failure", err)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 while process/containment state is unproven", got)
+	}
+	var failedIncident bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:rollback-without-process-proof" {
+			failedIncident = incident.State == ProcessCleanupIncidentFailed && !incident.ProcessReaped
+		}
+	}
+	if !failedIncident {
+		t.Fatal("unconfirmed process rollback was not recorded as a failed cleanup incident")
+	}
+}
+
 func TestStartingWorkerContainmentFailureRecoversDuringPoolRetirement(t *testing.T) {
 	wantErr := errors.New("startup worker containment close failed")
 	pin := &countingGenerationPin{}
