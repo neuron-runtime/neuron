@@ -551,6 +551,83 @@ func TestConcurrentProviderStartsShareOnePinAcquisition(t *testing.T) {
 	}
 }
 
+
+func TestConcurrentProviderStartRetriesAfterCreatorCancellation(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	firstAcquisition := make(chan struct{})
+	var mu sync.Mutex
+	acquisitions := 0
+	pin := &countingGenerationPin{}
+	spec := provider.Spec{
+		Type: "example:creator-cancellation", Version: "1.0.0", Digest: "sha256:creator-cancellation",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+			mu.Lock()
+			acquisitions++
+			attempt := acquisitions
+			mu.Unlock()
+			if attempt == 1 {
+				close(firstAcquisition)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return pin, nil
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	defer func() { _ = r.Close(context.Background()) }()
+
+	creatorCtx, cancelCreator := context.WithCancel(context.Background())
+	creatorResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(creatorCtx, spec)
+		creatorResult <- err
+	}()
+	select {
+	case <-firstAcquisition:
+	case <-time.After(time.Second):
+		t.Fatal("creator did not begin generation-pin acquisition")
+	}
+
+	waiterResult := make(chan startResult, 1)
+	go func() {
+		instance, err := r.Start(context.Background(), spec)
+		waiterResult <- startResult{instance: instance, err: err}
+	}()
+	// Allow the second caller to observe and join the active creation
+	// reservation before cancelling the caller that owns it.
+	time.Sleep(25 * time.Millisecond)
+	cancelCreator()
+
+	if err := <-creatorResult; !errors.Is(err, context.Canceled) {
+		t.Fatalf("creator Start error = %v, want context.Canceled", err)
+	}
+	waiter := <-waiterResult
+	if waiter.err != nil {
+		t.Fatalf("independent waiter inherited creator cancellation: %v", waiter.err)
+	}
+	if waiter.instance == nil {
+		t.Fatal("waiter Start returned a nil instance")
+	}
+	mu.Lock()
+	gotAcquisitions := acquisitions
+	mu.Unlock()
+	if gotAcquisitions != 2 {
+		t.Fatalf("generation-pin acquisitions = %d, want creator attempt plus waiter retry", gotAcquisitions)
+	}
+	if err := waiter.instance.Close(context.Background()); err != nil {
+		t.Fatalf("close waiter instance: %v", err)
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("generation pin close count = %d, want 1", got)
+	}
+}
+
 // TestProviderCloseCancelsCooperativePinAcquisition verifies provider shutdown
 // propagates cancellation to an in-flight generation-pin acquisition instead
 // of waiting for the Start caller's independent context to expire.
