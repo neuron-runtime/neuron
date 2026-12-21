@@ -2306,19 +2306,29 @@ func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t 
 	}
 }
 
-func TestStartingWorkerContainmentFailurePoisonsPool(t *testing.T) {
+func TestStartingWorkerContainmentFailureRecoversDuringPoolRetirement(t *testing.T) {
 	wantErr := errors.New("startup worker containment close failed")
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(
-		provider.Spec{Type: "example:starting-containment-failure"},
+		provider.Spec{Type: "example:starting-containment-recovery"},
 		capabilityrt.ProtocolV1,
 		1,
 		slog.New(slog.DiscardHandler),
 		pin,
 	)
+	attempts := 0
 	w := &worker{
-		containment: failingWorkerContainment{err: wantErr},
-		logger:      slog.New(slog.DiscardHandler),
+		// Startup has not published a process yet. The first containment
+		// close fails transiently; retirement owns the retained handle and
+		// must retry it before releasing the generation pin.
+		containment: workerContainmentFunc(func() error {
+			attempts++
+			if attempts == 1 {
+				return wantErr
+			}
+			return nil
+		}),
+		logger: slog.New(slog.DiscardHandler),
 	}
 	gotErr := pool.closeStartingWorker(w, errors.New("worker initialization failed"))
 	if !errors.Is(gotErr, wantErr) {
@@ -2332,27 +2342,17 @@ func TestStartingWorkerContainmentFailurePoisonsPool(t *testing.T) {
 	if !closed {
 		t.Fatal("pool remained open after startup worker containment failure")
 	}
-	if !errors.Is(teardownErr, wantErr) {
-		t.Fatalf("pool teardown error = %v, want %v", teardownErr, wantErr)
+	if teardownErr != nil {
+		t.Fatalf("recoverable containment failure poisoned pool teardown: %v", teardownErr)
 	}
-	if err := pool.shutdown(context.Background()); !errors.Is(err, wantErr) {
-		t.Fatalf("pool shutdown error = %v, want %v", err, wantErr)
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("pool shutdown failed after retained containment retry: %v", err)
 	}
-	if got := pin.closeCount(); got != 0 {
-		t.Fatalf("generation pin close count = %d, want 0", got)
+	if attempts != 2 {
+		t.Fatalf("containment close attempts = %d, want initial failure plus one retirement retry", attempts)
 	}
-	retainedWorkerGenerationPins.Lock()
-	found := false
-	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
-			found = true
-			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
-			break
-		}
-	}
-	retainedWorkerGenerationPins.Unlock()
-	if !found {
-		t.Fatal("generation pin was not quarantined after startup teardown failure")
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("generation pin close count = %d, want 1 after authoritative containment retry", got)
 	}
 }
 
