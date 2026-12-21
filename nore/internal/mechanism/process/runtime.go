@@ -71,8 +71,10 @@ type Provider struct {
 type poolCreation struct {
 	done   chan struct{}
 	cancel context.CancelFunc
-	err    error
-	retry  bool
+	err error
+	// retry tells waiters that the reservation owner cancelled its own
+	// context; live waiters should retry acquisition with their own context.
+	retry bool
 }
 
 // New returns a process provider ready to manage capability runtime workers.
