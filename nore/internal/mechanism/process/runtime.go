@@ -330,11 +330,18 @@ func (r *Provider) Close(ctx context.Context) error {
 		for _, creation := range r.creating {
 			creations = append(creations, creation)
 		}
+		// Pools removed from the active index may still be completing a
+		// final-holder shutdown. Provider.Close must join those retirements
+		// too, or it can report completion while old workers remain alive.
+		retirements := make([]<-chan struct{}, 0, len(r.retiring))
+		for _, retirement := range r.retiring {
+			retirements = append(retirements, retirement)
+		}
 		r.pools = make(map[string]*workerPool)
 		for _, creation := range creations {
 			creation.cancel()
 		}
-		go r.shutdownPools(ctx, pools, creations...)
+		go r.shutdownPools(ctx, pools, creations, retirements)
 	}
 	done := r.closeDone
 	r.mu.Unlock()
@@ -360,7 +367,7 @@ func (r *Provider) Close(ctx context.Context) error {
 
 // shutdownPools waits for the actual completion of every pool teardown. It
 // does not confuse a caller timing out while waiting with teardown completing.
-func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool, creations ...*poolCreation) {
+func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool, creations []*poolCreation, retirements []<-chan struct{}) {
 	// Start existing pool teardown immediately; a blocked pin acquisition for
 	// another identity must not delay shutdown of already-published workers.
 	done := make([]<-chan struct{}, 0, len(pools))
@@ -374,6 +381,11 @@ func (r *Provider) shutdownPools(ctx context.Context, pools []*workerPool, creat
 	}
 	for _, completed := range done {
 		<-completed
+	}
+	// Join pools whose final instance already initiated shutdown and whose
+	// active-index entry was removed before Provider.Close acquired the lock.
+	for _, retired := range retirements {
+		<-retired
 	}
 
 	var shutdownErrs []error

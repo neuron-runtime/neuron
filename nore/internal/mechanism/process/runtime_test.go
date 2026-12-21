@@ -3193,3 +3193,48 @@ func TestProviderStartWaitsForPreviousPoolRetirement(t *testing.T) {
 		t.Fatalf("close provider: %v", err)
 	}
 }
+
+
+// TestProviderCloseJoinsAlreadyRetiringPools verifies provider shutdown does
+// not return while a pool removed from the active index is still tearing down.
+func TestProviderCloseJoinsAlreadyRetiringPools(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	pool := newWorkerPool(provider.Spec{Type: "example:already-retiring"}, capabilityrt.ProtocolV1, 1, nil)
+	pool.onShutdown = func() {
+		close(entered)
+		<-release
+	}
+
+	r := New(nil)
+	key := instanceKey("example:already-retiring", "", "")
+	r.pools[key] = pool
+	poolDone := pool.beginShutdown(context.Background())
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("pool did not enter retirement")
+	}
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- r.Close(context.Background()) }()
+	select {
+	case err := <-closeDone:
+		t.Fatalf("Provider.Close returned before retiring pool completed: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-poolDone:
+	case <-time.After(time.Second):
+		t.Fatal("retiring pool did not finish")
+	}
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("Provider.Close: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Provider.Close did not join the already-retiring pool")
+	}
+}
