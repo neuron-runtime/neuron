@@ -132,7 +132,7 @@ func pruneProcessDiagnosticsLocked() {
 // process-local observability memory bounded; it says nothing about whether
 // the corresponding OS processes or containment resources still exist.
 type ProcessDiagnosticStats struct {
-	Retained int
+	Retained   int
 	Pending    int
 	Reaped     int
 	WaitFailed int
