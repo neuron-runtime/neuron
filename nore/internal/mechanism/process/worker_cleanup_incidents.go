@@ -60,6 +60,9 @@ func recordProcessCleanupIncident(incident ProcessCleanupIncident) uint64 {
 	processCleanupIncidents.nextID++
 	incident.ID = processCleanupIncidents.nextID
 	incident.StartedAt = time.Now().UTC()
+	if !incident.ContainmentClosed {
+		incident.ContainmentAttempts = 1
+	}
 	processCleanupIncidents.records[incident.ID] = incident
 	pruneProcessCleanupIncidentsLocked()
 	return incident.ID
@@ -85,7 +88,7 @@ func updateProcessCleanupIncidentState(id uint64, state, message string) {
 	processCleanupIncidents.records[id] = incident
 }
 
-func updateProcessCleanupContainmentAttempt(id uint64, _ string) {
+func updateProcessCleanupContainmentAttempt(id uint64) {
 	if id == 0 {
 		return
 	}
@@ -117,6 +120,7 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 		incident.CompletedAt = time.Now().UTC()
 	} else {
 		incident.ContainmentError = ""
+		incident.DescendantsConfirmed = true
 		if incident.State == ProcessCleanupIncidentAwaitingContainment {
 			incident.State = ProcessCleanupIncidentRecovered
 			incident.CompletedAt = time.Now().UTC()
