@@ -19,4 +19,3 @@ func containWorkerProcessContext(cmd *exec.Cmd, _ context.Context) (io.Closer, e
 }
 
 func workerCommandNeedsThreadLock(*exec.Cmd) bool { return false }
-
