@@ -594,10 +594,14 @@ func TestConcurrentProviderStartRetriesAfterCreatorCancellation(t *testing.T) {
 		t.Fatal("creator did not begin generation-pin acquisition")
 	}
 
-	waiterResult := make(chan startResult, 1)
+	type waiterStartResult struct {
+		instance provider.Instance
+		err      error
+	}
+	waiterResult := make(chan waiterStartResult, 1)
 	go func() {
 		instance, err := r.Start(context.Background(), spec)
-		waiterResult <- startResult{instance: instance, err: err}
+		waiterResult <- waiterStartResult{instance: instance, err: err}
 	}()
 	// Allow the second caller to observe and join the active creation
 	// reservation before cancelling the caller that owns it.
