@@ -163,6 +163,12 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 				r.mu.Unlock()
 				select {
 				case <-retiring.shutdownDone:
+					// A completed shutdown can still have failed to terminate a
+					// worker or release containment. Do not treat completion as
+					// permission to overlap that uncertain pool with a replacement.
+					if retiring.shutdownErr != nil {
+						return nil, fmt.Errorf("capability runtime %s: previous worker pool shutdown failed; refusing replacement: %w", spec.Type, retiring.shutdownErr)
+					}
 					r.mu.Lock()
 					if r.retiring[key] == retiring {
 						delete(r.retiring, key)
@@ -247,6 +253,12 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 					// first; the identity check makes both paths race-safe.
 					go func(retired *workerPool) {
 						<-retired.shutdownDone
+						// Keep failed retirements indexed as a fail-closed tombstone.
+						// A future Start must not mistake unresolved cleanup for a
+						// reusable runtime identity.
+						if retired.shutdownErr != nil {
+							return
+						}
 						r.mu.Lock()
 						if r.retiring[key] == retired {
 							delete(r.retiring, key)

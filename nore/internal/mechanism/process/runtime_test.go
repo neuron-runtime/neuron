@@ -3247,3 +3247,54 @@ func TestProviderCloseJoinsAlreadyRetiringPools(t *testing.T) {
 		t.Fatal("Provider.Close did not join the already-retiring pool")
 	}
 }
+
+
+// TestProviderStartRejectsReplacementAfterFailedPoolRetirement ensures that
+// completed-but-failed teardown remains a fail-closed identity tombstone.
+func TestProviderStartRejectsReplacementAfterFailedPoolRetirement(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wantErr := errors.New("old worker containment could not be released")
+	oldPool := newWorkerPool(
+		provider.Spec{Type: "example:failed-retirement", Version: "1.0.0", Digest: "sha256:failed-retirement"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler),
+	)
+	oldPool.teardownErr = wantErr
+	r := New(slog.New(slog.DiscardHandler))
+	key := instanceKey("example:failed-retirement", "1.0.0", "sha256:failed-retirement")
+	r.pools[key] = oldPool
+
+	if err := oldPool.shutdown(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("old pool shutdown error = %v, want %v", err, wantErr)
+	}
+
+	var acquisitions atomic.Int32
+	spec := provider.Spec{
+		Type: "example:failed-retirement", Version: "1.0.0",
+		Digest: "sha256:failed-retirement",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			acquisitions.Add(1)
+			return &countingGenerationPin{}, nil
+		},
+	}
+	if _, err := r.Start(context.Background(), spec); !errors.Is(err, wantErr) {
+		t.Fatalf("replacement Start error = %v, want previous shutdown error", err)
+	}
+	if got := acquisitions.Load(); got != 0 {
+		t.Fatalf("generation-pin acquisitions after failed retirement = %d, want 0", got)
+	}
+
+	// A second attempt must observe the retained tombstone too; failed
+	// retirement must not silently become retryable after the first rejection.
+	if _, err := r.Start(context.Background(), spec); !errors.Is(err, wantErr) {
+		t.Fatalf("second replacement Start error = %v, want previous shutdown error", err)
+	}
+	if got := acquisitions.Load(); got != 0 {
+		t.Fatalf("generation-pin acquisitions after repeated failed retirement = %d, want 0", got)
+	}
+}
