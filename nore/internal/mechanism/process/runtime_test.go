@@ -1175,6 +1175,9 @@ func TestStartWaitsForPoolRetirementBeforeReplacement(t *testing.T) {
 	originalOnShutdown := oldPool.onShutdown
 	shutdownEntered := make(chan struct{})
 	releaseShutdown := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseShutdown) }) }
+	defer release()
 	oldPool.onShutdown = func() {
 		close(shutdownEntered)
 		<-releaseShutdown
@@ -1187,17 +1190,23 @@ func TestStartWaitsForPoolRetirementBeforeReplacement(t *testing.T) {
 	go func() { closeDone <- first.Close(context.Background()) }()
 	<-shutdownEntered
 
+	startCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
 	startDone := make(chan struct {
 		instance provider.Instance
 		err      error
 	}, 1)
 	go func() {
-		instance, startErr := rt.Start(context.Background(), spec)
+		instance, startErr := rt.Start(startCtx, spec)
 		startDone <- struct {
 			instance provider.Instance
 			err      error
 		}{instance: instance, err: startErr}
 	}()
+	select {
+	case <-startCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("replacement Start did not reach the pool-retirement wait")
+	}
 
 	// The retiring identity remains reserved until worker/containment teardown
 	// completes. In particular, Start must not acquire a second generation pin
@@ -1208,13 +1217,13 @@ func TestStartWaitsForPoolRetirementBeforeReplacement(t *testing.T) {
 			_ = result.instance.Close(context.Background())
 		}
 		t.Fatalf("Start returned before old pool retirement completed: %v", result.err)
-	case <-time.After(50 * time.Millisecond):
+	default:
 	}
 	if got := pinAcquisitions.Load(); got != 1 {
 		t.Fatalf("generation-pin acquisitions while old pool was retiring = %d, want 1", got)
 	}
 
-	close(releaseShutdown)
+	release()
 	if err := <-closeDone; err != nil {
 		t.Fatalf("closing old pool: %v", err)
 	}
