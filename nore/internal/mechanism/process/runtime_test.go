@@ -663,6 +663,42 @@ func (c *retryableWorkerContainment) CloseContext(context.Context) error {
 	return nil
 }
 
+func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:published-containment-recovery"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	containment := &retryableWorkerContainment{failures: 2}
+	socketDir := t.TempDir()
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, &worker{
+		containment: containment,
+		socketDir:   socketDir,
+		logger:      slog.New(slog.DiscardHandler),
+	})
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("pool shutdown did not recover published worker containment: %v", err)
+	}
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 3 {
+		t.Fatalf("containment cleanup attempts = %d, want two worker-close failures and one pool-shutdown recovery", attempts)
+	}
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	teardownErr := pool.teardownErr
+	pool.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("successfully recovered worker containment remains retained: %d", retained)
+	}
+	if teardownErr != nil {
+		t.Fatalf("recoverable worker containment poisoned pool teardown: %v", teardownErr)
+	}
+	if pool.shutdownErr != nil {
+		t.Fatalf("pool shutdown retained recoverable worker containment failure: %v", pool.shutdownErr)
+	}
+}
+
 func TestWorkerShutdownRecoversTransientAuthoritativeContainmentFailure(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:published-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	containment := &retryableWorkerContainment{}
