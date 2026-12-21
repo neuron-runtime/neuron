@@ -8,21 +8,45 @@ import (
 )
 
 func TestLateWorkerReapDiagnosticsTrackPendingAndCompletedWait(t *testing.T) {
-	done := make(chan workerWaitResult, 1)
-	before := ProcessDiagnostics()
-	trackLateWorkerReap(424242, "example", "1.2.3", "sha256:test", done)
-
-	pending := ProcessDiagnostics()
-	if len(pending) != len(before)+1 {
-		t.Fatalf("diagnostic count = %d, want %d", len(pending), len(before)+1)
+	releaseWait := make(chan struct{})
+	waitResult := make(chan struct{})
+	waitErr := errors.New("termination request did not confirm exit")
+	reapErr := reapStartedWorker(
+		func() (*os.ProcessState, error) {
+			<-releaseWait
+			close(waitResult)
+			return &os.ProcessState{}, nil
+		},
+		func() error { return waitErr },
+		10*time.Millisecond,
+		424242, "example", "1.2.3", "sha256:test",
+	)
+	if !errors.Is(reapErr, waitErr) {
+		t.Fatalf("reap error = %v, want termination uncertainty %v", reapErr, waitErr)
 	}
-	record := pending[len(pending)-1]
-	if record.PID != 424242 || record.RuntimeType != "example" || record.Version != "1.2.3" ||
+
+	diagnostics := ProcessDiagnostics()
+	var record ProcessDiagnostic
+	found := false
+	for _, got := range diagnostics {
+		if got.PID == 424242 {
+			record, found = got, true
+		}
+	}
+	if !found {
+		t.Fatal("timed-out worker reap was not registered")
+	}
+	if record.RuntimeType != "example" || record.Version != "1.2.3" ||
 		record.Digest != "sha256:test" || record.State != "awaiting_reap" || !record.CompletedAt.IsZero() {
 		t.Fatalf("unexpected pending diagnostic: %+v", record)
 	}
 
-	done <- workerWaitResult{state: &os.ProcessState{}}
+	close(releaseWait)
+	select {
+	case <-waitResult:
+	case <-time.After(time.Second):
+		t.Fatal("late process wait did not complete")
+	}
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		for _, got := range ProcessDiagnostics() {
@@ -69,7 +93,7 @@ func TestReapStartedWorkerIgnoresTerminationErrorAfterConfirmedExit(t *testing.T
 			close(releaseWait)
 			return terminationErr
 		},
-		time.Millisecond,
+		100*time.Millisecond,
 		424244, "example", "1.2.3", "sha256:test",
 	)
 	if err != nil {
