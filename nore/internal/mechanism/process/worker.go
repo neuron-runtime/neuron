@@ -1355,6 +1355,30 @@ func awaitWorkerExit(ctx context.Context, done <-chan workerWaitResult, timeout 
 // closeWorkerContainment lets platform containment implementations honor the
 // caller's shutdown deadline without widening the common io.Closer contract.
 // Legacy containment implementations remain supported.
+// closeWorkerContainmentWithRetry retries an authoritative, context-aware
+// containment close once when the caller's shutdown budget remains available.
+// Linux cgroup and Windows Job Object CloseContext implementations are
+// idempotent and retain their handle/state after an incomplete close, so a
+// successful retry is positive confirmation that descendant cleanup finished.
+// Do not preserve a transient first error after that proof: doing so would
+// quarantine an otherwise clean generation forever. Legacy io.Closer
+// implementations have no retry contract and are closed exactly once.
+func closeWorkerContainmentWithRetry(ctx context.Context, containment io.Closer) error {
+	if _, retryable := containment.(interface {
+		CloseContext(context.Context) error
+	}); !retryable {
+		return closeWorkerContainment(ctx, containment)
+	}
+	firstErr := closeWorkerContainment(ctx, containment)
+	if firstErr == nil || ctx.Err() != nil {
+		return firstErr
+	}
+	if retryErr := closeWorkerContainment(ctx, containment); retryErr != nil {
+		return errors.Join(firstErr, retryErr)
+	}
+	return nil
+}
+
 func closeWorkerContainment(ctx context.Context, containment io.Closer) error {
 	if containment == nil {
 		return nil
@@ -1471,7 +1495,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 	// Close process containment after reaping the primary worker. Windows
 	// Job Object cleanup terminates and joins descendants still in the job.
 	if w.containment != nil {
-		if err := closeWorkerContainment(ctx, w.containment); err != nil {
+		if err := closeWorkerContainmentWithRetry(ctx, w.containment); err != nil {
 			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("close worker process containment: %w", err))
 		}
 	}

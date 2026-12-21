@@ -658,7 +658,7 @@ func (c *retryableWorkerContainment) CloseContext(context.Context) error {
 	return nil
 }
 
-func TestPoolShutdownRetriesContainmentDiscoveredDuringWorkerClose(t *testing.T) {
+func TestWorkerShutdownRecoversTransientAuthoritativeContainmentFailure(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:published-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	containment := &retryableWorkerContainment{}
 	pool.mu.Lock()
@@ -674,10 +674,10 @@ func TestPoolShutdownRetriesContainmentDiscoveredDuringWorkerClose(t *testing.T)
 	attempts := containment.attempts
 	containment.mu.Unlock()
 	if attempts != 2 {
-		t.Fatalf("containment cleanup attempts = %d, want failed worker close and pool retry", attempts)
+		t.Fatalf("containment cleanup attempts = %d, want one bounded retry", attempts)
 	}
-	if pool.shutdownErr == nil {
-		t.Fatal("shutdown discarded the initial containment failure after retry")
+	if pool.shutdownErr != nil {
+		t.Fatalf("shutdown retained a transient containment error after successful authoritative retry: %v", pool.shutdownErr)
 	}
 	pool.mu.Lock()
 	retained := len(pool.retainedContainments)
