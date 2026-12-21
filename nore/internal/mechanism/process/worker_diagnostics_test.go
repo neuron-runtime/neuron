@@ -50,12 +50,19 @@ func TestLateWorkerReapDiagnosticsTrackPendingAndCompletedWait(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		for _, got := range ProcessDiagnostics() {
-			if got.ID == record.ID {
-				if got.State != "reaped" || got.CompletedAt.IsZero() {
-					t.Fatalf("unexpected completed diagnostic: %+v", got)
-				}
-				return
+			if got.ID != record.ID {
+				continue
 			}
+			if got.State == "awaiting_reap" {
+				// Closing waitResult inside the fake Wait callback happens
+				// before the sole Wait owner can publish its result to the
+				// diagnostic updater. Keep waiting for that state transition.
+				break
+			}
+			if got.State != "reaped" || got.CompletedAt.IsZero() {
+				t.Fatalf("unexpected completed diagnostic: %+v", got)
+			}
+			return
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -69,12 +76,16 @@ func TestLateWorkerReapDiagnosticsRetainWaitFailure(t *testing.T) {
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
 		for _, record := range ProcessDiagnostics() {
-			if record.PID == 424243 {
-				if record.State != "wait_failed" || record.WaitError == "" {
-					t.Fatalf("unexpected failed diagnostic: %+v", record)
-				}
-				return
+			if record.PID != 424243 {
+				continue
 			}
+			if record.State == "awaiting_reap" {
+				break
+			}
+			if record.State != "wait_failed" || record.WaitError == "" {
+				t.Fatalf("unexpected failed diagnostic: %+v", record)
+			}
+			return
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -107,10 +118,13 @@ func TestProcessDiagnosticsRegistryHasHardBoundAndReportsEvictions(t *testing.T)
 	previousDropped := lateWorkerReaps.dropped
 	lateWorkerReaps.records = make(map[uint64]ProcessDiagnostic, maxProcessDiagnostics+8)
 	lateWorkerReaps.dropped = 0
+	// Keep exactly half the retained set pending. The remainder are
+	// completed observations, which pruning should evict before unresolved
+	// records when the hard bound is exceeded.
 	for id := uint64(1); id <= maxProcessDiagnostics+8; id++ {
-		state := "awaiting_reap"
-		if id%2 == 0 {
-			state = "reaped"
+		state := "reaped"
+		if id <= maxProcessDiagnostics/2 {
+			state = "awaiting_reap"
 		}
 		lateWorkerReaps.records[id] = ProcessDiagnostic{ID: id, State: state}
 	}
