@@ -1645,8 +1645,12 @@ func (w *worker) shutdown(ctx context.Context) error {
 	if containmentErr != nil && shutdownErr == nil && socketErr == nil && processReaped {
 		// Preserve the distinction between an unconfirmed process exit and a
 		// retryable native-container cleanup failure.
+		pid := 0
+		if w.process != nil {
+			pid = w.process.Pid
+		}
 		incidentID := recordProcessCleanupIncident(ProcessCleanupIncident{
-			PID: w.process.Pid, RuntimeType: w.type_, Version: w.version, Digest: w.digest,
+			PID: pid, RuntimeType: w.type_, Version: w.version, Digest: w.digest,
 			ProcessReaped: true, DescendantsConfirmed: false,
 			GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 			ContainmentClosed: false, State: ProcessCleanupIncidentAwaitingContainment,
