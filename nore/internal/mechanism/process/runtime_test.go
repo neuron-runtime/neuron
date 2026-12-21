@@ -3151,18 +3151,24 @@ func TestProviderStartWaitsForPreviousPoolRetirement(t *testing.T) {
 	}
 	startDone := make(chan error, 1)
 	var instance provider.Instance
+	startCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
 	go func() {
 		var err error
-		instance, err = r.Start(context.Background(), spec)
+		instance, err = r.Start(startCtx, spec)
 		startDone <- err
 	}()
 
-	// Start must observe the retiring pool and wait instead of beginning a
-	// second pin acquisition while old teardown is deliberately blocked.
+	// Done is observed only after Start has reached the retirement wait. It
+	// must not begin a second pin acquisition while old teardown is blocked.
+	select {
+	case <-startCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("replacement Start did not wait for previous pool retirement")
+	}
 	select {
 	case err := <-startDone:
 		t.Fatalf("replacement Start returned before previous shutdown: %v", err)
-	case <-time.After(30 * time.Millisecond):
+	default:
 	}
 	if got := acquisitions.Load(); got != 0 {
 		t.Fatalf("generation-pin acquisitions before retirement completed = %d, want 0", got)

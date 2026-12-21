@@ -242,6 +242,17 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 						r.retiring[key] = pool.shutdownDone
 					}
 					r.mu.Unlock()
+					// Retire the barrier after completion even if this runtime
+					// identity is never started again. Start may also remove it
+					// first; the identity check makes both paths race-safe.
+					go func(done <-chan struct{}) {
+						<-done
+						r.mu.Lock()
+						if r.retiring[key] == done {
+							delete(r.retiring, key)
+						}
+						r.mu.Unlock()
+					}(pool.shutdownDone)
 				}
 			}
 
