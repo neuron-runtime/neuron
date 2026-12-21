@@ -23,8 +23,8 @@ type ProcessDiagnostic struct {
 	ExitCode    int
 	// ReapError explains why the synchronous reap attempt handed ownership to
 	// the background Wait goroutine. WaitError records the eventual Wait result.
-	ReapError   string
-	WaitError   string
+	ReapError string
+	WaitError string
 }
 
 var lateWorkerReaps struct {
