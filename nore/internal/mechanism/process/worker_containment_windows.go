@@ -316,3 +316,6 @@ func (j *windowsJobContainment) CloseContext(ctx context.Context) error {
 		}
 	}
 }
+
+func workerCommandNeedsThreadLock(*exec.Cmd) bool { return false }
+
