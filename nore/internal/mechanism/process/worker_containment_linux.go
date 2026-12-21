@@ -54,9 +54,12 @@ func containWorkerProcess(cmd *exec.Cmd) (io.Closer, error) {
 }
 
 // containWorkerProcessContext makes the ptrace exec-stop wait part of the
-// startup transaction. If startup is cancelled while the tracee is stopped,
-// the failure path kills/detaches it and the caller remains responsible for
-// reaping it before releasing the generation pin.
+// startup transaction. The caller must keep the same OS thread locked from
+// cmd.Start through this function: PTRACE_TRACEME binds the child to that
+// tracer thread, and Wait4/PtraceDetach from a different thread can return
+// ESRCH while leaving the child stopped. If startup is cancelled while the
+// tracee is stopped, the failure path kills/detaches it and the caller remains
+// responsible for reaping it before releasing the generation pin.
 func containWorkerProcessContext(cmd *exec.Cmd, ctx context.Context) (io.Closer, error) {
 	if cmd == nil || cmd.Process == nil {
 		return nil, errors.New("process provider: started worker process is required")
