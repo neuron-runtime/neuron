@@ -153,12 +153,15 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 				r.mu.Unlock()
 				select {
 				case <-creating.done:
+					if err := ctx.Err(); err != nil {
+						return nil, err
+					}
 					if creating.err != nil {
 						// The caller that owned the reservation may cancel its
 						// request while another caller is waiting. That cancellation
 						// must not fail an otherwise-live waiter: let it compete to
 						// create the pool with its own context.
-						if creating.retry && ctx.Err() == nil {
+						if creating.retry {
 							continue
 						}
 						return nil, creating.err
