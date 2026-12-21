@@ -944,7 +944,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 	// Keep that thread locked through the parent's wait/ptrace-detach sequence:
 	// Go goroutines may otherwise migrate between Start, Wait4 and PtraceDetach,
 	// causing ESRCH and leaving the child permanently stopped at exec.
-	traceThreadLocked := cmd.SysProcAttr != nil && cmd.SysProcAttr.Ptrace
+	traceThreadLocked := workerCommandNeedsThreadLock(cmd)
 	if traceThreadLocked {
 		runtime.LockOSThread()
 	}
