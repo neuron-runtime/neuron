@@ -1,0 +1,184 @@
+package process
+
+import (
+	"sort"
+	"sync"
+	"time"
+)
+
+const (
+	ProcessCleanupIncidentAwaitingContainment = "awaiting_containment"
+	ProcessCleanupIncidentRecovered           = "recovered"
+	ProcessCleanupIncidentFailed              = "failed"
+)
+
+// ProcessCleanupIncident records the independently verified phases of a
+// worker cleanup transaction. It is diagnostic evidence, not permission to
+// release a generation pin: pool teardown still owns that decision.
+type ProcessCleanupIncident struct {
+	ID                         uint64
+	PID                        int
+	RuntimeType                string
+	Version                    string
+	Digest                     string
+	State                      string
+	StartedAt                  time.Time
+	CompletedAt                time.Time
+	ProcessReaped              bool
+	DescendantsConfirmed       bool
+	GenerationPinDescriptorClosed bool
+	SocketDirectoryRemoved     bool
+	ContainmentClosed          bool
+	ContainmentAttempts        int
+	ContainmentError           string
+	Error                      string
+}
+
+type retainedWorkerContainment struct {
+	closer     io.Closer
+	incidentID uint64
+}
+
+var processCleanupIncidents struct {
+	sync.Mutex
+	nextID  uint64
+	dropped uint64
+	records map[uint64]ProcessCleanupIncident
+}
+
+const maxProcessCleanupIncidents = 256
+
+// recordProcessCleanupIncident stores a snapshot of the cleanup facts known at
+// the point the pool takes ownership of an unresolved worker cleanup.
+func recordProcessCleanupIncident(incident ProcessCleanupIncident) uint64 {
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	if processCleanupIncidents.records == nil {
+		processCleanupIncidents.records = make(map[uint64]ProcessCleanupIncident)
+	}
+	processCleanupIncidents.nextID++
+	incident.ID = processCleanupIncidents.nextID
+	incident.StartedAt = time.Now().UTC()
+	processCleanupIncidents.records[incident.ID] = incident
+	pruneProcessCleanupIncidentsLocked()
+	return incident.ID
+}
+
+func updateProcessCleanupIncidentState(id uint64, state, message string) {
+	if id == 0 {
+		return
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	if !ok {
+		return
+	}
+	incident.State = state
+	if message != "" {
+		incident.Error = message
+	}
+	if state != ProcessCleanupIncidentAwaitingContainment {
+		incident.CompletedAt = time.Now().UTC()
+	}
+	processCleanupIncidents.records[id] = incident
+}
+
+func updateProcessCleanupContainmentAttempt(id uint64, _ string) {
+	if id == 0 {
+		return
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	if !ok {
+		return
+	}
+	incident.ContainmentAttempts++
+	processCleanupIncidents.records[id] = incident
+}
+
+func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
+	if id == 0 {
+		return
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	if !ok {
+		return
+	}
+	incident.ContainmentClosed = closed
+	if err != nil {
+		incident.ContainmentError = err.Error()
+		incident.Error = err.Error()
+		incident.State = ProcessCleanupIncidentFailed
+		incident.CompletedAt = time.Now().UTC()
+	} else {
+		incident.ContainmentError = ""
+		if incident.State == ProcessCleanupIncidentAwaitingContainment {
+			incident.State = ProcessCleanupIncidentRecovered
+			incident.CompletedAt = time.Now().UTC()
+		}
+	}
+	processCleanupIncidents.records[id] = incident
+}
+
+func pruneProcessCleanupIncidentsLocked() {
+	if len(processCleanupIncidents.records) <= maxProcessCleanupIncidents {
+		return
+	}
+	ids := make([]uint64, 0, len(processCleanupIncidents.records))
+	for id := range processCleanupIncidents.records {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	for len(processCleanupIncidents.records) > maxProcessCleanupIncidents {
+		delete(processCleanupIncidents.records, ids[0])
+		ids = ids[1:]
+		processCleanupIncidents.dropped++
+	}
+}
+
+// ProcessCleanupIncidents returns a stable snapshot of recent worker cleanup
+// transactions. The registry is bounded and process-local; it does not own
+// resources and must never be used as a substitute for pool teardown checks.
+func ProcessCleanupIncidents() []ProcessCleanupIncident {
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	out := make([]ProcessCleanupIncident, 0, len(processCleanupIncidents.records))
+	for _, incident := range processCleanupIncidents.records {
+		out = append(out, incident)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// ProcessCleanupIncidentStats summarizes retained incidents and evictions.
+type ProcessCleanupIncidentStats struct {
+	Retained  int
+	Awaiting  int
+	Recovered int
+	Failed    int
+	Dropped   uint64
+}
+
+func ProcessCleanupIncidentsStats() ProcessCleanupIncidentStats {
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	stats := ProcessCleanupIncidentStats{
+		Retained: len(processCleanupIncidents.records),
+		Dropped: processCleanupIncidents.dropped,
+	}
+	for _, incident := range processCleanupIncidents.records {
+		switch incident.State {
+		case ProcessCleanupIncidentAwaitingContainment:
+			stats.Awaiting++
+		case ProcessCleanupIncidentRecovered:
+			stats.Recovered++
+		case ProcessCleanupIncidentFailed:
+			stats.Failed++
+		}
+	}
+	return stats
+}
