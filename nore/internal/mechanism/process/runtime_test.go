@@ -699,6 +699,34 @@ func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T
 	}
 }
 
+func TestWorkerShutdownAcceptsReapedProcessAfterTerminationRequestFailure(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "exit 0")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start short-lived worker: %v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wait for short-lived worker: %v", err)
+	}
+	if cmd.ProcessState == nil {
+		t.Fatal("fixture process has no exit status")
+	}
+
+	worker := &worker{
+		process: cmd.Process,
+		wait: func() (*os.ProcessState, error) {
+			return cmd.ProcessState, nil
+		},
+		terminateProc: func() error {
+			return errors.New("simulated termination request failure")
+		},
+		socketDir: t.TempDir(),
+		logger:    slog.New(slog.DiscardHandler),
+	}
+	if err := worker.shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown rejected an independently reaped process: %v", err)
+	}
+}
+
 func TestWorkerShutdownRecoversTransientAuthoritativeContainmentFailure(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:published-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	containment := &retryableWorkerContainment{}
