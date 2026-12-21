@@ -2926,7 +2926,6 @@ func TestPublishStartedWorkerRejectsCancelledStartup(t *testing.T) {
 	}
 }
 
-
 // blockingCloseGenerationPin lets a test hold acquisition rollback open while
 // the initiating request's context changes independently.
 type blockingCloseGenerationPin struct {
