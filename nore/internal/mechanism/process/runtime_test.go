@@ -2810,7 +2810,7 @@ func TestRecordTeardownFailureDoesNotAbortOtherWorkers(t *testing.T) {
 		process: &os.Process{Pid: 12345},
 		wait: func() (*os.ProcessState, error) {
 			<-gracefulExit
-			return nil, nil
+			return &os.ProcessState{}, nil
 		},
 		client: gracefulShutdownClient{onShutdown: func() {
 			select {
