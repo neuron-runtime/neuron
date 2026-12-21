@@ -2925,3 +2925,95 @@ func TestPublishStartedWorkerRejectsCancelledStartup(t *testing.T) {
 		t.Fatalf("shutdown after cancelled publication: %v", err)
 	}
 }
+
+
+// blockingCloseGenerationPin lets a test hold acquisition rollback open while
+// the initiating request's context changes independently.
+type blockingCloseGenerationPin struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (p *blockingCloseGenerationPin) Close() error {
+	close(p.entered)
+	<-p.release
+	return nil
+}
+
+// TestConcurrentProviderStartDoesNotRetryIndependentCancellationError ensures
+// cancellation that happens during pin cleanup cannot retroactively reclassify
+// an independent acquisition error as a creator-context cancellation.
+func TestConcurrentProviderStartDoesNotRetryIndependentCancellationError(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	pin := &blockingCloseGenerationPin{entered: make(chan struct{}), release: make(chan struct{})}
+	var mu sync.Mutex
+	acquisitions := 0
+	spec := provider.Spec{
+		Type: "example:independent-acquisition-cancellation", Version: "1.0.0",
+		Digest: "sha256:independent-acquisition-cancellation",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			mu.Lock()
+			acquisitions++
+			attempt := acquisitions
+			mu.Unlock()
+			if attempt == 1 {
+				// This error is returned while the creator context is still live.
+				return pin, context.Canceled
+			}
+			return &countingGenerationPin{}, nil
+		},
+	}
+
+	r := New(slog.New(slog.DiscardHandler))
+	defer func() { _ = r.Close(context.Background()) }()
+
+	creatorCtx, cancelCreator := context.WithCancel(context.Background())
+	defer cancelCreator()
+	creatorResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(creatorCtx, spec)
+		creatorResult <- err
+	}()
+
+	select {
+	case <-pin.entered:
+	case <-time.After(time.Second):
+		t.Fatal("creator did not enter generation-pin rollback")
+	}
+
+	waiterCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
+	waiterResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(waiterCtx, spec)
+		waiterResult <- err
+	}()
+	select {
+	case <-waiterCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("waiter did not join the active creation reservation")
+	}
+
+	// Cancellation occurs after the acquisition error was returned, but before
+	// its pin cleanup completes. It must not change the failure's classification.
+	cancelCreator()
+	close(pin.release)
+
+	if err := <-creatorResult; !errors.Is(err, context.Canceled) {
+		t.Fatalf("creator Start error = %v, want context.Canceled", err)
+	}
+	if err := <-waiterResult; !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiter Start error = %v, want the shared acquisition error", err)
+	}
+	mu.Lock()
+	gotAcquisitions := acquisitions
+	mu.Unlock()
+	if gotAcquisitions != 1 {
+		t.Fatalf("generation-pin acquisitions = %d, want 1 (no retry)", gotAcquisitions)
+	}
+}

@@ -186,6 +186,10 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			if acquireErr == nil {
 				acquireErr = acquireCtx.Err()
 			}
+			// Capture retry eligibility before cleanup can block. A caller that
+			// cancels after an independent acquisition failure must not turn that
+			// failure into a retryable creator cancellation for other waiters.
+			retryWaiters := acquireErr != nil && ctx.Err() != nil && errors.Is(acquireErr, ctx.Err())
 			cancelAcquire()
 			if acquireErr != nil && generationPin != nil {
 				if closeErr := generationPin.Close(); closeErr != nil {
@@ -243,7 +247,7 @@ func (r *Provider) Start(ctx context.Context, spec provider.Spec) (provider.Inst
 			r.mu.Lock()
 			delete(r.creating, key)
 			creating.err = acquireErr
-			creating.retry = acquireErr != nil && ctx.Err() != nil && errors.Is(acquireErr, ctx.Err())
+			creating.retry = retryWaiters
 			close(creating.done)
 			r.mu.Unlock()
 
