@@ -602,6 +602,27 @@ func (p *workerPool) retainWorkerContainment(containment io.Closer) {
 	p.mu.Unlock()
 }
 
+// recordRecoverableContainmentFailure closes admission and schedules pool
+// retirement without poisoning the pool's permanent teardown error. It is
+// used only when startup rollback has independently confirmed primary-process
+// reaping, transferred-pin closure, and startup-artifact cleanup. The retained
+// authoritative containment handle remains owned by the pool and shutdown
+// must successfully close it before the generation pin can be released.
+func (p *workerPool) recordRecoverableContainmentFailure(err error) {
+	if err == nil {
+		return
+	}
+	p.mu.Lock()
+	p.markClosedLocked()
+	p.mu.Unlock()
+	p.cancelStarts()
+	// Start may otherwise observe a closed pool and wait forever on its
+	// retirement barrier: make the recovery transaction self-starting. The
+	// shutdown goroutine joins the in-flight startup reservation before it
+	// retries the retained handle.
+	p.beginShutdown(context.Background())
+}
+
 func (p *workerPool) recordTeardownFailure(err error) {
 	if err == nil {
 		return
@@ -784,6 +805,7 @@ func (p *workerPool) cleanupUnstartedWorker(socketDir string, stopProcess contex
 // process, close containment, or remove the socket directory is not.
 func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.CancelFunc, transferredPin *os.File, containment io.Closer, socketDir string) error {
 	var cleanupErr error
+	var containmentErr error
 	if transferredPin != nil {
 		if err := transferredPin.Close(); err != nil {
 			retainWorkerGenerationPin(transferredPin)
@@ -801,7 +823,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 	if containment != nil {
 		if err := closeWorkerContainmentWithRetry(context.Background(), containment); err != nil {
 			p.retainWorkerContainment(containment)
-			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close failed worker containment: %w", err))
+			containmentErr = fmt.Errorf("close failed worker containment: %w", err)
 		}
 	}
 	if cmd != nil && cmd.Process != nil {
@@ -819,6 +841,17 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 	if err := os.RemoveAll(socketDir); err != nil {
 		cleanupErr = errors.Join(cleanupErr, fmt.Errorf("remove failed worker socket directory: %w", err))
 	}
+
+	if containmentErr != nil && cleanupErr == nil {
+		// The primary process is positively reaped and every non-containment
+		// startup resource is reclaimed. This is recoverable: retain the
+		// authoritative handle and let pool shutdown retry it. Do not retain
+		// the first close error as a permanent tombstone if that retry proves
+		// the cgroup/Job Object empty.
+		p.recordRecoverableContainmentFailure(containmentErr)
+		return containmentErr
+	}
+	cleanupErr = errors.Join(cleanupErr, containmentErr)
 	if cleanupErr != nil {
 		p.recordTeardownFailure(fmt.Errorf("roll back started capability runtime worker: %w", cleanupErr))
 	}
