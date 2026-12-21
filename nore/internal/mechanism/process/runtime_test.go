@@ -766,19 +766,28 @@ func TestRollbackStartedWorkerKillsReapsAndRemovesStartupArtifacts(t *testing.T)
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	containmentClosed := false
-	containment := workerContainmentFunc(func() error {
-		containmentClosed = true
-		return nil
-	})
+	containment := &retryableWorkerContainment{}
 	if err := pool.rollbackStartedWorker(cmd, func() {}, nil, containment, socketDir); err != nil {
 		t.Fatalf("rollbackStartedWorker: %v", err)
 	}
+	containment.mu.Lock()
+	containmentAttempts := containment.attempts
+	containment.mu.Unlock()
+	if containmentAttempts != 2 {
+		t.Fatalf("containment cleanup attempts = %d, want one failed attempt and one successful retry", containmentAttempts)
+	}
+	pool.mu.Lock()
+	teardownErr := pool.teardownErr
+	retainedContainments := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if teardownErr != nil {
+		t.Fatalf("transient containment failure left pool quarantined after successful retry: %v", teardownErr)
+	}
+	if retainedContainments != 0 {
+		t.Fatalf("successfully cleaned containment remains retained: %d", retainedContainments)
+	}
 	if cmd.ProcessState == nil {
 		t.Fatal("rollback returned without reaping the worker process")
-	}
-	if !containmentClosed {
-		t.Fatal("rollback did not close worker containment")
 	}
 	if _, err := os.Stat(socketDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("startup socket directory remains after rollback: %v", err)

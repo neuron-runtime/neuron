@@ -794,7 +794,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		}
 	}
 	if containment != nil {
-		if err := closeWorkerContainment(context.Background(), containment); err != nil {
+		if err := closeWorkerContainmentWithRetry(context.Background(), containment); err != nil {
 			p.retainWorkerContainment(containment)
 			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("close failed worker containment: %w", err))
 		}
