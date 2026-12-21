@@ -37,7 +37,11 @@ func TestWorkerExecTraceStopsBeforeEntrypointRuns(t *testing.T) {
 	defer runtime.UnlockOSThread()
 
 	marker := filepath.Join(t.TempDir(), "entrypoint-ran")
-	cmd := exec.CommandContext(context.Background(), "/bin/sh", "-c", "touch "+marker)
+	// Bound the integration test itself: a regression that leaves the tracee
+	// stopped must fail promptly instead of consuming the package-wide timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", "touch "+marker)
 	configureProcessCommand(cmd)
 	cmd.SysProcAttr.Ptrace = true
 	if err := cmd.Start(); err != nil {
