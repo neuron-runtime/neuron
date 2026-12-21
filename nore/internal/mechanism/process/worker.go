@@ -423,7 +423,12 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	// a successful retry reclaims the cgroup/Job Object, but does not erase
 	// uncertainty about process reaping or other failed rollback operations.
 	for _, containment := range retainedContainments {
-		if err := closeWorkerContainment(ctx, containment); err != nil {
+		// Context-aware cgroup and Job Object cleanup is explicitly
+		// idempotent and preserves its handle after an incomplete close.
+		// Give a retained container the same bounded recovery opportunity
+		// as a published worker instead of making this final pass a weaker,
+		// single-attempt cleanup path.
+		if err := closeWorkerContainmentWithRetry(ctx, containment); err != nil {
 			// Keep the handle reachable even when the final retry fails. A
 			// future explicit recovery path can retry it; dropping this
 			// reference would orphan an addressable cgroup or Job Object.
