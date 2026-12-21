@@ -3201,14 +3201,17 @@ func TestProviderCloseJoinsAlreadyRetiringPools(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	pool := newWorkerPool(provider.Spec{Type: "example:already-retiring"}, capabilityrt.ProtocolV1, 1, nil)
-	pool.onShutdown = func() {
-		close(entered)
-		<-release
-	}
-
 	r := New(nil)
 	key := instanceKey("example:already-retiring", "", "")
 	r.pools[key] = pool
+	pool.onShutdown = func() {
+		r.mu.Lock()
+		delete(r.pools, key)
+		r.retiring[key] = pool.shutdownDone
+		r.mu.Unlock()
+		close(entered)
+		<-release
+	}
 	poolDone := pool.beginShutdown(context.Background())
 	select {
 	case <-entered:
@@ -3217,11 +3220,17 @@ func TestProviderCloseJoinsAlreadyRetiringPools(t *testing.T) {
 	}
 
 	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
+	go func() { closeDone <- r.Close(closeCtx) }()
+	select {
+	case <-closeCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("Provider.Close did not begin waiting for retirement")
+	}
 	select {
 	case err := <-closeDone:
 		t.Fatalf("Provider.Close returned before retiring pool completed: %v", err)
-	case <-time.After(30 * time.Millisecond):
+	default:
 	}
 	close(release)
 	select {
