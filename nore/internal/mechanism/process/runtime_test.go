@@ -551,7 +551,6 @@ func TestConcurrentProviderStartsShareOnePinAcquisition(t *testing.T) {
 	}
 }
 
-
 func TestConcurrentProviderStartRetriesAfterCreatorCancellation(t *testing.T) {
 	root := t.TempDir()
 	entrypoint := filepath.Join(root, "runtime")
