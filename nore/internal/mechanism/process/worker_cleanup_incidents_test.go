@@ -15,7 +15,7 @@ func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: false,
 	})
-	updateProcessCleanupContainmentAttempt(id, "")
+	updateProcessCleanupContainmentAttempt(id)
 	updateProcessCleanupContainmentResult(id, true, nil)
 
 	var got ProcessCleanupIncident
