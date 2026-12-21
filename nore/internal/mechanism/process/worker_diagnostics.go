@@ -21,6 +21,9 @@ type ProcessDiagnostic struct {
 	StartedAt   time.Time
 	CompletedAt time.Time
 	ExitCode    int
+	// ReapError explains why the synchronous reap attempt handed ownership to
+	// the background Wait goroutine. WaitError records the eventual Wait result.
+	ReapError   string
 	WaitError   string
 }
 
@@ -33,7 +36,7 @@ var lateWorkerReaps struct {
 
 const maxProcessDiagnostics = 256
 
-func trackLateWorkerReap(pid int, runtimeType, version, digest string, done <-chan workerWaitResult) {
+func trackLateWorkerReap(pid int, runtimeType, version, digest string, reapErr error, done <-chan workerWaitResult) {
 	if done == nil {
 		return
 	}
@@ -43,9 +46,14 @@ func trackLateWorkerReap(pid int, runtimeType, version, digest string, done <-ch
 	}
 	lateWorkerReaps.nextID++
 	id := lateWorkerReaps.nextID
+	reapError := ""
+	if reapErr != nil {
+		reapError = reapErr.Error()
+	}
 	lateWorkerReaps.records[id] = ProcessDiagnostic{
 		ID: id, PID: pid, RuntimeType: runtimeType, Version: version,
 		Digest: digest, State: "awaiting_reap", StartedAt: time.Now().UTC(),
+		ReapError: reapError,
 	}
 	pruneProcessDiagnosticsLocked()
 	lateWorkerReaps.Unlock()

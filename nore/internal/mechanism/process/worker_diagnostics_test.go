@@ -37,7 +37,8 @@ func TestLateWorkerReapDiagnosticsTrackPendingAndCompletedWait(t *testing.T) {
 		t.Fatal("timed-out worker reap was not registered")
 	}
 	if record.RuntimeType != "example" || record.Version != "1.2.3" ||
-		record.Digest != "sha256:test" || record.State != "awaiting_reap" || !record.CompletedAt.IsZero() {
+		record.Digest != "sha256:test" || record.State != "awaiting_reap" ||
+		record.ReapError == "" || !record.CompletedAt.IsZero() {
 		t.Fatalf("unexpected pending diagnostic: %+v", record)
 	}
 
@@ -71,7 +72,7 @@ func TestLateWorkerReapDiagnosticsTrackPendingAndCompletedWait(t *testing.T) {
 
 func TestLateWorkerReapDiagnosticsRetainWaitFailure(t *testing.T) {
 	done := make(chan workerWaitResult, 1)
-	trackLateWorkerReap(424243, "example", "1.2.3", "sha256:test", done)
+	trackLateWorkerReap(424243, "example", "1.2.3", "sha256:test", errors.New("wait timed out"), done)
 	done <- workerWaitResult{err: errors.New("wait failed")}
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
@@ -153,7 +154,7 @@ func TestProcessDiagnosticsRegistryHasHardBoundAndReportsEvictions(t *testing.T)
 func TestProcessDiagnosticsStatsReportsPendingRecords(t *testing.T) {
 	before := ProcessDiagnosticsStats()
 	done := make(chan workerWaitResult, 1)
-	trackLateWorkerReap(424247, "example", "1.2.3", "sha256:test", done)
+	trackLateWorkerReap(424247, "example", "1.2.3", "sha256:test", errors.New("wait timed out"), done)
 	after := ProcessDiagnosticsStats()
 	if after.Pending != before.Pending+1 || after.Retained != before.Retained+1 {
 		t.Fatalf("diagnostic stats before=%+v after=%+v", before, after)

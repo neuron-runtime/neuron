@@ -926,7 +926,7 @@ func reapStartedWorker(
 		return nil
 	}
 	if waitErr != nil {
-		trackLateWorkerReap(pid, runtimeType, version, digest, done)
+		trackLateWorkerReap(pid, runtimeType, version, digest, waitErr, done)
 		return fmt.Errorf("reap failed worker process: %w", waitErr)
 	}
 	missingStatusErr := errors.New("reap failed worker process: wait completed without an exit status")
