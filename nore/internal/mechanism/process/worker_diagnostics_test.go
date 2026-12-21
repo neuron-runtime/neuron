@@ -138,10 +138,19 @@ func TestProcessDiagnosticsRegistryHasHardBoundAndReportsEvictions(t *testing.T)
 
 func TestProcessDiagnosticsStatsReportsPendingRecords(t *testing.T) {
 	before := ProcessDiagnosticsStats()
-	done := make(chan workerWaitResult)
+	done := make(chan workerWaitResult, 1)
 	trackLateWorkerReap(424247, "example", "1.2.3", "sha256:test", done)
 	after := ProcessDiagnosticsStats()
 	if after.Pending != before.Pending+1 || after.Retained != before.Retained+1 {
 		t.Fatalf("diagnostic stats before=%+v after=%+v", before, after)
 	}
+	done <- workerWaitResult{state: &os.ProcessState{}}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if ProcessDiagnosticsStats().Pending == before.Pending {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("completed wait remained pending in diagnostic stats")
 }
