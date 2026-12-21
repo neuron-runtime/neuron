@@ -1462,6 +1462,7 @@ func closeWorkerContainment(ctx context.Context, containment io.Closer) error {
 func (w *worker) shutdown(ctx context.Context) error {
 	w.healthy.Store(false)
 	var shutdownErr error
+	processReaped := w.process == nil
 
 	if w.client != nil {
 		shutdownCtx, cancel := context.WithTimeout(ctx, defaultShutdownTimeout)
@@ -1540,6 +1541,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 			w.logger.Debug("capability runtime worker wait completed with error", "error", result.err)
 		}
 		if result.state != nil {
+			processReaped = true
 			w.logger.Debug("capability runtime worker exited", "exit_code", result.state.ExitCode())
 			// Linux cgroups and Windows Job Objects perform the authoritative
 			// descendant termination and join in CloseContext below. Calling
@@ -1555,6 +1557,8 @@ func (w *worker) shutdown(ctx context.Context) error {
 					shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker descendants: %w", err))
 				}
 			}
+		} else {
+			shutdownErr = errors.Join(shutdownErr, errors.New("wait for capability runtime worker: process exit was not confirmed"))
 		}
 	} else if w.cancelProc != nil {
 		w.cancelProc()
@@ -1562,16 +1566,29 @@ func (w *worker) shutdown(ctx context.Context) error {
 
 	// Close process containment after reaping the primary worker. Windows
 	// Job Object cleanup terminates and joins descendants still in the job.
+	var containmentErr error
 	if w.containment != nil {
 		if err := closeWorkerContainmentWithRetry(ctx, w.containment); err != nil {
-			shutdownErr = errors.Join(shutdownErr, fmt.Errorf("close worker process containment: %w", err))
+			containmentErr = fmt.Errorf("close worker process containment: %w", err)
 		}
 	}
 
+	var socketErr error
 	if err := os.RemoveAll(w.socketDir); err != nil {
-		shutdownErr = errors.Join(shutdownErr, fmt.Errorf("remove capability runtime worker socket directory: %w", err))
+		socketErr = fmt.Errorf("remove capability runtime worker socket directory: %w", err)
 	}
 
+	if containmentErr != nil && shutdownErr == nil && socketErr == nil && processReaped {
+		// Preserve the distinction between an unconfirmed process exit and a
+		// retryable native-container cleanup failure. Pool retirement retains
+		// the handle and can release the generation pin if the final
+		// authoritative close confirms there are no descendants.
+		recoverable := &recoverableContainmentError{err: containmentErr}
+		w.logger.Warn("capability runtime worker containment cleanup needs recovery", "error", recoverable)
+		return recoverable
+	}
+
+	shutdownErr = errors.Join(shutdownErr, containmentErr, socketErr)
 	if shutdownErr != nil {
 		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
 	} else {
