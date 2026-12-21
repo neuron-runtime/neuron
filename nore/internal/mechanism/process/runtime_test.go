@@ -2955,7 +2955,7 @@ func TestConcurrentProviderStartDoesNotRetryIndependentCancellationError(t *test
 	acquisitions := 0
 	spec := provider.Spec{
 		Type: "example:independent-acquisition-cancellation", Version: "1.0.0",
-		Digest: "sha256:independent-acquisition-cancellation",
+		Digest:   "sha256:independent-acquisition-cancellation",
 		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
 		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
 			mu.Lock()
@@ -3018,7 +3018,6 @@ func TestConcurrentProviderStartDoesNotRetryIndependentCancellationError(t *test
 	}
 }
 
-
 // TestConcurrentProviderStartDoesNotRetryAfterPinReleaseFailure verifies that
 // waiters receive the rollback failure instead of retrying pool creation when
 // the creator's generation pin cannot be released.
@@ -3037,7 +3036,7 @@ func TestConcurrentProviderStartDoesNotRetryAfterPinReleaseFailure(t *testing.T)
 	acquisitions := 0
 	spec := provider.Spec{
 		Type: "example:pin-release-failure", Version: "1.0.0",
-		Digest: "sha256:pin-release-failure",
+		Digest:   "sha256:pin-release-failure",
 		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
 		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
 			mu.Lock()
