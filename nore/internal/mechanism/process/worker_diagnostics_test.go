@@ -188,7 +188,7 @@ func TestProcessDiagnosticsStatsReportsPendingRecords(t *testing.T) {
 func TestLateWorkerReapReconcilesCleanupIncidentProof(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424260, RuntimeType: "example:late-reap-reconciliation",
-		State: ProcessCleanupIncidentAwaitingReap,
+		State:         ProcessCleanupIncidentAwaitingReap,
 		ProcessReaped: false, DescendantsConfirmed: false,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: true, ReapError: "process wait timed out",
