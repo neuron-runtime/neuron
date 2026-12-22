@@ -857,8 +857,11 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			terminationErr = fmt.Errorf("terminate failed worker process: %w", err)
 		}
 	}
+	containmentAttempts := 0
 	if containment != nil {
-		if err := closeWorkerContainmentWithRetry(context.Background(), containment); err != nil {
+		var err error
+		containmentAttempts, err = closeWorkerContainmentWithRetryCount(context.Background(), containment)
+		if err != nil {
 			containmentErr = fmt.Errorf("close failed worker containment: %w", err)
 		}
 	}
@@ -911,6 +914,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			GenerationPinDescriptorClosed: transferredPinClosed,
 			SocketDirectoryRemoved:        socketDirectoryRemoved,
 			ContainmentClosed:             containmentErr == nil,
+			ContainmentAttempts:            containmentAttempts,
 			State:                         incidentState, Error: errors.Join(cleanupErr, containmentErr).Error(),
 		})
 		if containmentErr != nil {
