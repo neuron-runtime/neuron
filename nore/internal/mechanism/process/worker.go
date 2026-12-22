@@ -400,7 +400,9 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 			if err := w.close(ctx); err != nil {
 				p.retainWorkerContainmentForError(w.containment, err)
 				var recoverable *recoverableContainmentError
-				if !errors.As(err, &recoverable) {
+				var incidentErr *processCleanupIncidentError
+				lateReapOwned := errors.As(err, &incidentErr) && incidentErr.lateReapPending
+				if !errors.As(err, &recoverable) && !lateReapOwned {
 					workerErrors <- err
 				}
 			}
@@ -418,6 +420,8 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	p.mu.Lock()
 	retainedContainments := append([]retainedWorkerContainment(nil), p.retainedContainments...)
 	p.retainedContainments = nil
+	lateReapRecoveries := append([]lateReapRecovery(nil), p.lateReapRecoveries...)
+	p.lateReapRecoveries = nil
 	p.mu.Unlock()
 
 	// Retry cleanup for containers whose initial startup rollback could not
@@ -454,6 +458,21 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		}
 	}
 
+	// A timed-out Wait remains owned by its original goroutine. When every
+	// other cleanup phase is proven, transfer the pool pin to a recovery owner
+	// that waits for those sole Wait results and reconciles their incidents.
+	if len(errs) == 0 && len(lateReapRecoveries) > 0 {
+		p.cancelLifetime()
+		p.shutdownErr = fmt.Errorf("close capability runtime %s workers: process reaping remains pending", p.type_)
+		if p.startLateReapPinRecovery(lateReapRecoveries) {
+			p.generationPin = nil
+		} else {
+			retainWorkerGenerationPin(p.generationPin)
+			p.generationPin = nil
+		}
+		return
+	}
+
 	// All published workers have completed their graceful/forced shutdown
 	// path. Only now is it safe to release the process context and pool pin.
 	p.cancelLifetime()
@@ -478,6 +497,45 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		}
 		p.generationPin = nil
 	}
+}
+
+// startLateReapPinRecovery transfers the generation pin to the sole owner
+// waiting for outstanding OS Wait operations. It never starts another Wait;
+// it only accepts incidents whose containment and artifact cleanup are
+// already proven, and releases the pin only after every late reap completes
+// with full process/descendant proof.
+func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery) bool {
+	if len(recoveries) == 0 {
+		return false
+	}
+	ids := make([]uint64, 0, len(recoveries))
+	for _, recovery := range recoveries {
+		if recovery.done == nil || !processCleanupIncidentCanRecoverReap(recovery.incidentID) {
+			return false
+		}
+		ids = append(ids, recovery.incidentID)
+	}
+	if !markProcessCleanupIncidentsRecoveringReap(ids) {
+		return false
+	}
+	pin := p.generationPin
+	go func() {
+		for _, recovery := range recoveries {
+			<-recovery.done
+		}
+		for _, id := range ids {
+			if !processCleanupIncidentIsResolved(id) {
+				retainWorkerGenerationPin(pin)
+				return
+			}
+		}
+		if pin != nil {
+			if err := pin.Close(); err != nil {
+				retainWorkerGenerationPin(pin)
+			}
+		}
+	}()
+	return true
 }
 
 // startRetainedContainmentRecovery transfers ownership of eligible native
