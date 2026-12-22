@@ -248,8 +248,9 @@ func TestProcessCleanupIncidentCanRecoverAfterAnEarlierRetryFailure(t *testing.T
 	if afterFailure.ID == 0 || afterFailure.State != ProcessCleanupIncidentAwaitingContainment {
 		t.Fatalf("recoverable incident became terminal after a transient retry failure: %+v", afterFailure)
 	}
-	if afterFailure.CompletedAt.IsZero() {
-		t.Fatal("expected a retry failure timestamp to be retained")
+	if afterFailure.LastAttemptAt.IsZero() || !afterFailure.CompletedAt.IsZero() {
+		t.Fatalf("pending incident timestamps: lastAttempt=%v completed=%v",
+			afterFailure.LastAttemptAt, afterFailure.CompletedAt)
 	}
 
 	updateProcessCleanupContainmentAttempt(id)
