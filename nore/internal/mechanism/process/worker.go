@@ -421,7 +421,6 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	// a successful retry reclaims the cgroup/Job Object, but does not erase
 	// uncertainty about process reaping or other failed rollback operations.
 	for _, retained := range retainedContainments {
-		updateProcessCleanupContainmentAttempt(retained.incidentID)
 		attempts, retryErr := closeWorkerContainmentWithRetryCount(ctx, retained.closer)
 		updateProcessCleanupContainmentAttempts(retained.incidentID, attempts)
 		if retryErr != nil {
