@@ -394,11 +394,9 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		go func(w *worker) {
 			defer workerShutdowns.Done()
 			if err := w.close(ctx); err != nil {
+				p.retainWorkerContainmentForError(w.containment, err)
 				var recoverable *recoverableContainmentError
-				if errors.As(err, &recoverable) {
-					p.retainWorkerContainmentIncident(w.containment, recoverable.incidentID)
-				} else {
-					p.retainWorkerContainment(w.containment)
+				if !errors.As(err, &recoverable) {
 					workerErrors <- err
 				}
 			}
@@ -593,6 +591,20 @@ func (p *workerPool) retainWorkerContainment(containment io.Closer) {
 	p.retainWorkerContainmentIncident(containment, 0)
 }
 
+func (p *workerPool) retainWorkerContainmentForError(containment io.Closer, err error) {
+	var recoverable *recoverableContainmentError
+	if errors.As(err, &recoverable) {
+		p.retainWorkerContainmentIncident(containment, recoverable.incidentID)
+		return
+	}
+	var incidentErr *processCleanupIncidentError
+	if errors.As(err, &incidentErr) {
+		p.retainWorkerContainmentIncident(containment, incidentErr.incidentID)
+		return
+	}
+	p.retainWorkerContainment(containment)
+}
+
 func (p *workerPool) retainWorkerContainmentIncident(containment io.Closer, incidentID uint64) {
 	if containment == nil {
 		return
@@ -646,7 +658,7 @@ func (p *workerPool) recordTeardownFailure(err error) {
 // snapshot cannot otherwise observe a process that failed during startup.
 func (p *workerPool) closeStartingWorker(w *worker, cause error) error {
 	if closeErr := w.close(context.Background()); closeErr != nil {
-		p.retainWorkerContainment(w.containment)
+		p.retainWorkerContainmentForError(w.containment, closeErr)
 		var recoverable *recoverableContainmentError
 		if errors.As(closeErr, &recoverable) {
 			p.recordRecoverableContainmentFailure(closeErr)
@@ -672,7 +684,7 @@ func (p *workerPool) discardWorker(w *worker) {
 	}
 	closeErr := w.close(context.Background())
 	if closeErr != nil {
-		p.retainWorkerContainment(w.containment)
+		p.retainWorkerContainmentForError(w.containment, closeErr)
 		var recoverable *recoverableContainmentError
 		if errors.As(closeErr, &recoverable) {
 			p.recordRecoverableContainmentFailure(closeErr)
