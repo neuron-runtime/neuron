@@ -279,3 +279,42 @@ func TestProcessCleanupIncidentCanRecoverAfterAnEarlierRetryFailure(t *testing.T
 	}
 	t.Fatal("recovered incident was not retained")
 }
+
+func TestProcessCleanupIncidentRecoveryOwnershipTransferIsAtomic(t *testing.T) {
+	eligible := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424255, RuntimeType: "example:atomic-recovery-eligible",
+		State: ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true, ContainmentClosed: false,
+	})
+	ineligible := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424256, RuntimeType: "example:atomic-recovery-ineligible",
+		State: ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: false, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true, ContainmentClosed: false,
+	})
+
+	if markProcessCleanupIncidentsRecovering([]uint64{eligible, ineligible}) {
+		t.Fatal("recovery ownership transferred with an ineligible incident")
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		switch incident.ID {
+		case eligible:
+			if incident.State != ProcessCleanupIncidentAwaitingContainment {
+				t.Fatalf("eligible incident was partially transitioned: %+v", incident)
+			}
+		case ineligible:
+			if incident.State != ProcessCleanupIncidentAwaitingContainment {
+				t.Fatalf("ineligible incident state changed: %+v", incident)
+			}
+		}
+	}
+	if !markProcessCleanupIncidentsRecovering([]uint64{eligible}) {
+		t.Fatal("eligible incident could not transfer recovery ownership independently")
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == eligible && incident.State != ProcessCleanupIncidentRecovering {
+			t.Fatalf("eligible incident state after atomic transfer = %q", incident.State)
+		}
+	}
+}
