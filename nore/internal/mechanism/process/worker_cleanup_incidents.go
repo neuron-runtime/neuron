@@ -10,7 +10,7 @@ import (
 const (
 	ProcessCleanupIncidentAwaitingContainment = "awaiting_containment"
 	ProcessCleanupIncidentAwaitingReap        = "awaiting_reap"
-	ProcessCleanupIncidentRecoveringReap       = "recovering_reap"
+	ProcessCleanupIncidentRecoveringReap      = "recovering_reap"
 	ProcessCleanupIncidentRecovering          = "recovering_containment"
 	ProcessCleanupIncidentRecovered           = "recovered"
 	ProcessCleanupIncidentFailed              = "failed"
@@ -324,16 +324,16 @@ func ProcessCleanupIncidents() []ProcessCleanupIncident {
 
 // ProcessCleanupIncidentStats summarizes retained incidents and evictions.
 type ProcessCleanupIncidentStats struct {
-	Retained   int
-	Unresolved int
-	Resolved   int
-	Awaiting   int
-	AwaitingReap    int
-	RecoveringReap  int
-	Recovering      int
-	Recovered  int
-	Failed     int
-	Dropped    uint64
+	Retained       int
+	Unresolved     int
+	Resolved       int
+	Awaiting       int
+	AwaitingReap   int
+	RecoveringReap int
+	Recovering     int
+	Recovered      int
+	Failed         int
+	Dropped        uint64
 }
 
 func ProcessCleanupIncidentsStats() ProcessCleanupIncidentStats {
