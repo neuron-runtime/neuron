@@ -1055,6 +1055,17 @@ func reapStartedWorker(
 	pid int,
 	runtimeType, version, digest string,
 ) error {
+	return reapStartedWorkerWithLateObserver(wait, terminate, timeout, pid, runtimeType, version, digest, nil)
+}
+
+func reapStartedWorkerWithLateObserver(
+	wait func() (*os.ProcessState, error),
+	terminate func() error,
+	timeout time.Duration,
+	pid int,
+	runtimeType, version, digest string,
+	observer func(workerWaitResult),
+) error {
 	if wait == nil {
 		return errors.New("process provider: worker wait operation is required")
 	}
@@ -1075,7 +1086,7 @@ func reapStartedWorker(
 		return nil
 	}
 	if waitErr != nil {
-		trackLateWorkerReap(pid, runtimeType, version, digest, waitErr, done)
+		trackLateWorkerReapWithObserver(pid, runtimeType, version, digest, waitErr, done, observer)
 		return fmt.Errorf("reap failed worker process: %w", waitErr)
 	}
 	missingStatusErr := errors.New("reap failed worker process: wait completed without an exit status")
