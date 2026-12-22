@@ -422,10 +422,12 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	// uncertainty about process reaping or other failed rollback operations.
 	for _, retained := range retainedContainments {
 		updateProcessCleanupContainmentAttempt(retained.incidentID)
-		if err := closeWorkerContainmentWithRetry(ctx, retained.closer); err != nil {
-			updateProcessCleanupContainmentResult(retained.incidentID, false, err)
+		attempts, retryErr := closeWorkerContainmentWithRetryCount(ctx, retained.closer)
+		updateProcessCleanupContainmentAttempts(retained.incidentID, attempts)
+		if retryErr != nil {
+			updateProcessCleanupContainmentResult(retained.incidentID, false, retryErr)
 			p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
-			errs = append(errs, fmt.Errorf("retry failed worker containment cleanup: %w", err))
+			errs = append(errs, fmt.Errorf("retry failed worker containment cleanup: %w", retryErr))
 		} else {
 			updateProcessCleanupContainmentResult(retained.incidentID, true, nil)
 		}
@@ -1510,22 +1512,30 @@ func awaitWorkerExit(ctx context.Context, done <-chan workerWaitResult, timeout 
 // quarantine an otherwise clean generation forever. Legacy io.Closer
 // implementations have no retry contract and are closed exactly once.
 func closeWorkerContainmentWithRetry(ctx context.Context, containment io.Closer) error {
+	_, err := closeWorkerContainmentWithRetryCount(ctx, containment)
+	return err
+}
+
+func closeWorkerContainmentWithRetryCount(ctx context.Context, containment io.Closer) (int, error) {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if containment == nil {
+		return 0, nil
 	}
 	if _, retryable := containment.(interface {
 		CloseContext(context.Context) error
 	}); !retryable {
-		return closeWorkerContainment(ctx, containment)
+		return 1, closeWorkerContainment(ctx, containment)
 	}
 	firstErr := closeWorkerContainment(ctx, containment)
 	if firstErr == nil || ctx.Err() != nil {
-		return firstErr
+		return 1, firstErr
 	}
 	if retryErr := closeWorkerContainment(ctx, containment); retryErr != nil {
-		return errors.Join(firstErr, retryErr)
+		return 2, errors.Join(firstErr, retryErr)
 	}
-	return nil
+	return 2, nil
 }
 
 func closeWorkerContainment(ctx context.Context, containment io.Closer) error {
@@ -1657,8 +1667,11 @@ func (w *worker) shutdown(ctx context.Context) error {
 	// Close process containment after reaping the primary worker. Windows
 	// Job Object cleanup terminates and joins descendants still in the job.
 	var containmentErr error
+	containmentAttempts := 0
 	if w.containment != nil {
-		if err := closeWorkerContainmentWithRetry(ctx, w.containment); err != nil {
+		var err error
+		containmentAttempts, err = closeWorkerContainmentWithRetryCount(ctx, w.containment)
+		if err != nil {
 			containmentErr = fmt.Errorf("close worker process containment: %w", err)
 		} else if _, authoritative := w.containment.(interface {
 			CloseContext(context.Context) error
@@ -1685,8 +1698,8 @@ func (w *worker) shutdown(ctx context.Context) error {
 			PID: pid, RuntimeType: w.type_, Version: w.version, Digest: w.digest,
 			ProcessReaped: true, DescendantsConfirmed: false,
 			GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
-			ContainmentClosed: false, State: ProcessCleanupIncidentAwaitingContainment,
-			Error: containmentErr.Error(),
+			ContainmentClosed: false, ContainmentAttempts: containmentAttempts,
+			State: ProcessCleanupIncidentAwaitingContainment, Error: containmentErr.Error(),
 		})
 		recoverable := &recoverableContainmentError{err: containmentErr, incidentID: incidentID}
 		w.logger.Warn("capability runtime worker containment cleanup needs recovery", "error", recoverable)
@@ -1707,6 +1720,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 			ProcessReaped: processReaped, DescendantsConfirmed: descendantsConfirmed,
 			GenerationPinDescriptorClosed: processReaped,
 			SocketDirectoryRemoved:        socketErr == nil, ContainmentClosed: containmentClosed,
+			ContainmentAttempts: containmentAttempts,
 			State: state, Error: shutdownErr.Error(),
 		})
 		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
