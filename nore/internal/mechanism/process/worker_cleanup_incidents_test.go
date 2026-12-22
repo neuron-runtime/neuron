@@ -236,7 +236,7 @@ func TestProcessCleanupIncidentCanRecoverAfterAnEarlierRetryFailure(t *testing.T
 	before := ProcessCleanupIncidentsStats()
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424254, RuntimeType: "example:retry-after-failure",
-		State: ProcessCleanupIncidentAwaitingContainment,
+		State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 	})
