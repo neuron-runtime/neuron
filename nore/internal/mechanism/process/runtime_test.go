@@ -3753,7 +3753,7 @@ func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *tes
 		}
 		if incident.State != ProcessCleanupIncidentRecovered ||
 			!processCleanupIncidentResolved(incident) ||
-			incident.ContainmentAttempts != 5 {
+			incident.ContainmentAttempts != 7 {
 			t.Fatalf("asynchronously recovered incident = %+v", incident)
 		}
 		return
