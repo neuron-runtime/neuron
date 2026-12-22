@@ -93,6 +93,7 @@ func updateProcessCleanupIncidentReapResult(id uint64, processReaped, descendant
 	}
 	if processReaped {
 		incident.ProcessReaped = true
+		incident.GenerationPinDescriptorClosed = true
 		incident.ReapError = ""
 		if descendantsConfirmed {
 			incident.DescendantsConfirmed = true
