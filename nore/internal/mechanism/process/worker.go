@@ -111,6 +111,9 @@ type workerPool struct {
 	// In particular, Linux cgroups remain addressable after a failed kill or
 	// emptiness wait and must not be orphaned when startup rollback returns.
 	retainedContainments []retainedWorkerContainment
+	// containmentRecoveryInterval bounds the delay between pool-independent
+	// retries after shutdown has returned an error. Tests may shorten it.
+	containmentRecoveryInterval time.Duration
 
 	// generationPin is owned by this shared pool, not by any individual
 	// provider.Instance handle. It remains held until every worker has stopped.
@@ -417,16 +420,34 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	p.mu.Unlock()
 
 	// Retry cleanup for containers whose initial startup rollback could not
-	// confirm termination. The original teardown failure remains recorded:
-	// a successful retry reclaims the cgroup/Job Object, but does not erase
-	// uncertainty about process reaping or other failed rollback operations.
+	// confirm termination. A transient failure is eligible for asynchronous
+	// recovery only when every other cleanup phase is already proven and the
+	// native handle supports context-bounded retries.
+	var recoveryPending []retainedWorkerContainment
+	recoveryEligible := teardownErr == nil
+	for _, err := range errs {
+		if err != nil {
+			recoveryEligible = false
+		}
+	}
+	// Worker-close errors are added above. Only the retry errors appended in
+	// this loop may be tolerated by the recovery service.
 	for _, retained := range retainedContainments {
 		attempts, retryErr := closeWorkerContainmentWithRetryCount(ctx, retained.closer)
 		updateProcessCleanupContainmentAttempts(retained.incidentID, attempts)
 		if retryErr != nil {
 			updateProcessCleanupContainmentResult(retained.incidentID, false, retryErr)
-			p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 			errs = append(errs, fmt.Errorf("retry failed worker containment cleanup: %w", retryErr))
+			_, contextAware := retained.closer.(interface {
+				CloseContext(context.Context) error
+			})
+			if recoveryEligible && contextAware &&
+				processCleanupIncidentCanRecoverContainment(retained.incidentID) {
+				recoveryPending = append(recoveryPending, retained)
+			} else {
+				recoveryEligible = false
+				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
+			}
 		} else {
 			updateProcessCleanupContainmentResult(retained.incidentID, true, nil)
 		}
@@ -437,8 +458,13 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	p.cancelLifetime()
 	if len(errs) > 0 {
 		p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %w", p.type_, errors.Join(errs...))
-		retainWorkerGenerationPin(p.generationPin)
-		p.generationPin = nil
+		if recoveryEligible && len(recoveryPending) > 0 &&
+			p.startRetainedContainmentRecovery(recoveryPending) {
+			p.generationPin = nil // ownership transferred to the recovery goroutine
+		} else {
+			retainWorkerGenerationPin(p.generationPin)
+			p.generationPin = nil
+		}
 		return
 	}
 	if p.generationPin != nil {
