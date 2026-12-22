@@ -62,7 +62,7 @@ func recordProcessCleanupIncident(incident ProcessCleanupIncident) uint64 {
 	incident.ID = processCleanupIncidents.nextID
 	incident.StartedAt = time.Now().UTC()
 	if !incident.ContainmentClosed {
-			if incident.ContainmentAttempts == 0 {
+		if incident.ContainmentAttempts == 0 {
 			incident.ContainmentAttempts = 1
 		}
 		incident.LastAttemptAt = incident.StartedAt
