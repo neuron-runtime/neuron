@@ -1299,6 +1299,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		version:       p.version,
 		digest:        p.digest,
 		logger:        p.logger.With("pid", cmd.Process.Pid),
+		retainLateReapRecovery: p.retainLateReapRecovery,
 	}
 
 	if err := w.waitForReady(startCtx); err != nil {
@@ -1406,6 +1407,7 @@ type worker struct {
 	closeDone     chan struct{}
 	closeErr      error
 	logger        *slog.Logger
+	retainLateReapRecovery func(uint64, <-chan struct{})
 }
 
 // waitForReady blocks until the capability runtime signals readiness or the context
@@ -1741,6 +1743,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 	var containmentErr error
 	lateReapIncidentReady := make(chan struct{})
 	defer close(lateReapIncidentReady)
+	lateReapCompleted := make(chan struct{})
 	var lateReapIncidentID uint64
 	var lateReapErr error
 	lateReapPending := false
@@ -1812,6 +1815,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 			lateReapPending = true
 			lateReapErr = waitErr
 			trackLateWorkerReapWithObserver(w.process.Pid, w.type_, w.version, w.digest, waitErr, waitResult, func(lateResult workerWaitResult) {
+				defer close(lateReapCompleted)
 				<-lateReapIncidentReady
 				if lateReapIncidentID == 0 {
 					return
@@ -1942,6 +1946,10 @@ func (w *worker) shutdown(ctx context.Context) error {
 			State: state, Error: shutdownErr.Error(),
 		})
 		lateReapIncidentID = incidentID
+		if lateReapPending && containmentClosed && socketErr == nil &&
+			w.retainLateReapRecovery != nil {
+			w.retainLateReapRecovery(incidentID, lateReapCompleted)
+		}
 		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
 		return &processCleanupIncidentError{
 			err: shutdownErr, incidentID: incidentID, containmentPending: !containmentClosed,
