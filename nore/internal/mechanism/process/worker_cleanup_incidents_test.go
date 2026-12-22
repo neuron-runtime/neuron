@@ -289,7 +289,7 @@ func TestProcessCleanupIncidentRecoveryOwnershipTransferIsAtomic(t *testing.T) {
 	})
 	ineligible := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424256, RuntimeType: "example:atomic-recovery-ineligible",
-		State: ProcessCleanupIncidentAwaitingContainment,
+		State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: false, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 	})
