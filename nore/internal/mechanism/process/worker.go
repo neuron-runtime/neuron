@@ -742,6 +742,13 @@ func (p *workerPool) retainWorkerContainmentIncident(containment io.Closer, inci
 // authoritative containment handle remains owned by the pool and shutdown
 // must successfully close it before the generation pin can be released.
 func (p *workerPool) recordRecoverableContainmentFailure(err error) {
+	p.recordRecoverableCleanupFailure(err)
+}
+
+// recordRecoverableCleanupFailure closes admission and schedules retirement
+// for a cleanup transaction whose remaining proof can still arrive from an
+// already-owned asynchronous OS operation (late Wait or native containment).
+func (p *workerPool) recordRecoverableCleanupFailure(err error) {
 	if err == nil {
 		return
 	}
@@ -982,6 +989,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		}
 	}
 	lateReapIncidentReady := make(chan struct{})
+	lateReapCompleted := make(chan struct{})
 	var lateReapIncidentID uint64
 	if cmd != nil && cmd.Process != nil {
 		reapErr := reapStartedWorkerWithLateObserver(
@@ -993,6 +1001,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			defaultShutdownTimeout,
 			cmd.Process.Pid, p.type_, p.version, p.digest,
 			func(result workerWaitResult) {
+				defer close(lateReapCompleted)
 				// The late Wait observer may run immediately. Wait until the
 				// rollback transaction has published its incident ID before
 				// reconciling its proof state.
@@ -1055,7 +1064,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		incidentID = recordProcessCleanupIncident(ProcessCleanupIncident{
 			PID: pid, RuntimeType: p.type_, Version: p.version, Digest: p.digest,
 			ProcessReaped: processReaped, DescendantsConfirmed: descendantsConfirmed,
-			GenerationPinDescriptorClosed: transferredPinClosed,
+			GenerationPinDescriptorClosed: transferredPinClosed && processReaped,
 			SocketDirectoryRemoved:        socketDirectoryRemoved,
 			ContainmentClosed:             containmentErr == nil,
 			ContainmentAttempts:           containmentAttempts,
@@ -1068,6 +1077,13 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 		}
 	}
 	close(lateReapIncidentReady)
+
+	if incidentID != 0 && !processReaped && transferredPinClosed &&
+		socketDirectoryRemoved && containmentErr == nil {
+		p.retainLateReapRecovery(incidentID, lateReapCompleted)
+		p.recordRecoverableCleanupFailure(cleanupErr)
+		return cleanupErr
+	}
 
 	if containmentErr != nil && cleanupErr == nil && processReaped {
 		// The primary process is positively reaped and every non-containment
