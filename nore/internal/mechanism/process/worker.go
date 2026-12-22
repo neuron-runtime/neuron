@@ -111,6 +111,7 @@ type workerPool struct {
 	// In particular, Linux cgroups remain addressable after a failed kill or
 	// emptiness wait and must not be orphaned when startup rollback returns.
 	retainedContainments []retainedWorkerContainment
+	lateReapRecoveries   []lateReapRecovery
 	// containmentRecoveryInterval bounds the delay between pool-independent
 	// retries after shutdown has returned an error. Tests may shorten it.
 	containmentRecoveryInterval time.Duration
@@ -710,6 +711,17 @@ func (p *workerPool) retainWorkerContainmentForError(containment io.Closer, err 
 		return
 	}
 	p.retainWorkerContainment(containment)
+}
+
+func (p *workerPool) retainLateReapRecovery(incidentID uint64, done <-chan struct{}) {
+	if incidentID == 0 || done == nil {
+		return
+	}
+	p.mu.Lock()
+	p.lateReapRecoveries = append(p.lateReapRecoveries, lateReapRecovery{
+		incidentID: incidentID, done: done,
+	})
+	p.mu.Unlock()
 }
 
 func (p *workerPool) retainWorkerContainmentIncident(containment io.Closer, incidentID uint64) {
