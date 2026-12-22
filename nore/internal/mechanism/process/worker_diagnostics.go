@@ -48,6 +48,13 @@ var lateWorkerReaps struct {
 const maxProcessDiagnostics = 256
 
 func trackLateWorkerReap(pid int, runtimeType, version, digest string, reapErr error, done <-chan workerWaitResult) {
+	trackLateWorkerReapWithObserver(pid, runtimeType, version, digest, reapErr, done, nil)
+}
+
+func trackLateWorkerReapWithObserver(
+	pid int, runtimeType, version, digest string, reapErr error,
+	done <-chan workerWaitResult, observer func(workerWaitResult),
+) {
 	if done == nil {
 		return
 	}
@@ -71,6 +78,9 @@ func trackLateWorkerReap(pid int, runtimeType, version, digest string, reapErr e
 
 	go func() {
 		result := <-done
+		if observer != nil {
+			observer(result)
+		}
 		completed := time.Now().UTC()
 		recordState := ProcessDiagnosticReaped
 		waitError := ""
