@@ -2,9 +2,9 @@ package process
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
-	"strings"
 )
 
 func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
