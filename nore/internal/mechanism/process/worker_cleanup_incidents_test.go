@@ -110,7 +110,9 @@ func TestProcessCleanupIncidentRegistryIsBounded(t *testing.T) {
 		processCleanupIncidents.nextID++
 		processCleanupIncidents.records[processCleanupIncidents.nextID] = ProcessCleanupIncident{
 			ID: processCleanupIncidents.nextID, State: ProcessCleanupIncidentFailed,
-			StartedAt: time.Now().UTC(),
+			ProcessReaped: true, DescendantsConfirmed: true,
+			GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+			ContainmentClosed: true, StartedAt: time.Now().UTC(),
 		}
 	}
 	pruneProcessCleanupIncidentsLocked()
@@ -137,16 +139,20 @@ func TestProcessCleanupIncidentRegistryNeverEvictsUnresolvedContainment(t *testi
 	for i := 0; i < maxProcessCleanupIncidents+3; i++ {
 		processCleanupIncidents.nextID++
 		state := ProcessCleanupIncidentAwaitingContainment
-		if i == 0 {
-			// A failed incident can still own an open native containment
-			// handle; it is unresolved even though its overall transaction
-			// has already been classified as failed.
-			state = ProcessCleanupIncidentFailed
-		}
-		processCleanupIncidents.records[processCleanupIncidents.nextID] = ProcessCleanupIncident{
+		incident := ProcessCleanupIncident{
 			ID: processCleanupIncidents.nextID, State: state,
-			ContainmentClosed: false, StartedAt: time.Now().UTC(),
+			StartedAt: time.Now().UTC(),
 		}
+		if i == 0 {
+			// Even with containment closed, a failed process-reap proof
+			// keeps the incident unresolved and therefore non-evictable.
+			incident.State = ProcessCleanupIncidentFailed
+			incident.DescendantsConfirmed = true
+			incident.GenerationPinDescriptorClosed = true
+			incident.SocketDirectoryRemoved = true
+			incident.ContainmentClosed = true
+		}
+		processCleanupIncidents.records[processCleanupIncidents.nextID] = incident
 	}
 	pruneProcessCleanupIncidentsLocked()
 	gotRetained, gotDropped := len(processCleanupIncidents.records), processCleanupIncidents.dropped
@@ -169,7 +175,12 @@ func TestProcessCleanupIncidentEvictsTerminalBeforeUnresolved(t *testing.T) {
 	processCleanupIncidents.records = make(map[uint64]ProcessCleanupIncident)
 	processCleanupIncidents.nextID = 0
 	processCleanupIncidents.dropped = 0
-	processCleanupIncidents.records[1] = ProcessCleanupIncident{ID: 1, State: ProcessCleanupIncidentRecovered}
+	processCleanupIncidents.records[1] = ProcessCleanupIncident{
+		ID: 1, State: ProcessCleanupIncidentRecovered,
+		ProcessReaped: true, DescendantsConfirmed: true,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+		ContainmentClosed: true,
+	}
 	for i := 0; i < maxProcessCleanupIncidents; i++ {
 		id := uint64(i + 2)
 		processCleanupIncidents.records[id] = ProcessCleanupIncident{
