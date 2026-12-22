@@ -3693,6 +3693,9 @@ func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *tes
 	if !foundRecovering {
 		t.Fatal("cleanup incident did not expose background recovery ownership")
 	}
+	if stats := ProcessCleanupIncidentsStats(); stats.Recovering == 0 {
+		t.Fatalf("cleanup incident stats do not expose active recovery: %+v", stats)
+	}
 
 	deadline := time.NewTimer(3 * time.Second)
 	defer deadline.Stop()
@@ -3740,6 +3743,9 @@ func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *tes
 	containment.mu.Unlock()
 	if attempts != 7 {
 		t.Fatalf("containment close calls = %d, want six failed calls plus one asynchronous success", attempts)
+	}
+	if stats := ProcessCleanupIncidentsStats(); stats.Recovering != 0 || stats.Recovered == 0 {
+		t.Fatalf("cleanup incident stats after recovery = %+v", stats)
 	}
 	for _, incident := range ProcessCleanupIncidents() {
 		if incident.RuntimeType != "example:async-containment-recovery" {
