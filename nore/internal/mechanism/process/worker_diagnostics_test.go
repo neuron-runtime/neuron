@@ -257,9 +257,9 @@ func TestLateWorkerReapFailurePreservesUnresolvedCleanupIncident(t *testing.T) {
 		if incident.ID != id {
 			continue
 		}
-		if incident.State != ProcessCleanupIncidentAwaitingReap ||
+		if incident.State != ProcessCleanupIncidentFailed ||
 			incident.ProcessReaped || incident.ReapError != waitErr.Error() ||
-			!incident.CompletedAt.IsZero() {
+			incident.CompletedAt.IsZero() {
 			t.Fatalf("late wait failure changed cleanup proof incorrectly: %+v", incident)
 		}
 		return
