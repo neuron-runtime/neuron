@@ -10,6 +10,7 @@ import (
 const (
 	ProcessCleanupIncidentAwaitingContainment = "awaiting_containment"
 	ProcessCleanupIncidentAwaitingReap        = "awaiting_reap"
+	ProcessCleanupIncidentRecoveringReap       = "recovering_reap"
 	ProcessCleanupIncidentRecovering          = "recovering_containment"
 	ProcessCleanupIncidentRecovered           = "recovered"
 	ProcessCleanupIncidentFailed              = "failed"
@@ -44,6 +45,11 @@ type ProcessCleanupIncident struct {
 type retainedWorkerContainment struct {
 	closer     io.Closer
 	incidentID uint64
+}
+
+type lateReapRecovery struct {
+	incidentID uint64
+	done       <-chan struct{}
 }
 
 var processCleanupIncidents struct {
@@ -108,7 +114,8 @@ func updateProcessCleanupIncidentReapResult(id uint64, processReaped, descendant
 	if processCleanupIncidentResolved(incident) {
 		incident.State = ProcessCleanupIncidentRecovered
 		incident.CompletedAt = time.Now().UTC()
-	} else if processReaped && incident.State == ProcessCleanupIncidentAwaitingReap {
+	} else if processReaped && (incident.State == ProcessCleanupIncidentAwaitingReap ||
+		incident.State == ProcessCleanupIncidentRecoveringReap) {
 		// The late wait resolved the primary-process uncertainty. Keep any
 		// remaining proof gap explicit rather than reporting recovery.
 		incident.State = ProcessCleanupIncidentFailed
@@ -204,6 +211,40 @@ func processCleanupIncidentCanRecoverContainment(id uint64) bool {
 		!incident.ContainmentClosed
 }
 
+func processCleanupIncidentCanRecoverReap(id uint64) bool {
+	if id == 0 {
+		return false
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	return ok && incident.State == ProcessCleanupIncidentAwaitingReap &&
+		!incident.ProcessReaped && incident.SocketDirectoryRemoved &&
+		incident.ContainmentClosed
+}
+
+func markProcessCleanupIncidentsRecoveringReap(ids []uint64) bool {
+	if len(ids) == 0 {
+		return false
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	for _, id := range ids {
+		incident, ok := processCleanupIncidents.records[id]
+		if id == 0 || !ok || incident.State != ProcessCleanupIncidentAwaitingReap ||
+			incident.ProcessReaped || !incident.SocketDirectoryRemoved ||
+			!incident.ContainmentClosed {
+			return false
+		}
+	}
+	for _, id := range ids {
+		incident := processCleanupIncidents.records[id]
+		incident.State = ProcessCleanupIncidentRecoveringReap
+		processCleanupIncidents.records[id] = incident
+	}
+	return true
+}
+
 func markProcessCleanupIncidentsRecovering(ids []uint64) bool {
 	if len(ids) == 0 {
 		return false
@@ -288,6 +329,7 @@ type ProcessCleanupIncidentStats struct {
 	Resolved   int
 	Awaiting   int
 	AwaitingReap int
+	RecoveringReap int
 	Recovering int
 	Recovered  int
 	Failed     int
@@ -312,6 +354,8 @@ func ProcessCleanupIncidentsStats() ProcessCleanupIncidentStats {
 			stats.Awaiting++
 		case ProcessCleanupIncidentAwaitingReap:
 			stats.AwaitingReap++
+		case ProcessCleanupIncidentRecoveringReap:
+			stats.RecoveringReap++
 		case ProcessCleanupIncidentRecovering:
 			stats.Recovering++
 		case ProcessCleanupIncidentRecovered:
