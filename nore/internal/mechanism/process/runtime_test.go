@@ -3665,9 +3665,9 @@ func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *tes
 		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
 	)
 	pool.containmentRecoveryInterval = 50 * time.Millisecond
-	// The worker-close bounded retry and the first pool-retirement retry both
-	// fail. The process-lifetime recovery owner must make the next attempt.
-	containment := &retryableWorkerContainment{failures: 4}
+	// Both synchronous retry rounds and the first asynchronous retry round
+	// fail. The process-lifetime recovery owner must keep retrying with backoff.
+	containment := &retryableWorkerContainment{failures: 6}
 	pool.mu.Lock()
 	pool.workers = append(pool.workers, &worker{
 		containment: containment,
@@ -3699,6 +3699,33 @@ func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *tes
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
+		containment.mu.Lock()
+		attempts := containment.attempts
+		containment.mu.Unlock()
+		if attempts >= 6 {
+			break
+		}
+		select {
+		case <-deadline.C:
+			t.Fatalf("background recovery did not perform its first retry round; attempts=%d", attempts)
+		case <-ticker.C:
+		}
+	}
+	if pin.closeCount() != 0 {
+		t.Fatal("generation pin closed after a failed background retry round")
+	}
+	stillRecovering := false
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:async-containment-recovery" {
+			stillRecovering = incident.State == ProcessCleanupIncidentRecovering &&
+				incident.ContainmentAttempts == 6 && incident.ContainmentError != ""
+		}
+	}
+	if !stillRecovering {
+		t.Fatal("failed background retry did not retain recovering state and latest error")
+	}
+
+	for pin.closeCount() == 0 {
 		select {
 		case <-deadline.C:
 			containment.mu.Lock()
@@ -3706,18 +3733,13 @@ func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *tes
 			containment.mu.Unlock()
 			t.Fatalf("asynchronous containment recovery did not release the proven pin; attempts=%d", attempts)
 		case <-ticker.C:
-			if pin.closeCount() == 1 {
-				goto recovered
-			}
 		}
 	}
-
-recovered:
 	containment.mu.Lock()
 	attempts := containment.attempts
 	containment.mu.Unlock()
-	if attempts != 5 {
-		t.Fatalf("containment close calls = %d, want four synchronous failures plus one asynchronous success", attempts)
+	if attempts != 7 {
+		t.Fatalf("containment close calls = %d, want six failed calls plus one asynchronous success", attempts)
 	}
 	for _, incident := range ProcessCleanupIncidents() {
 		if incident.RuntimeType != "example:async-containment-recovery" {
