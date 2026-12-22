@@ -3760,3 +3760,89 @@ func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *tes
 	}
 	t.Fatal("asynchronous recovery incident was not retained")
 }
+
+func TestPoolLateReapRecoveryOwnsGenerationPinUntilExitProof(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:late-reap-pin-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424270, RuntimeType: "example:late-reap-pin-recovery",
+		State: ProcessCleanupIncidentAwaitingReap,
+		ProcessReaped: false, DescendantsConfirmed: false,
+		GenerationPinDescriptorClosed: false, SocketDirectoryRemoved: true,
+		ContainmentClosed: true, ReapError: "wait timed out",
+	})
+	done := make(chan struct{})
+	if !pool.startLateReapPinRecovery([]lateReapRecovery{{incidentID: id, done: done}}) {
+		t.Fatal("late-reap recovery ownership transfer failed")
+	}
+	if pin.closeCount() != 0 {
+		t.Fatal("generation pin closed before late process exit proof")
+	}
+	foundRecovering := false
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			foundRecovering = incident.State == ProcessCleanupIncidentRecoveringReap
+		}
+	}
+	if !foundRecovering {
+		t.Fatal("incident did not expose recovering-reap ownership")
+	}
+
+	updateProcessCleanupIncidentReapResult(id, true, true, nil)
+	close(done)
+	deadline := time.NewTimer(time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline.C:
+			t.Fatal("generation pin was not released after complete late-reap proof")
+		case <-ticker.C:
+		}
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			if incident.State != ProcessCleanupIncidentRecovered ||
+				!processCleanupIncidentResolved(incident) ||
+				!incident.GenerationPinDescriptorClosed {
+				t.Fatalf("late-reap recovery incident = %+v", incident)
+			}
+			return
+		}
+	}
+	t.Fatal("late-reap incident was not retained")
+}
+
+func TestPoolLateReapRecoveryQuarantinesPinWhenWaitFails(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:late-reap-pin-quarantine"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424271, RuntimeType: "example:late-reap-pin-quarantine",
+		State: ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved: true, ContainmentClosed: true,
+	})
+	done := make(chan struct{})
+	if !pool.startLateReapPinRecovery([]lateReapRecovery{{incidentID: id, done: done}}) {
+		t.Fatal("late-reap recovery ownership transfer failed")
+	}
+	waitErr := errors.New("wait completed without process state")
+	updateProcessCleanupIncidentReapResult(id, false, false, waitErr)
+	close(done)
+	time.Sleep(10 * time.Millisecond)
+	if pin.closeCount() != 0 {
+		t.Fatal("generation pin released without authoritative process-reap proof")
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id && (incident.State != ProcessCleanupIncidentFailed ||
+			incident.ReapError != waitErr.Error()) {
+			t.Fatalf("failed late-reap incident = %+v", incident)
+		}
+	}
+}
