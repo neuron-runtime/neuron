@@ -498,6 +498,11 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 			return false
 		}
 	}
+	for _, item := range retained {
+		if !markProcessCleanupIncidentRecovering(item.incidentID) {
+			return false
+		}
+	}
 
 	interval := p.containmentRecoveryInterval
 	if interval <= 0 {
