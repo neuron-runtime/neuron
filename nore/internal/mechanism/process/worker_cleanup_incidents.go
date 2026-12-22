@@ -138,7 +138,7 @@ func pruneProcessCleanupIncidentsLocked() {
 	for len(processCleanupIncidents.records) > maxProcessCleanupIncidents {
 		var oldestTerminal uint64
 		for id, incident := range processCleanupIncidents.records {
-			if incident.State == ProcessCleanupIncidentAwaitingContainment {
+			if !incident.ContainmentClosed {
 				continue
 			}
 			if oldestTerminal == 0 || id < oldestTerminal {
