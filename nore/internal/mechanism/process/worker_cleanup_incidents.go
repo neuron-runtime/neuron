@@ -31,7 +31,9 @@ type ProcessCleanupIncident struct {
 	GenerationPinDescriptorClosed bool
 	SocketDirectoryRemoved        bool
 	ContainmentClosed             bool
-	ContainmentAttempts           int
+	// ContainmentAttempts counts actual Close/CloseContext calls, including
+	// the bounded retry performed within a cleanup round.
+	ContainmentAttempts int
 	ContainmentError              string
 	Error                         string
 }
