@@ -1642,6 +1642,8 @@ func (w *worker) shutdown(ctx context.Context) error {
 			}); !authoritative {
 				if err := waitWorkerDescendantsContext(ctx, w.process, defaultShutdownTimeout); err != nil {
 					shutdownErr = errors.Join(shutdownErr, fmt.Errorf("wait for capability runtime worker descendants: %w", err))
+				} else {
+					descendantsConfirmed = true
 				}
 			}
 		} else {
