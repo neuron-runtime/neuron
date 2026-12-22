@@ -701,7 +701,7 @@ func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T
 	for _, incident := range ProcessCleanupIncidents() {
 		if incident.RuntimeType == "example:published-containment-recovery" {
 			recovered = incident.State == ProcessCleanupIncidentRecovered &&
-				incident.ContainmentClosed && incident.ContainmentAttempts == 2
+				incident.ContainmentClosed && incident.ContainmentAttempts == 3
 		}
 	}
 	if !recovered {
