@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 	"time"
+	"strings"
 )
 
 func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
@@ -123,4 +124,88 @@ func TestProcessCleanupIncidentRegistryIsBounded(t *testing.T) {
 		t.Fatalf("incident registry retained=%d dropped=%d, want retained=%d dropped=7",
 			gotRetained, gotDropped, maxProcessCleanupIncidents)
 	}
+}
+
+func TestProcessCleanupIncidentRegistryNeverEvictsUnresolvedContainment(t *testing.T) {
+	processCleanupIncidents.Lock()
+	previousRecords := processCleanupIncidents.records
+	previousNextID := processCleanupIncidents.nextID
+	previousDropped := processCleanupIncidents.dropped
+	processCleanupIncidents.records = make(map[uint64]ProcessCleanupIncident)
+	processCleanupIncidents.nextID = 0
+	processCleanupIncidents.dropped = 0
+	for i := 0; i < maxProcessCleanupIncidents+3; i++ {
+		processCleanupIncidents.nextID++
+		processCleanupIncidents.records[processCleanupIncidents.nextID] = ProcessCleanupIncident{
+			ID: processCleanupIncidents.nextID, State: ProcessCleanupIncidentAwaitingContainment,
+			StartedAt: time.Now().UTC(),
+		}
+	}
+	pruneProcessCleanupIncidentsLocked()
+	gotRetained, gotDropped := len(processCleanupIncidents.records), processCleanupIncidents.dropped
+	processCleanupIncidents.records = previousRecords
+	processCleanupIncidents.nextID = previousNextID
+	processCleanupIncidents.dropped = previousDropped
+	processCleanupIncidents.Unlock()
+
+	if gotRetained != maxProcessCleanupIncidents+3 || gotDropped != 0 {
+		t.Fatalf("active incident retention=%d dropped=%d, want all %d unresolved incidents retained",
+			gotRetained, gotDropped, maxProcessCleanupIncidents+3)
+	}
+}
+
+func TestProcessCleanupIncidentEvictsTerminalBeforeUnresolved(t *testing.T) {
+	processCleanupIncidents.Lock()
+	previousRecords := processCleanupIncidents.records
+	previousNextID := processCleanupIncidents.nextID
+	previousDropped := processCleanupIncidents.dropped
+	processCleanupIncidents.records = make(map[uint64]ProcessCleanupIncident)
+	processCleanupIncidents.nextID = 0
+	processCleanupIncidents.dropped = 0
+	processCleanupIncidents.records[1] = ProcessCleanupIncident{ID: 1, State: ProcessCleanupIncidentRecovered}
+	for i := 0; i < maxProcessCleanupIncidents; i++ {
+		id := uint64(i + 2)
+		processCleanupIncidents.records[id] = ProcessCleanupIncident{
+			ID: id, State: ProcessCleanupIncidentAwaitingContainment,
+		}
+	}
+	pruneProcessCleanupIncidentsLocked()
+	_, terminalRetained := processCleanupIncidents.records[1]
+	_, oldestActiveRetained := processCleanupIncidents.records[2]
+	gotRetained, gotDropped := len(processCleanupIncidents.records), processCleanupIncidents.dropped
+	processCleanupIncidents.records = previousRecords
+	processCleanupIncidents.nextID = previousNextID
+	processCleanupIncidents.dropped = previousDropped
+	processCleanupIncidents.Unlock()
+
+	if terminalRetained || !oldestActiveRetained || gotRetained != maxProcessCleanupIncidents || gotDropped != 1 {
+		t.Fatalf("terminal/active eviction: terminalRetained=%v activeRetained=%v retained=%d dropped=%d",
+			terminalRetained, oldestActiveRetained, gotRetained, gotDropped)
+	}
+}
+
+func TestProcessCleanupIncidentPreservesOriginalErrorWhenRetryAlsoFails(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424253, RuntimeType: "example", State: ProcessCleanupIncidentFailed,
+		ProcessReaped: false, GenerationPinDescriptorClosed: false,
+		SocketDirectoryRemoved: false, ContainmentClosed: false,
+		Error: "primary process reap failed",
+	})
+	retryErr := errors.New("containment close retry failed")
+	updateProcessCleanupContainmentResult(id, false, retryErr)
+
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID != id {
+			continue
+		}
+		if incident.Error == "primary process reap failed" || !strings.Contains(incident.Error, "primary process reap failed") ||
+			!strings.Contains(incident.Error, retryErr.Error()) {
+			t.Fatalf("incident did not preserve both cleanup failures: %+v", incident)
+		}
+		if incident.ContainmentError != retryErr.Error() {
+			t.Fatalf("containment error = %q, want %q", incident.ContainmentError, retryErr)
+		}
+		return
+	}
+	t.Fatal("cleanup incident was not retained")
 }
