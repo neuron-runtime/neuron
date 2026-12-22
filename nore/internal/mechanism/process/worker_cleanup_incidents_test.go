@@ -48,6 +48,7 @@ func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
 }
 
 func TestProcessCleanupIncidentDoesNotEraseIndependentCleanupFailure(t *testing.T) {
+	before := ProcessCleanupIncidentsStats()
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424251, RuntimeType: "example", Version: "1.0.0", Digest: "sha256:incident-failed",
 		State:         ProcessCleanupIncidentFailed,
@@ -67,6 +68,10 @@ func TestProcessCleanupIncidentDoesNotEraseIndependentCleanupFailure(t *testing.
 		}
 		if incident.Error != "process reap was not confirmed" {
 			t.Fatalf("independent cleanup error changed after containment retry: %q", incident.Error)
+		}
+		after := ProcessCleanupIncidentsStats()
+		if after.Unresolved != before.Unresolved+1 {
+			t.Fatalf("unresolved cleanup count before=%+v after=%+v", before, after)
 		}
 		return
 	}
@@ -228,6 +233,7 @@ func TestProcessCleanupIncidentPreservesOriginalErrorWhenRetryAlsoFails(t *testi
 }
 
 func TestProcessCleanupIncidentCanRecoverAfterAnEarlierRetryFailure(t *testing.T) {
+	before := ProcessCleanupIncidentsStats()
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424254, RuntimeType: "example:retry-after-failure",
 		State: ProcessCleanupIncidentAwaitingContainment,
@@ -264,6 +270,10 @@ func TestProcessCleanupIncidentCanRecoverAfterAnEarlierRetryFailure(t *testing.T
 		}
 		if incident.ContainmentError != "" || incident.ContainmentAttempts != 3 {
 			t.Fatalf("recovered incident retained stale retry failure or lost attempt count: %+v", incident)
+		}
+		after := ProcessCleanupIncidentsStats()
+		if after.Resolved != before.Resolved+1 || after.Unresolved != before.Unresolved {
+			t.Fatalf("resolved/unresolved cleanup counts before=%+v after=%+v", before, after)
 		}
 		return
 	}
