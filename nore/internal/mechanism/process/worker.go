@@ -1223,6 +1223,14 @@ func reapStartedWorkerWithLateObserver(
 	if result.err != nil {
 		missingStatusErr = errors.Join(missingStatusErr, fmt.Errorf("wait for failed worker process: %w", result.err))
 	}
+	if observer != nil {
+		// A completed Wait without ProcessState is terminal evidence, not a
+		// pending wait. Still deliver it through the same observer so the
+		// incident is failed and the recovery owner cannot wait forever.
+		completed := make(chan workerWaitResult, 1)
+		completed <- result
+		trackLateWorkerReapWithObserver(pid, runtimeType, version, digest, missingStatusErr, completed, observer)
+	}
 	return missingStatusErr
 }
 
