@@ -3664,7 +3664,7 @@ func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *tes
 		provider.Spec{Type: "example:async-containment-recovery"},
 		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
 	)
-	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	pool.containmentRecoveryInterval = 50 * time.Millisecond
 	// The worker-close bounded retry and the first pool-retirement retry both
 	// fail. The process-lifetime recovery owner must make the next attempt.
 	containment := &retryableWorkerContainment{failures: 4}
@@ -3683,6 +3683,15 @@ func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *tes
 	}
 	if got := pin.closeCount(); got != 0 {
 		t.Fatalf("generation pin closed before asynchronous containment proof: %d", got)
+	}
+	foundRecovering := false
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:async-containment-recovery" {
+			foundRecovering = incident.State == ProcessCleanupIncidentRecovering
+		}
+	}
+	if !foundRecovering {
+		t.Fatal("cleanup incident did not expose background recovery ownership")
 	}
 
 	deadline := time.NewTimer(3 * time.Second)
