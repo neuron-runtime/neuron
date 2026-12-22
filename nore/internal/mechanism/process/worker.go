@@ -1069,7 +1069,11 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 					return
 				}
 				if result.state == nil {
-					updateProcessCleanupIncidentReapResult(lateReapIncidentID, false, false, result.err)
+					waitErr := result.err
+					if waitErr == nil {
+						waitErr = errors.New("late worker wait completed without an exit status")
+					}
+					updateProcessCleanupIncidentReapResult(lateReapIncidentID, false, false, waitErr)
 					return
 				}
 				lateDescendantsConfirmed := false
@@ -1880,7 +1884,11 @@ func (w *worker) shutdown(ctx context.Context) error {
 					return
 				}
 				if lateResult.state == nil {
-					updateProcessCleanupIncidentReapResult(lateReapIncidentID, false, false, lateResult.err)
+					waitErr := lateResult.err
+					if waitErr == nil {
+						waitErr = errors.New("late worker wait completed without an exit status")
+					}
+					updateProcessCleanupIncidentReapResult(lateReapIncidentID, false, false, waitErr)
 					return
 				}
 				lateDescendantsConfirmed := false
