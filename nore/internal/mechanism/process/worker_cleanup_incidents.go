@@ -1,6 +1,7 @@
 package process
 
 import (
+	"errors"
 	"io"
 	"sort"
 	"sync"
@@ -115,7 +116,11 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 	incident.ContainmentClosed = closed
 	if err != nil {
 		incident.ContainmentError = err.Error()
-		incident.Error = err.Error()
+		if incident.Error == "" {
+			incident.Error = err.Error()
+		} else if incident.Error != err.Error() {
+			incident.Error = errors.Join(errors.New(incident.Error), err).Error()
+		}
 		incident.State = ProcessCleanupIncidentFailed
 		incident.CompletedAt = time.Now().UTC()
 	} else {
@@ -130,24 +135,31 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 }
 
 func pruneProcessCleanupIncidentsLocked() {
-	if len(processCleanupIncidents.records) <= maxProcessCleanupIncidents {
-		return
-	}
-	ids := make([]uint64, 0, len(processCleanupIncidents.records))
-	for id := range processCleanupIncidents.records {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	for len(processCleanupIncidents.records) > maxProcessCleanupIncidents {
-		delete(processCleanupIncidents.records, ids[0])
-		ids = ids[1:]
+		var oldestTerminal uint64
+		for id, incident := range processCleanupIncidents.records {
+			if incident.State == ProcessCleanupIncidentAwaitingContainment {
+				continue
+			}
+			if oldestTerminal == 0 || id < oldestTerminal {
+				oldestTerminal = id
+			}
+		}
+		// Unresolved incidents represent resources still owned by the pool.
+		// Never evict them merely to satisfy the historical-record limit.
+		if oldestTerminal == 0 {
+			return
+		}
+		delete(processCleanupIncidents.records, oldestTerminal)
 		processCleanupIncidents.dropped++
 	}
 }
 
 // ProcessCleanupIncidents returns a stable snapshot of recent worker cleanup
-// transactions. The registry is bounded and process-local; it does not own
-// resources and must never be used as a substitute for pool teardown checks.
+// transactions. Terminal history is bounded and process-local; unresolved
+// incidents are retained even when that temporarily exceeds the history
+// limit. The registry does not own resources and must never be used as a
+// substitute for pool teardown checks.
 func ProcessCleanupIncidents() []ProcessCleanupIncident {
 	processCleanupIncidents.Lock()
 	defer processCleanupIncidents.Unlock()
