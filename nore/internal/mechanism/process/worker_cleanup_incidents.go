@@ -134,11 +134,19 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 	processCleanupIncidents.records[id] = incident
 }
 
+func processCleanupIncidentResolved(incident ProcessCleanupIncident) bool {
+	return incident.ProcessReaped &&
+		incident.DescendantsConfirmed &&
+		incident.GenerationPinDescriptorClosed &&
+		incident.SocketDirectoryRemoved &&
+		incident.ContainmentClosed
+}
+
 func pruneProcessCleanupIncidentsLocked() {
 	for len(processCleanupIncidents.records) > maxProcessCleanupIncidents {
 		var oldestTerminal uint64
 		for id, incident := range processCleanupIncidents.records {
-			if !incident.ContainmentClosed {
+			if !processCleanupIncidentResolved(incident) {
 				continue
 			}
 			if oldestTerminal == 0 || id < oldestTerminal {
@@ -156,10 +164,10 @@ func pruneProcessCleanupIncidentsLocked() {
 }
 
 // ProcessCleanupIncidents returns a stable snapshot of recent worker cleanup
-// transactions. Terminal history is bounded and process-local; unresolved
-// incidents are retained even when that temporarily exceeds the history
-// limit. The registry does not own resources and must never be used as a
-// substitute for pool teardown checks.
+// transactions. Fully resolved history is bounded and process-local;
+// incidents with any unverified cleanup phase are retained even when that
+// temporarily exceeds the history limit. The registry does not own resources
+// and must never be used as a substitute for pool teardown checks.
 func ProcessCleanupIncidents() []ProcessCleanupIncident {
 	processCleanupIncidents.Lock()
 	defer processCleanupIncidents.Unlock()
