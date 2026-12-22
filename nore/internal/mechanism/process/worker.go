@@ -1352,15 +1352,15 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 			err := cmd.Wait()
 			return cmd.ProcessState, err
 		},
-		cancelProc:    stopProcess,
-		terminateProc: cmd.Cancel,
-		containment:   containment,
-		socketPath:    socketPath,
-		socketDir:     socketDir,
-		readyFile:     readyFile,
-		type_:         p.type_,
-		version:       p.version,
-		digest:        p.digest,
+		cancelProc:             stopProcess,
+		terminateProc:          cmd.Cancel,
+		containment:            containment,
+		socketPath:             socketPath,
+		socketDir:              socketDir,
+		readyFile:              readyFile,
+		type_:                  p.type_,
+		version:                p.version,
+		digest:                 p.digest,
 		logger:                 p.logger.With("pid", cmd.Process.Pid),
 		retainLateReapRecovery: p.retainLateReapRecovery,
 	}
@@ -1451,24 +1451,24 @@ func (p *workerPool) workerEnv() []string {
 
 // worker represents a single capability runtime process.
 type worker struct {
-	process       *os.Process
-	wait          func() (*os.ProcessState, error)
-	cancelProc    context.CancelFunc
-	terminateProc func() error
-	containment   io.Closer
-	socketPath    string
-	socketDir     string
-	readyFile     string
-	type_         string
-	version       string
-	digest        string
-	conn          *grpc.ClientConn
-	client        v1.CapabilityRuntimeServiceClient
-	features      []string // features negotiated during Initialize; immutable after start
-	healthy       atomic.Bool
-	closeMu       sync.Mutex
-	closeDone     chan struct{}
-	closeErr      error
+	process                *os.Process
+	wait                   func() (*os.ProcessState, error)
+	cancelProc             context.CancelFunc
+	terminateProc          func() error
+	containment            io.Closer
+	socketPath             string
+	socketDir              string
+	readyFile              string
+	type_                  string
+	version                string
+	digest                 string
+	conn                   *grpc.ClientConn
+	client                 v1.CapabilityRuntimeServiceClient
+	features               []string // features negotiated during Initialize; immutable after start
+	healthy                atomic.Bool
+	closeMu                sync.Mutex
+	closeDone              chan struct{}
+	closeErr               error
 	logger                 *slog.Logger
 	retainLateReapRecovery func(uint64, <-chan struct{})
 }
