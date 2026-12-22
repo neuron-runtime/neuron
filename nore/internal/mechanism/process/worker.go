@@ -914,7 +914,7 @@ func (p *workerPool) rollbackStartedWorker(cmd *exec.Cmd, stopProcess context.Ca
 			GenerationPinDescriptorClosed: transferredPinClosed,
 			SocketDirectoryRemoved:        socketDirectoryRemoved,
 			ContainmentClosed:             containmentErr == nil,
-			ContainmentAttempts:            containmentAttempts,
+			ContainmentAttempts:           containmentAttempts,
 			State:                         incidentState, Error: errors.Join(cleanupErr, containmentErr).Error(),
 		})
 		if containmentErr != nil {
@@ -1724,7 +1724,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 			GenerationPinDescriptorClosed: processReaped,
 			SocketDirectoryRemoved:        socketErr == nil, ContainmentClosed: containmentClosed,
 			ContainmentAttempts: containmentAttempts,
-			State: state, Error: shutdownErr.Error(),
+			State:               state, Error: shutdownErr.Error(),
 		})
 		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
 		return &processCleanupIncidentError{
