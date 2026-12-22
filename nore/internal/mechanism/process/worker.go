@@ -498,10 +498,12 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 			return false
 		}
 	}
+	incidentIDs := make([]uint64, 0, len(retained))
 	for _, item := range retained {
-		if !markProcessCleanupIncidentRecovering(item.incidentID) {
-			return false
-		}
+		incidentIDs = append(incidentIDs, item.incidentID)
+	}
+	if !markProcessCleanupIncidentsRecovering(incidentIDs) {
+		return false
 	}
 
 	interval := p.containmentRecoveryInterval
