@@ -247,7 +247,7 @@ func TestLateWorkerReapReconcilesCleanupIncidentProof(t *testing.T) {
 func TestLateWorkerReapFailurePreservesUnresolvedCleanupIncident(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424261, RuntimeType: "example:late-reap-failure",
-		State: ProcessCleanupIncidentAwaitingReap,
+		State:                         ProcessCleanupIncidentAwaitingReap,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: true, ReapError: "initial wait timeout",
 	})
