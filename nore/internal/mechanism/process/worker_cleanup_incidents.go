@@ -9,6 +9,7 @@ import (
 
 const (
 	ProcessCleanupIncidentAwaitingContainment = "awaiting_containment"
+	ProcessCleanupIncidentAwaitingReap        = "awaiting_reap"
 	ProcessCleanupIncidentRecovering          = "recovering_containment"
 	ProcessCleanupIncidentRecovered           = "recovered"
 	ProcessCleanupIncidentFailed              = "failed"
@@ -36,6 +37,7 @@ type ProcessCleanupIncident struct {
 	// the bounded retry performed within a cleanup round.
 	ContainmentAttempts int
 	ContainmentError    string
+	ReapError           string
 	Error               string
 }
 
@@ -73,6 +75,41 @@ func recordProcessCleanupIncident(incident ProcessCleanupIncident) uint64 {
 	processCleanupIncidents.records[incident.ID] = incident
 	pruneProcessCleanupIncidentsLocked()
 	return incident.ID
+}
+
+// updateProcessCleanupIncidentReapResult reconciles an incident after the
+// sole OS Wait owner eventually returns. A late ProcessState is authoritative
+// for the primary process only; descendants remain unconfirmed unless the
+// caller independently completed the relevant containment/descendant proof.
+func updateProcessCleanupIncidentReapResult(id uint64, processReaped, descendantsConfirmed bool, waitErr error) {
+	if id == 0 {
+		return
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	if !ok {
+		return
+	}
+	if processReaped {
+		incident.ProcessReaped = true
+		incident.ReapError = ""
+		if descendantsConfirmed {
+			incident.DescendantsConfirmed = true
+		}
+	} else if waitErr != nil {
+		incident.ReapError = waitErr.Error()
+	}
+	if processCleanupIncidentResolved(incident) {
+		incident.State = ProcessCleanupIncidentRecovered
+		incident.CompletedAt = time.Now().UTC()
+	} else if processReaped && incident.State == ProcessCleanupIncidentAwaitingReap {
+		// The late wait resolved the primary-process uncertainty. Keep any
+		// remaining proof gap explicit rather than reporting recovery.
+		incident.State = ProcessCleanupIncidentFailed
+		incident.CompletedAt = time.Now().UTC()
+	}
+	processCleanupIncidents.records[id] = incident
 }
 
 func updateProcessCleanupIncidentState(id uint64, state, message string) {
@@ -245,6 +282,7 @@ type ProcessCleanupIncidentStats struct {
 	Unresolved int
 	Resolved   int
 	Awaiting   int
+	AwaitingReap int
 	Recovering int
 	Recovered  int
 	Failed     int
@@ -267,6 +305,8 @@ func ProcessCleanupIncidentsStats() ProcessCleanupIncidentStats {
 		switch incident.State {
 		case ProcessCleanupIncidentAwaitingContainment:
 			stats.Awaiting++
+		case ProcessCleanupIncidentAwaitingReap:
+			stats.AwaitingReap++
 		case ProcessCleanupIncidentRecovering:
 			stats.Recovering++
 		case ProcessCleanupIncidentRecovered:
