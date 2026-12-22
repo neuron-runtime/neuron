@@ -3657,3 +3657,69 @@ func TestProviderStartRejectsReplacementAfterFailedPoolRetirement(t *testing.T) 
 		t.Fatalf("generation-pin acquisitions after repeated failed retirement = %d, want 0", got)
 	}
 }
+
+func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:async-containment-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	// The worker-close bounded retry and the first pool-retirement retry both
+	// fail. The process-lifetime recovery owner must make the next attempt.
+	containment := &retryableWorkerContainment{failures: 4}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, &worker{
+		containment: containment,
+		logger:      slog.New(slog.DiscardHandler),
+		type_:       "example:async-containment-recovery",
+		version:     "1.0.0",
+		digest:      "sha256:async-containment-recovery",
+	})
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); err == nil {
+		t.Fatal("shutdown unexpectedly hid the failed synchronous containment retries")
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin closed before asynchronous containment proof: %d", got)
+	}
+
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-deadline.C:
+			containment.mu.Lock()
+			attempts := containment.attempts
+			containment.mu.Unlock()
+			t.Fatalf("asynchronous containment recovery did not release the proven pin; attempts=%d", attempts)
+		case <-ticker.C:
+			if pin.closeCount() == 1 {
+				goto recovered
+			}
+		}
+	}
+
+recovered:
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 5 {
+		t.Fatalf("containment close calls = %d, want four synchronous failures plus one asynchronous success", attempts)
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType != "example:async-containment-recovery" {
+			continue
+		}
+		if incident.State != ProcessCleanupIncidentRecovered ||
+			!processCleanupIncidentResolved(incident) ||
+			incident.ContainmentAttempts != 5 {
+			t.Fatalf("asynchronously recovered incident = %+v", incident)
+		}
+		return
+	}
+	t.Fatal("asynchronous recovery incident was not retained")
+}
