@@ -106,7 +106,8 @@ func updateProcessCleanupIncidentReapResult(id uint64, processReaped, descendant
 		}
 	} else if waitErr != nil {
 		incident.ReapError = waitErr.Error()
-		if incident.State == ProcessCleanupIncidentAwaitingReap {
+		if incident.State == ProcessCleanupIncidentAwaitingReap ||
+			incident.State == ProcessCleanupIncidentRecoveringReap {
 			incident.State = ProcessCleanupIncidentFailed
 			incident.CompletedAt = time.Now().UTC()
 		}
