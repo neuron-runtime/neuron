@@ -599,7 +599,9 @@ func (p *workerPool) retainWorkerContainmentForError(containment io.Closer, err 
 	}
 	var incidentErr *processCleanupIncidentError
 	if errors.As(err, &incidentErr) {
-		p.retainWorkerContainmentIncident(containment, incidentErr.incidentID)
+		if incidentErr.containmentPending {
+			p.retainWorkerContainmentIncident(containment, incidentErr.incidentID)
+		}
 		return
 	}
 	p.retainWorkerContainment(containment)
@@ -1425,6 +1427,15 @@ type recoverableContainmentError struct {
 func (e *recoverableContainmentError) Error() string { return e.err.Error() }
 func (e *recoverableContainmentError) Unwrap() error { return e.err }
 
+type processCleanupIncidentError struct {
+	err                error
+	incidentID         uint64
+	containmentPending bool
+}
+
+func (e *processCleanupIncidentError) Error() string { return e.err.Error() }
+func (e *processCleanupIncidentError) Unwrap() error { return e.err }
+
 type workerWaitResult struct {
 	state *os.ProcessState
 	err   error
@@ -1533,6 +1544,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 	w.healthy.Store(false)
 	var shutdownErr error
 	processReaped := w.process == nil
+	descendantsConfirmed := w.process == nil && w.containment == nil
 
 	if w.client != nil {
 		shutdownCtx, cancel := context.WithTimeout(ctx, defaultShutdownTimeout)
@@ -1646,7 +1658,13 @@ func (w *worker) shutdown(ctx context.Context) error {
 	if w.containment != nil {
 		if err := closeWorkerContainmentWithRetry(ctx, w.containment); err != nil {
 			containmentErr = fmt.Errorf("close worker process containment: %w", err)
+		} else if _, authoritative := w.containment.(interface {
+			CloseContext(context.Context) error
+		}); authoritative {
+			descendantsConfirmed = processReaped
 		}
+	} else if processReaped {
+		descendantsConfirmed = true
 	}
 
 	var socketErr error
@@ -1675,9 +1693,27 @@ func (w *worker) shutdown(ctx context.Context) error {
 
 	shutdownErr = errors.Join(shutdownErr, containmentErr, socketErr)
 	if shutdownErr != nil {
+		containmentClosed := w.containment == nil || containmentErr == nil
+		state := ProcessCleanupIncidentFailed
+		if !containmentClosed && shutdownErr == containmentErr {
+			state = ProcessCleanupIncidentAwaitingContainment
+		}
+		pid := 0
+		if w.process != nil {
+			pid = w.process.Pid
+		}
+		incidentID := recordProcessCleanupIncident(ProcessCleanupIncident{
+			PID: pid, RuntimeType: w.type_, Version: w.version, Digest: w.digest,
+			ProcessReaped: processReaped, DescendantsConfirmed: descendantsConfirmed,
+			GenerationPinDescriptorClosed: processReaped,
+			SocketDirectoryRemoved: socketErr == nil, ContainmentClosed: containmentClosed,
+			State: state, Error: shutdownErr.Error(),
+		})
 		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
-	} else {
-		w.logger.Info("stopped capability runtime worker")
+		return &processCleanupIncidentError{
+			err: shutdownErr, incidentID: incidentID, containmentPending: !containmentClosed,
+		}
 	}
-	return shutdownErr
+	w.logger.Info("stopped capability runtime worker")
+	return nil
 }
