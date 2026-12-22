@@ -9,6 +9,7 @@ import (
 
 const (
 	ProcessCleanupIncidentAwaitingContainment = "awaiting_containment"
+	ProcessCleanupIncidentRecovering          = "recovering_containment"
 	ProcessCleanupIncidentRecovered           = "recovered"
 	ProcessCleanupIncidentFailed              = "failed"
 )
@@ -129,14 +130,16 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 		// A failed retry does not turn a recoverable incident into an
 		// independent cleanup failure. Keep it awaiting containment so a
 		// later authoritative retry can still resolve the transaction.
-		if incident.State != ProcessCleanupIncidentAwaitingContainment {
+		if incident.State != ProcessCleanupIncidentAwaitingContainment &&
+			incident.State != ProcessCleanupIncidentRecovering {
 			incident.State = ProcessCleanupIncidentFailed
 			incident.CompletedAt = time.Now().UTC()
 		}
 	} else {
 		incident.ContainmentError = ""
 		incident.DescendantsConfirmed = true
-		if incident.State == ProcessCleanupIncidentAwaitingContainment {
+		if incident.State == ProcessCleanupIncidentAwaitingContainment ||
+			incident.State == ProcessCleanupIncidentRecovering {
 			incident.State = ProcessCleanupIncidentRecovered
 			incident.CompletedAt = time.Now().UTC()
 		}
@@ -157,6 +160,23 @@ func processCleanupIncidentCanRecoverContainment(id uint64) bool {
 		incident.GenerationPinDescriptorClosed &&
 		incident.SocketDirectoryRemoved &&
 		!incident.ContainmentClosed
+}
+
+func markProcessCleanupIncidentRecovering(id uint64) bool {
+	if id == 0 {
+		return false
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	if !ok || incident.State != ProcessCleanupIncidentAwaitingContainment ||
+		!incident.ProcessReaped || !incident.GenerationPinDescriptorClosed ||
+		!incident.SocketDirectoryRemoved || incident.ContainmentClosed {
+		return false
+	}
+	incident.State = ProcessCleanupIncidentRecovering
+	processCleanupIncidents.records[id] = incident
+	return true
 }
 
 func processCleanupIncidentIsResolved(id uint64) bool {
@@ -220,6 +240,7 @@ type ProcessCleanupIncidentStats struct {
 	Unresolved int
 	Resolved   int
 	Awaiting   int
+	Recovering int
 	Recovered  int
 	Failed     int
 	Dropped    uint64
@@ -241,6 +262,8 @@ func ProcessCleanupIncidentsStats() ProcessCleanupIncidentStats {
 		switch incident.State {
 		case ProcessCleanupIncidentAwaitingContainment:
 			stats.Awaiting++
+		case ProcessCleanupIncidentRecovering:
+			stats.Recovering++
 		case ProcessCleanupIncidentRecovered:
 			stats.Recovered++
 		case ProcessCleanupIncidentFailed:
