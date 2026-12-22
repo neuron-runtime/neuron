@@ -182,11 +182,13 @@ func ProcessCleanupIncidents() []ProcessCleanupIncident {
 
 // ProcessCleanupIncidentStats summarizes retained incidents and evictions.
 type ProcessCleanupIncidentStats struct {
-	Retained  int
-	Awaiting  int
-	Recovered int
-	Failed    int
-	Dropped   uint64
+	Retained   int
+	Unresolved int
+	Resolved   int
+	Awaiting   int
+	Recovered  int
+	Failed     int
+	Dropped    uint64
 }
 
 func ProcessCleanupIncidentsStats() ProcessCleanupIncidentStats {
@@ -197,6 +199,11 @@ func ProcessCleanupIncidentsStats() ProcessCleanupIncidentStats {
 		Dropped:  processCleanupIncidents.dropped,
 	}
 	for _, incident := range processCleanupIncidents.records {
+		if processCleanupIncidentResolved(incident) {
+			stats.Resolved++
+		} else {
+			stats.Unresolved++
+		}
 		switch incident.State {
 		case ProcessCleanupIncidentAwaitingContainment:
 			stats.Awaiting++
