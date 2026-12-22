@@ -1691,13 +1691,11 @@ func (w *worker) shutdown(ctx context.Context) error {
 		return recoverable
 	}
 
-	shutdownErr = errors.Join(shutdownErr, containmentErr, socketErr)
+	otherCleanupErr := errors.Join(shutdownErr, socketErr)
+	shutdownErr = errors.Join(otherCleanupErr, containmentErr)
 	if shutdownErr != nil {
 		containmentClosed := w.containment == nil || containmentErr == nil
 		state := ProcessCleanupIncidentFailed
-		if !containmentClosed && shutdownErr == containmentErr {
-			state = ProcessCleanupIncidentAwaitingContainment
-		}
 		pid := 0
 		if w.process != nil {
 			pid = w.process.Pid
