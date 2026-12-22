@@ -219,8 +219,8 @@ func processCleanupIncidentCanRecoverReap(id uint64) bool {
 	defer processCleanupIncidents.Unlock()
 	incident, ok := processCleanupIncidents.records[id]
 	return ok && incident.State == ProcessCleanupIncidentAwaitingReap &&
-		!incident.ProcessReaped && incident.SocketDirectoryRemoved &&
-		incident.ContainmentClosed
+		!incident.ProcessReaped && !incident.GenerationPinDescriptorClosed &&
+		incident.SocketDirectoryRemoved && incident.ContainmentClosed
 }
 
 func markProcessCleanupIncidentsRecoveringReap(ids []uint64) bool {
@@ -232,8 +232,8 @@ func markProcessCleanupIncidentsRecoveringReap(ids []uint64) bool {
 	for _, id := range ids {
 		incident, ok := processCleanupIncidents.records[id]
 		if id == 0 || !ok || incident.State != ProcessCleanupIncidentAwaitingReap ||
-			incident.ProcessReaped || !incident.SocketDirectoryRemoved ||
-			!incident.ContainmentClosed {
+			incident.ProcessReaped || incident.GenerationPinDescriptorClosed ||
+			!incident.SocketDirectoryRemoved || !incident.ContainmentClosed {
 			return false
 		}
 	}
