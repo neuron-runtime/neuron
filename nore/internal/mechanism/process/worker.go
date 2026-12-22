@@ -462,6 +462,9 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 			p.startRetainedContainmentRecovery(recoveryPending) {
 			p.generationPin = nil // ownership transferred to the recovery goroutine
 		} else {
+			for _, retained := range recoveryPending {
+				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
+			}
 			retainWorkerGenerationPin(p.generationPin)
 			p.generationPin = nil
 		}
