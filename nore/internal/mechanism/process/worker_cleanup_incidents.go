@@ -162,20 +162,25 @@ func processCleanupIncidentCanRecoverContainment(id uint64) bool {
 		!incident.ContainmentClosed
 }
 
-func markProcessCleanupIncidentRecovering(id uint64) bool {
-	if id == 0 {
+func markProcessCleanupIncidentsRecovering(ids []uint64) bool {
+	if len(ids) == 0 {
 		return false
 	}
 	processCleanupIncidents.Lock()
 	defer processCleanupIncidents.Unlock()
-	incident, ok := processCleanupIncidents.records[id]
-	if !ok || incident.State != ProcessCleanupIncidentAwaitingContainment ||
-		!incident.ProcessReaped || !incident.GenerationPinDescriptorClosed ||
-		!incident.SocketDirectoryRemoved || incident.ContainmentClosed {
-		return false
+	for _, id := range ids {
+		incident, ok := processCleanupIncidents.records[id]
+		if id == 0 || !ok || incident.State != ProcessCleanupIncidentAwaitingContainment ||
+			!incident.ProcessReaped || !incident.GenerationPinDescriptorClosed ||
+			!incident.SocketDirectoryRemoved || incident.ContainmentClosed {
+			return false
+		}
 	}
-	incident.State = ProcessCleanupIncidentRecovering
-	processCleanupIncidents.records[id] = incident
+	for _, id := range ids {
+		incident := processCleanupIncidents.records[id]
+		incident.State = ProcessCleanupIncidentRecovering
+		processCleanupIncidents.records[id] = incident
+	}
 	return true
 }
 
