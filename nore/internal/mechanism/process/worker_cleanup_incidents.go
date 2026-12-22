@@ -328,9 +328,9 @@ type ProcessCleanupIncidentStats struct {
 	Unresolved int
 	Resolved   int
 	Awaiting   int
-	AwaitingReap int
-	RecoveringReap int
-	Recovering int
+	AwaitingReap    int
+	RecoveringReap  int
+	Recovering      int
 	Recovered  int
 	Failed     int
 	Dropped    uint64
