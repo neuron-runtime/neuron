@@ -474,6 +474,14 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		return
 	}
 
+	// A containment-recovery owner cannot also own unrelated late-reap
+	// incidents. Keep the generation pin quarantined rather than transferring
+	// it to a recovery goroutine that would not wait for every outstanding
+	// process-exit proof.
+	if len(lateReapRecoveries) > 0 && len(errs) > 0 {
+		recoveryEligible = false
+	}
+
 	// All published workers have completed their graceful/forced shutdown
 	// path. Only now is it safe to release the process context and pool pin.
 	p.cancelLifetime()
