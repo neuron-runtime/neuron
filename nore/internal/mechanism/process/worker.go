@@ -476,6 +476,67 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	}
 }
 
+// startRetainedContainmentRecovery transfers ownership of eligible native
+// containment handles and the pool generation pin to a process-lifetime retry
+// goroutine. It is intentionally limited to incidents whose process reaping,
+// generation-pin descriptor closure, and artifact cleanup are already proven.
+// A failed retry therefore cannot broaden the authority to release the pin.
+func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerContainment) bool {
+	if len(retained) == 0 {
+		return false
+	}
+	for _, item := range retained {
+		if item.closer == nil || !processCleanupIncidentCanRecoverContainment(item.incidentID) {
+			return false
+		}
+		if _, ok := item.closer.(interface {
+			CloseContext(context.Context) error
+		}); !ok {
+			return false
+		}
+	}
+
+	interval := p.containmentRecoveryInterval
+	if interval <= 0 {
+		interval = time.Second
+	}
+	pin := p.generationPin
+	go func() {
+		pending := append([]retainedWorkerContainment(nil), retained...)
+		for len(pending) > 0 {
+			timer := time.NewTimer(interval)
+			<-timer.C
+			next := pending[:0]
+			for _, item := range pending {
+				ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+				attempts, err := closeWorkerContainmentWithRetryCount(ctx, item.closer)
+				cancel()
+				updateProcessCleanupContainmentAttempts(item.incidentID, attempts)
+				if err != nil {
+					updateProcessCleanupContainmentResult(item.incidentID, false, err)
+					next = append(next, item)
+					continue
+				}
+				updateProcessCleanupContainmentResult(item.incidentID, true, nil)
+				if !processCleanupIncidentIsResolved(item.incidentID) {
+					// The handle is closed, but another cleanup proof is
+					// missing. Never release the generation pin on diagnostics
+					// that do not establish the complete transaction.
+					retainWorkerGenerationPin(pin)
+					return
+				}
+			}
+			pending = next
+		}
+		if pin != nil {
+			if err := pin.Close(); err != nil {
+				retainWorkerGenerationPin(pin)
+			}
+		}
+	}()
+	return true
+}
+
 // Execute leases an available worker, sends the request, and returns the worker
 // to the pool. If no worker is available and the pool is not at capacity, a new
 // worker is started.
