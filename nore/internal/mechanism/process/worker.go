@@ -401,7 +401,8 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 				p.retainWorkerContainmentForError(w.containment, err)
 				var recoverable *recoverableContainmentError
 				var incidentErr *processCleanupIncidentError
-				lateReapOwned := errors.As(err, &incidentErr) && incidentErr.lateReapPending
+				lateReapOwned := errors.As(err, &incidentErr) && incidentErr.lateReapPending &&
+					w.retainLateReapRecovery != nil
 				if !errors.As(err, &recoverable) && !lateReapOwned {
 					workerErrors <- err
 				}
