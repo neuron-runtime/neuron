@@ -709,6 +709,69 @@ func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T
 	}
 }
 
+func TestPublishedWorkerFailedCleanupIncidentTracksContainmentRetry(t *testing.T) {
+	wantErr := errors.New("published worker containment remains unavailable")
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:published-cleanup-incident-failure"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	w := &worker{
+		process: &os.Process{Pid: 424256},
+		wait: func() (*os.ProcessState, error) {
+			return nil, errors.New("simulated process wait failure")
+		},
+		terminateProc: func() error { return nil },
+		containment:   failingWorkerContainment{err: wantErr},
+		socketDir:     t.TempDir(),
+		type_:         "example:published-cleanup-incident-failure",
+		version:       "1.0.0",
+		digest:        "sha256:published-cleanup-incident-failure",
+		logger:        slog.New(slog.DiscardHandler),
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, w)
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("pool shutdown error = %v, want containment failure %v", err, wantErr)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 while process and containment remain unconfirmed", got)
+	}
+
+	var found bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType != "example:published-cleanup-incident-failure" {
+			continue
+		}
+		found = true
+		if incident.State != ProcessCleanupIncidentFailed || incident.ProcessReaped ||
+			incident.ContainmentClosed || incident.ContainmentAttempts < 2 {
+			t.Fatalf("published worker failure incident lost unresolved cleanup state: %+v", incident)
+		}
+		if incident.GenerationPinDescriptorClosed || incident.DescendantsConfirmed {
+			t.Fatalf("incident claimed unverified cleanup phases: %+v", incident)
+		}
+		if !strings.Contains(incident.Error, "simulated process wait failure") ||
+			!strings.Contains(incident.Error, wantErr.Error()) {
+			t.Fatalf("incident does not preserve process and containment failures: %+v", incident)
+		}
+	}
+	if !found {
+		t.Fatal("published worker cleanup failure was not recorded")
+	}
+
+	retainedWorkerGenerationPins.Lock()
+	for i, retained := range retainedWorkerGenerationPins.pins {
+		if retained == pin {
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+}
+
 func TestWorkerShutdownAcceptsReapedProcessAfterTerminationRequestFailure(t *testing.T) {
 	cmd := exec.Command(fixtures.envProbe)
 	if err := cmd.Start(); err != nil {
