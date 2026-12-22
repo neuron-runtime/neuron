@@ -63,6 +63,7 @@ func recordProcessCleanupIncident(incident ProcessCleanupIncident) uint64 {
 	incident.StartedAt = time.Now().UTC()
 	if !incident.ContainmentClosed {
 		incident.ContainmentAttempts = 1
+		incident.LastAttemptAt = incident.StartedAt
 	}
 	processCleanupIncidents.records[incident.ID] = incident
 	pruneProcessCleanupIncidentsLocked()
@@ -100,6 +101,7 @@ func updateProcessCleanupContainmentAttempt(id uint64) {
 		return
 	}
 	incident.ContainmentAttempts++
+	incident.LastAttemptAt = time.Now().UTC()
 	processCleanupIncidents.records[id] = incident
 }
 
@@ -114,7 +116,6 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 		return
 	}
 	incident.ContainmentClosed = closed
-	incident.LastAttemptAt = time.Now().UTC()
 	if err != nil {
 		incident.ContainmentError = err.Error()
 		// A failed retry does not turn a recoverable incident into an
