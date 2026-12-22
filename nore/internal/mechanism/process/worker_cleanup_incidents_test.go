@@ -283,7 +283,7 @@ func TestProcessCleanupIncidentCanRecoverAfterAnEarlierRetryFailure(t *testing.T
 func TestProcessCleanupIncidentRecoveryOwnershipTransferIsAtomic(t *testing.T) {
 	eligible := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424255, RuntimeType: "example:atomic-recovery-eligible",
-		State: ProcessCleanupIncidentAwaitingContainment,
+		State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 	})
