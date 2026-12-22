@@ -73,7 +73,7 @@ func TestProcessCleanupIncidentDoesNotEraseIndependentCleanupFailure(t *testing.
 	t.Fatal("failed cleanup incident was not retained")
 }
 
-func TestProcessCleanupIncidentFailedRetryRemainsFailed(t *testing.T) {
+func TestProcessCleanupIncidentFailedRetryRemainsPending(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424252, RuntimeType: "example", State: ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
@@ -85,11 +85,12 @@ func TestProcessCleanupIncidentFailedRetryRemainsFailed(t *testing.T) {
 
 	for _, incident := range ProcessCleanupIncidents() {
 		if incident.ID == id {
-			if incident.State != ProcessCleanupIncidentFailed || incident.ContainmentError != wantErr.Error() {
+			if incident.State != ProcessCleanupIncidentAwaitingContainment || incident.ContainmentError != wantErr.Error() {
 				t.Fatalf("failed containment retry = %+v", incident)
 			}
-			if incident.CompletedAt.IsZero() {
-				t.Fatal("failed incident has no completion timestamp")
+			if incident.LastAttemptAt.IsZero() || !incident.CompletedAt.IsZero() {
+				t.Fatalf("pending incident timestamps: lastAttempt=%v completed=%v",
+					incident.LastAttemptAt, incident.CompletedAt)
 			}
 			return
 		}
