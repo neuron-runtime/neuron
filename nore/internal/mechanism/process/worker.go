@@ -506,8 +506,9 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 	pin := p.generationPin
 	go func() {
 		pending := append([]retainedWorkerContainment(nil), retained...)
+		delay := interval
 		for len(pending) > 0 {
-			timer := time.NewTimer(interval)
+			timer := time.NewTimer(delay)
 			<-timer.C
 			next := pending[:0]
 			for _, item := range pending {
@@ -530,6 +531,12 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 				}
 			}
 			pending = next
+			if len(pending) > 0 {
+				delay *= 2
+				if delay > 30*time.Second {
+					delay = 30 * time.Second
+				}
+			}
 		}
 		if pin != nil {
 			if err := pin.Close(); err != nil {
