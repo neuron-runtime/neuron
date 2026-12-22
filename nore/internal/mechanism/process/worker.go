@@ -1706,7 +1706,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 			PID: pid, RuntimeType: w.type_, Version: w.version, Digest: w.digest,
 			ProcessReaped: processReaped, DescendantsConfirmed: descendantsConfirmed,
 			GenerationPinDescriptorClosed: processReaped,
-			SocketDirectoryRemoved: socketErr == nil, ContainmentClosed: containmentClosed,
+			SocketDirectoryRemoved:        socketErr == nil, ContainmentClosed: containmentClosed,
 			State: state, Error: shutdownErr.Error(),
 		})
 		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
