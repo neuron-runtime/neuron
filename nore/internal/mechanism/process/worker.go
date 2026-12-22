@@ -1582,10 +1582,18 @@ type processCleanupIncidentError struct {
 	err                error
 	incidentID         uint64
 	containmentPending bool
+	lateReapPending    bool
 }
 
 func (e *processCleanupIncidentError) Error() string { return e.err.Error() }
 func (e *processCleanupIncidentError) Unwrap() error { return e.err }
+
+func lateReapErrString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
 
 type workerWaitResult struct {
 	state *os.ProcessState
@@ -1702,6 +1710,12 @@ func closeWorkerContainment(ctx context.Context, containment io.Closer) error {
 func (w *worker) shutdown(ctx context.Context) error {
 	w.healthy.Store(false)
 	var shutdownErr error
+	var containmentErr error
+	lateReapIncidentReady := make(chan struct{})
+	defer close(lateReapIncidentReady)
+	var lateReapIncidentID uint64
+	var lateReapErr error
+	lateReapPending := false
 	processReaped := w.process == nil
 	descendantsConfirmed := w.process == nil && w.containment == nil
 
@@ -1766,6 +1780,31 @@ func (w *worker) shutdown(ctx context.Context) error {
 			terminationAttempted = true
 			return terminate()
 		})
+		if waitErr != nil && result.state == nil {
+			lateReapPending = true
+			lateReapErr = waitErr
+			trackLateWorkerReapWithObserver(w.process.Pid, w.type_, w.version, w.digest, waitErr, waitResult, func(lateResult workerWaitResult) {
+				<-lateReapIncidentReady
+				if lateReapIncidentID == 0 {
+					return
+				}
+				if lateResult.state == nil {
+					updateProcessCleanupIncidentReapResult(lateReapIncidentID, false, false, lateResult.err)
+					return
+				}
+				lateDescendantsConfirmed := false
+				if containmentErr == nil {
+					if _, authoritative := w.containment.(interface {
+						CloseContext(context.Context) error
+					}); authoritative {
+						lateDescendantsConfirmed = true
+					} else if err := waitWorkerDescendantsContext(context.Background(), w.process, defaultShutdownTimeout); err == nil {
+						lateDescendantsConfirmed = true
+					}
+				}
+				updateProcessCleanupIncidentReapResult(lateReapIncidentID, true, lateDescendantsConfirmed, lateResult.err)
+			})
+		}
 		if w.cancelProc != nil {
 			// Cancel only after Wait has completed (or timed out). Cancelling the
 			// CommandContext before this point invokes Cmd.Cancel and turns a
@@ -1815,7 +1854,6 @@ func (w *worker) shutdown(ctx context.Context) error {
 
 	// Close process containment after reaping the primary worker. Windows
 	// Job Object cleanup terminates and joins descendants still in the job.
-	var containmentErr error
 	containmentAttempts := 0
 	if w.containment != nil {
 		var err error
@@ -1864,17 +1902,22 @@ func (w *worker) shutdown(ctx context.Context) error {
 		if w.process != nil {
 			pid = w.process.Pid
 		}
+		if lateReapPending && containmentClosed && socketErr == nil {
+			state = ProcessCleanupIncidentAwaitingReap
+		}
 		incidentID := recordProcessCleanupIncident(ProcessCleanupIncident{
 			PID: pid, RuntimeType: w.type_, Version: w.version, Digest: w.digest,
 			ProcessReaped: processReaped, DescendantsConfirmed: descendantsConfirmed,
 			GenerationPinDescriptorClosed: processReaped,
 			SocketDirectoryRemoved:        socketErr == nil, ContainmentClosed: containmentClosed,
-			ContainmentAttempts: containmentAttempts,
-			State:               state, Error: shutdownErr.Error(),
+			ContainmentAttempts: containmentAttempts, ReapError: lateReapErrString(lateReapErr),
+			State: state, Error: shutdownErr.Error(),
 		})
+		lateReapIncidentID = incidentID
 		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
 		return &processCleanupIncidentError{
 			err: shutdownErr, incidentID: incidentID, containmentPending: !containmentClosed,
+			lateReapPending: lateReapPending && containmentClosed && socketErr == nil,
 		}
 	}
 	w.logger.Info("stopped capability runtime worker")
