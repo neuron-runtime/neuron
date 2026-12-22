@@ -34,8 +34,8 @@ type ProcessCleanupIncident struct {
 	// ContainmentAttempts counts actual Close/CloseContext calls, including
 	// the bounded retry performed within a cleanup round.
 	ContainmentAttempts int
-	ContainmentError              string
-	Error                         string
+	ContainmentError    string
+	Error               string
 }
 
 type retainedWorkerContainment struct {
