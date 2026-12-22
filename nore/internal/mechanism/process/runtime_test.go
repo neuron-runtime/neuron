@@ -3825,7 +3825,7 @@ func TestPoolLateReapRecoveryQuarantinesPinWhenWaitFails(t *testing.T) {
 	)
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424271, RuntimeType: "example:late-reap-pin-quarantine",
-		State:         ProcessCleanupIncidentAwaitingReap,
+		State:                  ProcessCleanupIncidentAwaitingReap,
 		SocketDirectoryRemoved: true, ContainmentClosed: true,
 	})
 	done := make(chan struct{})
