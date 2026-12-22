@@ -24,6 +24,7 @@ type ProcessCleanupIncident struct {
 	Digest                        string
 	State                         string
 	StartedAt                     time.Time
+	LastAttemptAt                 time.Time
 	CompletedAt                   time.Time
 	ProcessReaped                 bool
 	DescendantsConfirmed          bool
@@ -113,6 +114,7 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 		return
 	}
 	incident.ContainmentClosed = closed
+	incident.LastAttemptAt = time.Now().UTC()
 	if err != nil {
 		incident.ContainmentError = err.Error()
 		// A failed retry does not turn a recoverable incident into an
