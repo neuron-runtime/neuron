@@ -293,6 +293,12 @@ func TestProcessCleanupIncidentRecoveryOwnershipTransferIsAtomic(t *testing.T) {
 		ProcessReaped: false, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 	})
+	defer func() {
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, eligible)
+		delete(processCleanupIncidents.records, ineligible)
+		processCleanupIncidents.Unlock()
+	}()
 
 	if markProcessCleanupIncidentsRecovering([]uint64{eligible, ineligible}) {
 		t.Fatal("recovery ownership transferred with an ineligible incident")
