@@ -1361,7 +1361,7 @@ func (p *workerPool) startWorker(ctx context.Context) (*worker, error) {
 		type_:         p.type_,
 		version:       p.version,
 		digest:        p.digest,
-		logger:        p.logger.With("pid", cmd.Process.Pid),
+		logger:                 p.logger.With("pid", cmd.Process.Pid),
 		retainLateReapRecovery: p.retainLateReapRecovery,
 	}
 
@@ -1469,7 +1469,7 @@ type worker struct {
 	closeMu       sync.Mutex
 	closeDone     chan struct{}
 	closeErr      error
-	logger        *slog.Logger
+	logger                 *slog.Logger
 	retainLateReapRecovery func(uint64, <-chan struct{})
 }
 
@@ -2006,11 +2006,15 @@ func (w *worker) shutdown(ctx context.Context) error {
 		}
 		incidentID := recordProcessCleanupIncident(ProcessCleanupIncident{
 			PID: pid, RuntimeType: w.type_, Version: w.version, Digest: w.digest,
-			ProcessReaped: processReaped, DescendantsConfirmed: descendantsConfirmed,
+			ProcessReaped:                 processReaped,
+			DescendantsConfirmed:          descendantsConfirmed,
 			GenerationPinDescriptorClosed: processReaped,
-			SocketDirectoryRemoved:        socketErr == nil, ContainmentClosed: containmentClosed,
-			ContainmentAttempts: containmentAttempts, ReapError: lateReapErrString(lateReapErr),
-			State: state, Error: shutdownErr.Error(),
+			SocketDirectoryRemoved:        socketErr == nil,
+			ContainmentClosed:             containmentClosed,
+			ContainmentAttempts:           containmentAttempts,
+			ReapError:                     lateReapErrString(lateReapErr),
+			State:                         state,
+			Error:                         shutdownErr.Error(),
 		})
 		lateReapIncidentID = incidentID
 		if lateReapPending && containmentClosed && socketErr == nil &&
