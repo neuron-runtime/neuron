@@ -216,9 +216,8 @@ func TestProcessCleanupIncidentPreservesOriginalErrorWhenRetryAlsoFails(t *testi
 		if incident.ID != id {
 			continue
 		}
-		if incident.Error == "primary process reap failed" || !strings.Contains(incident.Error, "primary process reap failed") ||
-			!strings.Contains(incident.Error, retryErr.Error()) {
-			t.Fatalf("incident did not preserve both cleanup failures: %+v", incident)
+		if incident.Error != "primary process reap failed" {
+			t.Fatalf("original independent cleanup error changed: %+v", incident)
 		}
 		if incident.ContainmentError != retryErr.Error() {
 			t.Fatalf("containment error = %q, want %q", incident.ContainmentError, retryErr)
@@ -226,4 +225,46 @@ func TestProcessCleanupIncidentPreservesOriginalErrorWhenRetryAlsoFails(t *testi
 		return
 	}
 	t.Fatal("cleanup incident was not retained")
+}
+
+func TestProcessCleanupIncidentCanRecoverAfterAnEarlierRetryFailure(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424254, RuntimeType: "example:retry-after-failure",
+		State: ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true, ContainmentClosed: false,
+	})
+	firstErr := errors.New("first containment retry timed out")
+	updateProcessCleanupContainmentAttempt(id)
+	updateProcessCleanupContainmentResult(id, false, firstErr)
+
+	var afterFailure ProcessCleanupIncident
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			afterFailure = incident
+			break
+		}
+	}
+	if afterFailure.ID == 0 || afterFailure.State != ProcessCleanupIncidentAwaitingContainment {
+		t.Fatalf("recoverable incident became terminal after a transient retry failure: %+v", afterFailure)
+	}
+	if afterFailure.CompletedAt.IsZero() {
+		t.Fatal("expected a retry failure timestamp to be retained")
+	}
+
+	updateProcessCleanupContainmentAttempt(id)
+	updateProcessCleanupContainmentResult(id, true, nil)
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID != id {
+			continue
+		}
+		if incident.State != ProcessCleanupIncidentRecovered || !processCleanupIncidentResolved(incident) {
+			t.Fatalf("incident did not recover after later authoritative proof: %+v", incident)
+		}
+		if incident.ContainmentError != "" || incident.ContainmentAttempts != 3 {
+			t.Fatalf("recovered incident retained stale retry failure or lost attempt count: %+v", incident)
+		}
+		return
+	}
+	t.Fatal("recovered incident was not retained")
 }
