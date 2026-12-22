@@ -55,7 +55,7 @@ func TestProcessCleanupIncidentDoesNotEraseIndependentCleanupFailure(t *testing.
 		GenerationPinDescriptorClosed: false, SocketDirectoryRemoved: true,
 		ContainmentClosed: false, Error: "process reap was not confirmed",
 	})
-	updateProcessCleanupContainmentAttempt(id, "")
+	updateProcessCleanupContainmentAttempt(id)
 	updateProcessCleanupContainmentResult(id, true, nil)
 
 	for _, incident := range ProcessCleanupIncidents() {
@@ -80,7 +80,7 @@ func TestProcessCleanupIncidentFailedRetryRemainsFailed(t *testing.T) {
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 	})
 	wantErr := errors.New("containment still has active descendants")
-	updateProcessCleanupContainmentAttempt(id, "")
+	updateProcessCleanupContainmentAttempt(id)
 	updateProcessCleanupContainmentResult(id, false, wantErr)
 
 	for _, incident := range ProcessCleanupIncidents() {
