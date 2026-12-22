@@ -1,7 +1,6 @@
 package process
 
 import (
-	"errors"
 	"io"
 	"sort"
 	"sync"
@@ -116,13 +115,13 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 	incident.ContainmentClosed = closed
 	if err != nil {
 		incident.ContainmentError = err.Error()
-		if incident.Error == "" {
-			incident.Error = err.Error()
-		} else if incident.Error != err.Error() {
-			incident.Error = errors.Join(errors.New(incident.Error), err).Error()
+		// A failed retry does not turn a recoverable incident into an
+		// independent cleanup failure. Keep it awaiting containment so a
+		// later authoritative retry can still resolve the transaction.
+		if incident.State != ProcessCleanupIncidentAwaitingContainment {
+			incident.State = ProcessCleanupIncidentFailed
+			incident.CompletedAt = time.Now().UTC()
 		}
-		incident.State = ProcessCleanupIncidentFailed
-		incident.CompletedAt = time.Now().UTC()
 	} else {
 		incident.ContainmentError = ""
 		incident.DescendantsConfirmed = true
