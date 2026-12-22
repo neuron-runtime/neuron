@@ -3769,7 +3769,7 @@ func TestPoolLateReapRecoveryOwnsGenerationPinUntilExitProof(t *testing.T) {
 	)
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424270, RuntimeType: "example:late-reap-pin-recovery",
-		State: ProcessCleanupIncidentAwaitingReap,
+		State:         ProcessCleanupIncidentAwaitingReap,
 		ProcessReaped: false, DescendantsConfirmed: false,
 		GenerationPinDescriptorClosed: false, SocketDirectoryRemoved: true,
 		ContainmentClosed: true, ReapError: "wait timed out",
@@ -3825,7 +3825,7 @@ func TestPoolLateReapRecoveryQuarantinesPinWhenWaitFails(t *testing.T) {
 	)
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424271, RuntimeType: "example:late-reap-pin-quarantine",
-		State: ProcessCleanupIncidentAwaitingReap,
+		State:         ProcessCleanupIncidentAwaitingReap,
 		SocketDirectoryRemoved: true, ContainmentClosed: true,
 	})
 	done := make(chan struct{})
