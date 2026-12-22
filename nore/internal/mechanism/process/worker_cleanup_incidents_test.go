@@ -136,9 +136,16 @@ func TestProcessCleanupIncidentRegistryNeverEvictsUnresolvedContainment(t *testi
 	processCleanupIncidents.dropped = 0
 	for i := 0; i < maxProcessCleanupIncidents+3; i++ {
 		processCleanupIncidents.nextID++
+		state := ProcessCleanupIncidentAwaitingContainment
+		if i == 0 {
+			// A failed incident can still own an open native containment
+			// handle; it is unresolved even though its overall transaction
+			// has already been classified as failed.
+			state = ProcessCleanupIncidentFailed
+		}
 		processCleanupIncidents.records[processCleanupIncidents.nextID] = ProcessCleanupIncident{
-			ID: processCleanupIncidents.nextID, State: ProcessCleanupIncidentAwaitingContainment,
-			StartedAt: time.Now().UTC(),
+			ID: processCleanupIncidents.nextID, State: state,
+			ContainmentClosed: false, StartedAt: time.Now().UTC(),
 		}
 	}
 	pruneProcessCleanupIncidentsLocked()
