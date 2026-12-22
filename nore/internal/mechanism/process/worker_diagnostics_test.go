@@ -184,3 +184,85 @@ func TestProcessDiagnosticsStatsReportsPendingRecords(t *testing.T) {
 	}
 	t.Fatal("completed wait remained pending in diagnostic stats")
 }
+
+func TestLateWorkerReapReconcilesCleanupIncidentProof(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424260, RuntimeType: "example:late-reap-reconciliation",
+		State: ProcessCleanupIncidentAwaitingReap,
+		ProcessReaped: false, DescendantsConfirmed: false,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+		ContainmentClosed: true, ReapError: "process wait timed out",
+	})
+	releaseWait := make(chan struct{})
+	waitFinished := make(chan struct{})
+	terminationErr := errors.New("termination did not confirm exit")
+	reapErr := reapStartedWorkerWithLateObserver(
+		func() (*os.ProcessState, error) {
+			<-releaseWait
+			close(waitFinished)
+			return &os.ProcessState{}, nil
+		},
+		func() error { return terminationErr },
+		10*time.Millisecond,
+		424260, "example:late-reap-reconciliation", "1.0.0", "sha256:late-reap",
+		func(result workerWaitResult) {
+			updateProcessCleanupIncidentReapResult(id, result.state != nil, result.state != nil, result.err)
+		},
+	)
+	if !errors.Is(reapErr, terminationErr) {
+		t.Fatalf("reap error = %v, want %v", reapErr, terminationErr)
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id && incident.State != ProcessCleanupIncidentAwaitingReap {
+			t.Fatalf("incident before late Wait = %+v", incident)
+		}
+	}
+	close(releaseWait)
+	select {
+	case <-waitFinished:
+	case <-time.After(time.Second):
+		t.Fatal("late Wait callback did not finish")
+	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		for _, incident := range ProcessCleanupIncidents() {
+			if incident.ID != id {
+				continue
+			}
+			if incident.State == ProcessCleanupIncidentAwaitingReap {
+				break
+			}
+			if incident.State != ProcessCleanupIncidentRecovered ||
+				!processCleanupIncidentResolved(incident) ||
+				incident.ReapError != "" || incident.CompletedAt.IsZero() {
+				t.Fatalf("late-reconciled incident = %+v", incident)
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("late Wait did not reconcile the cleanup incident")
+}
+
+func TestLateWorkerReapFailurePreservesUnresolvedCleanupIncident(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424261, RuntimeType: "example:late-reap-failure",
+		State: ProcessCleanupIncidentAwaitingReap,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+		ContainmentClosed: true, ReapError: "initial wait timeout",
+	})
+	waitErr := errors.New("late wait returned no process state")
+	updateProcessCleanupIncidentReapResult(id, false, false, waitErr)
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID != id {
+			continue
+		}
+		if incident.State != ProcessCleanupIncidentAwaitingReap ||
+			incident.ProcessReaped || incident.ReapError != waitErr.Error() ||
+			!incident.CompletedAt.IsZero() {
+			t.Fatalf("late wait failure changed cleanup proof incorrectly: %+v", incident)
+		}
+		return
+	}
+	t.Fatal("late-reap failure incident was not retained")
+}
