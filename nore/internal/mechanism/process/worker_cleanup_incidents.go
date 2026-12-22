@@ -144,6 +144,31 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 	processCleanupIncidents.records[id] = incident
 }
 
+func processCleanupIncidentCanRecoverContainment(id uint64) bool {
+	if id == 0 {
+		return false
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	return ok &&
+		incident.State == ProcessCleanupIncidentAwaitingContainment &&
+		incident.ProcessReaped &&
+		incident.GenerationPinDescriptorClosed &&
+		incident.SocketDirectoryRemoved &&
+		!incident.ContainmentClosed
+}
+
+func processCleanupIncidentIsResolved(id uint64) bool {
+	if id == 0 {
+		return false
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	return ok && processCleanupIncidentResolved(incident)
+}
+
 func processCleanupIncidentResolved(incident ProcessCleanupIncident) bool {
 	return incident.ProcessReaped &&
 		incident.DescendantsConfirmed &&
