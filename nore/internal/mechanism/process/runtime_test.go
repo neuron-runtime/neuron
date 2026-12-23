@@ -839,6 +839,12 @@ func TestLateReapRecoveryRefusalRetainsContainmentAndPin(t *testing.T) {
 	if retained != 1 {
 		t.Fatalf("containment handles retained after refused recovery transfer = %d, want 1", retained)
 	}
+	retainedWorkerContainments.Lock()
+	quarantined := len(retainedWorkerContainments.items)
+	retainedWorkerContainments.Unlock()
+	if quarantined != 1 {
+		t.Fatalf("process-lifetime containment quarantine entries = %d, want 1", quarantined)
+	}
 	if pin.closeCount() != 0 {
 		t.Fatalf("generation pin close count = %d, want 0 when coordinated recovery cannot own the legacy handle", pin.closeCount())
 	}
@@ -850,6 +856,14 @@ func TestLateReapRecoveryRefusalRetainsContainmentAndPin(t *testing.T) {
 		}
 	}
 	retainedWorkerGenerationPins.Unlock()
+	retainedWorkerContainments.Lock()
+	for i, item := range retainedWorkerContainments.items {
+		if item.incidentID == id {
+			retainedWorkerContainments.items = append(retainedWorkerContainments.items[:i], retainedWorkerContainments.items[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerContainments.Unlock()
 }
 
 func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T) {
