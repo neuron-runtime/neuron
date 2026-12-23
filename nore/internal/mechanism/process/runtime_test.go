@@ -663,6 +663,52 @@ func (c *retryableWorkerContainment) CloseContext(context.Context) error {
 	return nil
 }
 
+
+func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(provider.Spec{Type: "example:late-reap-containment-recovery"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
+	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424258, RuntimeType: "example:late-reap-containment-recovery",
+		State: ProcessCleanupIncidentAwaitingReap,
+		ProcessReaped: false, DescendantsConfirmed: false,
+		GenerationPinDescriptorClosed: false, SocketDirectoryRemoved: true,
+		ContainmentClosed: false, Error: "process reap and containment cleanup are pending",
+	})
+	done := make(chan struct{})
+	containment := &retryableWorkerContainment{failures: 1}
+	if !pool.startLateReapPinRecovery(
+		[]lateReapRecovery{{incidentID: id, done: done}},
+		[]retainedWorkerContainment{{closer: containment, incidentID: id}},
+	) {
+		t.Fatal("coordinated late-reap recovery owner was not started")
+	}
+	updateProcessCleanupIncidentReapResult(id, true, false, nil)
+	close(done)
+
+	deadline := time.After(2 * time.Second)
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("generation pin was not released after both process and containment proofs completed")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if pin.closeCount() != 1 {
+		t.Fatalf("generation pin close count = %d, want 1", pin.closeCount())
+	}
+	var recovered bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			recovered = incident.State == ProcessCleanupIncidentRecovered &&
+				processCleanupIncidentResolved(incident) && incident.ContainmentAttempts == 2
+		}
+	}
+	if !recovered {
+		t.Fatalf("coordinated cleanup incident was not fully reconciled: %+v", ProcessCleanupIncidents())
+	}
+}
+
 func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:published-containment-recovery"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	containment := &retryableWorkerContainment{failures: 2}
