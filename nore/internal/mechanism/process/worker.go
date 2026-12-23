@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"sync"
@@ -64,8 +65,28 @@ func retainWorkerGenerationPin(pin io.Closer) {
 		return
 	}
 	retainedWorkerGenerationPins.Lock()
+	defer retainedWorkerGenerationPins.Unlock()
+	for _, retained := range retainedWorkerGenerationPins.pins {
+		if sameWorkerCloser(retained, pin) {
+			return
+		}
+	}
 	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, pin)
-	retainedWorkerGenerationPins.Unlock()
+}
+
+// sameWorkerCloser compares closer identity only when the dynamic values are
+// safely comparable. Most native generation pins are pointer-backed; opaque
+// non-comparable implementations are conservatively retained as distinct.
+func sameWorkerCloser(left, right io.Closer) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	leftValue := reflect.ValueOf(left)
+	rightValue := reflect.ValueOf(right)
+	if leftValue.Type() != rightValue.Type() || !leftValue.Comparable() || !rightValue.Comparable() {
+		return false
+	}
+	return leftValue.Interface() == rightValue.Interface()
 }
 
 // ProcessCleanupQuarantineStats describes resources retained beyond their
