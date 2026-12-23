@@ -270,14 +270,14 @@ func TestLateWorkerReapFailurePreservesUnresolvedCleanupIncident(t *testing.T) {
 func TestProcessCleanupQuarantineReconcilesOnlyFullyResolvedIncidents(t *testing.T) {
 	resolvedID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424294, RuntimeType: "example:quarantine-reconcile-resolved",
-		State: ProcessCleanupIncidentRecovered,
+		State:                  ProcessCleanupIncidentRecovered,
 		ProcessReaped: true, DescendantsConfirmed: true,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: true,
 	})
 	incompleteID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424295, RuntimeType: "example:quarantine-reconcile-incomplete",
-		State: ProcessCleanupIncidentFailed,
+		State:                  ProcessCleanupIncidentFailed,
 		ProcessReaped: true, DescendantsConfirmed: false,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: true,

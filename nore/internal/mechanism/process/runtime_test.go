@@ -900,12 +900,12 @@ func TestLateReapRecoveryCoordinatesIndependentContainmentIncident(t *testing.T)
 	pool.containmentRecoveryInterval = 10 * time.Millisecond
 	lateID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424271, RuntimeType: "example:mixed-cleanup-recovery",
-		State: ProcessCleanupIncidentAwaitingReap,
+		State:                  ProcessCleanupIncidentAwaitingReap,
 		SocketDirectoryRemoved: true,
 	})
 	containmentID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424272, RuntimeType: "example:mixed-cleanup-recovery",
-		State: ProcessCleanupIncidentAwaitingContainment,
+		State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true,
 	})
@@ -1023,7 +1023,7 @@ func TestMixedRecoveryRejectsCloserSharedAcrossIncidents(t *testing.T) {
 	})
 	secondID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424282, RuntimeType: "example:aliased-cleanup-recovery",
-		State: ProcessCleanupIncidentAwaitingContainment,
+		State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true,
 	})

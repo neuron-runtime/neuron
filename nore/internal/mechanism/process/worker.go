@@ -167,14 +167,14 @@ type ProcessGenerationPinQuarantine struct {
 // ProcessContainmentQuarantine describes one retained native containment
 // handle. Status is reconciled against its cleanup incident at snapshot time.
 type ProcessContainmentQuarantine struct {
-	ID              uint64
-	IncidentID      uint64
-	RetainedAt      time.Time
-	LastAttemptAt   time.Time
-	Attempts        int
-	Status          string
+	ID               uint64
+	IncidentID       uint64
+	RetainedAt       time.Time
+	LastAttemptAt    time.Time
+	Attempts         int
+	Status           string
 	RecoveryEligible bool
-	Reason          string
+	Reason           string
 }
 
 // ProcessCleanupQuarantineStats describes resources retained beyond their
@@ -188,9 +188,6 @@ type ProcessCleanupQuarantineStats struct {
 	IncidentIDs                 []uint64
 }
 
-// ProcessCleanupQuarantine returns a stable diagnostic snapshot of process-
-// lifetime quarantines. A quarantined resource is intentionally not released
-// by this API; only its owning recovery path may close it after proving cleanup.
 // reconcileWorkerContainmentQuarantine drops stale strong references only
 // when the incident registry proves every independently required cleanup
 // predicate. A successful process wait or one closed handle is insufficient:
@@ -218,6 +215,9 @@ func reconcileWorkerContainmentQuarantine(incidents []ProcessCleanupIncident) {
 	retainedWorkerContainments.Unlock()
 }
 
+// ProcessCleanupQuarantine returns a stable diagnostic snapshot of process-
+// lifetime quarantines. A quarantined resource is intentionally not released
+// by this API; only its owning recovery path may close it after proving cleanup.
 func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 	incidents := ProcessCleanupIncidents()
 	reconcileWorkerContainmentQuarantine(incidents)
@@ -900,7 +900,9 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 		if item.closer == nil {
 			return false
 		}
-		if _, ok := item.closer.(interface { CloseContext(context.Context) error }); !ok {
+		if _, ok := item.closer.(interface {
+			CloseContext(context.Context) error
+		}); !ok {
 			return false
 		}
 		if _, ok := reapSet[item.incidentID]; ok {
@@ -1024,7 +1026,7 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 		for len(pending) > 0 {
 			timer := time.NewTimer(delay)
 			<-timer.C
-			pending = closeWorkerContainmentRecoveryBatch(pending)
+			pending, _ = closeWorkerContainmentRecoveryBatch(context.Background(), pending)
 			if len(pending) > 0 {
 				delay *= 2
 				if delay > 30*time.Second {
