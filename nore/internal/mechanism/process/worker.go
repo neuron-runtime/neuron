@@ -106,9 +106,8 @@ func sameWorkerCloser(left, right io.Closer) bool {
 	return leftValue.Interface() == rightValue.Interface()
 }
 
-// ProcessCleanupQuarantineStats describes resources retained beyond their
-// worker-pool lifetime because teardown could not establish every safety proof.
-// It deliberately exposes identifiers and counts, never native handles.
+// ProcessGenerationPinQuarantine describes one generation pin retained beyond
+// its worker-pool lifetime. It exposes diagnostic metadata, never the native handle.
 type ProcessGenerationPinQuarantine struct {
 	ID         uint64
 	RetainedAt time.Time
