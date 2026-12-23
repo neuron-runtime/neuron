@@ -663,6 +663,69 @@ func (c *retryableWorkerContainment) CloseContext(context.Context) error {
 	return nil
 }
 
+func TestRetainedContainmentRecoveryWaitsForEveryHandle(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:multi-handle-containment-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                           424257,
+		RuntimeType:                   "example:multi-handle-containment-recovery",
+		State:                         ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped:                 true,
+		DescendantsConfirmed:          false,
+		GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved:        true,
+		ContainmentClosed:             false,
+	})
+	// The first handle succeeds during the first recovery round. The second
+	// needs another round, so incident-level containment must remain open
+	// until that second independent native handle is also closed.
+	first := &retryableWorkerContainment{failures: 1}
+	second := &retryableWorkerContainment{failures: 3}
+	if !pool.startRetainedContainmentRecovery([]retainedWorkerContainment{
+		{closer: first, incidentID: id},
+		{closer: second, incidentID: id},
+	}) {
+		t.Fatal("multi-handle containment recovery owner was not started")
+	}
+
+	deadline := time.After(2 * time.Second)
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("generation pin was not released after every containment handle closed")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("generation pin close count = %d, want 1", got)
+	}
+	var incident *ProcessCleanupIncident
+	for _, candidate := range ProcessCleanupIncidents() {
+		if candidate.ID == id {
+			copy := candidate
+			incident = &copy
+			break
+		}
+	}
+	if incident == nil || incident.State != ProcessCleanupIncidentRecovered ||
+		!processCleanupIncidentResolved(*incident) || incident.ContainmentAttempts != 6 {
+		t.Fatalf("incident was not reconciled after all native handles closed: %+v", incident)
+	}
+	first.mu.Lock()
+	firstAttempts := first.attempts
+	first.mu.Unlock()
+	second.mu.Lock()
+	secondAttempts := second.attempts
+	second.mu.Unlock()
+	if firstAttempts != 2 || secondAttempts != 4 {
+		t.Fatalf("native containment close attempts = first:%d second:%d, want 2 and 4", firstAttempts, secondAttempts)
+	}
+}
+
 func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(provider.Spec{Type: "example:late-reap-containment-recovery"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
