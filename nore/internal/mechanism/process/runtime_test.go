@@ -856,7 +856,8 @@ func TestPoolDeduplicatesRetainedCleanupOwnership(t *testing.T) {
 		SocketDirectoryRemoved:        true,
 		GenerationPinDescriptorClosed: false,
 	})
-	closer := workerContainmentFunc(func() error { return nil })
+	closer := &retryableWorkerContainment{}
+	secondCloser := &retryableWorkerContainment{}
 	done := make(chan struct{})
 	var registrations sync.WaitGroup
 	for range 8 {
@@ -868,13 +869,16 @@ func TestPoolDeduplicatesRetainedCleanupOwnership(t *testing.T) {
 		}()
 	}
 	registrations.Wait()
+	// A second native handle under the same cleanup transaction is separate
+	// ownership and must not be discarded by incident-level deduplication.
+	pool.retainWorkerContainmentIncident(secondCloser, id)
 
 	pool.mu.Lock()
 	containmentCount := len(pool.retainedContainments)
 	reapCount := len(pool.lateReapRecoveries)
 	pool.mu.Unlock()
-	if containmentCount != 1 || reapCount != 1 {
-		t.Fatalf("retained ownership entries = containment:%d reap:%d, want one of each", containmentCount, reapCount)
+	if containmentCount != 2 || reapCount != 1 {
+		t.Fatalf("retained ownership entries = containment:%d reap:%d, want two distinct handles and one reap observer", containmentCount, reapCount)
 	}
 }
 
