@@ -859,10 +859,15 @@ func (p *workerPool) retainLateReapRecovery(incidentID uint64, done <-chan struc
 		return
 	}
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, retained := range p.lateReapRecoveries {
+		if retained.incidentID == incidentID {
+			return
+		}
+	}
 	p.lateReapRecoveries = append(p.lateReapRecoveries, lateReapRecovery{
 		incidentID: incidentID, done: done,
 	})
-	p.mu.Unlock()
 }
 
 func (p *workerPool) retainWorkerContainmentIncident(containment io.Closer, incidentID uint64) {
@@ -870,10 +875,17 @@ func (p *workerPool) retainWorkerContainmentIncident(containment io.Closer, inci
 		return
 	}
 	p.mu.Lock()
+	defer p.mu.Unlock()
+	if incidentID != 0 {
+		for _, retained := range p.retainedContainments {
+			if retained.incidentID == incidentID {
+				return
+			}
+		}
+	}
 	p.retainedContainments = append(p.retainedContainments, retainedWorkerContainment{
 		closer: containment, incidentID: incidentID,
 	})
-	p.mu.Unlock()
 }
 
 // recordRecoverableContainmentFailure closes admission and schedules pool
