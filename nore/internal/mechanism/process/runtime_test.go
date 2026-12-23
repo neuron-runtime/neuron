@@ -980,6 +980,28 @@ func TestLateReapRecoveryCoordinatesIndependentContainmentIncident(t *testing.T)
 	}
 }
 
+func TestRecoveryContainmentNormalizationRejectsAliasedOwnership(t *testing.T) {
+	handle := &retryableWorkerContainment{}
+	normalized, ok := normalizeWorkerContainments([]retainedWorkerContainment{
+		{closer: handle, incidentID: 7001},
+		{closer: handle, incidentID: 7001},
+	})
+	if !ok || len(normalized) != 1 {
+		t.Fatalf("same-incident duplicate normalization = (%d, %v), want (1, true)", len(normalized), ok)
+	}
+	if _, ok := normalizeWorkerContainments([]retainedWorkerContainment{
+		{closer: handle, incidentID: 7001},
+		{closer: handle, incidentID: 7002},
+	}); ok {
+		t.Fatal("one native closer was accepted as independently owned by two incidents")
+	}
+	if _, ok := normalizeWorkerContainments([]retainedWorkerContainment{
+		{closer: handle, incidentID: 0},
+	}); ok {
+		t.Fatal("zero incident ID was accepted for recovery ownership")
+	}
+}
+
 func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(
