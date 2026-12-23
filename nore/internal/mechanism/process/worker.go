@@ -76,6 +76,46 @@ func retainWorkerContainmentQuarantine(items []retainedWorkerContainment) {
 	}
 }
 
+// releaseWorkerContainmentQuarantine relinquishes only the exact native
+// handles whose close operation has succeeded. Incident IDs alone are not
+// sufficient: one cleanup incident may own multiple independent boundaries.
+func releaseWorkerContainmentQuarantine(items []retainedWorkerContainment) {
+	if len(items) == 0 {
+		return
+	}
+	retainedWorkerContainments.Lock()
+	defer retainedWorkerContainments.Unlock()
+	for _, item := range items {
+		for i := 0; i < len(retainedWorkerContainments.items); {
+			entry := retainedWorkerContainments.items[i]
+			if entry.item.incidentID == item.incidentID && sameWorkerCloser(entry.item.closer, item.closer) {
+				copy(retainedWorkerContainments.items[i:], retainedWorkerContainments.items[i+1:])
+				retainedWorkerContainments.items = retainedWorkerContainments.items[:len(retainedWorkerContainments.items)-1]
+				continue
+			}
+			i++
+		}
+	}
+}
+
+// releaseWorkerGenerationPinQuarantine removes a pin only after its owning
+// Close has succeeded. A failed close must remain visible and strongly held.
+func releaseWorkerGenerationPinQuarantine(pin io.Closer) {
+	if pin == nil {
+		return
+	}
+	retainedWorkerGenerationPins.Lock()
+	defer retainedWorkerGenerationPins.Unlock()
+	for i := 0; i < len(retainedWorkerGenerationPins.pins); {
+		if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
+			copy(retainedWorkerGenerationPins.pins[i:], retainedWorkerGenerationPins.pins[i+1:])
+			retainedWorkerGenerationPins.pins = retainedWorkerGenerationPins.pins[:len(retainedWorkerGenerationPins.pins)-1]
+			continue
+		}
+		i++
+	}
+}
+
 func retainWorkerGenerationPin(pin io.Closer, reasons ...string) {
 	if pin == nil {
 		return
@@ -716,6 +756,8 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		if err := p.generationPin.Close(); err != nil {
 			p.shutdownErr = fmt.Errorf("release capability runtime %s worker-pool generation pin: %w", p.type_, err)
 			retainWorkerGenerationPin(p.generationPin)
+		} else {
+			releaseWorkerGenerationPinQuarantine(p.generationPin)
 		}
 		p.generationPin = nil
 	}
@@ -736,6 +778,7 @@ func closeWorkerContainmentRecoveryBatch(parent context.Context, pending []retai
 		parent = context.Background()
 	}
 	next := make([]retainedWorkerContainment, 0, len(pending))
+	succeeded := make([]retainedWorkerContainment, 0, len(pending))
 	failures := make(map[uint64]error)
 	incidentIDs := make(map[uint64]struct{}, len(pending))
 	for _, item := range pending {
@@ -747,8 +790,13 @@ func closeWorkerContainmentRecoveryBatch(parent context.Context, pending []retai
 		if err != nil {
 			failures[item.incidentID] = errors.Join(failures[item.incidentID], err)
 			next = append(next, item)
+		} else {
+			succeeded = append(succeeded, item)
 		}
 	}
+	// A successful handle is no longer a process-lifetime quarantine even
+	// when another handle in the same incident still needs another retry.
+	releaseWorkerContainmentQuarantine(succeeded)
 	// Incident-level state is reconciled once, after every handle belonging to
 	// the incident in this ownership batch has been attempted. Never let an
 	// early successful handle hide a sibling handle that is still failing.
@@ -844,6 +892,8 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 		if pin != nil {
 			if err := pin.Close(); err != nil {
 				retainWorkerGenerationPin(pin)
+			} else {
+				releaseWorkerGenerationPinQuarantine(pin)
 			}
 		}
 	}()
