@@ -723,10 +723,16 @@ func TestPoolDeduplicatesRetainedCleanupOwnership(t *testing.T) {
 	})
 	closer := workerContainmentFunc(func() error { return nil })
 	done := make(chan struct{})
-	pool.retainWorkerContainmentIncident(closer, id)
-	pool.retainWorkerContainmentIncident(closer, id)
-	pool.retainLateReapRecovery(id, done)
-	pool.retainLateReapRecovery(id, done)
+	var registrations sync.WaitGroup
+	for range 8 {
+		registrations.Add(1)
+		go func() {
+			defer registrations.Done()
+			pool.retainWorkerContainmentIncident(closer, id)
+			pool.retainLateReapRecovery(id, done)
+		}()
+	}
+	registrations.Wait()
 
 	pool.mu.Lock()
 	containmentCount := len(pool.retainedContainments)
