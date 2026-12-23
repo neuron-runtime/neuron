@@ -839,11 +839,26 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	})
 	done := make(chan struct{})
 	containment := &retryableWorkerContainment{failures: 1}
+	retained := []retainedWorkerContainment{{closer: containment, incidentID: id}}
 	if !pool.startLateReapPinRecovery(
-		[]lateReapRecovery{{incidentID: id, done: done}},
-		[]retainedWorkerContainment{{closer: containment, incidentID: id}},
+		[]lateReapRecovery{{incidentID: id, done: done}}, retained,
 	) {
 		t.Fatal("coordinated late-reap recovery owner was not started")
+	}
+	defer func() {
+		releaseWorkerContainmentQuarantine(retained)
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, id)
+		processCleanupIncidents.Unlock()
+	}()
+	visible := 0
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			visible++
+		}
+	}
+	if visible != 1 {
+		t.Fatalf("containment handles visible while waiting for original Wait = %d, want 1", visible)
 	}
 	updateProcessCleanupIncidentReapResult(id, true, false, nil)
 	close(done)
@@ -858,6 +873,11 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	}
 	if pin.closeCount() != 1 {
 		t.Fatalf("generation pin close count = %d, want 1", pin.closeCount())
+	}
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			t.Fatalf("late-reap recovered containment remains quarantined: %+v", item)
+		}
 	}
 	var recovered bool
 	for _, incident := range ProcessCleanupIncidents() {
