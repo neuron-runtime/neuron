@@ -567,10 +567,12 @@ func TestGenerationPinQuarantineClassifiesIncidentProofWithoutClosing(t *testing
 	})
 	resolvedPin := &countingGenerationPin{}
 	pendingPin := &countingGenerationPin{}
+	sharedPin := &countingGenerationPin{}
 	missingPin := &countingGenerationPin{}
 	defer func() {
 		releaseWorkerGenerationPinQuarantine(resolvedPin)
 		releaseWorkerGenerationPinQuarantine(pendingPin)
+		releaseWorkerGenerationPinQuarantine(sharedPin)
 		releaseWorkerGenerationPinQuarantine(missingPin)
 		processCleanupIncidents.Lock()
 		delete(processCleanupIncidents.records, resolvedID)
@@ -579,10 +581,12 @@ func TestGenerationPinQuarantineClassifiesIncidentProofWithoutClosing(t *testing
 	}()
 	retainWorkerGenerationPinForIncidents(resolvedPin, []uint64{resolvedID}, "resolved group still retained")
 	retainWorkerGenerationPinForIncidents(pendingPin, []uint64{pendingID}, "descendant proof pending")
+	retainWorkerGenerationPinForIncidents(sharedPin, []uint64{resolvedID, pendingID}, "shared pin awaits complete group")
 	retainWorkerGenerationPinForIncidents(missingPin, []uint64{^uint64(0)}, "incident record unavailable")
 
+	snapshot := ProcessCleanupQuarantine()
 	entries := make(map[string]ProcessGenerationPinQuarantine)
-	for _, item := range ProcessCleanupQuarantine().GenerationPinQuarantines {
+	for _, item := range snapshot.GenerationPinQuarantines {
 		entries[item.Reason] = item
 	}
 	if got := entries["resolved group still retained"]; got.Status != "ownership_reconciliation_required" ||
@@ -593,11 +597,35 @@ func TestGenerationPinQuarantineClassifiesIncidentProofWithoutClosing(t *testing
 		len(got.UnresolvedIncidentIDs) != 1 || got.UnresolvedIncidentIDs[0] != pendingID {
 		t.Fatalf("pending pin status = %+v", got)
 	}
+	if got := entries["shared pin awaits complete group"]; got.Status != "cleanup_pending" ||
+		len(got.UnresolvedIncidentIDs) != 1 || got.UnresolvedIncidentIDs[0] != pendingID {
+		t.Fatalf("shared pin did not wait for every incident proof: %+v", got)
+	}
 	if got := entries["incident record unavailable"]; got.Status != "incident_unavailable" ||
 		len(got.MissingIncidentIDs) != 1 || got.MissingIncidentIDs[0] != ^uint64(0) {
 		t.Fatalf("missing-incident pin status = %+v", got)
 	}
-	if resolvedPin.closeCount() != 0 || pendingPin.closeCount() != 0 || missingPin.closeCount() != 0 {
+
+	// Resolve the remaining incident and ensure the shared pin becomes a
+	// reconciliation candidate only after the entire associated group resolves.
+	processCleanupIncidents.Lock()
+	incident := processCleanupIncidents.records[pendingID]
+	incident.State = ProcessCleanupIncidentRecovered
+	incident.ProcessReaped = true
+	incident.DescendantsConfirmed = true
+	incident.GenerationPinDescriptorClosed = true
+	incident.SocketDirectoryRemoved = true
+	incident.ContainmentClosed = true
+	processCleanupIncidents.records[pendingID] = incident
+	processCleanupIncidents.Unlock()
+	for _, item := range ProcessCleanupQuarantine().GenerationPinQuarantines {
+		if item.Reason == "shared pin awaits complete group" &&
+			(item.Status != "ownership_reconciliation_required" || len(item.UnresolvedIncidentIDs) != 0) {
+			t.Fatalf("shared pin did not reconcile after all proofs completed: %+v", item)
+		}
+	}
+	if resolvedPin.closeCount() != 0 || pendingPin.closeCount() != 0 ||
+		sharedPin.closeCount() != 0 || missingPin.closeCount() != 0 {
 		t.Fatal("diagnostic classification closed a quarantined generation pin")
 	}
 }
