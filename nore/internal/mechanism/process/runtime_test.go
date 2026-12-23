@@ -712,6 +712,72 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	}
 }
 
+
+func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:late-reap-no-exit-proof"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = time.Millisecond
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424261, RuntimeType: "example:late-reap-no-exit-proof",
+		State: ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved: true,
+		ContainmentClosed: false,
+	})
+	done := make(chan struct{})
+	containment := &retryableWorkerContainment{failures: 0}
+	if !pool.startLateReapPinRecovery(
+		[]lateReapRecovery{{incidentID: id, done: done}},
+		[]retainedWorkerContainment{{closer: containment, incidentID: id}},
+	) {
+		t.Fatal("late-reap recovery owner was not started")
+	}
+	updateProcessCleanupIncidentReapResult(id, false, false, errors.New("wait returned without process state"))
+	close(done)
+
+	deadline := time.After(time.Second)
+	for {
+		retainedWorkerContainments.Lock()
+		retained := len(retainedWorkerContainments.items)
+		retainedWorkerContainments.Unlock()
+		if retained > 0 {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("containment handle was not transferred to process-lifetime quarantine")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 0 {
+		t.Fatalf("containment close attempts without process exit proof = %d, want 0", attempts)
+	}
+	if pin.closeCount() != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 without process exit proof", pin.closeCount())
+	}
+	retainedWorkerContainments.Lock()
+	for i, item := range retainedWorkerContainments.items {
+		if item.incidentID == id {
+			retainedWorkerContainments.items = append(retainedWorkerContainments.items[:i], retainedWorkerContainments.items[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerContainments.Unlock()
+	retainedWorkerGenerationPins.Lock()
+	for i, candidate := range retainedWorkerGenerationPins.pins {
+		if candidate == pin {
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+}
+
 func TestPoolDeduplicatesRetainedCleanupOwnership(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:deduplicated-cleanup-ownership"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{

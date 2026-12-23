@@ -31,6 +31,20 @@ var retainedWorkerGenerationPins struct {
 	pins []io.Closer
 }
 
+var retainedWorkerContainments struct {
+	sync.Mutex
+	items []retainedWorkerContainment
+}
+
+func retainWorkerContainmentQuarantine(items []retainedWorkerContainment) {
+	if len(items) == 0 {
+		return
+	}
+	retainedWorkerContainments.Lock()
+	retainedWorkerContainments.items = append(retainedWorkerContainments.items, items...)
+	retainedWorkerContainments.Unlock()
+}
+
 func retainWorkerGenerationPin(pin io.Closer) {
 	if pin == nil {
 		return
@@ -579,6 +593,16 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 	go func() {
 		for _, recovery := range recoveries {
 			<-recovery.done
+		}
+		// A completed Wait is not itself proof that the process exited.
+		// Do not close containment (which may be the only remaining authority
+		// over descendants) unless every original Wait supplied exit proof.
+		for _, id := range ids {
+			if !processCleanupIncidentReapProven(id) {
+				retainWorkerContainmentQuarantine(containments)
+				retainWorkerGenerationPin(pin)
+				return
+			}
 		}
 		pending := append([]retainedWorkerContainment(nil), containments...)
 		delay := interval

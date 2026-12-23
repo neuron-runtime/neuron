@@ -229,6 +229,16 @@ func processCleanupIncidentCanRecoverReap(id uint64) bool {
 		incident.SocketDirectoryRemoved
 }
 
+func processCleanupIncidentReapProven(id uint64) bool {
+	if id == 0 {
+		return false
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	return ok && incident.ProcessReaped && incident.GenerationPinDescriptorClosed
+}
+
 func processCleanupIncidentContainmentClosed(id uint64) bool {
 	if id == 0 {
 		return false
