@@ -33,6 +33,7 @@ type retainedWorkerGenerationPinEntry struct {
 	closer     io.Closer
 	retainedAt time.Time
 	reason     string
+	incidentIDs []uint64
 }
 
 var retainedWorkerGenerationPins struct {
@@ -117,6 +118,12 @@ func releaseWorkerGenerationPinQuarantine(pin io.Closer) {
 }
 
 func retainWorkerGenerationPin(pin io.Closer, reasons ...string) {
+	retainWorkerGenerationPinForIncidents(pin, nil, reasons...)
+}
+
+// retainWorkerGenerationPinForIncidents records the cleanup group whose proof gates release.
+// The association is diagnostic only and never authorizes diagnostics to close the pin.
+func retainWorkerGenerationPinForIncidents(pin io.Closer, incidentIDs []uint64, reasons ...string) {
 	if pin == nil {
 		return
 	}
@@ -131,6 +138,7 @@ func retainWorkerGenerationPin(pin io.Closer, reasons ...string) {
 			// Preserve the original quarantine identity and timestamp while
 			// refreshing the latest known reason for retaining this resource.
 			retainedWorkerGenerationPins.pins[i].reason = reason
+			retainedWorkerGenerationPins.pins[i].incidentIDs = mergeWorkerIncidentIDs(retainedWorkerGenerationPins.pins[i].incidentIDs, incidentIDs)
 			return
 		}
 	}
@@ -138,7 +146,28 @@ func retainWorkerGenerationPin(pin io.Closer, reasons ...string) {
 	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, retainedWorkerGenerationPinEntry{
 		id: retainedWorkerGenerationPins.nextID, closer: pin,
 		retainedAt: time.Now().UTC(), reason: reason,
+		incidentIDs: mergeWorkerIncidentIDs(nil, incidentIDs),
 	})
+}
+
+// mergeWorkerIncidentIDs returns a sorted, duplicate-free copy for stable diagnostics.
+func mergeWorkerIncidentIDs(existing, additional []uint64) []uint64 {
+	seen := make(map[uint64]struct{}, len(existing)+len(additional))
+	merged := make([]uint64, 0, len(existing)+len(additional))
+	for _, id := range append(append([]uint64(nil), existing...), additional...) {
+		if id == 0 { continue }
+		if _, ok := seen[id]; ok { continue }
+		seen[id] = struct{}{}
+		merged = append(merged, id)
+	}
+	sort.Slice(merged, func(i, j int) bool { return merged[i] < merged[j] })
+	return merged
+}
+
+func workerContainmentIncidentIDs(items []retainedWorkerContainment) []uint64 {
+	ids := make([]uint64, 0, len(items))
+	for _, item := range items { ids = append(ids, item.incidentID) }
+	return mergeWorkerIncidentIDs(nil, ids)
 }
 
 // sameWorkerCloser compares closer identity only when the dynamic values are
@@ -162,6 +191,7 @@ type ProcessGenerationPinQuarantine struct {
 	ID         uint64
 	RetainedAt time.Time
 	Reason     string
+	IncidentIDs []uint64
 }
 
 // ProcessContainmentQuarantine describes one retained native containment
@@ -276,6 +306,7 @@ func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 	for _, retained := range retainedWorkerGenerationPins.pins {
 		pins = append(pins, ProcessGenerationPinQuarantine{
 			ID: retained.id, RetainedAt: retained.retainedAt, Reason: retained.reason,
+			IncidentIDs: append([]uint64(nil), retained.incidentIDs...),
 		})
 	}
 	retainedWorkerGenerationPins.Unlock()
@@ -752,7 +783,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 			}
 			retainWorkerContainmentQuarantine(coordinatedContainments)
-			retainWorkerGenerationPin(p.generationPin)
+			retainWorkerGenerationPinForIncidents(p.generationPin, workerContainmentIncidentIDs(coordinatedContainments))
 			p.generationPin = nil
 		}
 		return
@@ -783,7 +814,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 			}
 			retainWorkerContainmentQuarantine(recoveryPending)
-			retainWorkerGenerationPin(p.generationPin)
+			retainWorkerGenerationPinForIncidents(p.generationPin, workerContainmentIncidentIDs(recoveryPending))
 			p.generationPin = nil
 		}
 		return
@@ -947,7 +978,7 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 		for _, id := range reapIDs {
 			if !processCleanupIncidentReapProven(id) {
 				retainWorkerContainmentQuarantine(containments)
-				retainWorkerGenerationPin(pin)
+				retainWorkerGenerationPinForIncidents(pin, allIncidentIDs)
 				return
 			}
 		}
@@ -966,13 +997,13 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 		}
 		for _, id := range allIncidentIDs {
 			if !processCleanupIncidentIsResolved(id) {
-				retainWorkerGenerationPin(pin)
+				retainWorkerGenerationPinForIncidents(pin, incidentIDs)
 				return
 			}
 		}
 		if pin != nil {
 			if err := pin.Close(); err != nil {
-				retainWorkerGenerationPin(pin)
+				retainWorkerGenerationPinForIncidents(pin, allIncidentIDs)
 			} else {
 				releaseWorkerGenerationPinQuarantine(pin)
 			}
@@ -1044,7 +1075,7 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 		}
 		if pin != nil {
 			if err := pin.Close(); err != nil {
-				retainWorkerGenerationPin(pin)
+				retainWorkerGenerationPinForIncidents(pin, incidentIDs)
 			} else {
 				releaseWorkerGenerationPinQuarantine(pin)
 			}
