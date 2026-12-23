@@ -440,7 +440,9 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	// this loop may be tolerated by the recovery service.
 	var coordinatedContainments []retainedWorkerContainment
 	lateReapIDs := make(map[uint64]struct{}, len(lateReapRecoveries))
-	for _, recovery := range lateReapRecoveries { lateReapIDs[recovery.incidentID] = struct{}{} }
+	for _, recovery := range lateReapRecoveries {
+		lateReapIDs[recovery.incidentID] = struct{}{}
+	}
 	for _, retained := range retainedContainments {
 		if _, coordinated := lateReapIDs[retained.incidentID]; coordinated {
 			coordinatedContainments = append(coordinatedContainments, retained)
@@ -521,52 +523,92 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 // already proven, and releases the pin only after every late reap completes
 // with full process/descendant proof.
 func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, containments []retainedWorkerContainment) bool {
-	if len(recoveries) == 0 { return false }
+	if len(recoveries) == 0 {
+		return false
+	}
 	ids := make([]uint64, 0, len(recoveries))
 	idSet := make(map[uint64]struct{}, len(recoveries))
 	for _, recovery := range recoveries {
-		if recovery.done == nil || !processCleanupIncidentCanRecoverReap(recovery.incidentID) { return false }
+		if recovery.done == nil || !processCleanupIncidentCanRecoverReap(recovery.incidentID) {
+			return false
+		}
 		ids = append(ids, recovery.incidentID)
 		idSet[recovery.incidentID] = struct{}{}
 	}
 	for _, item := range containments {
-		if item.closer == nil { return false }
-		if _, ok := idSet[item.incidentID]; !ok { return false }
-		if _, ok := item.closer.(interface { CloseContext(context.Context) error }); !ok { return false }
+		if item.closer == nil {
+			return false
+		}
+		if _, ok := idSet[item.incidentID]; !ok {
+			return false
+		}
+		if _, ok := item.closer.(interface {
+			CloseContext(context.Context) error
+		}); !ok {
+			return false
+		}
 	}
 	for _, id := range ids {
 		found := false
-		for _, item := range containments { if item.incidentID == id { found = true; break } }
-		if !found && !processCleanupIncidentContainmentClosed(id) { return false }
+		for _, item := range containments {
+			if item.incidentID == id {
+				found = true
+				break
+			}
+		}
+		if !found && !processCleanupIncidentContainmentClosed(id) {
+			return false
+		}
 	}
-	if !markProcessCleanupIncidentsRecoveringReap(ids) { return false }
+	if !markProcessCleanupIncidentsRecoveringReap(ids) {
+		return false
+	}
 	interval := p.containmentRecoveryInterval
-	if interval <= 0 { interval = time.Second }
+	if interval <= 0 {
+		interval = time.Second
+	}
 	pin := p.generationPin
 	go func() {
-		for _, recovery := range recoveries { <-recovery.done }
+		for _, recovery := range recoveries {
+			<-recovery.done
+		}
 		pending := append([]retainedWorkerContainment(nil), containments...)
 		delay := interval
 		for len(pending) > 0 {
-			timer := time.NewTimer(delay); <-timer.C
+			timer := time.NewTimer(delay)
+			<-timer.C
 			next := pending[:0]
 			for _, item := range pending {
 				ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
-				attempts, err := closeWorkerContainmentWithRetryCount(ctx, item.closer); cancel()
+				attempts, err := closeWorkerContainmentWithRetryCount(ctx, item.closer)
+				cancel()
 				updateProcessCleanupContainmentAttempts(item.incidentID, attempts)
 				if err != nil {
 					updateProcessCleanupContainmentResult(item.incidentID, false, err)
-					next = append(next, item); continue
+					next = append(next, item)
+					continue
 				}
 				updateProcessCleanupContainmentResult(item.incidentID, true, nil)
 			}
 			pending = next
-			if len(pending) > 0 { delay *= 2; if delay > 30*time.Second { delay = 30*time.Second } }
+			if len(pending) > 0 {
+				delay *= 2
+				if delay > 30*time.Second {
+					delay = 30 * time.Second
+				}
+			}
 		}
 		for _, id := range ids {
-			if !processCleanupIncidentIsResolved(id) { retainWorkerGenerationPin(pin); return }
+			if !processCleanupIncidentIsResolved(id) {
+				retainWorkerGenerationPin(pin)
+				return
+			}
 		}
-		if pin != nil { if err := pin.Close(); err != nil { retainWorkerGenerationPin(pin) } }
+		if pin != nil {
+			if err := pin.Close(); err != nil {
+				retainWorkerGenerationPin(pin)
+			}
+		}
 	}()
 	return true
 }
