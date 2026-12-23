@@ -356,9 +356,46 @@ func TestProcessCleanupQuarantineCorrelatesContainmentRecoveryState(t *testing.T
 	}
 
 	updateProcessCleanupContainmentResult(id, false, errors.New("recovery attempt failed"))
-	failed, ok := find()
-	if !ok || failed.ID != pending.ID || failed.Status != "manual_intervention" ||
-		failed.Reason != "recovery attempt failed" {
-		t.Fatalf("failed recovery classification = %+v, found=%v", failed, ok)
+	stillRecoverable, ok := find()
+	if !ok || stillRecoverable.ID != pending.ID || stillRecoverable.Status != "recovering" ||
+		stillRecoverable.Reason != "recovery attempt failed" {
+		t.Fatalf("transient retry did not remain owned by recovery: %+v, found=%v", stillRecoverable, ok)
+	}
+
+	// A separate incident with missing process-exit proof cannot enter the
+	// automatic containment recovery path and must be surfaced distinctly.
+	failedID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424281, RuntimeType: "example:manual-containment",
+		State: ProcessCleanupIncidentFailed,
+		ProcessReaped: false, GenerationPinDescriptorClosed: false,
+		SocketDirectoryRemoved: true, ContainmentClosed: false,
+		Error: "primary process exit was not confirmed",
+	})
+	failedCloser := &countingGenerationPin{}
+	retainWorkerContainmentQuarantine([]retainedWorkerContainment{{incidentID: failedID, closer: failedCloser}})
+	defer func() {
+		retainedWorkerContainments.Lock()
+		filtered := retainedWorkerContainments.items[:0]
+		for _, item := range retainedWorkerContainments.items {
+			if item.item.incidentID != failedID {
+				filtered = append(filtered, item)
+			}
+		}
+		retainedWorkerContainments.items = filtered
+		retainedWorkerContainments.Unlock()
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, failedID)
+		processCleanupIncidents.Unlock()
+	}()
+	var manual ProcessContainmentQuarantine
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == failedID {
+			manual = item
+			break
+		}
+	}
+	if manual.ID == 0 || manual.Status != "manual_intervention" ||
+		manual.Reason != "primary process exit was not confirmed" {
+		t.Fatalf("non-recoverable containment classification = %+v", manual)
 	}
 }
