@@ -914,6 +914,9 @@ func TestLateReapRecoveryCoordinatesIndependentContainmentIncident(t *testing.T)
 	independentHandle := &retryableWorkerContainment{failures: 3}
 	handles := []retainedWorkerContainment{
 		{closer: lateHandle, incidentID: lateID},
+		// A repeated reference to the same incident-owned native handle must
+		// be normalized before any CloseContext call is made.
+		{closer: lateHandle, incidentID: lateID},
 		{closer: independentHandle, incidentID: containmentID},
 	}
 	if !pool.startLateReapPinRecovery(
@@ -978,6 +981,12 @@ func TestLateReapRecoveryCoordinatesIndependentContainmentIncident(t *testing.T)
 	if attempts != 4 {
 		t.Fatalf("independent containment close attempts = %d, want 4", attempts)
 	}
+	lateHandle.mu.Lock()
+	lateAttempts := lateHandle.attempts
+	lateHandle.mu.Unlock()
+	if lateAttempts != 1 {
+		t.Fatalf("duplicate late-reap handle close attempts = %d, want 1", lateAttempts)
+	}
 }
 
 func TestRecoveryContainmentNormalizationRejectsAliasedOwnership(t *testing.T) {
@@ -999,6 +1008,49 @@ func TestRecoveryContainmentNormalizationRejectsAliasedOwnership(t *testing.T) {
 		{closer: handle, incidentID: 0},
 	}); ok {
 		t.Fatal("zero incident ID was accepted for recovery ownership")
+	}
+}
+
+func TestMixedRecoveryRejectsCloserSharedAcrossIncidents(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:aliased-cleanup-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	firstID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424281, RuntimeType: "example:aliased-cleanup-recovery",
+		State: ProcessCleanupIncidentAwaitingReap, SocketDirectoryRemoved: true,
+	})
+	secondID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424282, RuntimeType: "example:aliased-cleanup-recovery",
+		State: ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true,
+	})
+	done := make(chan struct{})
+	shared := &retryableWorkerContainment{}
+	if pool.startLateReapPinRecovery(
+		[]lateReapRecovery{{incidentID: firstID, done: done}},
+		[]retainedWorkerContainment{
+			{closer: shared, incidentID: firstID},
+			{closer: shared, incidentID: secondID},
+		},
+	) {
+		t.Fatal("recovery accepted one native closer as owned by two incidents")
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == firstID && incident.State != ProcessCleanupIncidentAwaitingReap {
+			t.Fatalf("late-reap incident changed state after rejected transfer: %+v", incident)
+		}
+		if incident.ID == secondID && incident.State != ProcessCleanupIncidentAwaitingContainment {
+			t.Fatalf("containment incident changed state after rejected transfer: %+v", incident)
+		}
+	}
+	shared.mu.Lock()
+	attempts := shared.attempts
+	shared.mu.Unlock()
+	if attempts != 0 || pin.closeCount() != 0 {
+		t.Fatalf("rejected transfer touched resources: close attempts=%d pin closes=%d", attempts, pin.closeCount())
 	}
 }
 
