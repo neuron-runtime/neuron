@@ -712,16 +712,19 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	}
 }
 
-
 func TestLateReapRecoveryRefusalRetainsContainmentAndPin(t *testing.T) {
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(provider.Spec{Type: "example:late-reap-containment-quarantine"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
-		PID: 424259, RuntimeType: "example:late-reap-containment-quarantine",
-		State: ProcessCleanupIncidentAwaitingReap,
-		ProcessReaped: false, DescendantsConfirmed: false,
-		GenerationPinDescriptorClosed: false, SocketDirectoryRemoved: true,
-		ContainmentClosed: false, Error: "containment retry is not context-aware",
+		PID:                           424259,
+		RuntimeType:                   "example:late-reap-containment-quarantine",
+		State:                         ProcessCleanupIncidentAwaitingReap,
+		ProcessReaped:                 false,
+		DescendantsConfirmed:          false,
+		GenerationPinDescriptorClosed: false,
+		SocketDirectoryRemoved:        true,
+		ContainmentClosed:             false,
+		Error:                         "containment retry is not context-aware",
 	})
 	done := make(chan struct{})
 	close(done)
