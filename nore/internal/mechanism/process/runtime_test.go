@@ -663,6 +663,62 @@ func (c *retryableWorkerContainment) CloseContext(context.Context) error {
 	return nil
 }
 
+func TestShutdownContainmentRoundKeepsIncidentRecoverableAfterPartialSuccess(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:partial-shutdown-containment-round"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                           424256,
+		RuntimeType:                   "example:partial-shutdown-containment-round",
+		State:                         ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped:                 true,
+		GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved:        true,
+	})
+	first := &retryableWorkerContainment{failures: 1}
+	second := &retryableWorkerContainment{failures: 3}
+
+	pending, failures := closeWorkerContainmentRecoveryBatch(context.Background(), []retainedWorkerContainment{
+		{closer: first, incidentID: id},
+		{closer: second, incidentID: id},
+	})
+	if len(failures) != 1 || len(pending) != 1 || !sameWorkerCloser(pending[0].closer, second) {
+		t.Fatalf("initial shutdown round failures/pending = %d/%d, want only second handle pending", len(failures), len(pending))
+	}
+	if !processCleanupIncidentCanRecoverContainment(id) {
+		t.Fatalf("incident lost containment-recovery eligibility after partial handle success: %+v", ProcessCleanupIncidents())
+	}
+	if !pool.startRetainedContainmentRecovery(pending) {
+		t.Fatal("recovery owner rejected incident after partial shutdown success")
+	}
+	deadline := time.After(2 * time.Second)
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("generation pin was not released after remaining handle recovered")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if pin.closeCount() != 1 {
+		t.Fatalf("generation pin close count = %d, want 1", pin.closeCount())
+	}
+	var got *ProcessCleanupIncident
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			copy := incident
+			got = &copy
+			break
+		}
+	}
+	if got == nil || got.State != ProcessCleanupIncidentRecovered ||
+		!processCleanupIncidentResolved(*got) || got.ContainmentAttempts != 6 {
+		t.Fatalf("incident did not resolve after remaining handle closed: %+v", got)
+	}
+}
+
 func TestRetainedContainmentRecoveryWaitsForEveryHandle(t *testing.T) {
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(
