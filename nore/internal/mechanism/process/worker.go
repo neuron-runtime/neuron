@@ -477,6 +477,11 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		if p.startLateReapPinRecovery(lateReapRecoveries, coordinatedContainments) {
 			p.generationPin = nil
 		} else {
+			// A failed ownership transfer must not drop the retained native
+			// handles. Keep both the handles and generation pin quarantined.
+			for _, retained := range coordinatedContainments {
+				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
+			}
 			retainWorkerGenerationPin(p.generationPin)
 			p.generationPin = nil
 		}
@@ -489,6 +494,9 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	// process-exit proof.
 	if len(lateReapRecoveries) > 0 && len(errs) > 0 {
 		recoveryEligible = false
+		for _, retained := range coordinatedContainments {
+			p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
+		}
 	}
 
 	// All published workers have completed their graceful/forced shutdown
