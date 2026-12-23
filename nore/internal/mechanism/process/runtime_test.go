@@ -669,11 +669,15 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:late-reap-containment-recovery"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
 	pool.containmentRecoveryInterval = 10 * time.Millisecond
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
-		PID: 424258, RuntimeType: "example:late-reap-containment-recovery",
-		State: ProcessCleanupIncidentAwaitingReap,
-		ProcessReaped: false, DescendantsConfirmed: false,
-		GenerationPinDescriptorClosed: false, SocketDirectoryRemoved: true,
-		ContainmentClosed: false, Error: "process reap and containment cleanup are pending",
+		PID:                           424258,
+		RuntimeType:                   "example:late-reap-containment-recovery",
+		State:                         ProcessCleanupIncidentAwaitingReap,
+		ProcessReaped:                 false,
+		DescendantsConfirmed:          false,
+		GenerationPinDescriptorClosed: false,
+		SocketDirectoryRemoved:        true,
+		ContainmentClosed:             false,
+		Error:                         "process reap and containment cleanup are pending",
 	})
 	done := make(chan struct{})
 	containment := &retryableWorkerContainment{failures: 1}
