@@ -46,12 +46,10 @@ func retainWorkerContainmentQuarantine(items []retainedWorkerContainment) {
 	defer retainedWorkerContainments.Unlock()
 	for _, item := range items {
 		duplicate := false
-		if item.incidentID != 0 {
-			for _, retained := range retainedWorkerContainments.items {
-				if retained.incidentID == item.incidentID {
-					duplicate = true
-					break
-				}
+		for _, retained := range retainedWorkerContainments.items {
+			if retained.incidentID == item.incidentID && sameWorkerCloser(retained.closer, item.closer) {
+				duplicate = true
+				break
 			}
 		}
 		if !duplicate {
