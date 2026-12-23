@@ -267,6 +267,66 @@ func TestLateWorkerReapFailurePreservesUnresolvedCleanupIncident(t *testing.T) {
 	t.Fatal("late-reap failure incident was not retained")
 }
 
+func TestProcessCleanupQuarantineReconcilesOnlyFullyResolvedIncidents(t *testing.T) {
+	resolvedID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424294, RuntimeType: "example:quarantine-reconcile-resolved",
+		State: ProcessCleanupIncidentRecovered,
+		ProcessReaped: true, DescendantsConfirmed: true,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+		ContainmentClosed: true,
+	})
+	incompleteID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424295, RuntimeType: "example:quarantine-reconcile-incomplete",
+		State: ProcessCleanupIncidentFailed,
+		ProcessReaped: true, DescendantsConfirmed: false,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+		ContainmentClosed: true,
+	})
+	resolvedHandle := &countingGenerationPin{}
+	incompleteHandle := &countingGenerationPin{}
+	retained := []retainedWorkerContainment{
+		{incidentID: resolvedID, closer: resolvedHandle},
+		{incidentID: incompleteID, closer: incompleteHandle},
+	}
+	retainWorkerContainmentQuarantine(retained)
+	defer func() {
+		releaseWorkerContainmentQuarantine(retained)
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, resolvedID)
+		delete(processCleanupIncidents.records, incompleteID)
+		processCleanupIncidents.Unlock()
+	}()
+
+	snapshot := ProcessCleanupQuarantine()
+	if snapshot.ContainmentHandles != 1 || len(snapshot.ContainmentQuarantines) != 1 {
+		t.Fatalf("quarantine after reconciliation = %+v, want only the incomplete incident", snapshot)
+	}
+	entry := snapshot.ContainmentQuarantines[0]
+	if entry.IncidentID != incompleteID || entry.Status != "manual_intervention" {
+		t.Fatalf("incomplete incident was incorrectly reconciled: %+v", entry)
+	}
+	if resolvedHandle.closeCount() != 0 || incompleteHandle.closeCount() != 0 {
+		t.Fatal("diagnostic reconciliation performed a native close instead of releasing a proven-closed reference")
+	}
+
+	// The missing descendant proof is independently required even when the
+	// primary process and containment handle are already confirmed closed.
+	processCleanupIncidents.Lock()
+	incident := processCleanupIncidents.records[incompleteID]
+	incident.DescendantsConfirmed = true
+	incident.State = ProcessCleanupIncidentRecovered
+	processCleanupIncidents.records[incompleteID] = incident
+	processCleanupIncidents.Unlock()
+
+	snapshot = ProcessCleanupQuarantine()
+	if snapshot.ContainmentHandles != 0 || len(snapshot.ContainmentQuarantines) != 0 {
+		t.Fatalf("fully resolved incident remained quarantined: %+v", snapshot)
+	}
+	if resolvedHandle.closeCount() != 0 || incompleteHandle.closeCount() != 0 {
+		t.Fatal("reconciliation unexpectedly called Close on a handle already proven closed")
+	}
+}
+
 func TestProcessCleanupQuarantineReportsGenerationPinOwnership(t *testing.T) {
 	pin := &countingGenerationPin{}
 	retainWorkerGenerationPin(pin, "worker descendants are not yet confirmed")
