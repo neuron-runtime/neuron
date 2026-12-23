@@ -721,10 +721,11 @@ func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 	)
 	pool.containmentRecoveryInterval = time.Millisecond
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
-		PID: 424261, RuntimeType: "example:late-reap-no-exit-proof",
-		State: ProcessCleanupIncidentAwaitingReap,
+		PID:                    424261,
+		RuntimeType:            "example:late-reap-no-exit-proof",
+		State:                  ProcessCleanupIncidentAwaitingReap,
 		SocketDirectoryRemoved: true,
-		ContainmentClosed: false,
+		ContainmentClosed:      false,
 	})
 	done := make(chan struct{})
 	containment := &retryableWorkerContainment{failures: 0}
