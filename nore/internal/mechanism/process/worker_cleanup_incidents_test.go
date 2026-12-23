@@ -50,7 +50,7 @@ func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
 func TestProcessCleanupIncidentReconcilesRecoveredProofFromFailedState(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424257, RuntimeType: "example:late-containment-proof",
-		State: ProcessCleanupIncidentFailed,
+		State:         ProcessCleanupIncidentFailed,
 		ProcessReaped: true, DescendantsConfirmed: false,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: false, Error: "initial containment close failed",
