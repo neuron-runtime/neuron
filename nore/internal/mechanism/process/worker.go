@@ -41,9 +41,16 @@ var retainedWorkerGenerationPins struct {
 	pins   []retainedWorkerGenerationPinEntry
 }
 
+type retainedWorkerContainmentEntry struct {
+	id         uint64
+	item       retainedWorkerContainment
+	retainedAt time.Time
+}
+
 var retainedWorkerContainments struct {
 	sync.Mutex
-	items []retainedWorkerContainment
+	nextID uint64
+	items  []retainedWorkerContainmentEntry
 }
 
 func retainWorkerContainmentQuarantine(items []retainedWorkerContainment) {
@@ -55,13 +62,16 @@ func retainWorkerContainmentQuarantine(items []retainedWorkerContainment) {
 	for _, item := range items {
 		duplicate := false
 		for _, retained := range retainedWorkerContainments.items {
-			if retained.incidentID == item.incidentID && sameWorkerCloser(retained.closer, item.closer) {
+			if retained.item.incidentID == item.incidentID && sameWorkerCloser(retained.item.closer, item.closer) {
 				duplicate = true
 				break
 			}
 		}
 		if !duplicate {
-			retainedWorkerContainments.items = append(retainedWorkerContainments.items, item)
+			retainedWorkerContainments.nextID++
+			retainedWorkerContainments.items = append(retainedWorkerContainments.items, retainedWorkerContainmentEntry{
+				id: retainedWorkerContainments.nextID, item: item, retainedAt: time.Now().UTC(),
+			})
 		}
 	}
 }
@@ -114,14 +124,25 @@ type ProcessGenerationPinQuarantine struct {
 	Reason     string
 }
 
+// ProcessContainmentQuarantine describes one retained native containment
+// handle. Status is reconciled against its cleanup incident at snapshot time.
+type ProcessContainmentQuarantine struct {
+	ID         uint64
+	IncidentID uint64
+	RetainedAt time.Time
+	Status     string
+	Reason     string
+}
+
 // ProcessCleanupQuarantineStats describes resources retained beyond their
 // worker-pool lifetime. GenerationPinQuarantines contains metadata only;
 // native handles and release operations remain private to the owner.
 type ProcessCleanupQuarantineStats struct {
-	ContainmentHandles       int
-	GenerationPins           int
-	GenerationPinQuarantines []ProcessGenerationPinQuarantine
-	IncidentIDs              []uint64
+	ContainmentHandles          int
+	GenerationPins              int
+	ContainmentQuarantines      []ProcessContainmentQuarantine
+	GenerationPinQuarantines    []ProcessGenerationPinQuarantine
+	IncidentIDs                 []uint64
 }
 
 // ProcessCleanupQuarantine returns a stable diagnostic snapshot of process-
@@ -129,8 +150,46 @@ type ProcessCleanupQuarantineStats struct {
 // by this API; only its owning recovery path may close it after proving cleanup.
 func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 	retainedWorkerContainments.Lock()
-	containments := append([]retainedWorkerContainment(nil), retainedWorkerContainments.items...)
+	containments := append([]retainedWorkerContainmentEntry(nil), retainedWorkerContainments.items...)
 	retainedWorkerContainments.Unlock()
+
+	incidentByID := make(map[uint64]ProcessCleanupIncident)
+	for _, incident := range ProcessCleanupIncidents() {
+		incidentByID[incident.ID] = incident
+	}
+	containmentMetadata := make([]ProcessContainmentQuarantine, 0, len(containments))
+	for _, retained := range containments {
+		metadata := ProcessContainmentQuarantine{
+			ID: retained.id, IncidentID: retained.item.incidentID,
+			RetainedAt: retained.retainedAt, Status: "incident_unavailable",
+			Reason: "cleanup incident is no longer available",
+		}
+		if incident, ok := incidentByID[retained.item.incidentID]; ok {
+			switch incident.State {
+			case ProcessCleanupIncidentRecovering, ProcessCleanupIncidentRecoveringReap:
+				metadata.Status = "recovering"
+			case ProcessCleanupIncidentAwaitingContainment, ProcessCleanupIncidentAwaitingReap:
+				metadata.Status = "automatic_recovery_pending"
+			case ProcessCleanupIncidentFailed:
+				metadata.Status = "manual_intervention"
+			case ProcessCleanupIncidentRecovered:
+				metadata.Status = "ownership_reconciliation_required"
+			default:
+				metadata.Status = "incident_state_unknown"
+			}
+			metadata.Reason = incident.ContainmentError
+			if metadata.Reason == "" {
+				metadata.Reason = incident.ReapError
+			}
+			if metadata.Reason == "" {
+				metadata.Reason = incident.Error
+			}
+			if metadata.Reason == "" {
+				metadata.Reason = "containment handle remains retained pending cleanup proof"
+			}
+		}
+		containmentMetadata = append(containmentMetadata, metadata)
+	}
 
 	retainedWorkerGenerationPins.Lock()
 	pins := make([]ProcessGenerationPinQuarantine, 0, len(retainedWorkerGenerationPins.pins))
@@ -143,20 +202,21 @@ func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 
 	ids := make([]uint64, 0, len(containments))
 	seen := make(map[uint64]struct{}, len(containments))
-	for _, item := range containments {
-		if item.incidentID == 0 {
+	for _, retained := range containments {
+		if retained.item.incidentID == 0 {
 			continue
 		}
-		if _, ok := seen[item.incidentID]; ok {
+		if _, ok := seen[retained.item.incidentID]; ok {
 			continue
 		}
-		seen[item.incidentID] = struct{}{}
-		ids = append(ids, item.incidentID)
+		seen[retained.item.incidentID] = struct{}{}
+		ids = append(ids, retained.item.incidentID)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	return ProcessCleanupQuarantineStats{
 		ContainmentHandles:       len(containments),
 		GenerationPins:           len(pins),
+		ContainmentQuarantines:   containmentMetadata,
 		GenerationPinQuarantines: pins,
 		IncidentIDs:              ids,
 	}

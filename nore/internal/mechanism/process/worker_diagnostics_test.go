@@ -306,3 +306,59 @@ func TestProcessCleanupQuarantineReportsGenerationPinOwnership(t *testing.T) {
 		t.Fatalf("deduplicated quarantine identity matches = %d, want 1", matches)
 	}
 }
+
+func TestProcessCleanupQuarantineCorrelatesContainmentRecoveryState(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424280, RuntimeType: "example:containment-quarantine",
+		State: ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true, ContainmentClosed: false,
+		ContainmentError: "native job still reports active processes",
+	})
+	closer := &countingGenerationPin{}
+	retainWorkerContainmentQuarantine([]retainedWorkerContainment{{incidentID: id, closer: closer}})
+	defer func() {
+		retainedWorkerContainments.Lock()
+		filtered := retainedWorkerContainments.items[:0]
+		for _, item := range retainedWorkerContainments.items {
+			if item.item.incidentID != id {
+				filtered = append(filtered, item)
+			}
+		}
+		retainedWorkerContainments.items = filtered
+		retainedWorkerContainments.Unlock()
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, id)
+		processCleanupIncidents.Unlock()
+	}()
+
+	find := func() (ProcessContainmentQuarantine, bool) {
+		for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+			if item.IncidentID == id {
+				return item, true
+			}
+		}
+		return ProcessContainmentQuarantine{}, false
+	}
+	pending, ok := find()
+	if !ok || pending.ID == 0 || pending.RetainedAt.IsZero() ||
+		pending.Status != "automatic_recovery_pending" ||
+		pending.Reason != "native job still reports active processes" {
+		t.Fatalf("pending containment quarantine metadata = %+v, found=%v", pending, ok)
+	}
+
+	if !markProcessCleanupIncidentsRecovering([]uint64{id}) {
+		t.Fatal("eligible containment incident did not enter recovery")
+	}
+	recovering, ok := find()
+	if !ok || recovering.ID != pending.ID || recovering.Status != "recovering" {
+		t.Fatalf("recovery ownership was not reflected in stable quarantine entry: %+v", recovering)
+	}
+
+	updateProcessCleanupContainmentResult(id, false, errors.New("recovery attempt failed"))
+	failed, ok := find()
+	if !ok || failed.ID != pending.ID || failed.Status != "manual_intervention" ||
+		failed.Reason != "recovery attempt failed" {
+		t.Fatalf("failed recovery classification = %+v, found=%v", failed, ok)
+	}
+}
