@@ -816,8 +816,40 @@ func closeWorkerContainmentRecoveryBatch(parent context.Context, pending []retai
 	return next, failures
 }
 
+// normalizeWorkerContainments removes repeated references to the same
+// native handle within one incident. A handle shared across incidents is an
+// ownership conflict and must not be closed by either recovery transaction.
+func normalizeWorkerContainments(items []retainedWorkerContainment) ([]retainedWorkerContainment, bool) {
+	normalized := make([]retainedWorkerContainment, 0, len(items))
+	for _, item := range items {
+		if item.closer == nil || item.incidentID == 0 {
+			return nil, false
+		}
+		duplicate := false
+		for _, existing := range normalized {
+			if !sameWorkerCloser(existing.closer, item.closer) {
+				continue
+			}
+			if existing.incidentID != item.incidentID {
+				return nil, false
+			}
+			duplicate = true
+			break
+		}
+		if !duplicate {
+			normalized = append(normalized, item)
+		}
+	}
+	return normalized, true
+}
+
 func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, containments []retainedWorkerContainment) bool {
 	if len(recoveries) == 0 {
+		return false
+	}
+	var ok bool
+	containments, ok = normalizeWorkerContainments(containments)
+	if !ok {
 		return false
 	}
 	reapIDs := make([]uint64, 0, len(recoveries))
@@ -924,6 +956,11 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 // A failed retry therefore cannot broaden the authority to release the pin.
 func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerContainment) bool {
 	if len(retained) == 0 {
+		return false
+	}
+	var ok bool
+	retained, ok = normalizeWorkerContainments(retained)
+	if !ok {
 		return false
 	}
 	incidentIDs := make([]uint64, 0, len(retained))
