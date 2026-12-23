@@ -784,11 +784,11 @@ func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 	retainedWorkerGenerationPins.Unlock()
 }
 
-
 func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
-		PID: 424262, RuntimeType: "example:quarantine-diagnostics",
-		State: ProcessCleanupIncidentAwaitingReap,
+		PID:                    424262,
+		RuntimeType:            "example:quarantine-diagnostics",
+		State:                  ProcessCleanupIncidentAwaitingReap,
 		SocketDirectoryRemoved: true,
 	})
 	containment := &retryableWorkerContainment{failures: 10}
