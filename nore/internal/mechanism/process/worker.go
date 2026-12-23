@@ -1038,7 +1038,9 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 		if item.closer == nil || !processCleanupIncidentCanRecoverContainment(item.incidentID) {
 			return false
 		}
-		if _, ok := item.closer.(interface { CloseContext(context.Context) error }); !ok {
+		if _, ok := item.closer.(interface {
+			CloseContext(context.Context) error
+		}); !ok {
 			return false
 		}
 		if _, exists := idSet[item.incidentID]; !exists {
@@ -1075,7 +1077,7 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 			if !processCleanupIncidentIsResolved(id) {
 				// All native handles closed, but another independent proof
 				// remains missing. The generation pin stays quarantined.
-				retainWorkerGenerationPin(pin)
+				retainWorkerGenerationPinForIncidents(pin, incidentIDs)
 				return
 			}
 		}

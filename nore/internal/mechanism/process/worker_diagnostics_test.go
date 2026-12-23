@@ -504,7 +504,6 @@ func TestProcessCleanupQuarantineCorrelatesContainmentRecoveryState(t *testing.T
 	}
 }
 
-
 func TestGenerationPinQuarantineCorrelatesCompleteRecoveryIncidentGroup(t *testing.T) {
 	pin := &countingGenerationPin{}
 	firstID := recordProcessCleanupIncident(ProcessCleanupIncident{PID: 424310, RuntimeType: "pin-group-a", State: ProcessCleanupIncidentFailed})
@@ -519,15 +518,23 @@ func TestGenerationPinQuarantineCorrelatesCompleteRecoveryIncidentGroup(t *testi
 	retainWorkerGenerationPinForIncidents(pin, []uint64{secondID, firstID, secondID}, "shared pin awaits all worker cleanup proofs")
 	var got *ProcessGenerationPinQuarantine
 	for _, item := range ProcessCleanupQuarantine().GenerationPinQuarantines {
-		if item.Reason == "shared pin awaits all worker cleanup proofs" { copy := item; got = &copy; break }
+		if item.Reason == "shared pin awaits all worker cleanup proofs" {
+			copy := item
+			got = &copy
+			break
+		}
 	}
-	if got == nil { t.Fatal("shared generation pin was not present in quarantine") }
+	if got == nil {
+		t.Fatal("shared generation pin was not present in quarantine")
+	}
 	if len(got.IncidentIDs) != 2 || got.IncidentIDs[0] != firstID || got.IncidentIDs[1] != secondID {
 		t.Fatalf("generation pin incident group = %v, want sorted unique [%d %d]", got.IncidentIDs, firstID, secondID)
 	}
 	retainWorkerGenerationPinForIncidents(pin, []uint64{secondID}, "latest recovery proof still pending")
 	for _, item := range ProcessCleanupQuarantine().GenerationPinQuarantines {
-		if item.ID != got.ID { continue }
+		if item.ID != got.ID {
+			continue
+		}
 		if item.Reason != "latest recovery proof still pending" || len(item.IncidentIDs) != 2 || item.IncidentIDs[0] != firstID || item.IncidentIDs[1] != secondID {
 			t.Fatalf("updated pin ownership metadata = %+v", item)
 		}
