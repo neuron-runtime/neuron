@@ -191,13 +191,43 @@ type ProcessCleanupQuarantineStats struct {
 // ProcessCleanupQuarantine returns a stable diagnostic snapshot of process-
 // lifetime quarantines. A quarantined resource is intentionally not released
 // by this API; only its owning recovery path may close it after proving cleanup.
+// reconcileWorkerContainmentQuarantine drops stale strong references only
+// when the incident registry proves every independently required cleanup
+// predicate. A successful process wait or one closed handle is insufficient:
+// the incident must also prove descendant termination, generation-pin
+// descriptor closure, artifact removal, and complete containment closure.
+func reconcileWorkerContainmentQuarantine(incidents []ProcessCleanupIncident) {
+	resolved := make(map[uint64]struct{}, len(incidents))
+	for _, incident := range incidents {
+		if processCleanupIncidentResolved(incident) {
+			resolved[incident.ID] = struct{}{}
+		}
+	}
+	if len(resolved) == 0 {
+		return
+	}
+	retainedWorkerContainments.Lock()
+	filtered := retainedWorkerContainments.items[:0]
+	for _, entry := range retainedWorkerContainments.items {
+		if _, ok := resolved[entry.item.incidentID]; ok {
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	retainedWorkerContainments.items = filtered
+	retainedWorkerContainments.Unlock()
+}
+
 func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
+	incidents := ProcessCleanupIncidents()
+	reconcileWorkerContainmentQuarantine(incidents)
+
 	retainedWorkerContainments.Lock()
 	containments := append([]retainedWorkerContainmentEntry(nil), retainedWorkerContainments.items...)
 	retainedWorkerContainments.Unlock()
 
 	incidentByID := make(map[uint64]ProcessCleanupIncident)
-	for _, incident := range ProcessCleanupIncidents() {
+	for _, incident := range incidents {
 		incidentByID[incident.ID] = incident
 	}
 	containmentMetadata := make([]ProcessContainmentQuarantine, 0, len(containments))
