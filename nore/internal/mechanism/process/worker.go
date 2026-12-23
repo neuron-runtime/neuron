@@ -978,11 +978,9 @@ func (p *workerPool) retainWorkerContainmentIncident(containment io.Closer, inci
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if incidentID != 0 {
-		for _, retained := range p.retainedContainments {
-			if retained.incidentID == incidentID {
-				return
-			}
+	for _, retained := range p.retainedContainments {
+		if retained.incidentID == incidentID && sameWorkerCloser(retained.closer, containment) {
+			return
 		}
 	}
 	p.retainedContainments = append(p.retainedContainments, retainedWorkerContainment{
