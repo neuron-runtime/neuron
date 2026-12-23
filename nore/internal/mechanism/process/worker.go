@@ -176,6 +176,14 @@ func workerContainmentIncidentIDs(items []retainedWorkerContainment) []uint64 {
 	return mergeWorkerIncidentIDs(nil, ids)
 }
 
+func workerCleanupIncidentIDs(items []retainedWorkerContainment, recoveries []lateReapRecovery) []uint64 {
+	ids := workerContainmentIncidentIDs(items)
+	for _, recovery := range recoveries {
+		ids = append(ids, recovery.incidentID)
+	}
+	return mergeWorkerIncidentIDs(nil, ids)
+}
+
 // sameWorkerCloser compares closer identity only when the dynamic values are
 // safely comparable. Most native generation pins are pointer-backed; opaque
 // non-comparable implementations are conservatively retained as distinct.
@@ -789,7 +797,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 			}
 			retainWorkerContainmentQuarantine(coordinatedContainments)
-			retainWorkerGenerationPinForIncidents(p.generationPin, workerContainmentIncidentIDs(coordinatedContainments))
+			retainWorkerGenerationPinForIncidents(p.generationPin, workerCleanupIncidentIDs(coordinatedContainments, lateReapRecoveries))
 			p.generationPin = nil
 		}
 		return
@@ -820,7 +828,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 			}
 			retainWorkerContainmentQuarantine(recoveryPending)
-			retainWorkerGenerationPinForIncidents(p.generationPin, workerContainmentIncidentIDs(recoveryPending))
+			retainWorkerGenerationPinForIncidents(p.generationPin, workerCleanupIncidentIDs(recoveryPending, lateReapRecoveries))
 			p.generationPin = nil
 		}
 		return
