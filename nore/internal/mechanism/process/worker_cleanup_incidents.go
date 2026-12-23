@@ -245,7 +245,7 @@ func markProcessCleanupIncidentsRecoveringReap(ids []uint64) bool {
 		incident, ok := processCleanupIncidents.records[id]
 		if id == 0 || !ok || incident.State != ProcessCleanupIncidentAwaitingReap ||
 			incident.ProcessReaped || incident.GenerationPinDescriptorClosed ||
-			!incident.SocketDirectoryRemoved || !incident.ContainmentClosed {
+			!incident.SocketDirectoryRemoved {
 			return false
 		}
 	}
