@@ -271,6 +271,53 @@ func markProcessCleanupIncidentsRecoveringReap(ids []uint64) bool {
 	return true
 }
 
+// markProcessCleanupIncidentsRecoveringMixed atomically transfers a group of
+// late-reap and containment-only incidents to one recovery owner. Validating
+// both classes under the registry lock prevents a partial ownership transfer.
+func markProcessCleanupIncidentsRecoveringMixed(reapIDs, containmentIDs []uint64) bool {
+	if len(reapIDs)+len(containmentIDs) == 0 {
+		return false
+	}
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	seen := make(map[uint64]struct{}, len(reapIDs)+len(containmentIDs))
+	for _, id := range reapIDs {
+		incident, ok := processCleanupIncidents.records[id]
+		if id == 0 || !ok || incident.State != ProcessCleanupIncidentAwaitingReap ||
+			incident.ProcessReaped || incident.GenerationPinDescriptorClosed ||
+			!incident.SocketDirectoryRemoved {
+			return false
+		}
+		if _, duplicate := seen[id]; duplicate {
+			return false
+		}
+		seen[id] = struct{}{}
+	}
+	for _, id := range containmentIDs {
+		incident, ok := processCleanupIncidents.records[id]
+		if id == 0 || !ok || incident.State != ProcessCleanupIncidentAwaitingContainment ||
+			!incident.ProcessReaped || !incident.GenerationPinDescriptorClosed ||
+			!incident.SocketDirectoryRemoved || incident.ContainmentClosed {
+			return false
+		}
+		if _, duplicate := seen[id]; duplicate {
+			return false
+		}
+		seen[id] = struct{}{}
+	}
+	for _, id := range reapIDs {
+		incident := processCleanupIncidents.records[id]
+		incident.State = ProcessCleanupIncidentRecoveringReap
+		processCleanupIncidents.records[id] = incident
+	}
+	for _, id := range containmentIDs {
+		incident := processCleanupIncidents.records[id]
+		incident.State = ProcessCleanupIncidentRecovering
+		processCleanupIncidents.records[id] = incident
+	}
+	return true
+}
+
 func markProcessCleanupIncidentsRecovering(ids []uint64) bool {
 	if len(ids) == 0 {
 		return false

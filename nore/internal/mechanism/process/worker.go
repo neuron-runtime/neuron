@@ -704,14 +704,20 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	// A timed-out Wait remains owned by its original goroutine. When every
 	// other cleanup phase is proven, transfer the pool pin to a recovery owner
 	// that waits for those sole Wait results and reconciles their incidents.
-	if len(errs) == 0 && len(lateReapRecoveries) > 0 {
+	if recoveryEligible && len(lateReapRecoveries) > 0 {
+		// A single recovery owner coordinates late-reap incidents and any
+		// independent containment-only incidents. The shared generation pin
+		// cannot be released by either class in isolation.
+		coordinatedContainments = append(coordinatedContainments, recoveryPending...)
 		p.cancelLifetime()
-		p.shutdownErr = fmt.Errorf("close capability runtime %s workers: process reaping remains pending", p.type_)
+		if len(errs) > 0 {
+			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: %w", p.type_, errors.Join(errs...))
+		} else {
+			p.shutdownErr = fmt.Errorf("close capability runtime %s workers: process reaping remains pending", p.type_)
+		}
 		if p.startLateReapPinRecovery(lateReapRecoveries, coordinatedContainments) {
 			p.generationPin = nil
 		} else {
-			// A failed ownership transfer must not drop the retained native
-			// handles. Keep both the handles and generation pin quarantined.
 			for _, retained := range coordinatedContainments {
 				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 			}
@@ -814,59 +820,67 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 	if len(recoveries) == 0 {
 		return false
 	}
-	ids := make([]uint64, 0, len(recoveries))
-	idSet := make(map[uint64]struct{}, len(recoveries))
+	reapIDs := make([]uint64, 0, len(recoveries))
+	reapSet := make(map[uint64]struct{}, len(recoveries))
 	for _, recovery := range recoveries {
 		if recovery.done == nil || !processCleanupIncidentCanRecoverReap(recovery.incidentID) {
 			return false
 		}
-		if _, exists := idSet[recovery.incidentID]; !exists {
-			ids = append(ids, recovery.incidentID)
-			idSet[recovery.incidentID] = struct{}{}
+		if _, exists := reapSet[recovery.incidentID]; !exists {
+			reapIDs = append(reapIDs, recovery.incidentID)
+			reapSet[recovery.incidentID] = struct{}{}
 		}
 	}
+	containmentOnlyIDs := make([]uint64, 0)
+	containmentOnlySet := make(map[uint64]struct{})
+	handlesByIncident := make(map[uint64]struct{})
 	for _, item := range containments {
 		if item.closer == nil {
-			return false
-		}
-		if _, ok := idSet[item.incidentID]; !ok {
 			return false
 		}
 		if _, ok := item.closer.(interface { CloseContext(context.Context) error }); !ok {
 			return false
 		}
-	}
-	for _, id := range ids {
-		found := false
-		for _, item := range containments {
-			if item.incidentID == id {
-				found = true
-				break
-			}
+		if _, ok := reapSet[item.incidentID]; ok {
+			handlesByIncident[item.incidentID] = struct{}{}
+			continue
 		}
-		if !found && !processCleanupIncidentContainmentClosed(id) {
+		if _, exists := containmentOnlySet[item.incidentID]; !exists {
+			if !processCleanupIncidentCanRecoverContainment(item.incidentID) {
+				return false
+			}
+			containmentOnlyIDs = append(containmentOnlyIDs, item.incidentID)
+			containmentOnlySet[item.incidentID] = struct{}{}
+		}
+		handlesByIncident[item.incidentID] = struct{}{}
+	}
+	for _, id := range reapIDs {
+		if _, found := handlesByIncident[id]; !found && !processCleanupIncidentContainmentClosed(id) {
 			return false
 		}
 	}
-	if !markProcessCleanupIncidentsRecoveringReap(ids) {
+	for _, id := range containmentOnlyIDs {
+		if _, found := handlesByIncident[id]; !found {
+			return false
+		}
+	}
+	if !markProcessCleanupIncidentsRecoveringMixed(reapIDs, containmentOnlyIDs) {
 		return false
 	}
-	// Publish ownership before the goroutine starts waiting on original Wait
-	// results. Diagnostics must include handles throughout the handoff window.
+	// Publish all still-open handles before the recovery goroutine starts.
 	retainWorkerContainmentQuarantine(containments)
 	interval := p.containmentRecoveryInterval
 	if interval <= 0 {
 		interval = time.Second
 	}
 	pin := p.generationPin
+	allIncidentIDs := append(append([]uint64(nil), reapIDs...), containmentOnlyIDs...)
 	go func() {
 		for _, recovery := range recoveries {
 			<-recovery.done
 		}
 		// A completed Wait is not itself proof that the process exited.
-		// Preserve every containment handle unless every original Wait
-		// supplied authoritative primary-process exit proof.
-		for _, id := range ids {
+		for _, id := range reapIDs {
 			if !processCleanupIncidentReapProven(id) {
 				retainWorkerContainmentQuarantine(containments)
 				retainWorkerGenerationPin(pin)
@@ -886,7 +900,7 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 				}
 			}
 		}
-		for _, id := range ids {
+		for _, id := range allIncidentIDs {
 			if !processCleanupIncidentIsResolved(id) {
 				retainWorkerGenerationPin(pin)
 				return
