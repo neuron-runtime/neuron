@@ -41,8 +41,21 @@ func retainWorkerContainmentQuarantine(items []retainedWorkerContainment) {
 		return
 	}
 	retainedWorkerContainments.Lock()
-	retainedWorkerContainments.items = append(retainedWorkerContainments.items, items...)
-	retainedWorkerContainments.Unlock()
+	defer retainedWorkerContainments.Unlock()
+	for _, item := range items {
+		duplicate := false
+		if item.incidentID != 0 {
+			for _, retained := range retainedWorkerContainments.items {
+				if retained.incidentID == item.incidentID {
+					duplicate = true
+					break
+				}
+			}
+		}
+		if !duplicate {
+			retainedWorkerContainments.items = append(retainedWorkerContainments.items, item)
+		}
+	}
 }
 
 func retainWorkerGenerationPin(pin io.Closer) {
@@ -476,6 +489,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 			} else {
 				recoveryEligible = false
 				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
+				retainWorkerContainmentQuarantine([]retainedWorkerContainment{retained})
 			}
 		} else {
 			updateProcessCleanupContainmentResult(retained.incidentID, true, nil)
@@ -496,6 +510,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 			for _, retained := range coordinatedContainments {
 				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 			}
+			retainWorkerContainmentQuarantine(coordinatedContainments)
 			retainWorkerGenerationPin(p.generationPin)
 			p.generationPin = nil
 		}
@@ -511,6 +526,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		for _, retained := range coordinatedContainments {
 			p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 		}
+		retainWorkerContainmentQuarantine(coordinatedContainments)
 	}
 
 	// All published workers have completed their graceful/forced shutdown
@@ -525,6 +541,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 			for _, retained := range recoveryPending {
 				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
 			}
+			retainWorkerContainmentQuarantine(recoveryPending)
 			retainWorkerGenerationPin(p.generationPin)
 			p.generationPin = nil
 		}
