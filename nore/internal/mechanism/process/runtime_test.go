@@ -784,6 +784,62 @@ func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 	retainedWorkerGenerationPins.Unlock()
 }
 
+
+func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424262, RuntimeType: "example:quarantine-diagnostics",
+		State: ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved: true,
+	})
+	containment := &retryableWorkerContainment{failures: 10}
+	pin := &countingGenerationPin{}
+	before := ProcessCleanupQuarantine()
+	retainWorkerContainmentQuarantine([]retainedWorkerContainment{
+		{closer: containment, incidentID: id},
+		{closer: containment, incidentID: id},
+	})
+	retainWorkerGenerationPin(pin)
+
+	got := ProcessCleanupQuarantine()
+	if got.ContainmentHandles != before.ContainmentHandles+1 {
+		t.Fatalf("quarantined containment handles = %d, want %d", got.ContainmentHandles, before.ContainmentHandles+1)
+	}
+	if got.GenerationPins != before.GenerationPins+1 {
+		t.Fatalf("quarantined generation pins = %d, want %d", got.GenerationPins, before.GenerationPins+1)
+	}
+	found := false
+	for i, gotID := range got.IncidentIDs {
+		if i > 0 && got.IncidentIDs[i-1] >= gotID {
+			t.Fatalf("quarantine incident IDs are not strictly sorted: %v", got.IncidentIDs)
+		}
+		if gotID == id {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("quarantine snapshot omitted incident %d: %v", id, got.IncidentIDs)
+	}
+
+	// Remove test-owned global references so this test does not affect later
+	// diagnostics or retain fixture resources for the rest of the test process.
+	retainedWorkerContainments.Lock()
+	for i, item := range retainedWorkerContainments.items {
+		if item.incidentID == id {
+			retainedWorkerContainments.items = append(retainedWorkerContainments.items[:i], retainedWorkerContainments.items[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerContainments.Unlock()
+	retainedWorkerGenerationPins.Lock()
+	for i, candidate := range retainedWorkerGenerationPins.pins {
+		if candidate == pin {
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+}
+
 func TestPoolDeduplicatesRetainedCleanupOwnership(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:deduplicated-cleanup-ownership"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
