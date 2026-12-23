@@ -1027,6 +1027,12 @@ func TestMixedRecoveryRejectsCloserSharedAcrossIncidents(t *testing.T) {
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true,
 	})
+	defer func() {
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, firstID)
+		delete(processCleanupIncidents.records, secondID)
+		processCleanupIncidents.Unlock()
+	}()
 	done := make(chan struct{})
 	shared := &retryableWorkerContainment{}
 	if pool.startLateReapPinRecovery(
