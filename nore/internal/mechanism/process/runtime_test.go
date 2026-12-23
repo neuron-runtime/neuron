@@ -3907,7 +3907,7 @@ func TestPoolLateReapRecoveryOwnsGenerationPinUntilExitProof(t *testing.T) {
 		ContainmentClosed: true, ReapError: "wait timed out",
 	})
 	done := make(chan struct{})
-	if !pool.startLateReapPinRecovery([]lateReapRecovery{{incidentID: id, done: done}}) {
+	if !pool.startLateReapPinRecovery([]lateReapRecovery{{incidentID: id, done: done}}, nil) {
 		t.Fatal("late-reap recovery ownership transfer failed")
 	}
 	if pin.closeCount() != 0 {
@@ -3961,7 +3961,7 @@ func TestPoolLateReapRecoveryQuarantinesPinWhenWaitFails(t *testing.T) {
 		SocketDirectoryRemoved: true, ContainmentClosed: true,
 	})
 	done := make(chan struct{})
-	if !pool.startLateReapPinRecovery([]lateReapRecovery{{incidentID: id, done: done}}) {
+	if !pool.startLateReapPinRecovery([]lateReapRecovery{{incidentID: id, done: done}}, nil) {
 		t.Fatal("late-reap recovery ownership transfer failed")
 	}
 	waitErr := errors.New("wait completed without process state")
