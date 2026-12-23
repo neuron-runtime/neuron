@@ -712,7 +712,6 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	}
 }
 
-
 func TestPoolDeduplicatesRetainedCleanupOwnership(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:deduplicated-cleanup-ownership"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
