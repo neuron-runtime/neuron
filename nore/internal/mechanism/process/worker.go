@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,6 +66,47 @@ func retainWorkerGenerationPin(pin io.Closer) {
 	retainedWorkerGenerationPins.Lock()
 	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, pin)
 	retainedWorkerGenerationPins.Unlock()
+}
+
+// ProcessCleanupQuarantineStats describes resources retained beyond their
+// worker-pool lifetime because teardown could not establish every safety proof.
+// It deliberately exposes identifiers and counts, never native handles.
+type ProcessCleanupQuarantineStats struct {
+	ContainmentHandles int
+	GenerationPins     int
+	IncidentIDs        []uint64
+}
+
+// ProcessCleanupQuarantine returns a stable diagnostic snapshot of process-
+// lifetime quarantines. A quarantined resource is intentionally not released
+// by this API; only its owning recovery path may close it after proving cleanup.
+func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
+	retainedWorkerContainments.Lock()
+	containments := append([]retainedWorkerContainment(nil), retainedWorkerContainments.items...)
+	retainedWorkerContainments.Unlock()
+
+	retainedWorkerGenerationPins.Lock()
+	pins := len(retainedWorkerGenerationPins.pins)
+	retainedWorkerGenerationPins.Unlock()
+
+	ids := make([]uint64, 0, len(containments))
+	seen := make(map[uint64]struct{}, len(containments))
+	for _, item := range containments {
+		if item.incidentID == 0 {
+			continue
+		}
+		if _, ok := seen[item.incidentID]; ok {
+			continue
+		}
+		seen[item.incidentID] = struct{}{}
+		ids = append(ids, item.incidentID)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ProcessCleanupQuarantineStats{
+		ContainmentHandles: len(containments),
+		GenerationPins:     pins,
+		IncidentIDs:        ids,
+	}
 }
 
 // workerPool manages a pool of long-lived gRPC worker processes for one
