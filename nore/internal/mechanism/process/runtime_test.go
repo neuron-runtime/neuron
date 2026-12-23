@@ -766,11 +766,21 @@ func TestRetainedContainmentRecoveryWaitsForEveryHandle(t *testing.T) {
 	// until that second independent native handle is also closed.
 	first := &retryableWorkerContainment{failures: 1}
 	second := &retryableWorkerContainment{failures: 3}
-	if !pool.startRetainedContainmentRecovery([]retainedWorkerContainment{
+	retained := []retainedWorkerContainment{
 		{closer: first, incidentID: id},
 		{closer: second, incidentID: id},
-	}) {
+	}
+	if !pool.startRetainedContainmentRecovery(retained) {
 		t.Fatal("multi-handle containment recovery owner was not started")
+	}
+	visible := 0
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			visible++
+		}
+	}
+	if visible != len(retained) {
+		t.Fatalf("quarantined handles during recovery = %d, want %d", visible, len(retained))
 	}
 
 	deadline := time.After(2 * time.Second)
@@ -783,6 +793,11 @@ func TestRetainedContainmentRecoveryWaitsForEveryHandle(t *testing.T) {
 	}
 	if got := pin.closeCount(); got != 1 {
 		t.Fatalf("generation pin close count = %d, want 1", got)
+	}
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			t.Fatalf("successfully recovered handle remains quarantined: %+v", item)
+		}
 	}
 	var incident *ProcessCleanupIncident
 	for _, candidate := range ProcessCleanupIncidents() {

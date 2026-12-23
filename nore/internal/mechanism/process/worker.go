@@ -851,6 +851,9 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 	if !markProcessCleanupIncidentsRecoveringReap(ids) {
 		return false
 	}
+	// Publish ownership before the goroutine starts waiting on original Wait
+	// results. Diagnostics must include handles throughout the handoff window.
+	retainWorkerContainmentQuarantine(containments)
 	interval := p.containmentRecoveryInterval
 	if interval <= 0 {
 		interval = time.Second
@@ -926,6 +929,9 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 	if !markProcessCleanupIncidentsRecovering(incidentIDs) {
 		return false
 	}
+	// The recovery goroutine becomes the resource owner at this point. Keep
+	// every still-open native handle visible until its individual Close wins.
+	retainWorkerContainmentQuarantine(retained)
 	interval := p.containmentRecoveryInterval
 	if interval <= 0 {
 		interval = time.Second
