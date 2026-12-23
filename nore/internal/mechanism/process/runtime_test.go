@@ -891,6 +891,95 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	}
 }
 
+func TestLateReapRecoveryCoordinatesIndependentContainmentIncident(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:mixed-cleanup-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	lateID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424271, RuntimeType: "example:mixed-cleanup-recovery",
+		State: ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved: true,
+	})
+	containmentID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424272, RuntimeType: "example:mixed-cleanup-recovery",
+		State: ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true,
+	})
+	done := make(chan struct{})
+	lateHandle := &retryableWorkerContainment{}
+	independentHandle := &retryableWorkerContainment{failures: 3}
+	handles := []retainedWorkerContainment{
+		{closer: lateHandle, incidentID: lateID},
+		{closer: independentHandle, incidentID: containmentID},
+	}
+	if !pool.startLateReapPinRecovery(
+		[]lateReapRecovery{{incidentID: lateID, done: done}}, handles,
+	) {
+		t.Fatal("mixed cleanup recovery owner was not started")
+	}
+	defer func() {
+		releaseWorkerContainmentQuarantine(handles)
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, lateID)
+		delete(processCleanupIncidents.records, containmentID)
+		processCleanupIncidents.Unlock()
+	}()
+	for _, id := range []uint64{lateID, containmentID} {
+		visible := 0
+		for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+			if item.IncidentID == id {
+				visible++
+			}
+		}
+		if visible != 1 {
+			t.Fatalf("incident %d visible quarantine handles = %d, want 1", id, visible)
+		}
+	}
+	updateProcessCleanupIncidentReapResult(lateID, true, false, nil)
+	close(done)
+
+	deadline := time.After(2 * time.Second)
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("shared generation pin was not released after mixed cleanup recovery")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("shared generation pin close count = %d, want 1", got)
+	}
+	for _, id := range []uint64{lateID, containmentID} {
+		var found bool
+		for _, incident := range ProcessCleanupIncidents() {
+			if incident.ID == id {
+				found = true
+				if incident.State != ProcessCleanupIncidentRecovered || !processCleanupIncidentResolved(incident) {
+					t.Fatalf("incident %d not fully recovered: %+v", id, incident)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("cleanup incident %d disappeared before verification", id)
+		}
+		for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+			if item.IncidentID == id {
+				t.Fatalf("recovered incident %d remains quarantined: %+v", id, item)
+			}
+		}
+	}
+	independentHandle.mu.Lock()
+	attempts := independentHandle.attempts
+	independentHandle.mu.Unlock()
+	if attempts != 4 {
+		t.Fatalf("independent containment close attempts = %d, want 4", attempts)
+	}
+}
+
 func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(
