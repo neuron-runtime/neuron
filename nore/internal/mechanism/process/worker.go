@@ -540,10 +540,10 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 }
 
 // startLateReapPinRecovery transfers the generation pin to the sole owner
-// waiting for outstanding OS Wait operations. It never starts another Wait;
-// it only accepts incidents whose containment and artifact cleanup are
-// already proven, and releases the pin only after every late reap completes
-// with full process/descendant proof.
+// waiting for outstanding OS Wait operations. It never starts another Wait.
+// Retained context-aware containment handles may be transferred with the
+// incidents; they are retried only after every original Wait proves process
+// exit. The pin is released only after the complete cleanup proof is present.
 func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, containments []retainedWorkerContainment) bool {
 	if len(recoveries) == 0 {
 		return false
