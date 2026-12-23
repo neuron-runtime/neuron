@@ -47,6 +47,31 @@ func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
 	}
 }
 
+func TestProcessCleanupIncidentReconcilesRecoveredProofFromFailedState(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424257, RuntimeType: "example:late-containment-proof",
+		State: ProcessCleanupIncidentFailed,
+		ProcessReaped: true, DescendantsConfirmed: false,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+		ContainmentClosed: false, Error: "initial containment close failed",
+	})
+	updateProcessCleanupContainmentResult(id, true, nil)
+
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID != id {
+			continue
+		}
+		if incident.State != ProcessCleanupIncidentRecovered || !processCleanupIncidentResolved(incident) {
+			t.Fatalf("incident with complete cleanup proof was not reconciled: %+v", incident)
+		}
+		if incident.CompletedAt.IsZero() || incident.ContainmentError != "" {
+			t.Fatalf("recovered incident retained incomplete completion metadata: %+v", incident)
+		}
+		return
+	}
+	t.Fatal("cleanup incident was not retained")
+}
+
 func TestProcessCleanupIncidentDoesNotEraseIndependentCleanupFailure(t *testing.T) {
 	before := ProcessCleanupIncidentsStats()
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{

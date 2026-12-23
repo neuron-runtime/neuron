@@ -188,8 +188,13 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 	} else {
 		incident.ContainmentError = ""
 		incident.DescendantsConfirmed = true
-		if incident.State == ProcessCleanupIncidentAwaitingContainment ||
-			incident.State == ProcessCleanupIncidentRecovering {
+		// Reconcile the complete proof set, not just the incident's previous
+		// state. A cleanup round may have conservatively labelled an incident
+		// failed while a separate owner was still resolving containment. Once
+		// every independently required predicate is now true, the incident is
+		// recovered; an unrelated failure remains terminal because its missing
+		// proof bit keeps processCleanupIncidentResolved false.
+		if processCleanupIncidentResolved(incident) {
 			incident.State = ProcessCleanupIncidentRecovered
 			incident.CompletedAt = time.Now().UTC()
 		}
