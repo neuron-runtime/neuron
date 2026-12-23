@@ -531,29 +531,29 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	for _, recovery := range lateReapRecoveries {
 		lateReapIDs[recovery.incidentID] = struct{}{}
 	}
+	var containmentRound []retainedWorkerContainment
 	for _, retained := range retainedContainments {
 		if _, coordinated := lateReapIDs[retained.incidentID]; coordinated {
 			coordinatedContainments = append(coordinatedContainments, retained)
 			continue
 		}
-		attempts, retryErr := closeWorkerContainmentWithRetryCount(ctx, retained.closer)
-		updateProcessCleanupContainmentAttempts(retained.incidentID, attempts)
-		if retryErr != nil {
-			updateProcessCleanupContainmentResult(retained.incidentID, false, retryErr)
-			errs = append(errs, fmt.Errorf("retry failed worker containment cleanup: %w", retryErr))
-			_, contextAware := retained.closer.(interface {
-				CloseContext(context.Context) error
-			})
-			if recoveryEligible && contextAware &&
-				processCleanupIncidentCanRecoverContainment(retained.incidentID) {
-				recoveryPending = append(recoveryPending, retained)
-			} else {
-				recoveryEligible = false
-				p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
-				retainWorkerContainmentQuarantine([]retainedWorkerContainment{retained})
-			}
+		containmentRound = append(containmentRound, retained)
+	}
+	failedContainments, containmentFailures := closeWorkerContainmentRecoveryBatch(ctx, containmentRound)
+	for id, retryErr := range containmentFailures {
+		errs = append(errs, fmt.Errorf("retry failed worker containment cleanup for incident %d: %w", id, retryErr))
+	}
+	for _, retained := range failedContainments {
+		_, contextAware := retained.closer.(interface {
+			CloseContext(context.Context) error
+		})
+		if recoveryEligible && contextAware &&
+			processCleanupIncidentCanRecoverContainment(retained.incidentID) {
+			recoveryPending = append(recoveryPending, retained)
 		} else {
-			updateProcessCleanupContainmentResult(retained.incidentID, true, nil)
+			recoveryEligible = false
+			p.retainWorkerContainmentIncident(retained.closer, retained.incidentID)
+			retainWorkerContainmentQuarantine([]retainedWorkerContainment{retained})
 		}
 	}
 
@@ -627,13 +627,16 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 // handles for that incident have succeeded. A single incident may own multiple
 // independent containment handles; one successful CloseContext is not proof
 // that the entire containment boundary has been dismantled.
-func closeWorkerContainmentRecoveryBatch(pending []retainedWorkerContainment) []retainedWorkerContainment {
+func closeWorkerContainmentRecoveryBatch(parent context.Context, pending []retainedWorkerContainment) ([]retainedWorkerContainment, map[uint64]error) {
+	if parent == nil {
+		parent = context.Background()
+	}
 	next := make([]retainedWorkerContainment, 0, len(pending))
 	failures := make(map[uint64]error)
 	incidentIDs := make(map[uint64]struct{}, len(pending))
 	for _, item := range pending {
 		incidentIDs[item.incidentID] = struct{}{}
-		ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+		ctx, cancel := context.WithTimeout(parent, defaultShutdownTimeout)
 		attempts, err := closeWorkerContainmentWithRetryCount(ctx, item.closer)
 		cancel()
 		updateProcessCleanupContainmentAttempts(item.incidentID, attempts)
@@ -642,6 +645,9 @@ func closeWorkerContainmentRecoveryBatch(pending []retainedWorkerContainment) []
 			next = append(next, item)
 		}
 	}
+	// Incident-level state is reconciled once, after every handle belonging to
+	// the incident in this ownership batch has been attempted. Never let an
+	// early successful handle hide a sibling handle that is still failing.
 	for id := range incidentIDs {
 		if err := failures[id]; err != nil {
 			updateProcessCleanupContainmentResult(id, false, err)
@@ -649,7 +655,7 @@ func closeWorkerContainmentRecoveryBatch(pending []retainedWorkerContainment) []
 			updateProcessCleanupContainmentResult(id, true, nil)
 		}
 	}
-	return next
+	return next, failures
 }
 
 func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, containments []retainedWorkerContainment) bool {
@@ -717,7 +723,7 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 		for len(pending) > 0 {
 			timer := time.NewTimer(delay)
 			<-timer.C
-			pending = closeWorkerContainmentRecoveryBatch(pending)
+			pending, _ = closeWorkerContainmentRecoveryBatch(context.Background(), pending)
 			if len(pending) > 0 {
 				delay *= 2
 				if delay > 30*time.Second {
