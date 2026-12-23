@@ -705,6 +705,11 @@ func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T
 		}
 	}
 	if !recovered {
+		for _, incident := range ProcessCleanupIncidents() {
+			if incident.RuntimeType == "example:published-containment-recovery" {
+				t.Errorf("published-worker incident after retry: %+v", incident)
+			}
+		}
 		t.Fatal("published-worker cleanup incident was not recovered after pool containment retry")
 	}
 }
@@ -2466,6 +2471,11 @@ func TestStartingWorkerContainmentFailureRecoversDuringPoolRetirement(t *testing
 		}
 	}
 	if !recovered {
+		for _, incident := range ProcessCleanupIncidents() {
+			if incident.RuntimeType == "example:starting-containment-recovery" {
+				t.Errorf("startup incident after retry: %+v", incident)
+			}
+		}
 		t.Fatal("startup containment incident was not marked recovered after the pool's successful retry")
 	}
 	if got := pin.closeCount(); got != 1 {
