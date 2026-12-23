@@ -28,7 +28,7 @@ import (
 // retainedWorkerGenerationPins is a process-lifetime quarantine. If worker
 // teardown cannot be confirmed, dropping the pool's last reference could let
 // an os.File finalizer release the generation lock while a worker still runs.
-type retainedWorkerGenerationPin struct {
+type retainedWorkerGenerationPinEntry struct {
 	id         uint64
 	closer     io.Closer
 	retainedAt time.Time
@@ -38,7 +38,7 @@ type retainedWorkerGenerationPin struct {
 var retainedWorkerGenerationPins struct {
 	sync.Mutex
 	nextID uint64
-	pins   []retainedWorkerGenerationPin
+	pins   []retainedWorkerGenerationPinEntry
 }
 
 var retainedWorkerContainments struct {
@@ -85,7 +85,7 @@ func retainWorkerGenerationPin(pin io.Closer, reasons ...string) {
 		}
 	}
 	retainedWorkerGenerationPins.nextID++
-	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, retainedWorkerGenerationPin{
+	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, retainedWorkerGenerationPinEntry{
 		id: retainedWorkerGenerationPins.nextID, closer: pin,
 		retainedAt: time.Now().UTC(), reason: reason,
 	})
