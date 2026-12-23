@@ -799,6 +799,10 @@ func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 		{closer: containment, incidentID: id},
 	})
 	retainWorkerGenerationPin(pin)
+	// A pool and its asynchronous recovery owner can converge on the same
+	// failure path; retaining the same pointer-backed pin twice must not
+	// inflate quarantine accounting or create duplicate ownership references.
+	retainWorkerGenerationPin(pin)
 
 	got := ProcessCleanupQuarantine()
 	if got.ContainmentHandles != before.ContainmentHandles+1 {
