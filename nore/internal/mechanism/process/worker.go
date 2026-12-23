@@ -622,6 +622,36 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 // Retained context-aware containment handles may be transferred with the
 // incidents; they are retried only after every original Wait proves process
 // exit. The pin is released only after the complete cleanup proof is present.
+// closeWorkerContainmentRecoveryBatch closes every pending native handle in
+// one recovery round, but reconciles incident-level containment only after all
+// handles for that incident have succeeded. A single incident may own multiple
+// independent containment handles; one successful CloseContext is not proof
+// that the entire containment boundary has been dismantled.
+func closeWorkerContainmentRecoveryBatch(pending []retainedWorkerContainment) []retainedWorkerContainment {
+	next := make([]retainedWorkerContainment, 0, len(pending))
+	failures := make(map[uint64]error)
+	incidentIDs := make(map[uint64]struct{}, len(pending))
+	for _, item := range pending {
+		incidentIDs[item.incidentID] = struct{}{}
+		ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+		attempts, err := closeWorkerContainmentWithRetryCount(ctx, item.closer)
+		cancel()
+		updateProcessCleanupContainmentAttempts(item.incidentID, attempts)
+		if err != nil {
+			failures[item.incidentID] = errors.Join(failures[item.incidentID], err)
+			next = append(next, item)
+		}
+	}
+	for id := range incidentIDs {
+		if err := failures[id]; err != nil {
+			updateProcessCleanupContainmentResult(id, false, err)
+		} else {
+			updateProcessCleanupContainmentResult(id, true, nil)
+		}
+	}
+	return next
+}
+
 func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, containments []retainedWorkerContainment) bool {
 	if len(recoveries) == 0 {
 		return false
@@ -632,8 +662,10 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 		if recovery.done == nil || !processCleanupIncidentCanRecoverReap(recovery.incidentID) {
 			return false
 		}
-		ids = append(ids, recovery.incidentID)
-		idSet[recovery.incidentID] = struct{}{}
+		if _, exists := idSet[recovery.incidentID]; !exists {
+			ids = append(ids, recovery.incidentID)
+			idSet[recovery.incidentID] = struct{}{}
+		}
 	}
 	for _, item := range containments {
 		if item.closer == nil {
@@ -642,9 +674,7 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 		if _, ok := idSet[item.incidentID]; !ok {
 			return false
 		}
-		if _, ok := item.closer.(interface {
-			CloseContext(context.Context) error
-		}); !ok {
+		if _, ok := item.closer.(interface { CloseContext(context.Context) error }); !ok {
 			return false
 		}
 	}
@@ -673,8 +703,8 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 			<-recovery.done
 		}
 		// A completed Wait is not itself proof that the process exited.
-		// Do not close containment (which may be the only remaining authority
-		// over descendants) unless every original Wait supplied exit proof.
+		// Preserve every containment handle unless every original Wait
+		// supplied authoritative primary-process exit proof.
 		for _, id := range ids {
 			if !processCleanupIncidentReapProven(id) {
 				retainWorkerContainmentQuarantine(containments)
@@ -687,24 +717,11 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 		for len(pending) > 0 {
 			timer := time.NewTimer(delay)
 			<-timer.C
-			next := pending[:0]
-			for _, item := range pending {
-				ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
-				attempts, err := closeWorkerContainmentWithRetryCount(ctx, item.closer)
-				cancel()
-				updateProcessCleanupContainmentAttempts(item.incidentID, attempts)
-				if err != nil {
-					updateProcessCleanupContainmentResult(item.incidentID, false, err)
-					next = append(next, item)
-					continue
-				}
-				updateProcessCleanupContainmentResult(item.incidentID, true, nil)
-			}
-			pending = next
+			pending = closeWorkerContainmentRecoveryBatch(pending)
 			if len(pending) > 0 {
 				delay *= 2
 				if delay > 30*time.Second {
-					delay = 30 * time.Second
+					delay = 30*time.Second
 				}
 			}
 		}
@@ -732,24 +749,23 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 	if len(retained) == 0 {
 		return false
 	}
+	incidentIDs := make([]uint64, 0, len(retained))
+	idSet := make(map[uint64]struct{}, len(retained))
 	for _, item := range retained {
 		if item.closer == nil || !processCleanupIncidentCanRecoverContainment(item.incidentID) {
 			return false
 		}
-		if _, ok := item.closer.(interface {
-			CloseContext(context.Context) error
-		}); !ok {
+		if _, ok := item.closer.(interface { CloseContext(context.Context) error }); !ok {
 			return false
 		}
-	}
-	incidentIDs := make([]uint64, 0, len(retained))
-	for _, item := range retained {
-		incidentIDs = append(incidentIDs, item.incidentID)
+		if _, exists := idSet[item.incidentID]; !exists {
+			incidentIDs = append(incidentIDs, item.incidentID)
+			idSet[item.incidentID] = struct{}{}
+		}
 	}
 	if !markProcessCleanupIncidentsRecovering(incidentIDs) {
 		return false
 	}
-
 	interval := p.containmentRecoveryInterval
 	if interval <= 0 {
 		interval = time.Second
@@ -761,32 +777,20 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 		for len(pending) > 0 {
 			timer := time.NewTimer(delay)
 			<-timer.C
-			next := pending[:0]
-			for _, item := range pending {
-				ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
-				attempts, err := closeWorkerContainmentWithRetryCount(ctx, item.closer)
-				cancel()
-				updateProcessCleanupContainmentAttempts(item.incidentID, attempts)
-				if err != nil {
-					updateProcessCleanupContainmentResult(item.incidentID, false, err)
-					next = append(next, item)
-					continue
-				}
-				updateProcessCleanupContainmentResult(item.incidentID, true, nil)
-				if !processCleanupIncidentIsResolved(item.incidentID) {
-					// The handle is closed, but another cleanup proof is
-					// missing. Never release the generation pin on diagnostics
-					// that do not establish the complete transaction.
-					retainWorkerGenerationPin(pin)
-					return
-				}
-			}
-			pending = next
+			pending = closeWorkerContainmentRecoveryBatch(pending)
 			if len(pending) > 0 {
 				delay *= 2
 				if delay > 30*time.Second {
-					delay = 30 * time.Second
+					delay = 30*time.Second
 				}
+			}
+		}
+		for _, id := range incidentIDs {
+			if !processCleanupIncidentIsResolved(id) {
+				// All native handles closed, but another independent proof
+				// remains missing. The generation pin stays quarantined.
+				retainWorkerGenerationPin(pin)
+				return
 			}
 		}
 		if pin != nil {
