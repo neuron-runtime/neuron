@@ -618,11 +618,18 @@ func TestGenerationPinQuarantineClassifiesIncidentProofWithoutClosing(t *testing
 	incident.ContainmentClosed = true
 	processCleanupIncidents.records[pendingID] = incident
 	processCleanupIncidents.Unlock()
+	sharedFound := false
 	for _, item := range ProcessCleanupQuarantine().GenerationPinQuarantines {
-		if item.Reason == "shared pin awaits complete group" &&
-			(item.Status != "ownership_reconciliation_required" || len(item.UnresolvedIncidentIDs) != 0) {
+		if item.Reason != "shared pin awaits complete group" {
+			continue
+		}
+		sharedFound = true
+		if item.Status != "ownership_reconciliation_required" || len(item.UnresolvedIncidentIDs) != 0 {
 			t.Fatalf("shared pin did not reconcile after all proofs completed: %+v", item)
 		}
+	}
+	if !sharedFound {
+		t.Fatal("shared pin disappeared from quarantine during diagnostic reconciliation")
 	}
 	if resolvedPin.closeCount() != 0 || pendingPin.closeCount() != 0 ||
 		sharedPin.closeCount() != 0 || missingPin.closeCount() != 0 {
