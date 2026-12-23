@@ -767,12 +767,13 @@ func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 		t.Fatalf("generation pin close count = %d, want 0 without process exit proof", pin.closeCount())
 	}
 	retainedWorkerContainments.Lock()
-	for i, item := range retainedWorkerContainments.items {
-		if item.incidentID == id {
-			retainedWorkerContainments.items = append(retainedWorkerContainments.items[:i], retainedWorkerContainments.items[i+1:]...)
-			break
+	keptContainments := retainedWorkerContainments.items[:0]
+	for _, item := range retainedWorkerContainments.items {
+		if item.incidentID != id {
+			keptContainments = append(keptContainments, item)
 		}
 	}
+	retainedWorkerContainments.items = keptContainments
 	retainedWorkerContainments.Unlock()
 	retainedWorkerGenerationPins.Lock()
 	for i, candidate := range retainedWorkerGenerationPins.pins {
@@ -792,11 +793,13 @@ func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 		SocketDirectoryRemoved: true,
 	})
 	containment := &retryableWorkerContainment{failures: 10}
+	secondContainment := &retryableWorkerContainment{failures: 10}
 	pin := &countingGenerationPin{}
 	before := ProcessCleanupQuarantine()
 	retainWorkerContainmentQuarantine([]retainedWorkerContainment{
 		{closer: containment, incidentID: id},
 		{closer: containment, incidentID: id},
+		{closer: secondContainment, incidentID: id},
 	})
 	retainWorkerGenerationPin(pin)
 	// A pool and its asynchronous recovery owner can converge on the same
@@ -805,8 +808,8 @@ func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 	retainWorkerGenerationPin(pin)
 
 	got := ProcessCleanupQuarantine()
-	if got.ContainmentHandles != before.ContainmentHandles+1 {
-		t.Fatalf("quarantined containment handles = %d, want %d", got.ContainmentHandles, before.ContainmentHandles+1)
+	if got.ContainmentHandles != before.ContainmentHandles+2 {
+		t.Fatalf("quarantined containment handles = %d, want %d (same-handle dedup, distinct-handle retention)", got.ContainmentHandles, before.ContainmentHandles+2)
 	}
 	if got.GenerationPins != before.GenerationPins+1 {
 		t.Fatalf("quarantined generation pins = %d, want %d", got.GenerationPins, before.GenerationPins+1)
