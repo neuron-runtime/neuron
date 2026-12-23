@@ -205,10 +205,10 @@ type ProcessGenerationPinQuarantine struct {
 	ID          uint64
 	RetainedAt  time.Time
 	Reason      string
-	IncidentIDs []uint64
-	Status      string
+	IncidentIDs          []uint64
+	Status               string
 	UnresolvedIncidentIDs []uint64
-	MissingIncidentIDs []uint64
+	MissingIncidentIDs    []uint64
 }
 
 // ProcessContainmentQuarantine describes one retained native containment

@@ -554,7 +554,6 @@ func TestGenerationPinQuarantineCorrelatesCompleteRecoveryIncidentGroup(t *testi
 	t.Fatal("generation pin quarantine identity changed during ownership update")
 }
 
-
 func TestGenerationPinQuarantineClassifiesIncidentProofWithoutClosing(t *testing.T) {
 	resolvedID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424320, RuntimeType: "pin-proof-resolved", State: ProcessCleanupIncidentRecovered,
