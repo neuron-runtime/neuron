@@ -308,45 +308,41 @@ func TestProcessCleanupQuarantineReportsGenerationPinOwnership(t *testing.T) {
 }
 
 func TestProcessCleanupQuarantineReleasesOnlySuccessfullyClosedHandles(t *testing.T) {
-	id := uint64(987654321)
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424290, RuntimeType: "example:quarantine-release",
+		State: ProcessCleanupIncidentFailed,
+	})
+	otherID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424291, RuntimeType: "example:quarantine-release-other",
+		State: ProcessCleanupIncidentFailed,
+	})
 	closed := &countingGenerationPin{}
 	stillOpen := &countingGenerationPin{}
 	otherIncident := &countingGenerationPin{}
-	items := []retainedWorkerContainment{
+	retained := []retainedWorkerContainment{
 		{incidentID: id, closer: closed},
 		{incidentID: id, closer: stillOpen},
-		{incidentID: id + 1, closer: otherIncident},
+		{incidentID: otherID, closer: otherIncident},
 	}
-	retainWorkerContainmentQuarantine(items)
-	before := ProcessCleanupQuarantine()
-	if before.ContainmentHandles < 3 {
-		t.Fatalf("quarantine handles before reconciliation = %d, want at least 3", before.ContainmentHandles)
-	}
+	retainWorkerContainmentQuarantine(retained)
+	defer func() {
+		releaseWorkerContainmentQuarantine(retained)
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, id)
+		delete(processCleanupIncidents.records, otherID)
+		processCleanupIncidents.Unlock()
+	}()
 
 	releaseWorkerContainmentQuarantine([]retainedWorkerContainment{{incidentID: id, closer: closed}})
-	after := ProcessCleanupQuarantine()
-	foundClosed, foundSibling, foundOther := false, false, false
-	for _, item := range after.ContainmentQuarantines {
-		switch {
-		case item.IncidentID == id && item.ID != 0:
-			// Both entries share an incident. Identity must distinguish them.
-			if item.ID == 0 {
-				t.Fatal("retained sibling lost its quarantine identity")
-			}
-			foundSibling = true
-		case item.IncidentID == id+1:
-			foundOther = true
+	remaining := make(map[uint64]int)
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id || item.IncidentID == otherID {
+			remaining[item.IncidentID]++
 		}
 	}
-	_ = foundClosed
-	if !foundSibling || !foundOther {
-		t.Fatalf("identity-safe release removed a live sibling or unrelated handle: %+v", after.ContainmentQuarantines)
+	if remaining[id] != 1 || remaining[otherID] != 1 {
+		t.Fatalf("identity-safe release counts = %+v, want one live sibling and one unrelated handle", remaining)
 	}
-	// Cleanup this test's process-global entries without affecting other tests.
-	releaseWorkerContainmentQuarantine([]retainedWorkerContainment{
-		{incidentID: id, closer: stillOpen},
-		{incidentID: id + 1, closer: otherIncident},
-	})
 }
 
 func TestProcessCleanupQuarantineCorrelatesContainmentRecoveryState(t *testing.T) {

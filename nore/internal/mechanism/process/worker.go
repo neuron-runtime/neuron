@@ -956,6 +956,8 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 		if pin != nil {
 			if err := pin.Close(); err != nil {
 				retainWorkerGenerationPin(pin)
+			} else {
+				releaseWorkerGenerationPinQuarantine(pin)
 			}
 		}
 	}()
