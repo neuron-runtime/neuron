@@ -712,6 +712,45 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	}
 }
 
+
+func TestLateReapRecoveryRefusalRetainsContainmentAndPin(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(provider.Spec{Type: "example:late-reap-containment-quarantine"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424259, RuntimeType: "example:late-reap-containment-quarantine",
+		State: ProcessCleanupIncidentAwaitingReap,
+		ProcessReaped: false, DescendantsConfirmed: false,
+		GenerationPinDescriptorClosed: false, SocketDirectoryRemoved: true,
+		ContainmentClosed: false, Error: "containment retry is not context-aware",
+	})
+	done := make(chan struct{})
+	close(done)
+	legacy := workerContainmentFunc(func() error { return nil })
+	pool.mu.Lock()
+	pool.lateReapRecoveries = append(pool.lateReapRecoveries, lateReapRecovery{incidentID: id, done: done})
+	pool.retainedContainments = append(pool.retainedContainments, retainedWorkerContainment{closer: legacy, incidentID: id})
+	pool.mu.Unlock()
+
+	pool.shutdownWorkers(context.Background())
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if retained != 1 {
+		t.Fatalf("containment handles retained after refused recovery transfer = %d, want 1", retained)
+	}
+	if pin.closeCount() != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 when coordinated recovery cannot own the legacy handle", pin.closeCount())
+	}
+	retainedWorkerGenerationPins.Lock()
+	for i, candidate := range retainedWorkerGenerationPins.pins {
+		if candidate == pin {
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+}
+
 func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:published-containment-recovery"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
 	containment := &retryableWorkerContainment{failures: 2}
