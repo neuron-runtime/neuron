@@ -29,10 +29,10 @@ import (
 // teardown cannot be confirmed, dropping the pool's last reference could let
 // an os.File finalizer release the generation lock while a worker still runs.
 type retainedWorkerGenerationPinEntry struct {
-	id         uint64
-	closer     io.Closer
-	retainedAt time.Time
-	reason     string
+	id          uint64
+	closer      io.Closer
+	retainedAt  time.Time
+	reason      string
 	incidentIDs []uint64
 }
 
@@ -155,8 +155,12 @@ func mergeWorkerIncidentIDs(existing, additional []uint64) []uint64 {
 	seen := make(map[uint64]struct{}, len(existing)+len(additional))
 	merged := make([]uint64, 0, len(existing)+len(additional))
 	for _, id := range append(append([]uint64(nil), existing...), additional...) {
-		if id == 0 { continue }
-		if _, ok := seen[id]; ok { continue }
+		if id == 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
 		seen[id] = struct{}{}
 		merged = append(merged, id)
 	}
@@ -166,7 +170,9 @@ func mergeWorkerIncidentIDs(existing, additional []uint64) []uint64 {
 
 func workerContainmentIncidentIDs(items []retainedWorkerContainment) []uint64 {
 	ids := make([]uint64, 0, len(items))
-	for _, item := range items { ids = append(ids, item.incidentID) }
+	for _, item := range items {
+		ids = append(ids, item.incidentID)
+	}
 	return mergeWorkerIncidentIDs(nil, ids)
 }
 
@@ -188,9 +194,9 @@ func sameWorkerCloser(left, right io.Closer) bool {
 // ProcessGenerationPinQuarantine describes one generation pin retained beyond
 // its worker-pool lifetime. It exposes diagnostic metadata, never the native handle.
 type ProcessGenerationPinQuarantine struct {
-	ID         uint64
-	RetainedAt time.Time
-	Reason     string
+	ID          uint64
+	RetainedAt  time.Time
+	Reason      string
 	IncidentIDs []uint64
 }
 
@@ -997,7 +1003,7 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 		}
 		for _, id := range allIncidentIDs {
 			if !processCleanupIncidentIsResolved(id) {
-				retainWorkerGenerationPinForIncidents(pin, incidentIDs)
+				retainWorkerGenerationPinForIncidents(pin, allIncidentIDs)
 				return
 			}
 		}
