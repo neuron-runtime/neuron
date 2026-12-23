@@ -663,7 +663,6 @@ func (c *retryableWorkerContainment) CloseContext(context.Context) error {
 	return nil
 }
 
-
 func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(provider.Spec{Type: "example:late-reap-containment-recovery"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)

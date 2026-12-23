@@ -218,7 +218,9 @@ func processCleanupIncidentCanRecoverContainment(id uint64) bool {
 }
 
 func processCleanupIncidentCanRecoverReap(id uint64) bool {
-	if id == 0 { return false }
+	if id == 0 {
+		return false
+	}
 	processCleanupIncidents.Lock()
 	defer processCleanupIncidents.Unlock()
 	incident, ok := processCleanupIncidents.records[id]
@@ -228,7 +230,9 @@ func processCleanupIncidentCanRecoverReap(id uint64) bool {
 }
 
 func processCleanupIncidentContainmentClosed(id uint64) bool {
-	if id == 0 { return false }
+	if id == 0 {
+		return false
+	}
 	processCleanupIncidents.Lock()
 	defer processCleanupIncidents.Unlock()
 	incident, ok := processCleanupIncidents.records[id]
