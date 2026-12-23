@@ -553,3 +553,52 @@ func TestGenerationPinQuarantineCorrelatesCompleteRecoveryIncidentGroup(t *testi
 	}
 	t.Fatal("generation pin quarantine identity changed during ownership update")
 }
+
+
+func TestGenerationPinQuarantineClassifiesIncidentProofWithoutClosing(t *testing.T) {
+	resolvedID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424320, RuntimeType: "pin-proof-resolved", State: ProcessCleanupIncidentRecovered,
+		ProcessReaped: true, DescendantsConfirmed: true,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true, ContainmentClosed: true,
+	})
+	pendingID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424321, RuntimeType: "pin-proof-pending", State: ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, DescendantsConfirmed: false,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true, ContainmentClosed: false,
+	})
+	resolvedPin := &countingGenerationPin{}
+	pendingPin := &countingGenerationPin{}
+	missingPin := &countingGenerationPin{}
+	defer func() {
+		releaseWorkerGenerationPinQuarantine(resolvedPin)
+		releaseWorkerGenerationPinQuarantine(pendingPin)
+		releaseWorkerGenerationPinQuarantine(missingPin)
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, resolvedID)
+		delete(processCleanupIncidents.records, pendingID)
+		processCleanupIncidents.Unlock()
+	}()
+	retainWorkerGenerationPinForIncidents(resolvedPin, []uint64{resolvedID}, "resolved group still retained")
+	retainWorkerGenerationPinForIncidents(pendingPin, []uint64{pendingID}, "descendant proof pending")
+	retainWorkerGenerationPinForIncidents(missingPin, []uint64{^uint64(0)}, "incident record unavailable")
+
+	entries := make(map[string]ProcessGenerationPinQuarantine)
+	for _, item := range ProcessCleanupQuarantine().GenerationPinQuarantines {
+		entries[item.Reason] = item
+	}
+	if got := entries["resolved group still retained"]; got.Status != "ownership_reconciliation_required" ||
+		len(got.UnresolvedIncidentIDs) != 0 || len(got.MissingIncidentIDs) != 0 {
+		t.Fatalf("resolved pin status = %+v", got)
+	}
+	if got := entries["descendant proof pending"]; got.Status != "cleanup_pending" ||
+		len(got.UnresolvedIncidentIDs) != 1 || got.UnresolvedIncidentIDs[0] != pendingID {
+		t.Fatalf("pending pin status = %+v", got)
+	}
+	if got := entries["incident record unavailable"]; got.Status != "incident_unavailable" ||
+		len(got.MissingIncidentIDs) != 1 || got.MissingIncidentIDs[0] != ^uint64(0) {
+		t.Fatalf("missing-incident pin status = %+v", got)
+	}
+	if resolvedPin.closeCount() != 0 || pendingPin.closeCount() != 0 || missingPin.closeCount() != 0 {
+		t.Fatal("diagnostic classification closed a quarantined generation pin")
+	}
+}

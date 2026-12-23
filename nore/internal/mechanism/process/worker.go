@@ -206,6 +206,9 @@ type ProcessGenerationPinQuarantine struct {
 	RetainedAt  time.Time
 	Reason      string
 	IncidentIDs []uint64
+	Status      string
+	UnresolvedIncidentIDs []uint64
+	MissingIncidentIDs []uint64
 }
 
 // ProcessContainmentQuarantine describes one retained native containment
@@ -318,10 +321,35 @@ func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 	retainedWorkerGenerationPins.Lock()
 	pins := make([]ProcessGenerationPinQuarantine, 0, len(retainedWorkerGenerationPins.pins))
 	for _, retained := range retainedWorkerGenerationPins.pins {
-		pins = append(pins, ProcessGenerationPinQuarantine{
+		metadata := ProcessGenerationPinQuarantine{
 			ID: retained.id, RetainedAt: retained.retainedAt, Reason: retained.reason,
 			IncidentIDs: append([]uint64(nil), retained.incidentIDs...),
-		})
+		}
+		if len(retained.incidentIDs) == 0 {
+			metadata.Status = "owner_unattributed"
+		} else {
+			for _, incidentID := range retained.incidentIDs {
+				incident, ok := incidentByID[incidentID]
+				if !ok {
+					metadata.MissingIncidentIDs = append(metadata.MissingIncidentIDs, incidentID)
+					continue
+				}
+				if !processCleanupIncidentResolved(incident) {
+					metadata.UnresolvedIncidentIDs = append(metadata.UnresolvedIncidentIDs, incidentID)
+				}
+			}
+			switch {
+			case len(metadata.MissingIncidentIDs) > 0:
+				metadata.Status = "incident_unavailable"
+			case len(metadata.UnresolvedIncidentIDs) > 0:
+				metadata.Status = "cleanup_pending"
+			default:
+				// All associated proofs are complete, but diagnostics cannot
+				// assume ownership of Close or release the generation lock.
+				metadata.Status = "ownership_reconciliation_required"
+			}
+		}
+		pins = append(pins, metadata)
 	}
 	retainedWorkerGenerationPins.Unlock()
 
