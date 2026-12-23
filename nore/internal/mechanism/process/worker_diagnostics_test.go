@@ -266,3 +266,43 @@ func TestLateWorkerReapFailurePreservesUnresolvedCleanupIncident(t *testing.T) {
 	}
 	t.Fatal("late-reap failure incident was not retained")
 }
+
+func TestProcessCleanupQuarantineReportsGenerationPinOwnership(t *testing.T) {
+	pin := &countingGenerationPin{}
+	retainWorkerGenerationPin(pin, "worker descendants are not yet confirmed")
+	first := ProcessCleanupQuarantine()
+	if first.GenerationPins == 0 || len(first.GenerationPinQuarantines) == 0 {
+		t.Fatalf("generation pin quarantine metadata missing: %+v", first)
+	}
+	var retained ProcessGenerationPinQuarantine
+	found := false
+	for _, item := range first.GenerationPinQuarantines {
+		if item.Reason == "worker descendants are not yet confirmed" {
+			retained, found = item, true
+			break
+		}
+	}
+	if !found || retained.ID == 0 || retained.RetainedAt.IsZero() {
+		t.Fatalf("generation pin quarantine entry is incomplete: %+v", first.GenerationPinQuarantines)
+	}
+
+	// Re-registering the same pointer-backed pin must not create another
+	// ownership record, but it must refresh the reason with newer evidence.
+	retainWorkerGenerationPin(pin, "late process wait still lacks exit proof")
+	second := ProcessCleanupQuarantine()
+	matches := 0
+	for _, item := range second.GenerationPinQuarantines {
+		if item.ID == retained.ID {
+			matches++
+			if item.Reason != "late process wait still lacks exit proof" {
+				t.Fatalf("quarantine reason was not refreshed: %+v", item)
+			}
+			if !item.RetainedAt.Equal(retained.RetainedAt) {
+				t.Fatalf("quarantine timestamp changed during deduplication: before=%v after=%v", retained.RetainedAt, item.RetainedAt)
+			}
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("deduplicated quarantine identity matches = %d, want 1", matches)
+	}
+}

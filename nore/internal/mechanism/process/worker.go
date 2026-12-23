@@ -28,9 +28,17 @@ import (
 // retainedWorkerGenerationPins is a process-lifetime quarantine. If worker
 // teardown cannot be confirmed, dropping the pool's last reference could let
 // an os.File finalizer release the generation lock while a worker still runs.
+type retainedWorkerGenerationPin struct {
+	id         uint64
+	closer     io.Closer
+	retainedAt time.Time
+	reason     string
+}
+
 var retainedWorkerGenerationPins struct {
 	sync.Mutex
-	pins []io.Closer
+	nextID uint64
+	pins   []retainedWorkerGenerationPin
 }
 
 var retainedWorkerContainments struct {
@@ -58,18 +66,29 @@ func retainWorkerContainmentQuarantine(items []retainedWorkerContainment) {
 	}
 }
 
-func retainWorkerGenerationPin(pin io.Closer) {
+func retainWorkerGenerationPin(pin io.Closer, reasons ...string) {
 	if pin == nil {
 		return
 	}
+	reason := "cleanup ownership could not be safely released"
+	if len(reasons) > 0 && reasons[0] != "" {
+		reason = reasons[0]
+	}
 	retainedWorkerGenerationPins.Lock()
 	defer retainedWorkerGenerationPins.Unlock()
-	for _, retained := range retainedWorkerGenerationPins.pins {
-		if sameWorkerCloser(retained, pin) {
+	for i := range retainedWorkerGenerationPins.pins {
+		if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
+			// Preserve the original quarantine identity and timestamp while
+			// refreshing the latest known reason for retaining this resource.
+			retainedWorkerGenerationPins.pins[i].reason = reason
 			return
 		}
 	}
-	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, pin)
+	retainedWorkerGenerationPins.nextID++
+	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, retainedWorkerGenerationPin{
+		id: retainedWorkerGenerationPins.nextID, closer: pin,
+		retainedAt: time.Now().UTC(), reason: reason,
+	})
 }
 
 // sameWorkerCloser compares closer identity only when the dynamic values are
@@ -90,10 +109,20 @@ func sameWorkerCloser(left, right io.Closer) bool {
 // ProcessCleanupQuarantineStats describes resources retained beyond their
 // worker-pool lifetime because teardown could not establish every safety proof.
 // It deliberately exposes identifiers and counts, never native handles.
+type ProcessGenerationPinQuarantine struct {
+	ID         uint64
+	RetainedAt time.Time
+	Reason     string
+}
+
+// ProcessCleanupQuarantineStats describes resources retained beyond their
+// worker-pool lifetime. GenerationPinQuarantines contains metadata only;
+// native handles and release operations remain private to the owner.
 type ProcessCleanupQuarantineStats struct {
-	ContainmentHandles int
-	GenerationPins     int
-	IncidentIDs        []uint64
+	ContainmentHandles       int
+	GenerationPins           int
+	GenerationPinQuarantines []ProcessGenerationPinQuarantine
+	IncidentIDs              []uint64
 }
 
 // ProcessCleanupQuarantine returns a stable diagnostic snapshot of process-
@@ -105,7 +134,12 @@ func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 	retainedWorkerContainments.Unlock()
 
 	retainedWorkerGenerationPins.Lock()
-	pins := len(retainedWorkerGenerationPins.pins)
+	pins := make([]ProcessGenerationPinQuarantine, 0, len(retainedWorkerGenerationPins.pins))
+	for _, retained := range retainedWorkerGenerationPins.pins {
+		pins = append(pins, ProcessGenerationPinQuarantine{
+			ID: retained.id, RetainedAt: retained.retainedAt, Reason: retained.reason,
+		})
+	}
 	retainedWorkerGenerationPins.Unlock()
 
 	ids := make([]uint64, 0, len(containments))
@@ -122,9 +156,10 @@ func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	return ProcessCleanupQuarantineStats{
-		ContainmentHandles: len(containments),
-		GenerationPins:     pins,
-		IncidentIDs:        ids,
+		ContainmentHandles:       len(containments),
+		GenerationPins:           len(pins),
+		GenerationPinQuarantines: pins,
+		IncidentIDs:              ids,
 	}
 }
 
