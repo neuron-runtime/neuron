@@ -680,6 +680,17 @@ func TestShutdownContainmentRoundKeepsIncidentRecoverableAfterPartialSuccess(t *
 	})
 	first := &retryableWorkerContainment{failures: 1}
 	second := &retryableWorkerContainment{failures: 3}
+	retained := []retainedWorkerContainment{
+		{closer: first, incidentID: id},
+		{closer: second, incidentID: id},
+	}
+	retainWorkerContainmentQuarantine(retained)
+	defer func() {
+		releaseWorkerContainmentQuarantine(retained)
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, id)
+		processCleanupIncidents.Unlock()
+	}()
 
 	pending, failures := closeWorkerContainmentRecoveryBatch(context.Background(), []retainedWorkerContainment{
 		{closer: first, incidentID: id},
@@ -690,6 +701,15 @@ func TestShutdownContainmentRoundKeepsIncidentRecoverableAfterPartialSuccess(t *
 	}
 	if !processCleanupIncidentCanRecoverContainment(id) {
 		t.Fatalf("incident lost containment-recovery eligibility after partial handle success: %+v", ProcessCleanupIncidents())
+	}
+	quarantined := 0
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			quarantined++
+		}
+	}
+	if quarantined != 1 {
+		t.Fatalf("quarantined handles after partial success = %d, want only the failed sibling", quarantined)
 	}
 	if !pool.startRetainedContainmentRecovery(pending) {
 		t.Fatal("recovery owner rejected incident after partial shutdown success")
@@ -704,6 +724,11 @@ func TestShutdownContainmentRoundKeepsIncidentRecoverableAfterPartialSuccess(t *
 	}
 	if pin.closeCount() != 1 {
 		t.Fatalf("generation pin close count = %d, want 1", pin.closeCount())
+	}
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			t.Fatalf("recovered containment handle remains quarantined: %+v", item)
+		}
 	}
 	var got *ProcessCleanupIncident
 	for _, incident := range ProcessCleanupIncidents() {
