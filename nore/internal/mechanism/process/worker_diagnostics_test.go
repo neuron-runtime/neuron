@@ -313,6 +313,8 @@ func TestProcessCleanupQuarantineCorrelatesContainmentRecoveryState(t *testing.T
 		State: ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
+		ContainmentAttempts: 3,
+		LastAttemptAt: time.Now().UTC().Add(-time.Second),
 		ContainmentError: "native job still reports active processes",
 	})
 	closer := &countingGenerationPin{}
@@ -342,7 +344,8 @@ func TestProcessCleanupQuarantineCorrelatesContainmentRecoveryState(t *testing.T
 	}
 	pending, ok := find()
 	if !ok || pending.ID == 0 || pending.RetainedAt.IsZero() ||
-		pending.Status != "automatic_recovery_pending" ||
+		pending.Status != "automatic_recovery_pending" || !pending.RecoveryEligible ||
+		pending.Attempts != 3 || pending.LastAttemptAt.IsZero() ||
 		pending.Reason != "native job still reports active processes" {
 		t.Fatalf("pending containment quarantine metadata = %+v, found=%v", pending, ok)
 	}
@@ -351,13 +354,16 @@ func TestProcessCleanupQuarantineCorrelatesContainmentRecoveryState(t *testing.T
 		t.Fatal("eligible containment incident did not enter recovery")
 	}
 	recovering, ok := find()
-	if !ok || recovering.ID != pending.ID || recovering.Status != "recovering" {
+	if !ok || recovering.ID != pending.ID || recovering.Status != "recovering" ||
+		!recovering.RecoveryEligible || recovering.Attempts != pending.Attempts {
 		t.Fatalf("recovery ownership was not reflected in stable quarantine entry: %+v", recovering)
 	}
 
 	updateProcessCleanupContainmentResult(id, false, errors.New("recovery attempt failed"))
 	stillRecoverable, ok := find()
 	if !ok || stillRecoverable.ID != pending.ID || stillRecoverable.Status != "recovering" ||
+		!stillRecoverable.RecoveryEligible || stillRecoverable.Attempts != pending.Attempts ||
+		stillRecoverable.LastAttemptAt.Before(pending.LastAttemptAt) ||
 		stillRecoverable.Reason != "recovery attempt failed" {
 		t.Fatalf("transient retry did not remain owned by recovery: %+v, found=%v", stillRecoverable, ok)
 	}

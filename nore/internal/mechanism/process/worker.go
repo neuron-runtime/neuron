@@ -127,11 +127,14 @@ type ProcessGenerationPinQuarantine struct {
 // ProcessContainmentQuarantine describes one retained native containment
 // handle. Status is reconciled against its cleanup incident at snapshot time.
 type ProcessContainmentQuarantine struct {
-	ID         uint64
-	IncidentID uint64
-	RetainedAt time.Time
-	Status     string
-	Reason     string
+	ID              uint64
+	IncidentID      uint64
+	RetainedAt      time.Time
+	LastAttemptAt   time.Time
+	Attempts        int
+	Status          string
+	RecoveryEligible bool
+	Reason          string
 }
 
 // ProcessCleanupQuarantineStats describes resources retained beyond their
@@ -165,6 +168,13 @@ func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 			Reason: "cleanup incident is no longer available",
 		}
 		if incident, ok := incidentByID[retained.item.incidentID]; ok {
+			metadata.LastAttemptAt = incident.LastAttemptAt
+			metadata.Attempts = incident.ContainmentAttempts
+			metadata.RecoveryEligible = incident.ProcessReaped &&
+				incident.GenerationPinDescriptorClosed &&
+				incident.SocketDirectoryRemoved && !incident.ContainmentClosed &&
+				(incident.State == ProcessCleanupIncidentAwaitingContainment ||
+					incident.State == ProcessCleanupIncidentRecovering)
 			switch incident.State {
 			case ProcessCleanupIncidentRecovering, ProcessCleanupIncidentRecoveringReap:
 				metadata.Status = "recovering"
