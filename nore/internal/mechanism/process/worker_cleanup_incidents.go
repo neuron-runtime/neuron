@@ -218,15 +218,21 @@ func processCleanupIncidentCanRecoverContainment(id uint64) bool {
 }
 
 func processCleanupIncidentCanRecoverReap(id uint64) bool {
-	if id == 0 {
-		return false
-	}
+	if id == 0 { return false }
 	processCleanupIncidents.Lock()
 	defer processCleanupIncidents.Unlock()
 	incident, ok := processCleanupIncidents.records[id]
 	return ok && incident.State == ProcessCleanupIncidentAwaitingReap &&
 		!incident.ProcessReaped && !incident.GenerationPinDescriptorClosed &&
-		incident.SocketDirectoryRemoved && incident.ContainmentClosed
+		incident.SocketDirectoryRemoved
+}
+
+func processCleanupIncidentContainmentClosed(id uint64) bool {
+	if id == 0 { return false }
+	processCleanupIncidents.Lock()
+	defer processCleanupIncidents.Unlock()
+	incident, ok := processCleanupIncidents.records[id]
+	return ok && incident.ContainmentClosed
 }
 
 func markProcessCleanupIncidentsRecoveringReap(ids []uint64) bool {

@@ -438,7 +438,14 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	}
 	// Worker-close errors are added above. Only the retry errors appended in
 	// this loop may be tolerated by the recovery service.
+	var coordinatedContainments []retainedWorkerContainment
+	lateReapIDs := make(map[uint64]struct{}, len(lateReapRecoveries))
+	for _, recovery := range lateReapRecoveries { lateReapIDs[recovery.incidentID] = struct{}{} }
 	for _, retained := range retainedContainments {
+		if _, coordinated := lateReapIDs[retained.incidentID]; coordinated {
+			coordinatedContainments = append(coordinatedContainments, retained)
+			continue
+		}
 		attempts, retryErr := closeWorkerContainmentWithRetryCount(ctx, retained.closer)
 		updateProcessCleanupContainmentAttempts(retained.incidentID, attempts)
 		if retryErr != nil {
@@ -465,7 +472,7 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 	if len(errs) == 0 && len(lateReapRecoveries) > 0 {
 		p.cancelLifetime()
 		p.shutdownErr = fmt.Errorf("close capability runtime %s workers: process reaping remains pending", p.type_)
-		if p.startLateReapPinRecovery(lateReapRecoveries) {
+		if p.startLateReapPinRecovery(lateReapRecoveries, coordinatedContainments) {
 			p.generationPin = nil
 		} else {
 			retainWorkerGenerationPin(p.generationPin)
@@ -513,36 +520,53 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 // it only accepts incidents whose containment and artifact cleanup are
 // already proven, and releases the pin only after every late reap completes
 // with full process/descendant proof.
-func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery) bool {
-	if len(recoveries) == 0 {
-		return false
-	}
+func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, containments []retainedWorkerContainment) bool {
+	if len(recoveries) == 0 { return false }
 	ids := make([]uint64, 0, len(recoveries))
+	idSet := make(map[uint64]struct{}, len(recoveries))
 	for _, recovery := range recoveries {
-		if recovery.done == nil || !processCleanupIncidentCanRecoverReap(recovery.incidentID) {
-			return false
-		}
+		if recovery.done == nil || !processCleanupIncidentCanRecoverReap(recovery.incidentID) { return false }
 		ids = append(ids, recovery.incidentID)
+		idSet[recovery.incidentID] = struct{}{}
 	}
-	if !markProcessCleanupIncidentsRecoveringReap(ids) {
-		return false
+	for _, item := range containments {
+		if item.closer == nil { return false }
+		if _, ok := idSet[item.incidentID]; !ok { return false }
+		if _, ok := item.closer.(interface { CloseContext(context.Context) error }); !ok { return false }
 	}
+	for _, id := range ids {
+		found := false
+		for _, item := range containments { if item.incidentID == id { found = true; break } }
+		if !found && !processCleanupIncidentContainmentClosed(id) { return false }
+	}
+	if !markProcessCleanupIncidentsRecoveringReap(ids) { return false }
+	interval := p.containmentRecoveryInterval
+	if interval <= 0 { interval = time.Second }
 	pin := p.generationPin
 	go func() {
-		for _, recovery := range recoveries {
-			<-recovery.done
+		for _, recovery := range recoveries { <-recovery.done }
+		pending := append([]retainedWorkerContainment(nil), containments...)
+		delay := interval
+		for len(pending) > 0 {
+			timer := time.NewTimer(delay); <-timer.C
+			next := pending[:0]
+			for _, item := range pending {
+				ctx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
+				attempts, err := closeWorkerContainmentWithRetryCount(ctx, item.closer); cancel()
+				updateProcessCleanupContainmentAttempts(item.incidentID, attempts)
+				if err != nil {
+					updateProcessCleanupContainmentResult(item.incidentID, false, err)
+					next = append(next, item); continue
+				}
+				updateProcessCleanupContainmentResult(item.incidentID, true, nil)
+			}
+			pending = next
+			if len(pending) > 0 { delay *= 2; if delay > 30*time.Second { delay = 30*time.Second } }
 		}
 		for _, id := range ids {
-			if !processCleanupIncidentIsResolved(id) {
-				retainWorkerGenerationPin(pin)
-				return
-			}
+			if !processCleanupIncidentIsResolved(id) { retainWorkerGenerationPin(pin); return }
 		}
-		if pin != nil {
-			if err := pin.Close(); err != nil {
-				retainWorkerGenerationPin(pin)
-			}
-		}
+		if pin != nil { if err := pin.Close(); err != nil { retainWorkerGenerationPin(pin) } }
 	}()
 	return true
 }
@@ -2017,7 +2041,7 @@ func (w *worker) shutdown(ctx context.Context) error {
 		if w.process != nil {
 			pid = w.process.Pid
 		}
-		if lateReapPending && containmentClosed && socketErr == nil {
+		if lateReapPending && socketErr == nil {
 			state = ProcessCleanupIncidentAwaitingReap
 		}
 		incidentID := recordProcessCleanupIncident(ProcessCleanupIncident{
@@ -2033,14 +2057,14 @@ func (w *worker) shutdown(ctx context.Context) error {
 			Error:                         shutdownErr.Error(),
 		})
 		lateReapIncidentID = incidentID
-		if lateReapPending && containmentClosed && socketErr == nil &&
+		if lateReapPending && socketErr == nil &&
 			w.retainLateReapRecovery != nil {
 			w.retainLateReapRecovery(incidentID, lateReapCompleted)
 		}
 		w.logger.Warn("capability runtime worker shutdown was not fully confirmed", "error", shutdownErr)
 		return &processCleanupIncidentError{
 			err: shutdownErr, incidentID: incidentID, containmentPending: !containmentClosed,
-			lateReapPending: lateReapPending && containmentClosed && socketErr == nil,
+			lateReapPending: lateReapPending && socketErr == nil,
 		}
 	}
 	w.logger.Info("stopped capability runtime worker")
