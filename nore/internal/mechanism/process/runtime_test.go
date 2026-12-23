@@ -712,6 +712,32 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	}
 }
 
+
+func TestPoolDeduplicatesRetainedCleanupOwnership(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:deduplicated-cleanup-ownership"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                           424260,
+		RuntimeType:                   "example:deduplicated-cleanup-ownership",
+		State:                         ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved:        true,
+		GenerationPinDescriptorClosed: false,
+	})
+	closer := workerContainmentFunc(func() error { return nil })
+	done := make(chan struct{})
+	pool.retainWorkerContainmentIncident(closer, id)
+	pool.retainWorkerContainmentIncident(closer, id)
+	pool.retainLateReapRecovery(id, done)
+	pool.retainLateReapRecovery(id, done)
+
+	pool.mu.Lock()
+	containmentCount := len(pool.retainedContainments)
+	reapCount := len(pool.lateReapRecoveries)
+	pool.mu.Unlock()
+	if containmentCount != 1 || reapCount != 1 {
+		t.Fatalf("retained ownership entries = containment:%d reap:%d, want one of each", containmentCount, reapCount)
+	}
+}
+
 func TestLateReapRecoveryRefusalRetainsContainmentAndPin(t *testing.T) {
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(provider.Spec{Type: "example:late-reap-containment-quarantine"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
