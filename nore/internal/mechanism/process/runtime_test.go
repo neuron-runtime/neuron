@@ -712,7 +712,6 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	}
 }
 
-
 func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(
