@@ -423,8 +423,12 @@ func TestProcessCleanupIncidentRecoveryAdmissionRejectsDuplicateIDs(t *testing.T
 }
 
 
+type recoveryOwnershipTestCloser struct{}
+
+func (*recoveryOwnershipTestCloser) Close() error { return nil }
+
 func TestWorkerContainmentRecoveryOwnershipRejectsCrossIncidentAliasing(t *testing.T) {
-	closer := &countingContainmentCloser{}
+	closer := &recoveryOwnershipTestCloser{}
 	first := retainedWorkerContainment{closer: closer, incidentID: 424260}
 	second := retainedWorkerContainment{closer: closer, incidentID: 424261}
 

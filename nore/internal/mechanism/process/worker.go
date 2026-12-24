@@ -67,8 +67,11 @@ var workerContainmentRecoveryOwners struct {
 // pools associate it with different incident IDs.
 func claimWorkerContainmentRecovery(items []retainedWorkerContainment) bool {
 	normalized, ok := normalizeWorkerContainments(items)
-	if !ok || len(normalized) == 0 {
+	if !ok {
 		return false
+	}
+	if len(normalized) == 0 {
+		return true
 	}
 	workerContainmentRecoveryOwners.Lock()
 	defer workerContainmentRecoveryOwners.Unlock()
