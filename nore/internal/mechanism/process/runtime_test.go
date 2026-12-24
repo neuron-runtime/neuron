@@ -1090,7 +1090,7 @@ func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 		retainedWorkerContainments.Lock()
 		retained := false
 		for _, item := range retainedWorkerContainments.items {
-			if item.incidentID == id {
+			if item.item.incidentID == id {
 				retained = true
 				break
 			}
@@ -1117,7 +1117,7 @@ func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 	retainedWorkerContainments.Lock()
 	keptContainments := retainedWorkerContainments.items[:0]
 	for _, item := range retainedWorkerContainments.items {
-		if item.incidentID != id {
+		if item.item.incidentID != id {
 			keptContainments = append(keptContainments, item)
 		}
 	}
@@ -1125,7 +1125,7 @@ func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
 	retainedWorkerContainments.Unlock()
 	retainedWorkerGenerationPins.Lock()
 	for i, candidate := range retainedWorkerGenerationPins.pins {
-		if candidate == pin {
+		if candidate.closer == pin {
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
 		}
@@ -1179,7 +1179,7 @@ func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 	// diagnostics or retain fixture resources for the rest of the test process.
 	retainedWorkerContainments.Lock()
 	for i, item := range retainedWorkerContainments.items {
-		if item.incidentID == id {
+		if item.item.incidentID == id {
 			retainedWorkerContainments.items = append(retainedWorkerContainments.items[:i], retainedWorkerContainments.items[i+1:]...)
 			break
 		}
@@ -1187,7 +1187,7 @@ func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 	retainedWorkerContainments.Unlock()
 	retainedWorkerGenerationPins.Lock()
 	for i, candidate := range retainedWorkerGenerationPins.pins {
-		if candidate == pin {
+		if candidate.closer == pin {
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
 		}
@@ -1262,7 +1262,7 @@ func TestLateReapRecoveryRefusalRetainsContainmentAndPin(t *testing.T) {
 	retainedWorkerContainments.Lock()
 	quarantined := false
 	for _, item := range retainedWorkerContainments.items {
-		if item.incidentID == id {
+		if item.item.incidentID == id {
 			quarantined = true
 			break
 		}
@@ -1276,7 +1276,7 @@ func TestLateReapRecoveryRefusalRetainsContainmentAndPin(t *testing.T) {
 	}
 	retainedWorkerGenerationPins.Lock()
 	for i, candidate := range retainedWorkerGenerationPins.pins {
-		if candidate == pin {
+		if candidate.closer == pin {
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
 		}
@@ -1284,7 +1284,7 @@ func TestLateReapRecoveryRefusalRetainsContainmentAndPin(t *testing.T) {
 	retainedWorkerGenerationPins.Unlock()
 	retainedWorkerContainments.Lock()
 	for i, item := range retainedWorkerContainments.items {
-		if item.incidentID == id {
+		if item.item.incidentID == id {
 			retainedWorkerContainments.items = append(retainedWorkerContainments.items[:i], retainedWorkerContainments.items[i+1:]...)
 			break
 		}
@@ -1398,7 +1398,7 @@ func TestPublishedWorkerFailedCleanupIncidentTracksContainmentRetry(t *testing.T
 
 	retainedWorkerGenerationPins.Lock()
 	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
+		if retained.closer == pin {
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
 		}
@@ -2934,7 +2934,7 @@ func TestWorkerCloseReplaysTeardownFailureToPoolShutdown(t *testing.T) {
 	retainedWorkerGenerationPins.Lock()
 	found := false
 	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
+		if retained.closer == pin {
 			found = true
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
@@ -3001,7 +3001,7 @@ func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t 
 	retainedWorkerGenerationPins.Lock()
 	found := false
 	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
+		if retained.closer == pin {
 			found = true
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
@@ -3149,7 +3149,7 @@ func TestShutdownObservesStartupTeardownFailureRecordedWhileWaiting(t *testing.T
 	retainedWorkerGenerationPins.Lock()
 	found := false
 	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
+		if retained.closer == pin {
 			found = true
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
@@ -3192,7 +3192,7 @@ func TestWorkerPoolRetainsGenerationPinWhenPinReleaseFails(t *testing.T) {
 	retainedWorkerGenerationPins.Lock()
 	found := false
 	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
+		if retained.closer == pin {
 			found = true
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break

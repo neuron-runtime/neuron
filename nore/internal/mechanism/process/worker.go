@@ -205,8 +205,8 @@ type ProcessGenerationPinQuarantine struct {
 	ID          uint64
 	RetainedAt  time.Time
 	Reason      string
-	IncidentIDs          []uint64
-	Status               string
+	IncidentIDs           []uint64
+	Status                string
 	UnresolvedIncidentIDs []uint64
 	MissingIncidentIDs    []uint64
 }
@@ -228,11 +228,11 @@ type ProcessContainmentQuarantine struct {
 // worker-pool lifetime. GenerationPinQuarantines contains metadata only;
 // native handles and release operations remain private to the owner.
 type ProcessCleanupQuarantineStats struct {
-	ContainmentHandles          int
-	GenerationPins              int
-	ContainmentQuarantines      []ProcessContainmentQuarantine
-	GenerationPinQuarantines    []ProcessGenerationPinQuarantine
-	IncidentIDs                 []uint64
+	ContainmentHandles       int
+	GenerationPins            int
+	ContainmentQuarantines   []ProcessContainmentQuarantine
+	GenerationPinQuarantines []ProcessGenerationPinQuarantine
+	IncidentIDs              []uint64
 }
 
 // reconcileWorkerContainmentQuarantine drops stale strong references only
@@ -1033,7 +1033,7 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 			if len(pending) > 0 {
 				delay *= 2
 				if delay > 30*time.Second {
-					delay = 30*time.Second
+					delay = 30 * time.Second
 				}
 			}
 		}
@@ -1105,7 +1105,7 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 			if len(pending) > 0 {
 				delay *= 2
 				if delay > 30*time.Second {
-					delay = 30*time.Second
+					delay = 30 * time.Second
 				}
 			}
 		}
