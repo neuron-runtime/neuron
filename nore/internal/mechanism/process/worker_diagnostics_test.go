@@ -657,6 +657,35 @@ func (p *generationPinCloseFailure) closeCalls() int {
 	return p.calls
 }
 
+func TestWorkerPoolShutdownUsesProcessWideGenerationPinCloseGate(t *testing.T) {
+	pin := &generationPinCloseFailure{}
+	p := &workerPool{
+		type_: "shutdown-close-gate",
+		closedCh: make(chan struct{}),
+		cancelStarts: func() {},
+		cancelLifetime: func() {},
+		shutdownDone: make(chan struct{}),
+		generationPin: pin,
+	}
+
+	p.shutdownWorkers(context.Background())
+	if p.generationPin != nil {
+		t.Fatal("worker pool retained generation pin after successful shutdown close")
+	}
+	if p.shutdownErr != nil {
+		t.Fatalf("worker pool shutdown error = %v", p.shutdownErr)
+	}
+	if got := pin.closeCalls(); got != 1 {
+		t.Fatalf("worker pool shutdown Close calls = %d, want exactly one", got)
+	}
+	if err := closeWorkerGenerationPinOnce(pin, nil); !errors.Is(err, errWorkerGenerationPinCloseAlreadyAttempted) {
+		t.Fatalf("stale recovery owner close result = %v, want process-wide ownership rejection", err)
+	}
+	if got := pin.closeCalls(); got != 1 {
+		t.Fatalf("stale recovery owner increased Close calls to %d", got)
+	}
+}
+
 func TestGenerationPinCloseFailureIsTerminalAndNeverRetried(t *testing.T) {
 	closeErr := errors.New("OS unlock failed")
 	pin := &generationPinCloseFailure{err: closeErr}
