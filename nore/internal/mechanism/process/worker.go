@@ -29,11 +29,11 @@ import (
 // teardown cannot be confirmed, dropping the pool's last reference could let
 // an os.File finalizer release the generation lock while a worker still runs.
 type retainedWorkerGenerationPinEntry struct {
-	id          uint64
-	closer      io.Closer
-	retainedAt  time.Time
-	reason        string
-	incidentIDs   []uint64
+	id             uint64
+	closer         io.Closer
+	retainedAt     time.Time
+	reason         string
+	incidentIDs    []uint64
 	closeAttempted bool
 	closeError     string
 }
@@ -322,13 +322,13 @@ func sameWorkerCloser(left, right io.Closer) bool {
 // ProcessGenerationPinQuarantine describes one generation pin retained beyond
 // its worker-pool lifetime. It exposes diagnostic metadata, never the native handle.
 type ProcessGenerationPinQuarantine struct {
-	ID          uint64
-	RetainedAt  time.Time
-	Reason        string
-	IncidentIDs   []uint64
-	CloseAttempted bool
-	CloseError     string
-	Status         string
+	ID                    uint64
+	RetainedAt            time.Time
+	Reason                string
+	IncidentIDs           []uint64
+	CloseAttempted        bool
+	CloseError            string
+	Status                string
 	UnresolvedIncidentIDs []uint64
 	MissingIncidentIDs    []uint64
 }
@@ -351,7 +351,7 @@ type ProcessContainmentQuarantine struct {
 // native handles and release operations remain private to the owner.
 type ProcessCleanupQuarantineStats struct {
 	ContainmentHandles       int
-	GenerationPins            int
+	GenerationPins           int
 	ContainmentQuarantines   []ProcessContainmentQuarantine
 	GenerationPinQuarantines []ProcessGenerationPinQuarantine
 	IncidentIDs              []uint64
@@ -445,9 +445,9 @@ func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 	for _, retained := range retainedWorkerGenerationPins.pins {
 		metadata := ProcessGenerationPinQuarantine{
 			ID: retained.id, RetainedAt: retained.retainedAt, Reason: retained.reason,
-			IncidentIDs: append([]uint64(nil), retained.incidentIDs...),
+			IncidentIDs:    append([]uint64(nil), retained.incidentIDs...),
 			CloseAttempted: retained.closeAttempted,
-			CloseError: retained.closeError,
+			CloseError:     retained.closeError,
 		}
 		if retained.closeAttempted {
 			metadata.Status = "close_attempted_ownership_uncertain"
@@ -1216,7 +1216,7 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 				return
 			}
 		}
-			if pin != nil {
+		if pin != nil {
 			_ = closeWorkerGenerationPinOnce(pin, allIncidentIDs)
 		}
 	}()
