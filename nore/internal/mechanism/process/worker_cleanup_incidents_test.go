@@ -423,9 +423,14 @@ func TestProcessCleanupIncidentRecoveryAdmissionRejectsDuplicateIDs(t *testing.T
 }
 
 
-type recoveryOwnershipTestCloser struct{}
+type recoveryOwnershipTestCloser struct {
+	closes int
+}
 
-func (*recoveryOwnershipTestCloser) Close() error { return nil }
+func (c *recoveryOwnershipTestCloser) Close() error {
+	c.closes++
+	return nil
+}
 
 func TestWorkerContainmentRecoveryOwnershipRejectsCrossIncidentAliasing(t *testing.T) {
 	closer := &recoveryOwnershipTestCloser{}
@@ -448,9 +453,21 @@ func TestWorkerContainmentRecoveryOwnershipRejectsCrossIncidentAliasing(t *testi
 	if claimWorkerContainmentRecovery([]retainedWorkerContainment{second}) {
 		t.Fatal("second incident acquired a native handle already owned by another recovery")
 	}
+	if pending, failures := closeWorkerContainmentRecoveryBatch(nil, []retainedWorkerContainment{second}); len(pending) != 1 || len(failures) == 0 {
+		t.Fatalf("synchronous close did not defer to the active recovery owner: pending=%v failures=%v", pending, failures)
+	}
+	if closer.closes != 0 {
+		t.Fatalf("conflicting synchronous owner closed native handle %d times", closer.closes)
+	}
 	releaseWorkerContainmentRecovery([]retainedWorkerContainment{first})
 	if !claimWorkerContainmentRecovery([]retainedWorkerContainment{second}) {
 		t.Fatal("native handle remained claimed after its owner released it")
+	}
+	if pending, failures := closeWorkerContainmentRecoveryBatch(nil, []retainedWorkerContainment{second}); len(pending) != 0 || len(failures) != 0 {
+		t.Fatalf("close after ownership release failed: pending=%v failures=%v", pending, failures)
+	}
+	if closer.closes != 1 {
+		t.Fatalf("native handle close count = %d, want 1", closer.closes)
 	}
 	releaseWorkerContainmentRecovery([]retainedWorkerContainment{second})
 }
