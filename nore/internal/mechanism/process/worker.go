@@ -936,8 +936,28 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 // independent containment handles; one successful CloseContext is not proof
 // that the entire containment boundary has been dismantled.
 func closeWorkerContainmentRecoveryBatch(parent context.Context, pending []retainedWorkerContainment) ([]retainedWorkerContainment, map[uint64]error) {
+	return closeWorkerContainmentRecoveryBatchWithOwner(parent, pending, false)
+}
+
+// closeWorkerContainmentRecoveryBatchOwned is used only by the process-lifetime
+// goroutine that already holds the global native-handle claims.
+func closeWorkerContainmentRecoveryBatchOwned(parent context.Context, pending []retainedWorkerContainment) ([]retainedWorkerContainment, map[uint64]error) {
+	return closeWorkerContainmentRecoveryBatchWithOwner(parent, pending, true)
+}
+
+func closeWorkerContainmentRecoveryBatchWithOwner(parent context.Context, pending []retainedWorkerContainment, ownsClaims bool) ([]retainedWorkerContainment, map[uint64]error) {
 	if parent == nil {
 		parent = context.Background()
+	}
+	if !ownsClaims && !claimWorkerContainmentRecovery(pending) {
+		failures := make(map[uint64]error)
+		for _, item := range pending {
+			failures[item.incidentID] = errors.Join(failures[item.incidentID], errors.New("containment handle is owned by another recovery transaction"))
+		}
+		return append([]retainedWorkerContainment(nil), pending...), failures
+	}
+	if !ownsClaims {
+		defer releaseWorkerContainmentRecovery(pending)
 	}
 	next := make([]retainedWorkerContainment, 0, len(pending))
 	succeeded := make([]retainedWorkerContainment, 0, len(pending))
@@ -1108,7 +1128,7 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 			timer := time.NewTimer(delay)
 			<-timer.C
 			round := pending
-			pending, _ = closeWorkerContainmentRecoveryBatch(context.Background(), round)
+			pending, _ = closeWorkerContainmentRecoveryBatchOwned(context.Background(), round)
 			releaseWorkerContainmentRecovery(workerContainmentBatchSucceeded(round, pending))
 			if len(pending) > 0 {
 				delay *= 2
@@ -1186,7 +1206,7 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 			timer := time.NewTimer(delay)
 			<-timer.C
 			round := pending
-			pending, _ = closeWorkerContainmentRecoveryBatch(context.Background(), round)
+			pending, _ = closeWorkerContainmentRecoveryBatchOwned(context.Background(), round)
 			releaseWorkerContainmentRecovery(workerContainmentBatchSucceeded(round, pending))
 			if len(pending) > 0 {
 				delay *= 2
