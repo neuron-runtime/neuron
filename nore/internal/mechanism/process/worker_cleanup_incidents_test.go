@@ -106,7 +106,7 @@ func TestProcessCleanupIncidentDoesNotEraseIndependentCleanupFailure(t *testing.
 
 func TestProcessCleanupIncidentFailedRetryRemainsPending(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
-		PID: 424252, RuntimeType: "example", State: ProcessCleanupIncidentAwaitingContainment,
+		PID: 424252, RuntimeType: "example", State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 	})
@@ -215,7 +215,7 @@ func TestProcessCleanupIncidentEvictsTerminalBeforeUnresolved(t *testing.T) {
 	for i := 0; i < maxProcessCleanupIncidents; i++ {
 		id := uint64(i + 2)
 		processCleanupIncidents.records[id] = ProcessCleanupIncident{
-			ID: id, State: ProcessCleanupIncidentAwaitingContainment,
+			ID: id, State:         ProcessCleanupIncidentAwaitingContainment,
 		}
 	}
 	pruneProcessCleanupIncidentsLocked()
@@ -354,7 +354,7 @@ func TestProcessCleanupIncidentRecoveryOwnershipTransferIsAtomic(t *testing.T) {
 func TestProcessCleanupIncidentRecoveryOwnershipHasSingleConcurrentWinner(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424258, RuntimeType: "example:single-recovery-owner",
-		State: ProcessCleanupIncidentAwaitingContainment,
+		State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 	})
@@ -401,7 +401,7 @@ func TestProcessCleanupIncidentRecoveryOwnershipHasSingleConcurrentWinner(t *tes
 func TestProcessCleanupIncidentRecoveryAdmissionRejectsDuplicateIDs(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424259, RuntimeType: "example:duplicate-recovery-id",
-		State: ProcessCleanupIncidentAwaitingContainment,
+		State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 	})
