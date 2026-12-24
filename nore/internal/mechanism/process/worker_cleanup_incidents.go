@@ -255,7 +255,12 @@ func markProcessCleanupIncidentsRecoveringReap(ids []uint64) bool {
 	}
 	processCleanupIncidents.Lock()
 	defer processCleanupIncidents.Unlock()
+	seen := make(map[uint64]struct{}, len(ids))
 	for _, id := range ids {
+		if _, duplicate := seen[id]; duplicate {
+			return false
+		}
+		seen[id] = struct{}{}
 		incident, ok := processCleanupIncidents.records[id]
 		if id == 0 || !ok || incident.State != ProcessCleanupIncidentAwaitingReap ||
 			incident.ProcessReaped || incident.GenerationPinDescriptorClosed ||
@@ -324,7 +329,12 @@ func markProcessCleanupIncidentsRecovering(ids []uint64) bool {
 	}
 	processCleanupIncidents.Lock()
 	defer processCleanupIncidents.Unlock()
+	seen := make(map[uint64]struct{}, len(ids))
 	for _, id := range ids {
+		if _, duplicate := seen[id]; duplicate {
+			return false
+		}
+		seen[id] = struct{}{}
 		incident, ok := processCleanupIncidents.records[id]
 		if id == 0 || !ok || incident.State != ProcessCleanupIncidentAwaitingContainment ||
 			!incident.ProcessReaped || !incident.GenerationPinDescriptorClosed ||

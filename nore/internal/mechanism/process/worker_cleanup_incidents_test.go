@@ -2,6 +2,7 @@ package process
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
@@ -346,6 +347,77 @@ func TestProcessCleanupIncidentRecoveryOwnershipTransferIsAtomic(t *testing.T) {
 	for _, incident := range ProcessCleanupIncidents() {
 		if incident.ID == eligible && incident.State != ProcessCleanupIncidentRecovering {
 			t.Fatalf("eligible incident state after atomic transfer = %q", incident.State)
+		}
+	}
+}
+
+
+func TestProcessCleanupIncidentRecoveryOwnershipHasSingleConcurrentWinner(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424258, RuntimeType: "example:single-recovery-owner",
+		State: ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true, ContainmentClosed: false,
+	})
+	defer func() {
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, id)
+		processCleanupIncidents.Unlock()
+	}()
+
+	const contenders = 32
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	winners := 0
+	for i := 0; i < contenders; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if markProcessCleanupIncidentsRecovering([]uint64{id}) {
+				mu.Lock()
+				winners++
+				mu.Unlock()
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if winners != 1 {
+		t.Fatalf("recovery ownership winners = %d, want exactly one", winners)
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			if incident.State != ProcessCleanupIncidentRecovering {
+				t.Fatalf("incident state after ownership race = %q", incident.State)
+			}
+			return
+		}
+	}
+	t.Fatal("recovery-owned incident disappeared")
+}
+
+func TestProcessCleanupIncidentRecoveryAdmissionRejectsDuplicateIDs(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424259, RuntimeType: "example:duplicate-recovery-id",
+		State: ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true, ContainmentClosed: false,
+	})
+	defer func() {
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, id)
+		processCleanupIncidents.Unlock()
+	}()
+
+	if markProcessCleanupIncidentsRecovering([]uint64{id, id}) {
+		t.Fatal("recovery admission accepted a duplicate incident ID")
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id && incident.State != ProcessCleanupIncidentAwaitingContainment {
+			t.Fatalf("duplicate admission partially changed incident state: %+v", incident)
 		}
 	}
 }
