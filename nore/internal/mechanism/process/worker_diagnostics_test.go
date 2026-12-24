@@ -709,4 +709,9 @@ func TestGenerationPinCloseHasOneConcurrentOwner(t *testing.T) {
 		t.Fatalf("post-success Close calls = %d, want exactly one", got)
 	}
 	releaseWorkerGenerationPinQuarantine(pin)
+	for _, item := range ProcessCleanupQuarantine().GenerationPinQuarantines {
+		if item.Reason == "cleanup ownership could not be safely released" {
+			t.Fatal("successfully closed pin was re-added to quarantine by a stale owner")
+		}
+	}
 }
