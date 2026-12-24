@@ -32,8 +32,10 @@ type retainedWorkerGenerationPinEntry struct {
 	id          uint64
 	closer      io.Closer
 	retainedAt  time.Time
-	reason      string
-	incidentIDs []uint64
+	reason        string
+	incidentIDs   []uint64
+	closeAttempted bool
+	closeError     string
 }
 
 var retainedWorkerGenerationPins struct {
@@ -154,6 +156,48 @@ func releaseWorkerContainmentQuarantine(items []retainedWorkerContainment) {
 
 // releaseWorkerGenerationPinQuarantine removes a pin only after its owning
 // Close has succeeded. A failed close must remain visible and strongly held.
+var errWorkerGenerationPinCloseAlreadyAttempted = errors.New("generation pin close was already attempted by another owner")
+
+// closeWorkerGenerationPinOnce claims the quarantined pin before invoking its
+// idempotent-but-terminal Close contract. runtimepin.Lock marks itself closed
+// even when OS unlock reports an error, so a failed Close must never be retried.
+func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
+	if pin == nil {
+		return nil
+	}
+	retainWorkerGenerationPinForIncidents(pin, incidentIDs)
+	retainedWorkerGenerationPins.Lock()
+	var entry *retainedWorkerGenerationPinEntry
+	for i := range retainedWorkerGenerationPins.pins {
+		if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
+			entry = &retainedWorkerGenerationPins.pins[i]
+			break
+		}
+	}
+	if entry == nil || entry.closeAttempted {
+		retainedWorkerGenerationPins.Unlock()
+		return errWorkerGenerationPinCloseAlreadyAttempted
+	}
+	entry.closeAttempted = true
+	retainedWorkerGenerationPins.Unlock()
+
+	err := pin.Close()
+	if err != nil {
+		retainedWorkerGenerationPins.Lock()
+		for i := range retainedWorkerGenerationPins.pins {
+			if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
+				retainedWorkerGenerationPins.pins[i].closeError = err.Error()
+				retainedWorkerGenerationPins.pins[i].reason = "generation pin close failed; ownership outcome requires reconciliation"
+				break
+			}
+		}
+		retainedWorkerGenerationPins.Unlock()
+		return err
+	}
+	releaseWorkerGenerationPinQuarantine(pin)
+	return nil
+}
+
 func releaseWorkerGenerationPinQuarantine(pin io.Closer) {
 	if pin == nil {
 		return
@@ -1143,12 +1187,8 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 				return
 			}
 		}
-		if pin != nil {
-			if err := pin.Close(); err != nil {
-				retainWorkerGenerationPinForIncidents(pin, allIncidentIDs)
-			} else {
-				releaseWorkerGenerationPinQuarantine(pin)
-			}
+			if pin != nil {
+			_ = closeWorkerGenerationPinOnce(pin, allIncidentIDs)
 		}
 	}()
 	return true
@@ -1224,11 +1264,7 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 			}
 		}
 		if pin != nil {
-			if err := pin.Close(); err != nil {
-				retainWorkerGenerationPinForIncidents(pin, incidentIDs)
-			} else {
-				releaseWorkerGenerationPinQuarantine(pin)
-			}
+			_ = closeWorkerGenerationPinOnce(pin, incidentIDs)
 		}
 	}()
 	return true
