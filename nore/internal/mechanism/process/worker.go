@@ -42,6 +42,9 @@ var retainedWorkerGenerationPins struct {
 	sync.Mutex
 	nextID uint64
 	pins   []retainedWorkerGenerationPinEntry
+	// closed retains comparable closer identities as tombstones so a later
+	// recovery owner cannot recreate a quarantine entry and close the same pin.
+	closed map[io.Closer]struct{}
 }
 
 type retainedWorkerContainmentEntry struct {
@@ -165,8 +168,18 @@ func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
 	if pin == nil {
 		return nil
 	}
+	value := reflect.ValueOf(pin)
+	if !value.IsValid() || !value.Comparable() {
+		return errors.New("generation pin closer identity is not comparable; refusing an unsafe close")
+	}
 	retainWorkerGenerationPinForIncidents(pin, incidentIDs)
 	retainedWorkerGenerationPins.Lock()
+	if retainedWorkerGenerationPins.closed != nil {
+		if _, attempted := retainedWorkerGenerationPins.closed[pin]; attempted {
+			retainedWorkerGenerationPins.Unlock()
+			return errWorkerGenerationPinCloseAlreadyAttempted
+		}
+	}
 	var entry *retainedWorkerGenerationPinEntry
 	for i := range retainedWorkerGenerationPins.pins {
 		if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
@@ -179,6 +192,10 @@ func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
 		return errWorkerGenerationPinCloseAlreadyAttempted
 	}
 	entry.closeAttempted = true
+	if retainedWorkerGenerationPins.closed == nil {
+		retainedWorkerGenerationPins.closed = make(map[io.Closer]struct{})
+	}
+	retainedWorkerGenerationPins.closed[pin] = struct{}{}
 	retainedWorkerGenerationPins.Unlock()
 
 	err := pin.Close()
@@ -232,9 +249,10 @@ func retainWorkerGenerationPinForIncidents(pin io.Closer, incidentIDs []uint64, 
 	defer retainedWorkerGenerationPins.Unlock()
 	for i := range retainedWorkerGenerationPins.pins {
 		if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
-			// Preserve the original quarantine identity and timestamp while
-			// refreshing the latest known reason for retaining this resource.
-			retainedWorkerGenerationPins.pins[i].reason = reason
+			// Preserve terminal close-attempt metadata and its explanation.
+			if !retainedWorkerGenerationPins.pins[i].closeAttempted {
+				retainedWorkerGenerationPins.pins[i].reason = reason
+			}
 			retainedWorkerGenerationPins.pins[i].incidentIDs = mergeWorkerIncidentIDs(retainedWorkerGenerationPins.pins[i].incidentIDs, incidentIDs)
 			return
 		}
@@ -301,9 +319,11 @@ func sameWorkerCloser(left, right io.Closer) bool {
 type ProcessGenerationPinQuarantine struct {
 	ID          uint64
 	RetainedAt  time.Time
-	Reason      string
-	IncidentIDs           []uint64
-	Status                string
+	Reason        string
+	IncidentIDs   []uint64
+	CloseAttempted bool
+	CloseError     string
+	Status         string
 	UnresolvedIncidentIDs []uint64
 	MissingIncidentIDs    []uint64
 }
@@ -421,8 +441,12 @@ func ProcessCleanupQuarantine() ProcessCleanupQuarantineStats {
 		metadata := ProcessGenerationPinQuarantine{
 			ID: retained.id, RetainedAt: retained.retainedAt, Reason: retained.reason,
 			IncidentIDs: append([]uint64(nil), retained.incidentIDs...),
+			CloseAttempted: retained.closeAttempted,
+			CloseError: retained.closeError,
 		}
-		if len(retained.incidentIDs) == 0 {
+		if retained.closeAttempted {
+			metadata.Status = "close_attempted_ownership_uncertain"
+		} else if len(retained.incidentIDs) == 0 {
 			metadata.Status = "owner_unattributed"
 		} else {
 			for _, incidentID := range retained.incidentIDs {

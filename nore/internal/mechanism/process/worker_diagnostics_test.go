@@ -3,6 +3,7 @@ package process
 import (
 	"errors"
 	"os"
+	"sync"
 	"testing"
 	"time"
 )
@@ -635,4 +636,77 @@ func TestGenerationPinQuarantineClassifiesIncidentProofWithoutClosing(t *testing
 		sharedPin.closeCount() != 0 || missingPin.closeCount() != 0 {
 		t.Fatal("diagnostic classification closed a quarantined generation pin")
 	}
+}
+
+
+type generationPinCloseFailure struct {
+	mu sync.Mutex
+	calls int
+	err error
+}
+
+func (p *generationPinCloseFailure) Close() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls++
+	return p.err
+}
+
+func (p *generationPinCloseFailure) closeCalls() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.calls
+}
+
+func TestGenerationPinCloseFailureIsTerminalAndNeverRetried(t *testing.T) {
+	closeErr := errors.New("OS unlock failed")
+	pin := &generationPinCloseFailure{err: closeErr}
+	defer releaseWorkerGenerationPinQuarantine(pin)
+
+	if err := closeWorkerGenerationPinOnce(pin, nil); !errors.Is(err, closeErr) {
+		t.Fatalf("first close error = %v, want %v", err, closeErr)
+	}
+	if err := closeWorkerGenerationPinOnce(pin, nil); !errors.Is(err, errWorkerGenerationPinCloseAlreadyAttempted) {
+		t.Fatalf("second close result = %v, want terminal ownership error", err)
+	}
+	if got := pin.closeCalls(); got != 1 {
+		t.Fatalf("Close calls = %d, want exactly one", got)
+	}
+	snapshot := ProcessCleanupQuarantine()
+	found := false
+	for _, item := range snapshot.GenerationPinQuarantines {
+		if item.CloseAttempted && item.CloseError == closeErr.Error() && item.Status == "close_attempted_ownership_uncertain" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("failed close terminal state missing from quarantine diagnostics: %+v", snapshot.GenerationPinQuarantines)
+	}
+}
+
+func TestGenerationPinCloseHasOneConcurrentOwner(t *testing.T) {
+	pin := &generationPinCloseFailure{}
+	const contenders = 32
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < contenders; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_ = closeWorkerGenerationPinOnce(pin, nil)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if got := pin.closeCalls(); got != 1 {
+		t.Fatalf("concurrent Close calls = %d, want exactly one", got)
+	}
+	if err := closeWorkerGenerationPinOnce(pin, nil); !errors.Is(err, errWorkerGenerationPinCloseAlreadyAttempted) {
+		t.Fatalf("post-success duplicate close result = %v, want terminal ownership error", err)
+	}
+	if got := pin.closeCalls(); got != 1 {
+		t.Fatalf("post-success Close calls = %d, want exactly one", got)
+	}
+	releaseWorkerGenerationPinQuarantine(pin)
 }
