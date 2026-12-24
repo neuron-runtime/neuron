@@ -351,7 +351,6 @@ func TestProcessCleanupIncidentRecoveryOwnershipTransferIsAtomic(t *testing.T) {
 	}
 }
 
-
 func TestProcessCleanupIncidentRecoveryOwnershipHasSingleConcurrentWinner(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424258, RuntimeType: "example:single-recovery-owner",
@@ -421,7 +420,6 @@ func TestProcessCleanupIncidentRecoveryAdmissionRejectsDuplicateIDs(t *testing.T
 		}
 	}
 }
-
 
 type recoveryOwnershipTestCloser struct {
 	closes int

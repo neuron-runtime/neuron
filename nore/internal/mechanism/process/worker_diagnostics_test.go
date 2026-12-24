@@ -638,7 +638,6 @@ func TestGenerationPinQuarantineClassifiesIncidentProofWithoutClosing(t *testing
 	}
 }
 
-
 type generationPinCloseFailure struct {
 	mu sync.Mutex
 	calls int
