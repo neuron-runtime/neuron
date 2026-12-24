@@ -54,6 +54,56 @@ var retainedWorkerContainments struct {
 	items  []retainedWorkerContainmentEntry
 }
 
+// workerContainmentRecoveryOwners serializes ownership of native containment
+// handles across independent incident groups. Incident-state leases alone do
+// not prevent two malformed groups from referring to the same native handle.
+var workerContainmentRecoveryOwners struct {
+	sync.Mutex
+	items []retainedWorkerContainment
+}
+
+// claimWorkerContainmentRecovery atomically claims every handle in a recovery
+// batch. A handle can have only one recovery owner process-wide, even if two
+// pools associate it with different incident IDs.
+func claimWorkerContainmentRecovery(items []retainedWorkerContainment) bool {
+	normalized, ok := normalizeWorkerContainments(items)
+	if !ok || len(normalized) == 0 {
+		return false
+	}
+	workerContainmentRecoveryOwners.Lock()
+	defer workerContainmentRecoveryOwners.Unlock()
+	for _, item := range normalized {
+		for _, owned := range workerContainmentRecoveryOwners.items {
+			if sameWorkerCloser(owned.closer, item.closer) {
+				return false
+			}
+		}
+	}
+	workerContainmentRecoveryOwners.items = append(workerContainmentRecoveryOwners.items, normalized...)
+	return true
+}
+
+// releaseWorkerContainmentRecovery relinquishes only handles whose native
+// close has succeeded. Failed handles remain claimed by their current owner.
+func releaseWorkerContainmentRecovery(items []retainedWorkerContainment) {
+	if len(items) == 0 {
+		return
+	}
+	workerContainmentRecoveryOwners.Lock()
+	defer workerContainmentRecoveryOwners.Unlock()
+	for _, item := range items {
+		for i := 0; i < len(workerContainmentRecoveryOwners.items); {
+			owned := workerContainmentRecoveryOwners.items[i]
+			if owned.incidentID == item.incidentID && sameWorkerCloser(owned.closer, item.closer) {
+				copy(workerContainmentRecoveryOwners.items[i:], workerContainmentRecoveryOwners.items[i+1:])
+				workerContainmentRecoveryOwners.items = workerContainmentRecoveryOwners.items[:len(workerContainmentRecoveryOwners.items)-1]
+				continue
+			}
+			i++
+		}
+	}
+}
+
 func retainWorkerContainmentQuarantine(items []retainedWorkerContainment) {
 	if len(items) == 0 {
 		return
@@ -906,6 +956,7 @@ func closeWorkerContainmentRecoveryBatch(parent context.Context, pending []retai
 	// A successful handle is no longer a process-lifetime quarantine even
 	// when another handle in the same incident still needs another retry.
 	releaseWorkerContainmentQuarantine(succeeded)
+	releaseWorkerContainmentRecovery(succeeded)
 	// Incident-level state is reconciled once, after every handle belonging to
 	// the incident in this ownership batch has been attempted. Never let an
 	// early successful handle hide a sibling handle that is still failing.
@@ -1001,7 +1052,11 @@ func (p *workerPool) startLateReapPinRecovery(recoveries []lateReapRecovery, con
 			return false
 		}
 	}
+	if !claimWorkerContainmentRecovery(containments) {
+		return false
+	}
 	if !markProcessCleanupIncidentsRecoveringMixed(reapIDs, containmentOnlyIDs) {
+		releaseWorkerContainmentRecovery(containments)
 		return false
 	}
 	// Publish all still-open handles before the recovery goroutine starts.
@@ -1084,7 +1139,11 @@ func (p *workerPool) startRetainedContainmentRecovery(retained []retainedWorkerC
 			idSet[item.incidentID] = struct{}{}
 		}
 	}
+	if !claimWorkerContainmentRecovery(retained) {
+		return false
+	}
 	if !markProcessCleanupIncidentsRecovering(incidentIDs) {
+		releaseWorkerContainmentRecovery(retained)
 		return false
 	}
 	// The recovery goroutine becomes the resource owner at this point. Keep

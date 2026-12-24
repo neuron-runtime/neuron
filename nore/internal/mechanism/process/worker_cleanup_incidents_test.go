@@ -421,3 +421,32 @@ func TestProcessCleanupIncidentRecoveryAdmissionRejectsDuplicateIDs(t *testing.T
 		}
 	}
 }
+
+
+func TestWorkerContainmentRecoveryOwnershipRejectsCrossIncidentAliasing(t *testing.T) {
+	closer := &countingContainmentCloser{}
+	first := retainedWorkerContainment{closer: closer, incidentID: 424260}
+	second := retainedWorkerContainment{closer: closer, incidentID: 424261}
+
+	workerContainmentRecoveryOwners.Lock()
+	previous := workerContainmentRecoveryOwners.items
+	workerContainmentRecoveryOwners.items = nil
+	workerContainmentRecoveryOwners.Unlock()
+	defer func() {
+		workerContainmentRecoveryOwners.Lock()
+		workerContainmentRecoveryOwners.items = previous
+		workerContainmentRecoveryOwners.Unlock()
+	}()
+
+	if !claimWorkerContainmentRecovery([]retainedWorkerContainment{first}) {
+		t.Fatal("first recovery owner could not claim an unowned native handle")
+	}
+	if claimWorkerContainmentRecovery([]retainedWorkerContainment{second}) {
+		t.Fatal("second incident acquired a native handle already owned by another recovery")
+	}
+	releaseWorkerContainmentRecovery([]retainedWorkerContainment{first})
+	if !claimWorkerContainmentRecovery([]retainedWorkerContainment{second}) {
+		t.Fatal("native handle remained claimed after its owner released it")
+	}
+	releaseWorkerContainmentRecovery([]retainedWorkerContainment{second})
+}
