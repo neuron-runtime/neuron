@@ -257,6 +257,11 @@ func retainWorkerGenerationPinForIncidents(pin io.Closer, incidentIDs []uint64, 
 			return
 		}
 	}
+	if retainedWorkerGenerationPins.closed != nil {
+		if _, alreadyClosed := retainedWorkerGenerationPins.closed[pin]; alreadyClosed {
+			return
+		}
+	}
 	retainedWorkerGenerationPins.nextID++
 	retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins, retainedWorkerGenerationPinEntry{
 		id: retainedWorkerGenerationPins.nextID, closer: pin,
