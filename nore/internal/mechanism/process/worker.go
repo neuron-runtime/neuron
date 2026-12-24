@@ -988,11 +988,11 @@ func (p *workerPool) shutdownWorkers(ctx context.Context) {
 		return
 	}
 	if p.generationPin != nil {
-		if err := p.generationPin.Close(); err != nil {
+		// Normal shutdown and deferred recovery must use the same process-wide
+		// close-once gate. A pool-local Close here could race a recovery owner
+		// that already transferred this pin after an earlier shutdown attempt.
+		if err := closeWorkerGenerationPinOnce(p.generationPin, nil); err != nil {
 			p.shutdownErr = fmt.Errorf("release capability runtime %s worker-pool generation pin: %w", p.type_, err)
-			retainWorkerGenerationPin(p.generationPin)
-		} else {
-			releaseWorkerGenerationPinQuarantine(p.generationPin)
 		}
 		p.generationPin = nil
 	}
