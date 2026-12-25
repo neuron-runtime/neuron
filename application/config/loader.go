@@ -104,8 +104,7 @@ func Load(opts Options) (Config, error) {
 		}
 	}
 
-	// Environment variables. XIRON names take precedence; the XIRON
-	// namespace remains a fallback during the repository/product migration.
+	// Environment variables are read only from the canonical XIRON namespace.
 	if opts.Environment {
 		if err := bindEnvironment(v); err != nil {
 			return Config{}, err
@@ -213,7 +212,7 @@ func bindEnvironment(v *viper.Viper) error {
 
 	// Keys with short deployment aliases are bound below in a deliberate
 	// order; do not pre-bind their mechanically-derived names here, otherwise
-	// a legacy XIRON value could outrank a short-form XIRON value.
+	// a full config-path value could outrank a short-form deployment alias.
 	specialKeys := map[string]struct{}{
 		"runtime.execution.durability":          {},
 		"runtime.execution.waitDeadlinePolicy":  {},
