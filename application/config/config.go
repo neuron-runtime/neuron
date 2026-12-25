@@ -287,11 +287,19 @@ type ExecutorsConfig struct {
 
 // DefaultStoreDir returns the store directory used when none is configured.
 func DefaultStoreDir() string {
+	if value := os.Getenv("XIRON_EXECUTOR_STORE"); value != "" {
+		return value
+	}
+	if value := os.Getenv("NEURON_CAPABILITY_RUNTIME_STORE"); value != "" {
+		return value
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ".xiron/executors"
 	}
-	return filepath.Join(home, ".xiron", "executors")
+	current := filepath.Join(home, ".xiron", "executors")
+	legacy := filepath.Join(home, ".neuron", "capabilityRuntimes")
+	return preferExistingDirectory(current, legacy)
 }
 
 // ProvidersConfig lists the registries Xiron can resolve provider artifacts
