@@ -1150,7 +1150,7 @@ func workerContainmentBatchSucceeded(attempted, pending []retainedWorkerContainm
 func normalizeWorkerContainments(items []retainedWorkerContainment) ([]retainedWorkerContainment, bool) {
 	normalized := make([]retainedWorkerContainment, 0, len(items))
 	for _, item := range items {
-		if item.closer == nil || item.incidentID == 0 {
+		if item.closer == nil {
 			return nil, false
 		}
 		duplicate := false
