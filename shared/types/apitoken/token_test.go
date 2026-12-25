@@ -89,6 +89,32 @@ func TestReadMissingOrEmptyFile(t *testing.T) {
 	}
 }
 
+func TestTokenFromEnvironmentPrefersXironAndFallsBackToNeuron(t *testing.T) {
+	t.Setenv(EnvToken, "")
+	t.Setenv(LegacyEnvToken, " legacy-token ")
+	if got := TokenFromEnvironment(); got != "legacy-token" {
+		t.Fatalf("TokenFromEnvironment() = %q, want trimmed legacy token", got)
+	}
+
+	t.Setenv(EnvToken, " xiron-token ")
+	if got := TokenFromEnvironment(); got != "xiron-token" {
+		t.Fatalf("TokenFromEnvironment() = %q, want XIRON token", got)
+	}
+}
+
+func TestTokenFileFromEnvironmentPrefersXironAndFallsBackToNeuron(t *testing.T) {
+	t.Setenv(EnvTokenFile, "")
+	t.Setenv(LegacyEnvTokenFile, " /legacy/token ")
+	if got := TokenFileFromEnvironment(); got != "/legacy/token" {
+		t.Fatalf("TokenFileFromEnvironment() = %q, want trimmed legacy path", got)
+	}
+
+	t.Setenv(EnvTokenFile, "/xiron/token")
+	if got := TokenFileFromEnvironment(); got != "/xiron/token" {
+		t.Fatalf("TokenFileFromEnvironment() = %q, want XIRON path", got)
+	}
+}
+
 func TestHeader(t *testing.T) {
 	if got := Header("abc"); got != "Bearer abc" {
 		t.Fatalf("Header = %q", got)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -103,50 +104,11 @@ func Load(opts Options) (Config, error) {
 		}
 	}
 
-	// Environment variables.
+	// Environment variables. XIRON names take precedence; the NEURON
+	// namespace remains a fallback during the repository/product migration.
 	if opts.Environment {
-		v.SetEnvPrefix("XIRON")
-		v.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
-		v.AutomaticEnv()
-		// Durability is a deployment-level setting with a documented short
-		// environment name, so bind it explicitly instead of deriving
-		// XIRON_RUNTIME_EXECUTION_DURABILITY from its configuration path.
-		if err := v.BindEnv("runtime.execution.durability",
-			"XIRON_EXECUTION_DURABILITY",
-			"XIRON_RUNTIME_EXECUTION_DURABILITY",
-		); err != nil {
-			return Config{}, fmt.Errorf("bind durability environment: %w", err)
-		}
-		// Operational wait/timer settings also have documented short names;
-		// bind them explicitly rather than relying on the derived key path.
-		operationalEnv := []struct {
-			key   string
-			names []string
-		}{
-			{
-				key:   "runtime.execution.waitDeadlinePolicy",
-				names: []string{"XIRON_WAIT_DEADLINE_POLICY", "XIRON_RUNTIME_EXECUTION_WAIT_DEADLINE_POLICY"},
-			},
-			{
-				key:   "runtime.execution.maxLifetime",
-				names: []string{"XIRON_EXECUTION_MAX_LIFETIME", "XIRON_RUNTIME_EXECUTION_MAX_LIFETIME"},
-			},
-			{
-				key:   "runtime.execution.timerPoll.interval",
-				names: []string{"XIRON_TIMER_POLL_INTERVAL", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_INTERVAL"},
-			},
-			{
-				key:   "runtime.execution.timerPoll.batchSize",
-				names: []string{"XIRON_TIMER_POLL_BATCH_SIZE", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_BATCHSIZE"},
-			},
-		}
-		for _, binding := range operationalEnv {
-			// BindEnv takes only a variadic list: the config key is its first
-			// element, followed by the accepted environment names.
-			args := append([]string{binding.key}, binding.names...)
-			if err := v.BindEnv(args...); err != nil {
-				return Config{}, fmt.Errorf("bind %s environment: %w", binding.key, err)
-			}
+		if err := bindEnvironment(v); err != nil {
+			return Config{}, err
 		}
 	}
 
@@ -240,6 +202,75 @@ func projectRootFor(opts Options, projectPath string) string {
 	default:
 		return ""
 	}
+}
+
+// bindEnvironment binds every known configuration key to both the current
+// XIRON namespace and its legacy NEURON equivalent. Binding known keys (rather
+// than relying only on AutomaticEnv) keeps defaults, global/project values,
+// and environment overrides on the same precedence path.
+func bindEnvironment(v *viper.Viper) error {
+	v.SetEnvPrefix("XIRON")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
+	v.AutomaticEnv()
+
+	keys := v.AllKeys()
+	sort.Strings(keys)
+	for _, key := range keys {
+		envKey := strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(key))
+		if err := v.BindEnv(key, "XIRON_"+envKey, "NEURON_"+envKey); err != nil {
+			return fmt.Errorf("bind %s environment: %w", key, err)
+		}
+	}
+
+	// These deployment controls have short, documented names in addition to
+	// their mechanically-derived config paths. Keep both spellings available
+	// in each namespace, with all XIRON variants ahead of NEURON variants.
+	aliases := []struct {
+		key   string
+		names []string
+	}{
+		{
+			key: "runtime.execution.durability",
+			names: []string{
+				"XIRON_EXECUTION_DURABILITY", "XIRON_RUNTIME_EXECUTION_DURABILITY",
+				"NEURON_EXECUTION_DURABILITY", "NEURON_RUNTIME_EXECUTION_DURABILITY",
+			},
+		},
+		{
+			key: "runtime.execution.waitDeadlinePolicy",
+			names: []string{
+				"XIRON_WAIT_DEADLINE_POLICY", "XIRON_RUNTIME_EXECUTION_WAIT_DEADLINE_POLICY",
+				"NEURON_WAIT_DEADLINE_POLICY", "NEURON_RUNTIME_EXECUTION_WAIT_DEADLINE_POLICY",
+			},
+		},
+		{
+			key: "runtime.execution.maxLifetime",
+			names: []string{
+				"XIRON_EXECUTION_MAX_LIFETIME", "XIRON_RUNTIME_EXECUTION_MAX_LIFETIME",
+				"NEURON_EXECUTION_MAX_LIFETIME", "NEURON_RUNTIME_EXECUTION_MAX_LIFETIME",
+			},
+		},
+		{
+			key: "runtime.execution.timerPoll.interval",
+			names: []string{
+				"XIRON_TIMER_POLL_INTERVAL", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_INTERVAL",
+				"NEURON_TIMER_POLL_INTERVAL", "NEURON_RUNTIME_EXECUTION_TIMERPOLL_INTERVAL",
+			},
+		},
+		{
+			key: "runtime.execution.timerPoll.batchSize",
+			names: []string{
+				"XIRON_TIMER_POLL_BATCH_SIZE", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_BATCHSIZE",
+				"NEURON_TIMER_POLL_BATCH_SIZE", "NEURON_RUNTIME_EXECUTION_TIMERPOLL_BATCHSIZE",
+			},
+		},
+	}
+	for _, alias := range aliases {
+		if err := v.BindEnv(append([]string{alias.key}, alias.names...)...); err != nil {
+			return fmt.Errorf("bind %s environment aliases: %w", alias.key, err)
+		}
+	}
+	return nil
 }
 
 // registerDefaults seeds every config key with its default so that partial

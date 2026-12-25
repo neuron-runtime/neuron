@@ -31,8 +31,16 @@ const (
 	// file is not available.
 	EnvToken = "XIRON_API_TOKEN"
 
+	// LegacyEnvToken is accepted as a fallback while existing deployments
+	// migrate their client configuration to XIRON_API_TOKEN.
+	LegacyEnvToken = "NEURON_API_TOKEN"
+
 	// EnvTokenFile overrides the token file path for clients and for the daemon.
 	EnvTokenFile = "XIRON_API_TOKEN_FILE"
+
+	// LegacyEnvTokenFile is accepted as a fallback while existing deployments
+	// migrate their client configuration to XIRON_API_TOKEN_FILE.
+	LegacyEnvTokenFile = "NEURON_API_TOKEN_FILE"
 
 	// AuthorizationHeader carries the bearer credential on every request.
 	AuthorizationHeader = "Authorization"
@@ -48,6 +56,25 @@ const (
 	// header or on a command line.
 	generatedTokenBytes = 32
 )
+
+// TokenFromEnvironment returns the configured remote API token. The XIRON
+// variable always wins when both names are set; the NEURON name is a migration
+// fallback only.
+func TokenFromEnvironment() string {
+	if value := strings.TrimSpace(os.Getenv(EnvToken)); value != "" {
+		return value
+	}
+	return strings.TrimSpace(os.Getenv(LegacyEnvToken))
+}
+
+// TokenFileFromEnvironment returns an explicit token-file override, preferring
+// the XIRON namespace and falling back to the legacy NEURON namespace.
+func TokenFileFromEnvironment() string {
+	if value := strings.TrimSpace(os.Getenv(EnvTokenFile)); value != "" {
+		return value
+	}
+	return strings.TrimSpace(os.Getenv(LegacyEnvTokenFile))
+}
 
 // TokenFilePath returns the token file that belongs to a Unix socket path. The
 // token sits next to the socket it protects: a client given a socket path can

@@ -2,7 +2,6 @@ package connection
 
 import (
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -18,7 +17,7 @@ import (
 func NewRemote(endpoint string) Connection {
 	endpoint = strings.TrimRight(endpoint, "/")
 	transport := NewHTTPTransport(&http.Client{Timeout: 60 * time.Second}, endpoint)
-	if token := strings.TrimSpace(os.Getenv(apitoken.EnvToken)); token != "" {
+	if token := apitoken.TokenFromEnvironment(); token != "" {
 		transport.WithToken(token)
 	}
 	return New(transport)

@@ -4,9 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/xiron-runtime/xiron/shared/types/apitoken"
@@ -66,10 +64,10 @@ func (l *Local) LoadAPIToken() {
 // XIRON_API_TOKEN wins, which is how a client authenticates against a remote
 // endpoint that has no local token file.
 func LocalAPIToken(socketPath string) (string, bool) {
-	if token := strings.TrimSpace(os.Getenv(apitoken.EnvToken)); token != "" {
+	if token := apitoken.TokenFromEnvironment(); token != "" {
 		return token, true
 	}
-	path := os.Getenv(apitoken.EnvTokenFile)
+	path := apitoken.TokenFileFromEnvironment()
 	if path == "" {
 		path = apitoken.TokenFilePath(socketPath)
 	}
