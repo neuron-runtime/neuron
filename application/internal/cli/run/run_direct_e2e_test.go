@@ -103,16 +103,28 @@ func TestMain(m *testing.M) {
 			return err
 		}
 		stage, err := os.MkdirTemp(store, ".fixture-*")
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		defer os.RemoveAll(stage)
 		data, err := os.ReadFile(src)
-		if err != nil { return err }
-		if err := os.WriteFile(filepath.Join(stage, entry), data, 0o755); err != nil { return err }
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(stage, entry), data, 0o755); err != nil {
+			return err
+		}
 		digest, err := artifact.DigestTree(stage)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		artifactDir := filepath.Join(store, path, "1.0.0", strings.TrimPrefix(digest, "sha256:"))
-		if err := os.MkdirAll(filepath.Dir(artifactDir), 0o755); err != nil { return err }
-		if err := os.Rename(stage, artifactDir); err != nil { return err }
+		if err := os.MkdirAll(filepath.Dir(artifactDir), 0o755); err != nil {
+			return err
+		}
+		if err := os.Rename(stage, artifactDir); err != nil {
+			return err
+		}
 
 		// The store resolves an installed artifact by reading its install.json
 		// record, so a fixture is only "installed" once that record exists.
