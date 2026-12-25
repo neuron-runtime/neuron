@@ -1,5 +1,5 @@
 {
-  "apiVersion": "neuron/module/v1",
+  "apiVersion": "xiron/module/v1",
   "kind": "module",
   "metadata": {
     "name": "@acme/release-automation",

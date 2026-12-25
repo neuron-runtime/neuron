@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only measurement of artifact and workload files for Neuron V1 budget design.
+"""Read-only measurement of artifact and workload files for Xiron V1 budget design.
 
 The tool never extracts archives or follows filesystem symlinks. It reports
 logical regular-file payload bytes, not allocated disk blocks or process
@@ -476,7 +476,7 @@ def build_report(samples: list[dict[str, Any]]) -> dict[str, Any]:
 def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Measure a supplied Neuron artifact/workload corpus without extracting "
+            "Measure a supplied Xiron artifact/workload corpus without extracting "
             "archives or selecting runtime limits."
         )
     )
@@ -492,7 +492,7 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
         "--max-entries",
         type=int,
         default=None,
-        help="Optional audit cutoff; this is not a proposed Neuron runtime limit.",
+        help="Optional audit cutoff; this is not a proposed Xiron runtime limit.",
     )
     parser.add_argument(
         "--max-expanded-bytes",

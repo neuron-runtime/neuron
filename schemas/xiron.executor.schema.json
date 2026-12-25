@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://neuronruntime.dev/schemas/neuron.executor.schema.json",
-  "title": "Neuron Executor overlay V1 (proposal)",
+  "$id": "https://xironruntime.dev/schemas/xiron.executor.schema.json",
+  "title": "Xiron Executor overlay V1 (proposal)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,7 +11,7 @@
   ],
   "properties": {
     "apiVersion": {
-      "const": "neuron/executor/v1"
+      "const": "xiron/executor/v1"
     },
     "kind": {
       "const": "executor"
@@ -122,7 +122,7 @@
           ]
         },
         "protocol": {
-          "const": "neuron/executor/v1"
+          "const": "xiron/executor/v1"
         },
         "transport": {
           "enum": [

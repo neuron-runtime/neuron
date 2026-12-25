@@ -2,11 +2,11 @@
 # Go Binaries & Build Artifacts
 # ------------------------------------------------------------------------------
 # Output binaries
-neuron
-# N.O.R.E. daemon binaries (go build ./cmd/nore)
+xiron
+# Xiron Engine daemon binaries (go build ./cmd/xiron-engine)
 nore/nore
-nore-daemon
-nore/cmd/nore/nore-daemon
+xiron-engine
+runtime/cmd/xiron-engine/xiron-engine
 *.exe
 *.exe?
 *.dll
@@ -23,16 +23,16 @@ coverage.txt
 bin/
 obj/
 dist/
-.neuron/
-**/.neuron/
+.xiron/
+**/.xiron/
 
 # ------------------------------------------------------------------------------
-# Example capability runtime generated artifacts
+# Example executor generated artifacts
 # ------------------------------------------------------------------------------
 # build.sh writes the capability catalog here; not source.
-examples/capability-runtimes/catalog/
+examples/executors/catalog/
 # Stray built ELF binary removed by T-119; source (go.mod, main.go) stays tracked.
-examples/capability-runtimes/echo/echo
+examples/executors/echo/echo
 
 # Node.js
 node_modules/
@@ -64,7 +64,7 @@ out/
 *.pem
 *.key
 
-# Local config overrides (keep base neuron.yaml in git, ignore local variations)
+# Local config overrides (keep base xiron.yaml in git, ignore local variations)
 *.local.yaml
 *.local.yml
 *.local.json
@@ -83,8 +83,8 @@ Thumbs.db
 opencode.json
 CURRENT.md
 .gitignore
-# Neuron runtime registration key
-**/.neuron/register.json
+# Xiron runtime registration key
+**/.xiron/register.json
 
 # ------------------------------------------------------------------------------
 # Coordination & Agent Contracts (local only)

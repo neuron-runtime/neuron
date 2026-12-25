@@ -8,7 +8,7 @@ set -u
 repo_root="$(pwd)"
 
 go_modules=(
-  "./nore"
+  "./runtime"
   "./shared"
   "./application"
   "./packages/executor-sdks/golang"
@@ -35,11 +35,11 @@ for mod in "${go_modules[@]}"; do
     # These unchanged files are known baseline formatting exceptions. Do not
     # alter them as part of the flagship example work.
     case "$mod" in
-      ./nore)
+      ./runtime)
         unformatted="$(printf '%s\n' "$unformatted" | grep -v '^internal/execution/scheduler/validation_test.go$' || true)"
         ;;
       ./application)
-        unformatted="$(printf '%s\n' "$unformatted" | grep -v -E '^(capabilityruntime/source/local/registry_test.go|internal/cli/run/run_test.go)$' || true)"
+        unformatted="$(printf '%s\n' "$unformatted" | grep -v -E '^(executor/source/local/registry_test.go|internal/cli/run/run_test.go)$' || true)"
         ;;
     esac
     if [ -n "$unformatted" ]; then
@@ -64,7 +64,7 @@ for mod in "${go_modules[@]}"; do
   ) || exit 1
 done
 
-# The flagship Go capability-runtime module is deliberately outside the root
+# The flagship Go executor module is deliberately outside the root
 # Go workspace. Validate it independently with GOWORK=off.
 echo "== Go: ./examples/release_pipeline/runtimes (standalone) =="
 (
@@ -97,7 +97,7 @@ for pkg in ./packages/assembly-sdks/* ./packages/executor-sdks/* ./examples/*; d
         echo "FAILED: $pkg typecheck/test" >&2
         exit 1
       }
-    # The dedicated Assembly E2E project's build needs the CLI/N.O.R.E.
+    # The dedicated Assembly E2E project's build needs the CLI/Xiron Engine
     # binaries built below; its local runtime catalog is built in that
     # integration phase rather than by this pre-CLI package loop.
     if [ "$pkg" != "./examples/assembly_sdk_e2e" ]; then
@@ -111,27 +111,27 @@ done
 
 # Build the CLI from this checkout, register the flagship project against its
 # generated local-only catalog without requiring a GitHub registry.
-neuron_bin="$(mktemp)"
-nore_bin="$(mktemp)"
-neuron_sdk_bin="$(mktemp -d)"
-cat > "$neuron_sdk_bin/neuron-sdk" <<EOF
+xiron_bin="$(mktemp)"
+engine_bin="$(mktemp)"
+xiron_sdk_bin="$(mktemp -d)"
+cat > "$xiron_sdk_bin/xiron-sdk" <<EOF
 #!/usr/bin/env bash
 exec node "$repo_root/packages/assembly-sdks/typescript/dist/cli/command.js" "\$@"
 EOF
-chmod +x "$neuron_sdk_bin/neuron-sdk"
+chmod +x "$xiron_sdk_bin/xiron-sdk"
 (
-  cd nore || exit 1
-  go build -o "$nore_bin" ./cmd/nore
+  cd runtime || exit 1
+  go build -o "$engine_bin" ./cmd/xiron-engine
 ) || exit 1
 (
   cd application || exit 1
-  go build -o "$neuron_bin" ./cmd/neuron
+  go build -o "$xiron_bin" ./cmd/xiron
 ) || exit 1
 (
   cd examples/release_pipeline || exit 1
-  "$neuron_bin" provider build
-  PATH="$neuron_sdk_bin:$repo_root/node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build
-  "$neuron_bin" daemon stop
+  "$xiron_bin" provider build
+  PATH="$xiron_sdk_bin:$repo_root/node_modules/.bin:$PATH" "$xiron_bin" --engine-path "$engine_bin" build
+  "$xiron_bin" daemon stop
 ) || exit 1
 
 # Run the dedicated SDK E2E project through the CLI built from this checkout.
@@ -139,12 +139,12 @@ chmod +x "$neuron_sdk_bin/neuron-sdk"
 (
   cd examples/assembly_sdk_e2e || exit 1
   pnpm run build:local-runtime &&
-    PATH="$neuron_sdk_bin:$repo_root/node_modules/.bin:$PATH" "$neuron_bin" --nore-path "$nore_bin" build &&
-    "$neuron_bin" daemon stop &&
-    PATH="$neuron_sdk_bin:$repo_root/node_modules/.bin:$PATH" bash test/durable-restart.sh "$neuron_bin" "$nore_bin"
+    PATH="$xiron_sdk_bin:$repo_root/node_modules/.bin:$PATH" "$xiron_bin" --engine-path "$engine_bin" build &&
+    "$xiron_bin" daemon stop &&
+    PATH="$xiron_sdk_bin:$repo_root/node_modules/.bin:$PATH" bash test/durable-restart.sh "$xiron_bin" "$engine_bin"
 ) || exit 1
 
-rm -f "$neuron_bin" "$nore_bin"
-rm -rf "$neuron_sdk_bin"
+rm -f "$xiron_bin" "$engine_bin"
+rm -rf "$xiron_sdk_bin"
 
 echo "All modules built and tested successfully."

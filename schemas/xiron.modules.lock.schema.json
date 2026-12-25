@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://neuronruntime.dev/schemas/neuron.modules.lock.schema.json",
-  "title": "Neuron Module lockfile V1 (proposal)",
+  "$id": "https://xironruntime.dev/schemas/xiron.modules.lock.schema.json",
+  "title": "Xiron Module lockfile V1 (proposal)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,7 +12,7 @@
   ],
   "properties": {
     "apiVersion": {
-      "const": "neuron/module-lock/v1"
+      "const": "xiron/module-lock/v1"
     },
     "kind": {
       "const": "module-lock"
@@ -159,7 +159,7 @@
             ],
             "properties": {
               "protocol": {
-                "const": "neuron/executor/v1"
+                "const": "xiron/executor/v1"
               },
               "runtime": {
                 "enum": [

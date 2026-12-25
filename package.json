@@ -1,12 +1,12 @@
 {
-  "name": "neuron",
+  "name": "xiron",
   "private": true,
   "packageManager": "pnpm@10.33.0",
   "scripts": {
-    "build:sdk": "pnpm --filter @neuronruntime/sdk build",
+    "build:sdk": "pnpm --filter @xiron/sdk build",
     "build:shared": "go build shared/...",
-    "test:sdk": "pnpm --filter @neuronruntime/sdk test",
-    "typecheck:sdk": "pnpm --filter @neuronruntime/sdk typecheck",
+    "test:sdk": "pnpm --filter @xiron/sdk test",
+    "typecheck:sdk": "pnpm --filter @xiron/sdk typecheck",
     "script": "bash scripts/script.sh"
   }
 }

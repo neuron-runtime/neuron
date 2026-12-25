@@ -1,5 +1,5 @@
 {
-  "apiVersion": "neuron/module/v1",
+  "apiVersion": "xiron/module/v1",
   "kind": "module",
   "metadata": {
     "name": "@acme/release-automation",
@@ -53,7 +53,7 @@
       },
       "runtime": {
         "kind": "process",
-        "protocol": "neuron/executor/v1",
+        "protocol": "xiron/executor/v1",
         "transport": "stdio-json",
         "entrypoint": "artifacts/linux-amd64/release-core"
       }

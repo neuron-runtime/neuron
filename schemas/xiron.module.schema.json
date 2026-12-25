@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://neuronruntime.dev/schemas/neuron.module.schema.json",
-  "title": "Neuron Module document V1 (proposal; source and packaged serialization share this schema)",
+  "$id": "https://xironruntime.dev/schemas/xiron.module.schema.json",
+  "title": "Xiron Module document V1 (proposal; source and packaged serialization share this schema)",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,7 +13,7 @@
   ],
   "properties": {
     "apiVersion": {
-      "const": "neuron/module/v1"
+      "const": "xiron/module/v1"
     },
     "kind": {
       "const": "module"
@@ -218,7 +218,7 @@
                 ]
               },
               "protocol": {
-                "const": "neuron/executor/v1"
+                "const": "xiron/executor/v1"
               },
               "transport": {
                 "enum": [
