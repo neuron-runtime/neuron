@@ -430,6 +430,33 @@ func (c *recoveryOwnershipTestCloser) Close() error {
 	return nil
 }
 
+func TestWorkerContainmentRecoveryOwnershipIsAtomicPerIncident(t *testing.T) {
+	first := retainedWorkerContainment{closer: &recoveryOwnershipTestCloser{}, incidentID: 424262}
+	second := retainedWorkerContainment{closer: &recoveryOwnershipTestCloser{}, incidentID: 424262}
+
+	workerContainmentRecoveryOwners.Lock()
+	previous := workerContainmentRecoveryOwners.items
+	workerContainmentRecoveryOwners.items = nil
+	workerContainmentRecoveryOwners.Unlock()
+	defer func() {
+		workerContainmentRecoveryOwners.Lock()
+		workerContainmentRecoveryOwners.items = previous
+		workerContainmentRecoveryOwners.Unlock()
+	}()
+
+	if !claimWorkerContainmentRecovery([]retainedWorkerContainment{first}) {
+		t.Fatal("first handle could not claim its incident recovery transaction")
+	}
+	if claimWorkerContainmentRecovery([]retainedWorkerContainment{second}) {
+		t.Fatal("second handle split an incident already owned by another recovery transaction")
+	}
+	releaseWorkerContainmentRecovery([]retainedWorkerContainment{first})
+	if !claimWorkerContainmentRecovery([]retainedWorkerContainment{second}) {
+		t.Fatal("incident remained claimed after its owner released the handle")
+	}
+	releaseWorkerContainmentRecovery([]retainedWorkerContainment{second})
+}
+
 func TestWorkerContainmentRecoveryOwnershipRejectsCrossIncidentAliasing(t *testing.T) {
 	closer := &recoveryOwnershipTestCloser{}
 	first := retainedWorkerContainment{closer: closer, incidentID: 424260}
