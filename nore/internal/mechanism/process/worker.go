@@ -206,9 +206,10 @@ func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
 				return errWorkerGenerationPinCloseAlreadyAttempted
 			}
 			if entry == nil {
-				// A successful close removes its quarantine entry but keeps the
-				// tombstone. Stale owners can safely observe that terminal success.
-				return nil
+				// A completed close has no in-flight owner to join. Reject a
+				// stale post-completion attempt even when the earlier Close
+				// succeeded; only callers that joined closeDone inherit success.
+				return errWorkerGenerationPinCloseAlreadyAttempted
 			}
 			return errWorkerGenerationPinCloseAlreadyAttempted
 		}
