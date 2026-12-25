@@ -1066,6 +1066,20 @@ func closeWorkerContainmentRecoveryBatchWithOwner(parent context.Context, pendin
 	if parent == nil {
 		parent = context.Background()
 	}
+	// Normalize before both claiming and iterating. Claiming already rejected
+	// aliases, but iterating the caller's original slice could still Close a
+	// same-incident duplicate twice after the normalized claim succeeded.
+	normalized, ok := normalizeWorkerContainments(pending)
+	if !ok {
+		failures := make(map[uint64]error)
+		for _, item := range pending {
+			if item.incidentID != 0 {
+				failures[item.incidentID] = errors.Join(failures[item.incidentID], errors.New("containment recovery batch contains an invalid or aliased native handle"))
+			}
+		}
+		return append([]retainedWorkerContainment(nil), pending...), failures
+	}
+	pending = normalized
 	if !ownsClaims && !claimWorkerContainmentRecovery(pending) {
 		failures := make(map[uint64]error)
 		for _, item := range pending {
