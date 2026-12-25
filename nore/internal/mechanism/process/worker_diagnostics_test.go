@@ -372,7 +372,7 @@ func TestProcessCleanupQuarantineReportsGenerationPinOwnership(t *testing.T) {
 func TestProcessCleanupQuarantineReleasesOnlySuccessfullyClosedHandles(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424290, RuntimeType: "example:quarantine-release",
-		State:         ProcessCleanupIncidentFailed,
+		State: ProcessCleanupIncidentFailed,
 	})
 	otherID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424291, RuntimeType: "example:quarantine-release-other",
@@ -472,7 +472,7 @@ func TestProcessCleanupQuarantineCorrelatesContainmentRecoveryState(t *testing.T
 	// automatic containment recovery path and must be surfaced distinctly.
 	failedID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424281, RuntimeType: "example:manual-containment",
-		State: ProcessCleanupIncidentFailed,
+		State:         ProcessCleanupIncidentFailed,
 		ProcessReaped: false, GenerationPinDescriptorClosed: false,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 		Error: "primary process exit was not confirmed",
