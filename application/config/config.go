@@ -290,16 +290,11 @@ func DefaultStoreDir() string {
 	if value := os.Getenv("XIRON_EXECUTOR_STORE"); value != "" {
 		return value
 	}
-	if value := os.Getenv("XIRON_CAPABILITY_RUNTIME_STORE"); value != "" {
-		return value
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ".xiron/executors"
 	}
-	current := filepath.Join(home, ".xiron", "executors")
-	legacy := filepath.Join(home, ".xiron", "capabilityRuntimes")
-	return preferExistingDirectory(current, legacy)
+	return filepath.Join(home, ".xiron", "executors")
 }
 
 // ProvidersConfig lists the registries Xiron can resolve provider artifacts
