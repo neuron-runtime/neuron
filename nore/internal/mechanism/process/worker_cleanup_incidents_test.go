@@ -1,3 +1,23 @@
+type nonComparableWorkerCloser struct {
+	state []byte
+}
+
+func (nonComparableWorkerCloser) Close() error { return nil }
+
+func TestNormalizeWorkerContainmentsRejectsNonComparableCloserIdentity(t *testing.T) {
+	closer := nonComparableWorkerCloser{state: []byte("native-handle")}
+	if _, ok := normalizeWorkerContainments([]retainedWorkerContainment{
+		{closer: closer, incidentID: 1},
+	}); ok {
+		t.Fatal("non-comparable containment closer identity was accepted")
+	}
+	if claimWorkerContainmentRecovery([]retainedWorkerContainment{
+		{closer: closer, incidentID: 1},
+	}) {
+		t.Fatal("recovery ownership was claimed for a closer without stable identity")
+	}
+}
+
 package process
 
 import (
