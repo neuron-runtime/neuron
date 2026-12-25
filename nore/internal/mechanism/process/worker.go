@@ -1164,6 +1164,13 @@ func normalizeWorkerContainments(items []retainedWorkerContainment) ([]retainedW
 		if item.closer == nil {
 			return nil, false
 		}
+		// Native-handle ownership relies on stable identity across pools and
+		// recovery goroutines. Non-comparable dynamic types cannot be safely
+		// deduplicated or claimed, so reject them before any Close call.
+		closerIdentity := reflect.ValueOf(item.closer)
+		if !closerIdentity.IsValid() || !closerIdentity.Comparable() {
+			return nil, false
+		}
 		duplicate := false
 		for _, existing := range normalized {
 			if !sameWorkerCloser(existing.closer, item.closer) {
