@@ -703,7 +703,7 @@ func runProjectMode(ctx context.Context, host, port, projectRoot string, workers
 
 	// Print the canonical URL only after storage ownership and discovery are
 	// ready for clients.
-	fmt.Printf("Xiron Engine project runtime started on http://%s:%s\n", host, portStr)
+	fmt.Printf("Xiron project runtime started on http://%s:%s\n", host, portStr)
 	fmt.Printf("Project root: %s\n", absRoot)
 	fmt.Printf("Press Ctrl-C to stop\n")
 
