@@ -120,7 +120,7 @@ type InitializeResult struct {
 }
 ```
 
-Return the protocol version you support in `ProtocolVersion`. A known protocol is mirrored back; when left empty, the SDK fills in the canonical value (`xiron/executor-v1`). The constants live in `shared/types/capabilityruntime`. Declare `v1.SuspendFeature` (`"suspend"`, from `shared/protocol/capabilityruntime/v1`) in `Features` only if the capability can return a suspend outcome.
+Return the protocol version you support in `ProtocolVersion`. A known protocol is mirrored back; when left empty, the SDK fills in the canonical value (`xiron/executor-v1`). The constants live in `shared/types/executor`. Declare `v1.SuspendFeature` (`"suspend"`, from `shared/protocol/executor/v1`) in `Features` only if the capability can return a suspend outcome.
 
 ---
 
@@ -138,7 +138,7 @@ import (
 	"strings"
 
 	executor "github.com/xiron-runtime/xiron/packages/executor-sdks/golang"
-	shadexec "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
+	shadexec "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // Document is the Executor's input contract.
@@ -241,7 +241,7 @@ import (
     "log"
 
     executor "github.com/xiron-runtime/xiron/packages/executor-sdks/golang"
-    v1 "github.com/xiron-runtime/xiron/shared/protocol/capabilityruntime/v1"
+    v1 "github.com/xiron-runtime/xiron/shared/protocol/executor/v1"
 )
 
 func main() {
@@ -407,7 +407,7 @@ Xiron ships executor SDKs for Go and .NET only; there is no TypeScript executor 
 
 The two declared protocols are language-neutral:
 
-- `xiron/executor-v1` — gRPC: implement `ExecutorService` from the proto schema in `shared/protocol/capabilityruntime/v1/executor.proto` in any language with gRPC support.
+- `xiron/executor-v1` — gRPC: implement `ExecutorService` from the proto schema in `shared/protocol/executor/v1/executor.proto` in any language with gRPC support.
 - `xiron/executor-v1-json` — one-shot: read one JSON request from stdin, write one JSON response to stdout, and exit.
 
 ---
@@ -420,8 +420,8 @@ The two declared protocols are language-neutral:
 | Resource           | Path                                                     |
 | ------------------ | -------------------------------------------------------- |
 | Implementation     | `packages/executor-sdks/golang/`                                  |
-| gRPC schema        | `shared/protocol/capabilityruntime/v1/executor.proto`  |
-| Contract types     | `shared/types/capabilityruntime`                                  |
+| gRPC schema        | `shared/protocol/executor/v1/executor.proto`  |
+| Contract types     | `shared/types/executor`                                  |
 | Process runtime    | [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#the-process-provider) |
 | WASM runtime       | [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#the-wasm-runtime)     |
 | Capability runtime model | [docs/MODULES.md](../../../docs/MODULES.md)            |
