@@ -211,7 +211,6 @@ func projectRootFor(opts Options, projectPath string) string {
 func bindEnvironment(v *viper.Viper) error {
 	v.SetEnvPrefix("XIRON")
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
-	v.AutomaticEnv()
 
 	// Keys with short deployment aliases are bound below in a deliberate
 	// order; do not pre-bind their mechanically-derived names here, otherwise
