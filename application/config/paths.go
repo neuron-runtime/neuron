@@ -99,7 +99,6 @@ func Expand(path, baseDir string) string {
 	return filepath.Clean(path)
 }
 
-
 // preferExistingDirectory keeps an existing legacy data store when the new
 // Xiron location has not been initialized yet. Once the new location exists,
 // it becomes authoritative. This prevents a product rename from silently
