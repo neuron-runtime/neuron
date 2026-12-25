@@ -83,7 +83,12 @@ func claimWorkerContainmentRecovery(items []retainedWorkerContainment) bool {
 	defer workerContainmentRecoveryOwners.Unlock()
 	for _, item := range normalized {
 		for _, owned := range workerContainmentRecoveryOwners.items {
-			if sameWorkerCloser(owned.closer, item.closer) {
+			// A cleanup incident is one containment transaction even when it
+			// owns multiple native handles. Do not let two recovery goroutines
+			// split those handles: the first successful subset could otherwise
+			// publish ContainmentClosed while a sibling is still live.
+			if sameWorkerCloser(owned.closer, item.closer) ||
+				(item.incidentID != 0 && owned.incidentID == item.incidentID) {
 				return false
 			}
 		}
