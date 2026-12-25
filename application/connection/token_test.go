@@ -223,6 +223,28 @@ func TestNewRemoteFallsBackToLegacyEnvironmentToken(t *testing.T) {
 	}
 }
 
+func TestNewRemotePrefersXironTokenOverLegacyToken(t *testing.T) {
+	seen := make(chan string, 1)
+	srv := recordingServer(t, seen)
+	t.Setenv(apitoken.EnvToken, "xiron-preferred-token")
+	t.Setenv(apitoken.LegacyEnvToken, "legacy-ignored-token")
+
+	conn := NewRemote(srv.URL)
+	defer conn.Close()
+
+	if err := conn.Do(context.Background(), http.MethodGet, "/v1/instances", nil, nil); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	select {
+	case got := <-seen:
+		if got != "Bearer xiron-preferred-token" {
+			t.Fatalf("Authorization = %q, want XIRON token to win", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no request reached the server")
+	}
+}
+
 // TestTokenIsNotSentInURL documents that the credential never appears in a
 // request URL: URLs end up in access logs, proxy logs, and error messages.
 func TestTokenIsNotSentInURL(t *testing.T) {
