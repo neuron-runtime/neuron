@@ -17,7 +17,7 @@ Agent: explore (read-only). Scope: `application/config/**`, docs, config consume
   `--storage-driver/--storage-path/--storage-dsn` (`application/internal/cli/cli.go:270-289`).
 - Effective runtime settings:
   - `runtime.workers.max` forwarded as `--workers` and enforced
-    (`application/internal/cli/cli.go:268`; `nore/cmd/nore/main.go:241,642`).
+    (`application/internal/cli/cli.go:268`; `runtime/cmd/xiron-engine/main.go:241,642`).
   - `runtime.workers.min` is inert (only written to opaque payload).
   - `runtime.detachedDrainTimeout` forwarded and applied (`cli.go:263-265`;
     `nore/internal/instance/manager.go:86`).
@@ -29,7 +29,7 @@ Agent: explore (read-only). Scope: `application/config/**`, docs, config consume
     `application/compiler/config.go:14-17`; `nore/internal/plugin/plugin.go:28-36`).
   - `inspector.*` is inert (no runtime consumer).
 - Precedence: defaults < global < project < env < CLI.
-- No published JSON Schema for `neuron.config.*` (open backlog item).
+- No published JSON Schema for `xiron.config.*` (open backlog item).
 
 ## Coverage implications
 

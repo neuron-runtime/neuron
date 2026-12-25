@@ -6,7 +6,7 @@ ADR-003 disagree, this brief wins and the coder must say so in the report.
 
 ## Objective
 
-One flagship example that teaches Neuron end to end, replacing `examples/hello`,
+One flagship example that teaches Xiron end to end, replacing `examples/hello`,
 `examples/ecommerce_order`, `examples/ecommerce_order_ts`. It must be hermetic (no network) except
 for one explicitly opt-in assembly, and it must pass `scripts/script.sh`.
 
@@ -15,7 +15,7 @@ for one explicitly opt-in assembly, and it must pass `scripts/script.sh`.
 ```text
 examples/release_pipeline/
   README.md                     overview, quickstart, honest-claims section
-  neuron.config.yaml            TypeScript project: release-gate, release-publish
+  xiron.config.yaml            TypeScript project: release-gate, release-publish
   package.json                  name "release_pipeline", private, SDK workspace:*
   tsconfig.json                 ES2022/ESNext, strict, noEmit
   assemblies/
@@ -38,7 +38,7 @@ examples/release_pipeline/
     assemblies.md               one section per assembly
     runtimes.md                 one section per local runtime contract
   yaml/                         SEPARATE project, lang: yaml
-    neuron.config.yaml
+    xiron.config.yaml
     assemblies/upstream-status/assembly.yaml
     capabilities/fetch-upstream.yaml
     capabilities/format-status.yaml
@@ -47,7 +47,7 @@ examples/release_pipeline/
 ```
 
 `catalog/` must be added to `.gitignore` (the existing entry covers only
-`examples/capability-runtimes/catalog/`).
+`examples/executors/catalog/`).
 
 ## Why `yaml/` is a separate project (verified)
 
@@ -55,30 +55,30 @@ examples/release_pipeline/
 (`language.Resolve(opts.Lang, cfg.Lang, root)`) and builds every declared entry with that
 language's builder (`application/build/build.go:81`). `resolveAssemblyEntry`
 (`build.go:269-281`) only stats the entry; it does not dispatch per entry. A TS project therefore
-cannot build a `.yaml` assembly. `neuron build --root yaml` is a real flag
+cannot build a `.yaml` assembly. `xiron build --root yaml` is a real flag
 (`build.go:93`) that redirects config discovery (`application/internal/cli/cli.go:122-131`).
 
-## Local capability runtimes (Go executor SDK, gRPC)
+## Local Executors (Go executor SDK, gRPC)
 
 - Author all three with `capabilityruntime.Serve(capabilityruntime.Handler{...})` from
-  `github.com/neuron-runtime/neuron/packages/executor-sdks/golang`.
-- Declare `runtime.protocol: "neuron/capability-runtime-v1"` in `runtime.json`. `Serve` selects gRPC
-  when `NEURON_CAPABILITY_RUNTIME_SOCKET` is set, which the process backend always sets.
+  `github.com/xiron-runtime/xiron/packages/executor-sdks/golang`.
+- Declare `runtime.protocol: "xiron/executor-v1"` in `runtime.json`. `Serve` selects gRPC
+  when `XIRON_EXECUTOR_SOCKET` is set, which the process backend always sets.
 - The protocol carries **no capability name**: one package = one capability type. Do not multiplex
   three capabilities into one binary. Three `cmd/` packages, three `runtime.json`, three archives.
-- `go.mod`: module `github.com/neuron-runtime/neuron/examples/release_pipeline/runtimes`, with
-  `replace github.com/neuron-runtime/neuron/packages/executor-sdks/golang => ../../../packages/executor-sdks/golang`
-  and `replace github.com/neuron-runtime/neuron/shared => ../../../shared`. Copy the require block
+- `go.mod`: module `github.com/xiron-runtime/xiron/examples/release_pipeline/runtimes`, with
+  `replace github.com/xiron-runtime/xiron/packages/executor-sdks/golang => ../../../packages/executor-sdks/golang`
+  and `replace github.com/xiron-runtime/xiron/shared => ../../../shared`. Copy the require block
   and `go.sum` from `application/internal/cli/newcmd/templates/go/`.
 - Build with `GOWORK=off`. `go mod tidy` must be a no-op afterwards.
 - `runtime.json` must satisfy `shared/types/capabilityruntime/manifest.go`: `apiVersion:
-  neuron/v1`, `kind: CapabilityRuntime`, `metadata.name` containing `:` (e.g. `release:checks`),
+  xiron/v1`, `kind: Executor`, `metadata.name` containing `:` (e.g. `release:checks`),
   `metadata.version: 1.0.0`, `runtime.type: process`, `runtime.entrypoint`, `capabilities`,
   `platforms[GOOS-GOARCH] = {artifact, sha256}`.
 - `build.sh` writes into `catalog/release/<name>/1.0.0/`: binary, `runtime.json` with the real
   SHA-256, and a canonical `PackageArchiveName` archive containing `runtime.json` + binary at the
   archive root. Delete a stale archive before writing. Pattern to copy:
-  `examples/capability-runtimes/build.sh` (verified working).
+  `examples/executors/build.sh` (verified working).
 
 ### Runtime contracts (must be implemented exactly; docs quote these)
 
@@ -100,7 +100,7 @@ inputs always produce the same `deployment_id`, so at-least-once redelivery is s
 
 Controlled failures: return an `error` from `Handler.Execute` for invalid params; never panic.
 
-## `neuron.config.yaml` (TypeScript project)
+## `xiron.config.yaml` (TypeScript project)
 
 Only effective keys, no inert claims:
 
@@ -114,7 +114,7 @@ assemblies:
     default: true
   - name: release-publish
     entry: assemblies/release-publish.ts
-capabilityRuntimes:
+executors:
   localRoots: ["catalog"]
   defaultRegistries: ["local"]
 runtime:
@@ -131,27 +131,27 @@ builtins:
     defaultTimeout: "20s"
 ```
 
-- `capabilityRuntimes.localRoots` / `defaultRegistries` are the capability-runtime surface
+- `executors.localRoots` / `defaultRegistries` are the executor surface
   (`application/config/config.go:59,267-286`). Do **not** use `providers.*` (that is provider
   artifacts) and do not claim it configures runtimes.
 - Project-level `runtime.execution.mode` / `timeout` are inert (`application/config/config.go`,
   R-102). Do not set them or document them as behavioural.
 - `workers.max` is effective (`application/internal/cli/cli.go:268`,
-  `nore/cmd/nore/main.go:241,642`). `workers.min` is inert — omit.
+  `runtime/cmd/xiron-engine/main.go:241,642`). `workers.min` is inert — omit.
 - Do not set `inspector.*` (inert) or `storage.*` (denied in project config,
   `application/config/validate.go`).
 
 ## `release-gate` assembly (TypeScript, default, offline)
 
-1. `neuron:core:filesystem` capability `read-release` — params
+1. `xiron:core:filesystem` capability `read-release` — params
    `{operation: "read", path: <assembly param path>}`; result used as `content`.
 2. `release:checks` capability `check-release` — params `{document: read.result.content}`.
 3. Fan-out from `check-release`:
    - `release:artifacts` capability `build-artifacts` — params
      `{release_id: check.result.release_id, version: check.result.version}`.
-   - `neuron:core:command` capability `collect-info` — params
+   - `xiron:core:command` capability `collect-info` — params
      `{command: "/usr/bin/env", args: ["sh", "scripts/release-info.sh"], failOnNonZeroExit: true}`.
-4. Fan-in + guard: `neuron:core:set` capability `record-approval` with params
+4. Fan-in + guard: `xiron:core:set` capability `record-approval` with params
    `{release_id, version, checks: check.result.checks, artifact_digest: build.result.manifest_digest}`
    and `.bind(target, {when: check.result.passed, message: "release checks failed"})`.
    Document it as the side-effect boundary that must not run for a failing release.
@@ -188,7 +188,7 @@ Rules for this assembly:
 
 ## YAML project (`yaml/`)
 
-`neuron.config.yaml`: `name: release-pipeline-upstream`, `version: "1.0.0"`, `lang: yaml`, one
+`xiron.config.yaml`: `name: release-pipeline-upstream`, `version: "1.0.0"`, `lang: yaml`, one
 assembly `upstream-status` at `assemblies/upstream-status/assembly.yaml` (not `default`, though it is
 the only one — document that it is opt-in), plus:
 
@@ -201,11 +201,11 @@ builtins:
     defaultTimeout: "20s"
 ```
 
-Assembly: `apiVersion: neuron/v1`, `kind: Assembly`, capability `neuron:core:http` with params
-`url: https://api.github.com/repos/neuron-runtime/neuron`, `method: GET`,
-`headers: {"User-Agent": "neuron-release-pipeline/1.0.0"}`, `format: json`, `timeout: 15s`; a
-`neuron:core:set` capability folds `status_code` + `full_name` into the result. The capability YAML
-must use the literal key `capability runtime:` (space, `application/project/types.go:166`).
+Assembly: `apiVersion: xiron/v1`, `kind: Assembly`, capability `xiron:core:http` with params
+`url: https://api.github.com/repos/xiron-runtime/xiron`, `method: GET`,
+`headers: {"User-Agent": "xiron-release-pipeline/1.0.0"}`, `format: json`, `timeout: 15s`; a
+`xiron:core:set` capability folds `status_code` + `full_name` into the result. The capability YAML
+must use the literal key `Executor:` (space, `application/project/types.go:166`).
 
 README must state: network-dependent, expected to fail offline, exactly which host is allowed, that
 the URL is pinned in the capability (not mapped from params), and that `allowPrivateNetworks` is not
@@ -219,13 +219,13 @@ project-configurable.
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "dependencies": { "@neuronruntime/sdk": "workspace:*" },
+  "dependencies": { "@xiron/sdk": "workspace:*" },
   "devDependencies": { "typescript": "5.9.2", "tsx": "<version already used by another example; copy>" },
   "scripts": {
     "build:runtimes": "bash runtimes/build.sh",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
-    "build": "bash runtimes/build.sh && neuron build && neuron build --root yaml"
+    "build": "bash runtimes/build.sh && xiron build && xiron build --root yaml"
   }
 }
 ```
@@ -260,7 +260,7 @@ names. `examples/assembly_sdk_e2e` and `examples/ecommerce_order_ts` show the co
 ## README / docs requirements
 
 `README.md`: what the example teaches, prerequisites, `pnpm install`, `pnpm build`, `pnpm test`,
-`neuron run` commands with expected output shape, the policy block and why each allowlist exists,
+`xiron run` commands with expected output shape, the policy block and why each allowlist exists,
 the "what this example does not claim" section (inert project execution mode, no signal/timer SDK
 API, at-least-once durability, detached deploy is dispatched not confirmed, `upstream-status` needs
 network), and cleanup.
@@ -277,9 +277,9 @@ packaged and installed, how to rebuild.
 cd packages/assembly-sdks/typescript && pnpm build        # SDK dist needed for tsc in the example
 cd examples/release_pipeline && pnpm typecheck
 cd examples/release_pipeline && pnpm test
-cd examples/release_pipeline && pnpm build                # builds runtimes, then neuron build twice
+cd examples/release_pipeline && pnpm build                # builds runtimes, then xiron build twice
 # rebuild the CLI from this tree so the verification exercises current code, not a stale binary:
-cd application && go build -o /tmp/opencode/neuron ./cmd/neuron
+cd application && go build -o /tmp/opencode/xiron ./cmd/xiron
 PATH=/tmp/opencode:$PATH ...                              # rerun the build + the runbook commands
 ```
 

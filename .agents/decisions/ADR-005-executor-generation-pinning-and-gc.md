@@ -11,7 +11,7 @@ ADR-004 makes replacement transactional by publishing a new active digest while 
 
 A consumer can resolve generation A, release the short-lived version lock, and continue executing from A while a later replacement activates B. Deleting A because it is no longer named by `active.json` would invalidate that consumer. Age-based retention is not proof of quiescence.
 
-The N.O.R.E. plugin resolves installed directories and creates process/WASM adapters. Process runtimes may outlive one invocation and are managed by the runtime host. A generation pin must therefore cover the actual resource lifetime, not only the lookup call.
+The Xiron Engine plugin resolves installed directories and creates process/WASM adapters. Process runtimes may outlive one invocation and are managed by the runtime host. A generation pin must therefore cover the actual resource lifetime, not only the lookup call.
 
 ## Decision
 
@@ -27,15 +27,15 @@ The intended protocol is a persistent per-generation OS lock:
 - Use one global lock order everywhere: version lock, then generation pin. Do not acquire them in reverse order.
 - `Remove` must use the same pin check and return a typed in-use error rather than recursively deleting pinned generations.
 
-The lock primitive should be shared by the application store and N.O.R.E. without introducing an application-module dependency into N.O.R.E. Put the cross-platform primitive in the shared module (or a narrowly scoped shared subpackage), with Unix shared/exclusive flock and Windows shared/exclusive LockFileEx semantics. Keep metadata validation and generation enumeration in the application store.
+The lock primitive should be shared by the application store and Xiron Engine without introducing an application-module dependency into Xiron Engine Put the cross-platform primitive in the shared module (or a narrowly scoped shared subpackage), with Unix shared/exclusive flock and Windows shared/exclusive LockFileEx semantics. Keep metadata validation and generation enumeration in the application store.
 
 ## Consumer lifecycle requirement
 
-A pin is valid only while every process that can use the artifact is covered by it. Holding a pin only in the N.O.R.E. manager is insufficient if a child process runtime can survive a manager crash.
+A pin is valid only while every process that can use the artifact is covered by it. Holding a pin only in the Xiron Engine manager is insufficient if a child process runtime can survive a manager crash.
 
 Before enabling GC, process-runtime containment must guarantee one of these equivalent outcomes on each supported OS:
 
-1. the runtime child cannot outlive the N.O.R.E. process that owns the pin (for example, Unix parent-death/process-group handling and Windows Job Object kill-on-close); or
+1. the runtime child cannot outlive the Xiron Engine process that owns the pin (for example, Unix parent-death/process-group handling and Windows Job Object kill-on-close); or
 2. the child inherits/owns a pin handle that remains held until the child exits.
 
 The implementation must prove this for abrupt termination, not only graceful shutdown. WASM execution is in-process and can use an adapter-lifetime pin.
@@ -101,14 +101,14 @@ Collection holds the version lock for the candidate decision, never considers th
 
 ## Implementation note — process lifecycle hardening
 
-The process provider now terminates Unix process groups on ordinary cancellation and legacy execution timeout, and it reaps pooled workers through `exec.Cmd.Wait`. This is useful shutdown hardening but is not proof of process-tree containment after an abrupt N.O.R.E. crash: process groups have no parent-death semantics, and a descendant can escape its group. Windows remains direct-child-only pending safe Job Object assignment and lifecycle tests.
+The process provider now terminates Unix process groups on ordinary cancellation and legacy execution timeout, and it reaps pooled workers through `exec.Cmd.Wait`. This is useful shutdown hardening but is not proof of process-tree containment after an abrupt Xiron Engine crash: process groups have no parent-death semantics, and a descendant can escape its group. Windows remains direct-child-only pending safe Job Object assignment and lifecycle tests.
 
 Accordingly, this note does not relax the ADR's collection gate. Consumer pins and generation GC remain disabled until every supported platform has a proven crash-safe containment or independent child-held pin strategy.
 
 
 ## Verification evidence — abrupt parent termination
 
-The Linux process-provider suite includes a negative conformance test that kills the N.O.R.E.-like parent with SIGKILL after it launches a worker process group. The worker and a shell-launched descendant are expected to remain alive, demonstrating that process-group isolation alone does not provide parent-death cleanup. The test cleans up the orphaned group after asserting the behavior.
+The Linux process-provider suite includes a negative conformance test that kills the Xiron Engine-like parent with SIGKILL after it launches a worker process group. The worker and a shell-launched descendant are expected to remain alive, demonstrating that process-group isolation alone does not provide parent-death cleanup. The test cleans up the orphaned group after asserting the behavior.
 
 This test documents the current boundary; it is not a containment mechanism. Generation pins must remain unwired and collection disabled until a design protects the generation across abrupt host termination and the lifetime of any process that can still access it.
 
@@ -337,7 +337,7 @@ remains disabled.
 ## Implementation note: shared worker-pool pin ownership
 
 The provider specification now accepts an optional generation-pin acquisition
-callback. The N.O.R.E. plugin supplies it by independently forking the exact
+callback. The Xiron Engine plugin supplies it by independently forking the exact
 frozen generation lease already acquired for the adapter. The process provider
 invokes the callback only when it creates a new gRPC worker pool; additional
 instances sharing that pool do not create redundant pins.
@@ -351,7 +351,7 @@ silently release it while worker termination remains uncertain.
 This closes the graceful shared-pool ownership gap: closing one adapter cannot
 be the event that releases the pool's generation protection while other pool
 holders and workers remain alive. It does not transfer the pin into worker
-processes and does not protect against abrupt N.O.R.E. termination. Descendant
+processes and does not protect against abrupt Xiron Engine termination. Descendant
 ownership, crash-safe containment, and Windows Job Object launch remain open;
 generation GC remains disabled.
 
@@ -397,7 +397,7 @@ type, version, and digest identity match the runtime's frozen environment, and
 retains a strong process-scoped file reference until the worker exits. Invalid,
 missing, or mismatched identity metadata fails startup rather than silently
 running with an unverified pin. The descriptor environment names are shared
-capability-runtime constants and the process provider uses those constants.
+executor constants and the process provider uses those constants.
 
 This makes the direct-worker ownership path automatic for Go SDK runtimes. It
 does not pass the pin to subprocesses launched by the handler and does not

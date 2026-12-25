@@ -4,7 +4,7 @@
 >
 > This report's findings below are a historical snapshot of commit `ca7d94d93d4d4a1e739ba64b64600fe4d0262bfe`; do not read them as a description of the current schema implementation. The current V1 contract work changed several of the reviewed details:
 >
-> - There is now one `schemas/neuron.module.schema.json` for source and packaged Module documents. The former separate `neuron.module.package.schema.json` is intentionally not part of the current contract. The schema CI validates both source and packaged fixtures against the same schema.
+> - There is now one `schemas/xiron.module.schema.json` for source and packaged Module documents. The former separate `xiron.module.package.schema.json` is intentionally not part of the current contract. The schema CI validates both source and packaged fixtures against the same schema.
 > - The current semantic validator resolves each Export through its explicit Executor, Module default, or single-Executor default; rejects missing/ambiguous Executor routes; rejects duplicate operation IDs within an Executor; enforces TypeScript-symbol versus inline-JSON-Schema mode; rejects non-local schema references; requires packaged runtime artifacts; and requires a WASI ABI for each WASM artifact.
 > - The current fixture set exercises valid source/package documents and negative cases for missing Executor, duplicate operation, remote schema reference and missing WASI ABI. The WASI missing-ABI case is intentionally rejected by semantic validation, not the structural JSON Schema command.
 > - The current Module runtime schema supports only `process` and `wasm`; therefore the old remote-entrypoint finding is not an active V1 schema gap. Revisit it only if a remote backend is proposed.
@@ -20,8 +20,8 @@
 
 - Branch: `v1-schema`
 - Reviewed commit: `ca7d94d93d4d4a1e739ba64b64600fe4d0262bfe`
-- Related decision: [ADR-006](../decisions/ADR-006-neuron-v1-module-executor-contracts.md), still proposed
-- Tracking gate: [Issue #20](https://github.com/neuron-runtime/neuron/issues/20)
+- Related decision: [ADR-006](../decisions/ADR-006-xiron-v1-module-executor-contracts.md), still proposed
+- Tracking gate: [Issue #20](https://github.com/xiron-runtime/xiron/issues/20)
 - Status: review findings recorded; no architecture decision is approved by this report.
 
 ## Executive assessment
@@ -36,9 +36,9 @@ The remaining gaps are contract-definition gaps, not failures in the passing CI 
 
 Issue #20 explicitly calls for versioned schemas for Assembly IR, protocol envelopes and the fixed Capability policy, in addition to source/package manifests and lockfiles. The current CI validates only:
 
-- `schemas/neuron.module.schema.json`
-- `schemas/neuron.module.package.schema.json`
-- `schemas/neuron.modules.lock.schema.json`
+- `schemas/xiron.module.schema.json`
+- `schemas/xiron.module.package.schema.json`
+- `schemas/xiron.modules.lock.schema.json`
 
 There are no corresponding Assembly IR, Executor protocol envelope or Capability policy schemas in the reviewed change. ADR-006 describes these contracts in prose, but prose is not machine-checkable compatibility surface.
 
@@ -87,8 +87,8 @@ The packaged schema currently permits any object under `provenance`. That avoids
 
 ## Validation evidence
 
-- Main CI run [49110192778](https://github.com/neuron-runtime/neuron/actions/runs/49110192778): all six jobs passed, including the V1 schema contracts, module integrity, TypeScript SDK and durable-recovery validation, Go workspace, Windows runtime-store tests and release build matrix.
-- .NET workflow run [49110192740](https://github.com/neuron-runtime/neuron/actions/runs/49110192740): passed.
+- Main CI run [49110192778](https://github.com/xiron-runtime/xiron/actions/runs/49110192778): all six jobs passed, including the V1 schema contracts, module integrity, TypeScript SDK and durable-recovery validation, Go workspace, Windows runtime-store tests and release build matrix.
+- .NET workflow run [49110192740](https://github.com/xiron-runtime/xiron/actions/runs/49110192740): passed.
 - Schema CI ran Ajv strict Draft 2020-12 validation and all 14 positive/negative fixtures, then passed the semantic route validator.
 
 These results validate the reviewed code at the stated commit. They do not close issue #20 or approve ADR-006.
@@ -103,4 +103,4 @@ These results validate the reviewed code at the stated commit. They do not close
 
 ## Explicit non-decisions
 
-This review does not approve ADR-006, alter the public V1 runtime/protocol, authorize Phase 1 implementation, or enable generation garbage collection. Existing CapabilityRuntime compatibility and the ADR-005 crash-safe pinning gate remain in force.
+This review does not approve ADR-006, alter the public V1 runtime/protocol, authorize Phase 1 implementation, or enable generation garbage collection. Existing Executor compatibility and the ADR-005 crash-safe pinning gate remain in force.

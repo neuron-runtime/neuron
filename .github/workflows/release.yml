@@ -38,7 +38,7 @@ jobs:
         run: |
           dist_dir="$RUNNER_TEMP/dist/$VERSION"
           gh release create "$VERSION" \
-            "$dist_dir"/neuron-"${VERSION}"-* \
+            "$dist_dir"/xiron-"${VERSION}"-* \
             "$dist_dir/SHA256SUMS" \
-            --title "Neuron ${VERSION#v}" \
+            --title "Xiron ${VERSION#v}" \
             --generate-notes

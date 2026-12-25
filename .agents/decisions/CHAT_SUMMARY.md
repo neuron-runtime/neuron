@@ -18,7 +18,7 @@ Tests to add (application/internal/runtimectl/build_test.go): TestBuildLocal_Dis
 
 Overruled: None - design aligns with existing DiscoverVersion support for archive-only dirs.
 
-ADR-003: Flagship example layout accepted. One Go module with three cmd/ binaries (not three modules) - follows "no over-splitting" rule, shared module with GOWORK=off replace directives. Network-dependent upstream-status as separate opt-in assembly (not guarded step). test = SDK manifest assertions only (no runtime); build = build.sh + neuron build; script.sh ordering: typecheck→test→build per package, catalog shared incrementally.
+ADR-003: Flagship example layout accepted. One Go module with three cmd/ binaries (not three modules) - follows "no over-splitting" rule, shared module with GOWORK=off replace directives. Network-dependent upstream-status as separate opt-in assembly (not guarded step). test = SDK manifest assertions only (no runtime); build = build.sh + xiron build; script.sh ordering: typecheck→test→build per package, catalog shared incrementally.
 
 Verdict: Accepted with modifications.
 

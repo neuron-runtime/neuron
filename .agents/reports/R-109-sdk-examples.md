@@ -1,6 +1,6 @@
 # E-203 — TypeScript Assembly SDK API Map & Example Inventory
 
-**Repository:** /home/muhammad/Desktop/neuron  
+**Repository:** /home/muhammad/Desktop/xiron  
 **Branch:** feature/flagship-example-and-runtime-hardening  
 **Status:** READ-ONLY investigation complete
 
@@ -8,7 +8,7 @@
 
 ## (a) SDK API Map
 
-All exports from `@neuronruntime/sdk` (package `packages/assembly-sdks/typescript`):
+All exports from `@xiron/sdk` (package `packages/assembly-sdks/typescript`):
 
 ### Core Factories
 
@@ -22,7 +22,7 @@ All exports from `@neuronruntime/sdk` (package `packages/assembly-sdks/typescrip
 
 | Export | Signature | Description |
 |---|---|---|
-| `.runtime(declaration)` | `runtime(declaration: RuntimeDeclaration): this` | Declares runtime (name, version, registry, runtimeConfig). Defaults to `neuron:core:set` with no version/registry. |
+| `.runtime(declaration)` | `runtime(declaration: RuntimeDeclaration): this` | Declares runtime (name, version, registry, runtimeConfig). Defaults to `xiron:core:set` with no version/registry. |
 | `.paramsSchema` | `paramsSchema<S extends SchemaObject>(schema: S): this` <br>or `paramsSchema<T extends object>(): this` | Declares input contract. Type-only form (`<T>()`) for compile-time checking. Builder form (`{...}`) emits runtime ports + validation rules. Conflicting declarations throw `SCHEMA_DECLARATION_CONFLICT`. |
 | `.resultSchema` | `resultSchema<S extends SchemaObject>(schema: S): this` <br>or `resultSchema<T extends object>(): this` | Declares output contract. Same dual form as paramsSchema. Must be declared before `.result({...})`. |
 | `.withParams(bindings)` | `withParams(bindings: ParamBindings<TParams>): CompositionNode<TParams, TResult>` <br>or `withParams<TSource>(connection: Connection<TSource, TParams>): CompositionNode<TParams, TResult>` | Binds capability params from literals, expressions, or a connection. Also available on `Assembly` as `.withParams((data) => ...)`. |
@@ -34,7 +34,7 @@ All exports from `@neuronruntime/sdk` (package `packages/assembly-sdks/typescrip
 
 | Type | Fields | Description |
 |---|---|---|
-| `RuntimeConfig` | `execution?: RuntimeExecution` <br> `retry?: RuntimeRetry` | Per-capability runtime instructions; never passed as params. |
+| `RuntimeConfig` | `execution?: RuntimeExecution` <br> `retry?: RuntimeRetry` | Per-Executor instructions; never passed as params. |
 | `RuntimeExecution` | `mode?: "wait" \| "detach"` <br> `timeout?: string` | `wait` blocks until result; `detach` hands work to child execution. Timeout bounds entire invocation including retries. |
 | `RuntimeRetry` | `policy?: "none" \| "fixed" \| "exponential"` <br> `maxAttempts?: number` <br> `initialBackoff?: string` <br> `maxBackoff?: string` | Retry behavior; default: no retry (`policy: "none"`, `maxAttempts: 1`). |
 
@@ -72,9 +72,9 @@ All exports from `@neuronruntime/sdk` (package `packages/assembly-sdks/typescrip
 |---|---|
 | `SdkError` | Structured error with `code: SdkErrorCode`, `file`, `line`, `column`, `path`, `hint`, `cause`. |
 | `SdkErrorCode` | Codes: `INVALID_ARGUMENT`, `INVALID_LITERAL`, `UNSUPPORTED_RULE`, `INVALID_RULE`, `INVALID_MANIFEST`, `SCHEMA_DECLARATION_CONFLICT`, `INVALID_MAPPING`, `INVALID_ASSEMBLY`, `INVALID_COMPOSITION`, `INVALID_ENTRY`, `VERSION_READ_FAILED`. |
-| `AssemblyManifest` | `{ apiVersion: "neuron/v1"; kind: "Assembly"; variables?; capabilities: CapabilityManifest[]; bindings: BindingManifest[]; params?; result?: AssemblyResultManifest }` |
-| `CapabilityManifest` | `{ name: string; capabilityRuntime: CapabilityRuntimeManifest; params: PortManifest[]; results: PortManifest[]; config? }` |
-| `CapabilityRuntimeManifest` | `{ name: string; version?: string; registry?: string; runtimeConfig?: RuntimeConfig }` |
+| `AssemblyManifest` | `{ apiVersion: "xiron/v1"; kind: "Assembly"; variables?; capabilities: CapabilityManifest[]; bindings: BindingManifest[]; params?; result?: AssemblyResultManifest }` |
+| `CapabilityManifest` | `{ name: string; executor: ExecutorManifest; params: PortManifest[]; results: PortManifest[]; config? }` |
+| `ExecutorManifest` | `{ name: string; version?: string; registry?: string; runtimeConfig?: RuntimeConfig }` |
 | `PortManifest` | `{ name: string; type: "any"\|"string"\|"number"\|"boolean"\|"object"\|"array"; required: boolean; nullable: boolean; rules? }` |
 | `BindingManifest` | `{ from: string; to: string; mappings: BindingMappingManifest[]; validations: BindingValidationManifest[] }` |
 | `BindingMappingManifest` | `{ target: string; source: ValueRefManifest }` |
@@ -92,17 +92,17 @@ All exports from `@neuronruntime/sdk` (package `packages/assembly-sdks/typescrip
 
 | Example | Language | Files (key ones) | Capabilities Used | Patterns Demonstrated | Local Runtimes | Project Config Keys | How Run/Tested |
 |---|---|---|---|---|---|---|---|
-| **hello** | TS | `assembly.ts`, `neuron.config.json`, `package.json`, `tsconfig.json` | `hello.say` • `neuron:core:set` | - Basic assembly with one capability<br>- `paramsSchema` + `resultSchema` declaration<br>`withParams` + `.result({...})` mapping | None (in-process `set`) | `name`, `version`, `lang`, `assemblies[].name/entry`, `runtime.execution.mode/timeout`, `capabilityRuntimes.localRoots`, `inspector` | `tsc --noEmit` (typecheck), `neuron run` from example dir |
-| **ecommerce_order** | YAML | `neuron.config.yaml`, `assemblies/order-processing/assembly.yaml`, 8 capability YAML files | `validate-order`, `parse-order`, `enrich-customer`, `calculate-totals`, `authorize-payment`, `capture-payment`, `create-shipment`, `send-confirmation` | - Sequential chain (8 capabilities in order)<br>- Fan-in: `calculate-totals` reads from 4 sources simultaneously<br>- Guarded `.bind()` with `.when()` conditions<br>- Result mapping from three source kinds: `assemblyParams`, `literal`, `capabilityResult`<br>- Result schema with required+optional fields | None (all `neuron:core:set`) | `name`, `version`, `lang`, `assemblies[].name/entry`, `runtime.execution.mode/timeout` (120s), `workers.min/max`, `inspector` | `neuron build` from example dir; `neuron run` deploys assembly |
-| **ecommerce_order_ts** | TS | `assembly.ts`, `index.ts`, `pipeline.ts`, `types.ts`, `capabilities/` (8 TS files), `neuron.config.json`, `tsconfig.json` | `validateOrder`, `parseOrder`, `enrichCustomer`, `calculateTotals`, `authorizePayment`, `capturePayment`, `createShipment`, `sendConfirmation` | - `.bind()` with array (fan-out: `enrichCustomer` + `calculateTotals` + `authorizePayment` as siblings from same `parseOrder` result)<br>- Guarded `.bind()` with `.when()` on both payment steps<br>- Fan-in: `capturePayment` reads from `authorizePayment.result`; `createShipment` reads from `data.order` (assembly params) + `createShipment.result.order`<br>- Result mapping from all source kinds: `assembly.params`, literal `"confirmed"`, `capabilityResult` from final step<br>- `.result({...})` with mixed source types (params reference, literal, capability result) | None (all `neuron:core:set`) | `name`, `version`, `lang`, `assemblies[].name/entry`, `runtime.execution.mode/timeout` (120s), `inspector` | `neuron build` from example dir; `neuron run --params '{...}'` |
-| **durable_execution_ts** | TS | `assembly.ts`, `package.json`, `README.md`, `tsconfig.json` | `durable.describe` • `neuron:core:set`<br>`durable.hold` • `neuron:core:command` | - Durable execution pattern: declare job via `set`, then long-running `command` step<br>- `command` runtime with params: `command`, `args`, `timeout`, `format`<br>- Result captures `stdout`, `success`, `exit_code` from command<br>- Assembly params: `jobId` (required), `optionalNote` (optional), `nullableLabel` (required but nullable)<br>- `.result({...})` captures both capability results and command outputs | `set` (in-process), `command` (spawns Node.js 30s step) | `name`, `version`, `lang`, `assemblies[].name/entry`, `runtime.execution.mode/timeout` (30m), `runtime.execution.durability` (set via `NEURON_EXECUTION_DURABILITY` env), `workers.min/max`, `inspector` | `pnpm typecheck` (tsc)<br>Start runtime: `NEURON_EXECUTION_DURABILITY=durable neuron`<br>Run: `neuron run --detach --json --params '{...}'`<br>Verify restart recovery manually |
-| **assembly_sdk_e2e** | TS (3 assemblies) | `neuron.config.json`, `assemblies/local-echo.ts`, `assemblies/core-pipeline.ts`, `assemblies/durable-work.ts`, `README.md`, `capability-runtimes/` | `example:echo` (local catalog), `order.validate`/`order.record` (core:set), `durable.hold` • `neuron:core:command` | - `sdk-local-echo`: capability runtime from local catalog (`example:echo@1.0.0`), JSON protocol, params/result echo<br>- `sdk-core-pipeline`: typed assembly with 2-connected `neuron:core:set` capabilities, binding propagation, result mapping<br>- `sdk-durable-work`: describe + holdWork command (like durable_execution_ts)<br>- Demonstrates local capability runtime resolution, installed process provider | `example:echo` from local catalog (WASI+Go stdlib JSON stdio)<br>`neuron:core:set` (in-process)<br>`neuron:core:command` (process runtime) | `name`, `version`, `lang`, `assemblies[].name/entry` (3 assemblies)<br>`capabilityRuntimes.localRoots` + `defaultRegistries: ["local"]`<br>`runtime.execution.mode/timeout`<br>`inspector` | `pnpm install --frozen-lockfile`<br>`pnpm build:local-runtime`<br>`pnpm typecheck`<br>`neuron build`<br>Then: `neuron run sdk-local-echo --params '{...}'`<br>`neuron run sdk-core-pipeline --params '{...}'`<br>`neuron run -c example:echo@1.0.0 --params '{...}'` |
+| **hello** | TS | `assembly.ts`, `xiron.config.json`, `package.json`, `tsconfig.json` | `hello.say` • `xiron:core:set` | - Basic assembly with one capability<br>- `paramsSchema` + `resultSchema` declaration<br>`withParams` + `.result({...})` mapping | None (in-process `set`) | `name`, `version`, `lang`, `assemblies[].name/entry`, `runtime.execution.mode/timeout`, `executors.localRoots`, `inspector` | `tsc --noEmit` (typecheck), `xiron run` from example dir |
+| **ecommerce_order** | YAML | `xiron.config.yaml`, `assemblies/order-processing/assembly.yaml`, 8 capability YAML files | `validate-order`, `parse-order`, `enrich-customer`, `calculate-totals`, `authorize-payment`, `capture-payment`, `create-shipment`, `send-confirmation` | - Sequential chain (8 capabilities in order)<br>- Fan-in: `calculate-totals` reads from 4 sources simultaneously<br>- Guarded `.bind()` with `.when()` conditions<br>- Result mapping from three source kinds: `assemblyParams`, `literal`, `capabilityResult`<br>- Result schema with required+optional fields | None (all `xiron:core:set`) | `name`, `version`, `lang`, `assemblies[].name/entry`, `runtime.execution.mode/timeout` (120s), `workers.min/max`, `inspector` | `xiron build` from example dir; `xiron run` deploys assembly |
+| **ecommerce_order_ts** | TS | `assembly.ts`, `index.ts`, `pipeline.ts`, `types.ts`, `capabilities/` (8 TS files), `xiron.config.json`, `tsconfig.json` | `validateOrder`, `parseOrder`, `enrichCustomer`, `calculateTotals`, `authorizePayment`, `capturePayment`, `createShipment`, `sendConfirmation` | - `.bind()` with array (fan-out: `enrichCustomer` + `calculateTotals` + `authorizePayment` as siblings from same `parseOrder` result)<br>- Guarded `.bind()` with `.when()` on both payment steps<br>- Fan-in: `capturePayment` reads from `authorizePayment.result`; `createShipment` reads from `data.order` (assembly params) + `createShipment.result.order`<br>- Result mapping from all source kinds: `assembly.params`, literal `"confirmed"`, `capabilityResult` from final step<br>- `.result({...})` with mixed source types (params reference, literal, capability result) | None (all `xiron:core:set`) | `name`, `version`, `lang`, `assemblies[].name/entry`, `runtime.execution.mode/timeout` (120s), `inspector` | `xiron build` from example dir; `xiron run --params '{...}'` |
+| **durable_execution_ts** | TS | `assembly.ts`, `package.json`, `README.md`, `tsconfig.json` | `durable.describe` • `xiron:core:set`<br>`durable.hold` • `xiron:core:command` | - Durable execution pattern: declare job via `set`, then long-running `command` step<br>- `command` runtime with params: `command`, `args`, `timeout`, `format`<br>- Result captures `stdout`, `success`, `exit_code` from command<br>- Assembly params: `jobId` (required), `optionalNote` (optional), `nullableLabel` (required but nullable)<br>- `.result({...})` captures both capability results and command outputs | `set` (in-process), `command` (spawns Node.js 30s step) | `name`, `version`, `lang`, `assemblies[].name/entry`, `runtime.execution.mode/timeout` (30m), `runtime.execution.durability` (set via `XIRON_EXECUTION_DURABILITY` env), `workers.min/max`, `inspector` | `pnpm typecheck` (tsc)<br>Start runtime: `XIRON_EXECUTION_DURABILITY=durable xiron`<br>Run: `xiron run --detach --json --params '{...}'`<br>Verify restart recovery manually |
+| **assembly_sdk_e2e** | TS (3 assemblies) | `xiron.config.json`, `assemblies/local-echo.ts`, `assemblies/core-pipeline.ts`, `assemblies/durable-work.ts`, `README.md`, `executors/` | `example:echo` (local catalog), `order.validate`/`order.record` (core:set), `durable.hold` • `xiron:core:command` | - `sdk-local-echo`: Executor from local catalog (`example:echo@1.0.0`), JSON protocol, params/result echo<br>- `sdk-core-pipeline`: typed assembly with 2-connected `xiron:core:set` capabilities, binding propagation, result mapping<br>- `sdk-durable-work`: describe + holdWork command (like durable_execution_ts)<br>- Demonstrates local Executor resolution, installed process provider | `example:echo` from local catalog (WASI+Go stdlib JSON stdio)<br>`xiron:core:set` (in-process)<br>`xiron:core:command` (process runtime) | `name`, `version`, `lang`, `assemblies[].name/entry` (3 assemblies)<br>`executors.localRoots` + `defaultRegistries: ["local"]`<br>`runtime.execution.mode/timeout`<br>`inspector` | `pnpm install --frozen-lockfile`<br>`pnpm build:local-runtime`<br>`pnpm typecheck`<br>`xiron build`<br>Then: `xiron run sdk-local-echo --params '{...}'`<br>`xiron run sdk-core-pipeline --params '{...}'`<br>`xiron run -c example:echo@1.0.0 --params '{...}'` |
 
 ---
 
 ## (c) Project Config + Build Flow
 
-### `neuron.config.*` Schema (from `application/config/config.go`)
+### `xiron.config.*` Schema (from `application/config/config.go`)
 
 | Key | Type | Required? | Description |
 |---|---|---|---|
@@ -113,28 +113,28 @@ All exports from `@neuronruntime/sdk` (package `packages/assembly-sdks/typescrip
 | `Entry` | `string` | Legacy | Superseded by `assemblies`; migrating to single declaration named after project. |
 | `variables` | `map[string]any` | No | Project-level values passed into compiled assembly manifest. |
 | `runtime` | `RuntimeConfig` | No | Defaults: `execution.mode = "wait"`, `timeout = "30m"`, `workers = {min: 1, max: 1}`, `durability = "none"`, `retention = {maxAge: "", maxArtifactsPerVersion: 0}`. |
-| `capabilityRuntimes` | `CapabilityRuntimesConfig` | No | `registries`, `localRoots`, `storeDir` (internal, denied in config), `defaultRegistries` (defaults to `["local"]`). |
+| `executors` | `ExecutorsConfig` | No | `registries`, `localRoots`, `storeDir` (internal, denied in config), `defaultRegistries` (defaults to `["local"]`). |
 | `providers` | `ProvidersConfig` | No | `registries`, `localRoots`, `storeDir` (internal, denied). |
 | `inspector` | `InspectorConfig` | No | `enabled`, `address`. |
-| `builtins` | `BuiltinsConfig` | No | Bounds built-in capability runtimes. |
+| `builtins` | `BuiltinsConfig` | No | Bounds built-in Executors. |
 | `dev` | `DevConfig` | No | `maxWorkers` (defaults to 1, sequential builds). |
 
 ### How `assemblies` Entries Map to Assembly Files
 
 - Each `AssemblyDeclaration` has `entry` field: path relative to project root.
 - Example: `entry: "assembly.ts"` → reads `./assembly.ts` (or `./assemblies/order-processing/assembly.yaml`).
-- `neuron build` resolves each entry, compiles the TypeScript or YAML source, and registers the resulting manifest under the declared `name`.
+- `xiron build` resolves each entry, compiles the TypeScript or YAML source, and registers the resulting manifest under the declared `name`.
 - Names must be unique within the project; at most one may be `default`.
 - Legacy `Entry` field is superseded by `assemblies`; both present → validation error.
 
-### `neuron-sdk build` vs `neuron build` Interaction
+### `xiron-sdk build` vs `xiron build` Interaction
 
 | Command | What it does | Artifacts emitted |
 |---|---|---|
-| `neuron-sdk build` | Compiles TypeScript SDK entry file (default `index.ts`) via `toManifest()`. Writes manifest to `.neuron/manifest.json`. | `.neuron/manifest.json` — SDK-only manifest (no identity, no runtime resolution). |
-| `neuron build` | Full project build: <br>1. Resolves `neuron.config.*` (name, version, assemblies). <br>2. For each assembly declaration: reads entry file, invokes SDK compilation (`toManifest()`), injects identity from config, resolves capability runtimes, freezes versions/registries. <br>3. Registers assemblies in the Neuron store. <br>4. Installs capability runtimes from `capabilityRuntimes.localRoots` + registries into local store. | - `.neuron/manifest.json` (SDK manifest + injected identity). <br>- Registered assembly identities in `.neuron/assemblies/`. <br>- Installed capability runtime artifacts (archives, process runtimes) in `.neuron/capabilityRuntimes/`. |
+| `xiron-sdk build` | Compiles TypeScript SDK entry file (default `index.ts`) via `toManifest()`. Writes manifest to `.xiron/manifest.json`. | `.xiron/manifest.json` — SDK-only manifest (no identity, no runtime resolution). |
+| `xiron build` | Full project build: <br>1. Resolves `xiron.config.*` (name, version, assemblies). <br>2. For each assembly declaration: reads entry file, invokes SDK compilation (`toManifest()`), injects identity from config, resolves Executors, freezes versions/registries. <br>3. Registers assemblies in the Xiron store. <br>4. Installs Executors from `executors.localRoots` + registries into local store. | - `.xiron/manifest.json` (SDK manifest + injected identity). <br>- Registered assembly identities in `.xiron/assemblies/`. <br>- Installed Executor artifacts (archives, process runtimes) in `.xiron/executors/`. |
 
-**Key interaction:** `neuron-sdk build` produces the raw SDK manifest; `neuron build` enhances it with project identity, runtime resolution, and storage. A multi-assembly project only needs `neuron build` — `neuron-sdk build` is for SDK package authors or standalone TypeScript projects not using the full Neuron workflow.
+**Key interaction:** `xiron-sdk build` produces the raw SDK manifest; `xiron build` enhances it with project identity, runtime resolution, and storage. A multi-assembly project only needs `xiron build` — `xiron-sdk build` is for SDK package authors or standalone TypeScript projects not using the full Xiron workflow.
 
 ---
 
@@ -143,7 +143,7 @@ All exports from `@neuronruntime/sdk` (package `packages/assembly-sdks/typescrip
 Per `.agents/reports/R-102-project-config.md`, the following keys were verified effective:
 
 - ✅ `assemblies` — multi-assembly declaration, each with `name` + `entry`
-- ✅ `providers.localRoots` — project-local capability runtime search roots
+- ✅ `providers.localRoots` — project-local Executor search roots
 - ✅ `providers.defaultRegistries` — defaults to `["local"]`
 - ✅ `workers.max` — forwarded as `--workers`, enforced by runtime
 - ✅ `detachedDrainTimeout` — forwarded and applied as drain boundary
@@ -180,7 +180,7 @@ The following SDK features are **not demonstrated** in any existing example. A f
 
 | Feature | Current Coverage | Gap Description |
 |---|---|---|
-| `.runtime({ execution: { mode: "detach" } })` at assembly level | Only `durable_execution_ts` uses `mode: "detach"` at **capability** runtime level; no example shows `.bind()` with detach or assembly-level detach propagation. | Assembly `.bind()` currently does not support a detach mode flag; detach is a capability runtime concern. |
+| `.runtime({ execution: { mode: "detach" } })` at assembly level | Only `durable_execution_ts` uses `mode: "detach"` at **capability** runtime level; no example shows `.bind()` with detach or assembly-level detach propagation. | Assembly `.bind()` currently does not support a detach mode flag; detach is a Executor concern. |
 | `.retry()` configuration on capabilities/assemblies | Zero examples declare `retry` policy. | No example demonstrates exponential backoff, maxAttempts > 1, or initialBackoff/maxBackoff. |
 | Mixed typed + runtime schemas on same capability | All examples use one form per capability. | No example combines `.paramsSchema<Type>()`.runtime and `.paramsSchema({...}).runtime`. |
 | Enum rules on schema fields | `record()` with `enum()` demonstrated in schema test, but no example uses it. | No example shows `.paramsSchema({ category: string().enum(["a","b","c"]) })`. |
@@ -201,17 +201,17 @@ The following SDK features are **not demonstrated** in any existing example. A f
 | Example | Test Types | Precedent |
 |---|---|---|
 | **`packages/assembly-sdks/typescript/test/`** | Unit tests (vitest) covering: capabilities, expressions, bindings, connections, schemas, full assembly manifests, recursive binding values. | All SDK API paths are exercised by unit tests. New features should have unit tests at the SDK boundary (manifest assertions). |
-| **hello** | `typecheck: "tsc --noEmit"` in `package.json` scripts. | Minimal test: TypeScript compilation check. No runtime invocation tests (requires Neuron runtime). |
-| **durable_execution_ts** | `typecheck: "tsc --noEmit"` + manual runtime durability verification (start runtime, run detached, kill, restart, retrieve result). | No automated runtime invocation test in the example; durability is verified manually through the Neuron CLI. |
-| **assembly_sdk_e2e** | `pnpm typecheck`, `neuron build` + `neuron run` end-to-end commands documented. | Most complete test coverage: typecheck + build + runtime invocation. The README specifies exact commands to execute. |
-| **ecommerce_order** | No `typecheck` script in `package.json` (YAML project). Verified via `neuron build`. | YAML projects rely on `neuron build` for validation; no standalone TypeScript typecheck. |
+| **hello** | `typecheck: "tsc --noEmit"` in `package.json` scripts. | Minimal test: TypeScript compilation check. No runtime invocation tests (requires Xiron runtime). |
+| **durable_execution_ts** | `typecheck: "tsc --noEmit"` + manual runtime durability verification (start runtime, run detached, kill, restart, retrieve result). | No automated runtime invocation test in the example; durability is verified manually through the Xiron CLI. |
+| **assembly_sdk_e2e** | `pnpm typecheck`, `xiron build` + `xiron run` end-to-end commands documented. | Most complete test coverage: typecheck + build + runtime invocation. The README specifies exact commands to execute. |
+| **ecommerce_order** | No `typecheck` script in `package.json` (YAML project). Verified via `xiron build`. | YAML projects rely on `xiron build` for validation; no standalone TypeScript typecheck. |
 | **ecommerce_order_ts** | `typecheck: "tsc --noEmit"` in `package.json` scripts. | TypeScript-only validation; no runtime tests within the example directory. |
 
-**Can an example include its own automated tests?** Yes — precedent exists in `assembly_sdk_e2e` which documents end-to-end `neuron run` commands, and in the SDK unit test suite which asserts manifest correctness. An example could include:
+**Can an example include its own automated tests?** Yes — precedent exists in `assembly_sdk_e2e` which documents end-to-end `xiron run` commands, and in the SDK unit test suite which asserts manifest correctness. An example could include:
 
 1. **Typecheck**: `tsc --noEmit` (all examples except ecommerce_order support this).
 2. **Manifest assertions**: A small Node/vitest script that calls `toManifest()` and asserts expected shapes (precedent: `assembly.test.ts`, `capability.test.ts`, `expr.test.ts`).
-3. **Runtime invocation**: `neuron run --params '{...}'` — only `assembly_sdk_e2e` and `durable_execution_ts` document this; requires a running Neuron project runtime.
+3. **Runtime invocation**: `xiron run --params '{...}'` — only `assembly_sdk_e2e` and `durable_execution_ts` document this; requires a running Xiron project runtime.
 
 No example currently combines all three (typecheck + manifest assertions + runtime invocation) in a single test suite. The flagship example could establish this pattern.
 

@@ -6,7 +6,7 @@ Review 2 — the assembly result resolution contract uses lookup-level snake_cas
 
 ## Context
 
-The Neuron repository has an inconsistency between manifest canonicalization and runtime resolution regarding identifier casing:
+The Xiron repository has an inconsistency between manifest canonicalization and runtime resolution regarding identifier casing:
 
 1. **Compiler canonicalization** (`application/compiler/manifest/canonical.go:120-122`): The `Canonicalize` function rewrites every `ValueRef.Path` segment to lower snake_case via `core.CamelToSnake(segment)`. This applies to assembly result field sources, binding mapping sources, and expression tokens.
 

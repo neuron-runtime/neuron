@@ -1,16 +1,16 @@
-# Neuron V1 resource-budget decision brief
+# Xiron V1 resource-budget decision brief
 
 - Branch: quota-plan
 - Inspected baseline: 53e00b2400c158686178791635c6cdfd91d1683c
-- Tracking gate: https://github.com/neuron-runtime/neuron/issues/20
+- Tracking gate: https://github.com/xiron-runtime/xiron/issues/20
 - Related evidence: v1-executor-security-control-review.md; v1-contract-closure-plan.md; ADR-006
 - Status: implementation-ready decision brief for Security, Architect and Reviewer; not an approved resource policy.
-- Product version: Neuron V1.
+- Product version: Xiron V1.
 - Scope: source/test audit and proposed budget architecture. No production limits or runtime behavior changed.
 
 ## 1. Executive decision
 
-Neuron already has some useful resource controls:
+Xiron already has some useful resource controls:
 
 - HTTP package download has a five-minute client timeout.
 - Archive extraction streams file bodies instead of buffering complete entries and uses two-pass validation.
@@ -20,7 +20,7 @@ Neuron already has some useful resource controls:
 
 These controls do not yet form a complete resource budget. A timeout is not a byte limit; path confinement is not a decompression limit; one worker per package is not a process-wide concurrency limit; and a WASM execution deadline is not a linear-memory or output ceiling.
 
-The inspected paths have no explicit Neuron-owned ceilings for several important dimensions:
+The inspected paths have no explicit Xiron-owned ceilings for several important dimensions:
 
 1. HTTP/local artifact bytes copied into staging.
 2. Number of tar entries and aggregate uncompressed bytes in archive extraction.
@@ -46,7 +46,7 @@ Issue #20 should remain open until the budget model, failure semantics and adver
 | Install staging | application/capabilityruntime/installer.go:59-75,127-197 | A stage is created; errors trigger deferred RemoveAll; staged content is validated and digested before immutable commit. | No explicit per-install staging byte quota or process-wide quota is visible. Concurrent installs can consume independent disk resources. |
 | Legacy process transport | nore/internal/mechanism/process/legacy.go:48-95 | Context timeout; process lifecycle cancellation; JSON parsing after child exits. | stdout and stderr are accumulated in bytes.Buffer with no explicit cap; large output can consume memory before JSON parsing. |
 | Go SDK stdin/stdout JSON | packages/executor-sdks/golang/stdio.go:12-23,48-63 | JSON decoding and encoding produce explicit transport responses. | io.ReadAll reads all stdin; output encoding is not bounded by the SDK; host-side child output collection is unbounded on legacy process path. |
-| gRPC process worker | nore/internal/mechanism/process/worker.go:790-835,844 onward | Handshake timeout; worker pool defaultMaxWorkers is one when manifest omits maxWorkers; request uses gRPC transport. | The host code does not define one shared Neuron-specific request/response byte budget in the inspected client/server setup. Underlying gRPC library defaults may impose limits, but they are not a reviewed cross-transport contract and must not be treated as such. |
+| gRPC process worker | nore/internal/mechanism/process/worker.go:790-835,844 onward | Handshake timeout; worker pool defaultMaxWorkers is one when manifest omits maxWorkers; request uses gRPC transport. | The host code does not define one shared Xiron-specific request/response byte budget in the inspected client/server setup. Underlying gRPC library defaults may impose limits, but they are not a reviewed cross-transport contract and must not be treated as such. |
 | WASI compilation | nore/internal/mechanism/wasm/runtime.go:38-51,90-120 | Separate two-minute compilation deadline; compiled modules are cached to avoid repeated compilation. | The cache is a map keyed by entrypoint with no visible entry/byte/age limit or eviction; module bytes are read in full with os.ReadFile. |
 | WASI execution | nore/internal/mechanism/wasm/runtime.go:70-80,240-337 | Ten-minute default execution timeout; caller deadlines can shorten it; wazero closes a module on context cancellation; no filesystem preopens or sockets are configured in the inspected module config. | No explicit linear-memory ceiling or per-module output quota is configured in the inspected runtime; stdout/stderr are unbounded bytes.Buffer values; there is no explicit aggregate concurrent-WASI memory budget. |
 | Process concurrency/lifecycle | nore/internal/mechanism/process/runtime.go:40-53 and process worker pool | Default one worker per runtime pool; start/shutdown timeouts; pool reservations bound each pool. | A per-runtime pool limit is not a process-wide or tenant-wide ceiling across many different runtime identities. WASI concurrency has no corresponding visible global admission budget in the inspected implementation. |
@@ -71,7 +71,7 @@ The V1 policy should define each limit with a stable name, unit, scope, default 
 | stderr/error bytes | Maximum diagnostic bytes retained and logged. | Bounded, truncating diagnostic writer; do not retain unbounded attacker output. | Per invocation and log record. |
 | gRPC message bytes | Maximum request and response envelope size. | Explicit host client/server receive/send settings and compatible SDK configuration. | Per RPC and per Executor. |
 | WASI memory | Maximum linear-memory pages per instantiated module. | Wazero runtime/module configuration. | Per module instance, plus aggregate runtime admission. |
-| WASI compilation memory/cache | Number/weight of compiled modules and bytes read/compiled. | Shared compiled-module cache admission and eviction/retirement. | Per N.O.R.E. process. |
+| WASI compilation memory/cache | Number/weight of compiled modules and bytes read/compiled. | Shared compiled-module cache admission and eviction/retirement. | Per Xiron Engine process. |
 | CPU/wall-clock | Maximum time for download, extraction, compile and execution. | Context deadlines and bounded algorithm work. | Per operation; aggregate CPU/concurrency remains a host concern. |
 | Concurrency | Number of simultaneous downloads, installs, native workers, WASI instances and compilations. | Shared host admission controller, separate from per-package worker preference. | Process-wide; optionally tenant/project scoped. |
 
@@ -110,7 +110,7 @@ The same logical Request/Response payload should have a documented maximum indep
 
 The protocol specification should define whether the limit applies to serialized bytes before or after transport framing. Prefer the serialized envelope byte length as the cross-transport semantic measure, with implementation-specific transport framing headroom.
 
-The Go SDK and N.O.R.E. must reject oversized envelopes with the same stable error category. An SDK-side cap is defense in depth; the host must still limit the bytes it collects.
+The Go SDK and Xiron Engine must reject oversized envelopes with the same stable error category. An SDK-side cap is defense in depth; the host must still limit the bytes it collects.
 
 ### 4.4 Fail closed and stop work on overflow
 
@@ -206,7 +206,7 @@ Existing archive path confinement, two-pass validation, install staging, worker 
 
 The security findings in this brief are based on repository source and test inspection at commit 53e00b2400c158686178791635c6cdfd91d1683c. No performance benchmark, fuzz run, adversarial exploit test or production resource measurement was performed.
 
-Neuron remains V1. ADR-006 remains proposed and issue #20 remains the approval gate.
+Xiron remains V1. ADR-006 remains proposed and issue #20 remains the approval gate.
 
 
 ## 10. Follow-up measurement implementation (2026-12-14)
@@ -217,7 +217,7 @@ The first sequence item now has an executable, read-only measurement path in the
 - It emits per-sample results plus p50, p95, p99 and maximum summaries using nearest-rank percentiles, grouped by caller-supplied release/platform/runtime/workload labels. Local source paths are omitted from the report.
 - Optional entry and expanded-byte cutoffs stop the audit run. These are operator-selected measurement cutoffs only; they are not proposed runtime defaults, approved host ceilings or proof of input safety.
 - `scripts/test_measure_resource_corpus.py` covers tar and ZIP packages, regular files, nested directory trees, symlink roots and entries, hardlinks/special entries, traversal paths, non-extraction, optional cutoffs, summary percentiles, input parsing and JSON output.
-- The CI workflow has a dedicated Python 3.12 unit/smoke-test job. The release-validation job also runs the tool against every archive produced by the five-target release build and uploads a separate `neuron-ci-resource-measurements` JSON artifact. The measurement report remains distinct from the `neuron-ci-preview` package artifact.
+- The CI workflow has a dedicated Python 3.12 unit/smoke-test job. The release-validation job also runs the tool against every archive produced by the five-target release build and uploads a separate `xiron-ci-resource-measurements` JSON artifact. The measurement report remains distinct from the `xiron-ci-preview` package artifact.
 
 **What is measured now:** the CI release workflow can produce a reproducible, commit-specific package candidate dataset for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64 and windows/amd64 (ZIP where the runner has `zip`, otherwise the release script's tar.gz fallback). The report is a build-candidate baseline, not a published-release percentile claim.
 
@@ -228,7 +228,7 @@ The tool deliberately does not choose numeric values or introduce runtime enforc
 
 ## 11. First five-platform CI candidate measurement (2026-12-14)
 
-The exact release-candidate build on commit `5b44d52deec52a16ea631040780b1455aab7ca0f` was measured by the new CI release job. Its machine-readable report is the `neuron-ci-resource-measurements` artifact (GitHub artifact ID `16738836254`) from workflow run `49261898850`. The matching package bundle is `neuron-ci-preview` (artifact ID `16737139473`).
+The exact release-candidate build on commit `5b44d52deec52a16ea631040780b1455aab7ca0f` was measured by the new CI release job. Its machine-readable report is the `xiron-ci-resource-measurements` artifact (GitHub artifact ID `16738836254`) from workflow run `49261898850`. The matching package bundle is `xiron-ci-preview` (artifact ID `16737139473`).
 
 | CI candidate | Archive bytes | Expanded regular-file bytes | Largest file bytes | Payload/archive ratio |
 |---|---:|---:|---:|---:|
@@ -248,7 +248,7 @@ The current evidence supports only a repeatable package-build measurement path. 
 
 ## 12. CI WASI fixture profile (2026-12-14)
 
-A fixture-only profiling path was added in the `runtime-profile` scope. It calls the same internal WASI execution path as normal provider requests; profile collection is opt-in and the normal `Execute` path does not start the memory sampler. The separate CI job writes `neuron-ci-wasi-resource-profiles` (artifact ID `16748360608`) from workflow run `49277935133`, profile job conclusion `success`, on commit `4421eac64f634d6e68f569aeb86c1680f2be631e`.
+A fixture-only profiling path was added in the `runtime-profile` scope. It calls the same internal WASI execution path as normal provider requests; profile collection is opt-in and the normal `Execute` path does not start the memory sampler. The separate CI job writes `xiron-ci-wasi-resource-profiles` (artifact ID `16748360608`) from workflow run `49277935133`, profile job conclusion `success`, on commit `4421eac64f634d6e68f569aeb86c1680f2be631e`.
 
 The first run produced nine observations on `linux/amd64`, Go `1.26.5`, Wazero `v1.12.0`:
 
@@ -270,7 +270,7 @@ The profiler job passed on its exact code commit. The broader Go workspace lane 
 
 ### Exact-head validation follow-up
 
-On final implementation head `d2ecd837ef76a7949a5e62ca782ff6536cdede3a`, the PR-triggered CI run `49279418058` passed all eight jobs, including the Go race suite, TypeScript full development validation, release matrix, Windows capability-runtime store, schema contracts, resource-corpus audit, module integrity and the WASI profile job. The .NET SDK PR run `49279418073` passed. The PR-triggered profile artifact is `16747996812`.
+On final implementation head `d2ecd837ef76a7949a5e62ca782ff6536cdede3a`, the PR-triggered CI run `49279418058` passed all eight jobs, including the Go race suite, TypeScript full development validation, release matrix, Windows executor store, schema contracts, resource-corpus audit, module integrity and the WASI profile job. The .NET SDK PR run `49279418073` passed. The PR-triggered profile artifact is `16747996812`.
 
 The push-triggered CI run `49279322325` passed seven jobs but failed the Go workspace job on `nore/internal/instance.TestStopSweepsOnlyAfterRuntimeGoroutinesFinish`; the failure asserts the execution became terminal during the test's synthetic drain wait. The same full Go race suite passed on the identical commit in PR run `49279418058`. The .NET SDK push run `49279322269` passed. This is recorded as an inconsistent test outcome, not silently counted as a green push run.
 
@@ -278,7 +278,7 @@ The current PR head is fully green on the PR-triggered main CI and .NET workflow
 
 ## 13. Revalidated WASI fixture profile on the consolidated scope (2026-12-15)
 
-The profile collector and opt-in WASI instrumentation were revalidated on exact branch head `23c666dac9773d32da4103c4013002c29026053a`. Push-triggered main CI run `49280802716` passed all eight jobs, including the Go workspace race suite and the dedicated WASI profile job. Pull-request-triggered main CI run `49280810701` also passed all eight jobs. The .NET SDK workflows passed on push (`49280802705`) and pull request (`49280810732`). The push-run profile artifact is `neuron-ci-wasi-resource-profiles`, artifact ID `16746309604`.
+The profile collector and opt-in WASI instrumentation were revalidated on exact branch head `23c666dac9773d32da4103c4013002c29026053a`. Push-triggered main CI run `49280802716` passed all eight jobs, including the Go workspace race suite and the dedicated WASI profile job. Pull-request-triggered main CI run `49280810701` also passed all eight jobs. The .NET SDK workflows passed on push (`49280802705`) and pull request (`49280810732`). The push-run profile artifact is `xiron-ci-wasi-resource-profiles`, artifact ID `16746309604`.
 
 The downloaded JSON report contains nine observations on `linux/amd64`, Go `1.26.5`, Wazero `v1.12.0`. Key measurements:
 
@@ -307,7 +307,7 @@ The current runtime-profile head is 611ac83b3d26ae656f17473a2fd1a9261f434706. A 
 
 Exact-head CI evidence: push CI run 50068644810 completed successfully, and push and PR Executor .NET runs 50068644824 and 50068656562 completed successfully. PR CI run 50068656513 was still in progress at the time of this addendum; its seven non-TypeScript jobs had completed successfully. These results validate the current protocol fix and existing tests, not the unimplemented resource ceilings.
 
-No numeric limit, eviction policy, admission behavior or public configuration was introduced. The correct next implementation step remains dependent on Issue #20 approval of host policy ownership, failure semantics, memory/output budgets and cache lifecycle. Neuron remains V1.
+No numeric limit, eviction policy, admission behavior or public configuration was introduced. The correct next implementation step remains dependent on Issue #20 approval of host policy ownership, failure semantics, memory/output budgets and cache lifecycle. Xiron remains V1.
 ## 15. WASI cold-compilation coordination (2026-12-17)
 
 The process-wide WASI compiled-module cache now coalesces concurrent first-use compilation by frozen entrypoint path. The first caller performs the file read and Wazero compilation; concurrent callers wait on that in-flight result instead of compiling duplicate copies which would later be discarded. This reduces avoidable simultaneous compiler work without setting a cache-size ceiling, changing module acceptance or selecting a resource-policy default.
@@ -319,10 +319,10 @@ This is a coordination improvement only. It does not bound the number or total w
 ## 16. Exact-head validation of WASI compile coordination (2026-12-18)
 
 The compile-coordination implementation and regression tests (including a deterministic waiter barrier that removes scheduler-dependent sleeps from the coalescing test) at `fd53b49cbc5e818a811a6d9e4cd03536225fc139` passed all four GitHub Actions workflows on the exact same head:
-- Push CI: [50113050333](https://github.com/neuron-runtime/neuron/actions/runs/50113050333) — all seven jobs passed, including Go workspace, release build matrix, TypeScript SDK, Windows runtime-store, Module schema contracts, resource-corpus audit and standalone Module integrity.
-- PR CI: [50113063120](https://github.com/neuron-runtime/neuron/actions/runs/50113063120) — all seven jobs passed.
-- Push Executor .NET: [50113050355](https://github.com/neuron-runtime/neuron/actions/runs/50113050355) — passed.
-- PR Executor .NET: [50113063083](https://github.com/neuron-runtime/neuron/actions/runs/50113063083) — passed.
+- Push CI: [50113050333](https://github.com/xiron-runtime/xiron/actions/runs/50113050333) — all seven jobs passed, including Go workspace, release build matrix, TypeScript SDK, Windows runtime-store, Module schema contracts, resource-corpus audit and standalone Module integrity.
+- PR CI: [50113063120](https://github.com/xiron-runtime/xiron/actions/runs/50113063120) — all seven jobs passed.
+- Push Executor .NET: [50113050355](https://github.com/xiron-runtime/xiron/actions/runs/50113050355) — passed.
+- PR Executor .NET: [50113063083](https://github.com/xiron-runtime/xiron/actions/runs/50113063083) — passed.
 
 This validates the implemented cache coordination, cancellation and parallelism regression coverage in CI. It does not close the resource-policy gaps catalogued above: WASI stdout/stderr remain unbounded `bytes.Buffer` captures, WASI linear memory has no explicit configured ceiling, compiled-module cache entries have no visible eviction/byte budget, and there is no process-wide WASI admission budget. These changes require an explicit V1 policy decision and Issue #20 approvals; CI success is not a substitute for that decision.
 
@@ -405,9 +405,9 @@ The artifact reader now enforces the configured limit while reading, retaining a
 
 ## 22. Host-configured per-instance WASI execution admission (2026-12-18)
 
-The WASI provider now accepts an optional host-owned concurrent guest-execution ceiling through `provider.Spec.Config.execution_limits.max_concurrent`. Each started capability-runtime instance owns an admission semaphore. Execute waits for a slot before registering a process-runtime operation, compiling or instantiating a module, or entering guest code. Calls beyond the configured in-flight count wait without consuming guest execution resources; a caller's context cancels that wait. A canceled waiter does not consume or leak a slot. Releasing an execution returns the slot on every subsequent return path through a defer.
+The WASI provider now accepts an optional host-owned concurrent guest-execution ceiling through `provider.Spec.Config.execution_limits.max_concurrent`. Each started executor instance owns an admission semaphore. Execute waits for a slot before registering a process-runtime operation, compiling or instantiating a module, or entering guest code. Calls beyond the configured in-flight count wait without consuming guest execution resources; a caller's context cancels that wait. A canceled waiter does not consume or leak a slot. Releasing an execution returns the slot on every subsequent return path through a defer.
 
-The setting is per capability-runtime instance, not a process-wide or cross-instance budget. It bounds concurrent guest invocations for that instance only; it does not bound the number of waiting callers, total concurrent executions across instances, compilation of distinct entrypoints, or memory allocated before Execute is called. The admission primitive uses a mutex and notification channel rather than allocating a semaphore buffer proportional to the configured limit, so a large host-supplied value does not itself trigger a correspondingly large allocation. It is opt-in with no numeric default, preserving compatibility while Issue #20 approvals remain pending. Malformed objects, unknown keys, zero, fractional and platform-overflowing values are rejected at Start.
+The setting is per executor instance, not a process-wide or cross-instance budget. It bounds concurrent guest invocations for that instance only; it does not bound the number of waiting callers, total concurrent executions across instances, compilation of distinct entrypoints, or memory allocated before Execute is called. The admission primitive uses a mutex and notification channel rather than allocating a semaphore buffer proportional to the configured limit, so a large host-supplied value does not itself trigger a correspondingly large allocation. It is opt-in with no numeric default, preserving compatibility while Issue #20 approvals remain pending. Malformed objects, unknown keys, zero, fractional and platform-overflowing values are rejected at Start.
 
 Regression coverage validates parser behavior, actual admission concurrency under twelve contending callers, cancellation while queued, slot reuse after cancellation, unlimited legacy behavior, and Start-time rejection of invalid configuration. The semaphore is deliberately independent of Wazero's process-wide runtime lifecycle lock: admission waiters do not count as active runtime operations until they actually obtain a slot.
 
@@ -425,7 +425,7 @@ Regression coverage verifies stale cache removal, deferred close until an operat
 
 The optional per-instance `execution_limits` configuration now also accepts `max_waiters`. When `max_concurrent` slots are occupied, at most the configured number of additional Execute callers may wait for admission. Further callers fail immediately with a queue-full error rather than accumulating unbounded blocked goroutines. `max_waiters` requires `max_concurrent`; both values must be positive integral values within platform capacity. Omitting `max_waiters` preserves the previous unbounded-wait compatibility behavior.
 
-The admission primitive tracks active and waiting counts under its mutex and maintains a FIFO queue. Releasing a slot transfers ownership directly to the oldest queued caller rather than broadcasting a wakeup to every waiter. Cancellation removes an ungranted caller from the queue; if cancellation races with a grant, the granted slot is returned and immediately handed to the next waiter. The bound is on queued calls per capability-runtime instance; it is not a process-wide limit and does not bound caller goroutines created before they invoke Execute.
+The admission primitive tracks active and waiting counts under its mutex and maintains a FIFO queue. Releasing a slot transfers ownership directly to the oldest queued caller rather than broadcasting a wakeup to every waiter. Cancellation removes an ungranted caller from the queue; if cancellation races with a grant, the granted slot is returned and immediately handed to the next waiter. The bound is on queued calls per executor instance; it is not a process-wide limit and does not bound caller goroutines created before they invoke Execute.
 
 Tests cover parsing, queue-full rejection, cancellation/dequeue accounting, slot reuse, and rejection of a waiter limit without an execution concurrency ceiling.
 
@@ -467,7 +467,7 @@ Regression coverage compiles a non-terminating guest before invocation, configur
 
 ## 30. Graceful per-instance WASI shutdown (2026-12-18)
 
-A WASI capability-runtime instance now owns an admission lifecycle independent of the process-wide Wazero runtime. Calling the instance's `Close` permanently stops new `Execute` and `Health` work, rejects queued callers, and waits for calls that already acquired admission to finish. This applies both when concurrency is explicitly bounded and when legacy unlimited concurrency is used; the latter is now tracked for draining without imposing a limit.
+A WASI executor instance now owns an admission lifecycle independent of the process-wide Wazero runtime. Calling the instance's `Close` permanently stops new `Execute` and `Health` work, rejects queued callers, and waits for calls that already acquired admission to finish. This applies both when concurrency is explicitly bounded and when legacy unlimited concurrency is used; the latter is now tracked for draining without imposing a limit.
 
 The close wait is bounded by the caller's context. If that context expires, admission remains closed and a later `Close` call can complete the drain. Repeated successful closes are idempotent. Per-instance shutdown does not close shared compiled modules or the process-wide Wazero runtime, which remain owned by the provider.
 

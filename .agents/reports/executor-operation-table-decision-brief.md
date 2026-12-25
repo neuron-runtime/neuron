@@ -2,8 +2,8 @@
 
 - Branch: `contract-map`
 - Baseline: `726e3c63f18da90e4b33883f22be58ea922c9584`
-- Related ADR: [ADR-006](../decisions/ADR-006-neuron-v1-module-executor-contracts.md), proposed only
-- Gate: [Issue #20](https://github.com/neuron-runtime/neuron/issues/20)
+- Related ADR: [ADR-006](../decisions/ADR-006-xiron-v1-module-executor-contracts.md), proposed only
+- Gate: [Issue #20](https://github.com/xiron-runtime/xiron/issues/20)
 - Status: coordinator recommendation for Architect, Reviewer and Security; not an approved contract.
 
 ## Problem statement
@@ -14,10 +14,10 @@ The current validator at `scripts/validate-module-routes.mjs` checks only that e
 
 ## Evidence from the current implementation
 
-The existing CapabilityRuntime model is not a direct precedent for multi-operation Executor routing:
+The existing Executor model is not a direct precedent for multi-operation Executor routing:
 
 - `shared/types/capabilityruntime/manifest.go` models one runtime package with a list of capability names.
-- `shared/protocol/capabilityruntime/v1/capability_runtime.proto` exposes a generic Execute request and does not define a named operation dispatch table.
+- `shared/protocol/capabilityruntime/v1/executor.proto` exposes a generic Execute request and does not define a named operation dispatch table.
 - The Go SDK's `capabilityruntime.Handler` has one Execute handler (or one ExecuteWithRequest handler).
 - The .NET SDK's `ExecutorHandler` likewise exposes one Execute delegate.
 - The existing compatibility package therefore has a single-handler execution shape; it cannot be assumed to implement the proposed Module Export → Executor operation routing without an explicit adapter rule.
@@ -90,7 +90,7 @@ Architect and Security should explicitly decide:
 - Whether the advertised list is required, ordered, unique, and case-sensitive. Recommendation: required, sorted canonically for serialization, unique, lowercase grammar identical to Export operation IDs.
 - The stable failure code and whether mismatch is retryable. Recommendation: non-retryable configuration/integrity failure; do not enter readiness.
 - Whether operation IDs are Executor-local (ADR-006 currently says yes) and whether the same ID may appear under different Executors (recommend yes).
-- How a single-handler legacy CapabilityRuntime adapter exposes its one default operation, and how that mapping is explicitly configured rather than guessed.
+- How a single-handler legacy Executor adapter exposes its one default operation, and how that mapping is explicitly configured rather than guessed.
 - Whether protocol handshake includes Export schema fingerprints or only operation IDs. If fingerprints are included, define normalization and digest domain before making them compatibility guarantees.
 
 ## Required follow-up tests after approval

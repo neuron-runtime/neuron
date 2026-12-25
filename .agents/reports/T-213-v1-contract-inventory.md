@@ -1,31 +1,31 @@
-# T-213 — Neuron V1 current-state contract inventory
+# T-213 — Xiron V1 current-state contract inventory
 
 - Branch: `feature/flagship-example-and-runtime-hardening`
 - Inspected HEAD: `a8fb14f60d93488c25c2298e28053bead6740d7d`
 - Prior baseline: `d3330b508ce9583ff375a952a7d4bd356d1fafb4`
-- Status: inventory complete; architecture approval remains open under issue [#20](https://github.com/neuron-runtime/neuron/issues/20).
+- Status: inventory complete; architecture approval remains open under issue [#20](https://github.com/xiron-runtime/xiron/issues/20).
 
 ## 1. User-authored changes since the prior review
 
 The branch advanced by three commits:
 
-- `0f9a7cbb` — add the Neuron V1 architecture roadmap.
+- `0f9a7cbb` — add the Xiron V1 architecture roadmap.
 - `14330095` — clarify the composite Capability invocation example.
 - `a8fb14f6` — align the V1 SDK example with per-Capability policy.
 
-The compare API reports one changed path across this range: `todos/NEURON_V1.md`, added with 1,395 lines. No source implementation changed in these commits. The roadmap explicitly labels itself planned, excludes Neuron Studio, orders implementation behind Phase 0, and links issue #20 as the architecture gate.
+The compare API reports one changed path across this range: `todos/XIRON_V1.md`, added with 1,395 lines. No source implementation changed in these commits. The roadmap explicitly labels itself planned, excludes Xiron Studio, orders implementation behind Phase 0, and links issue #20 as the architecture gate.
 
 ## 2. Verified current implementation boundaries
 
 | Concern | Current repository location | Verified current shape |
 |---|---|---|
-| Shared distributable contract | `shared/types/capabilityruntime/manifest.go` | `neuron/v1`, kind `CapabilityRuntime`, one runtime manifest, capability-name list, one runtime backend declaration and platform artifacts. |
-| Shared invocation transport | `shared/types/capabilityruntime/protocol.go` | JSON request carries params and optional resume; response carries result/error/optional suspend. Environment identity is capability-runtime type, version and digest. |
-| Application distribution lifecycle | `application/capabilityruntime/**` | Registry, requirement, resolver, package, verifier, installer, install record and store are currently grouped under CapabilityRuntime. |
+| Shared distributable contract | `shared/types/capabilityruntime/manifest.go` | `xiron/v1`, kind `Executor`, one runtime manifest, capability-name list, one runtime backend declaration and platform artifacts. |
+| Shared invocation transport | `shared/types/capabilityruntime/protocol.go` | JSON request carries params and optional resume; response carries result/error/optional suspend. Environment identity is executor type, version and digest. |
+| Application distribution lifecycle | `application/capabilityruntime/**` | Registry, requirement, resolver, package, verifier, installer, install record and store are currently grouped under Executor. |
 | Runtime generation lease | `application/capabilityruntime/store/generation.go` | Active and exact-generation acquisition serialize validation and shared pin acquisition with the per-version lock. Exact-generation acquisition checks directory safety and install-record type/version/digest identity. |
-| N.O.R.E. integration | `nore/internal/contracts/capabilityruntime.go` and `nore/internal/plugin/**` | N.O.R.E. consumes capability-runtime contracts and hosting/provider integration; registry and installation are application concerns. |
-| TypeScript authoring | `packages/assembly-sdks/typescript/src/capability.ts`, `assembly.ts` | Capability definitions and Assembly composition are authoring-time constructs; the Assembly SDK emits `neuron/v1` Assembly manifests with capabilities and bindings. |
-| Go Executor SDK (current name) | `packages/executor-sdks/golang/**` | Package still exposes capability-runtime naming and includes worker generation-pin retention/validation. |
+| Xiron Engine integration | `nore/internal/contracts/capabilityruntime.go` and `nore/internal/plugin/**` | Xiron Engine consumes executor contracts and hosting/provider integration; registry and installation are application concerns. |
+| TypeScript authoring | `packages/assembly-sdks/typescript/src/capability.ts`, `assembly.ts` | Capability definitions and Assembly composition are authoring-time constructs; the Assembly SDK emits `xiron/v1` Assembly manifests with capabilities and bindings. |
+| Go Executor SDK (current name) | `packages/executor-sdks/golang/**` | Package still exposes executor naming and includes worker generation-pin retention/validation. |
 
 ## 3. Architecture constraints already established in repository policy
 
@@ -40,7 +40,7 @@ The compare API reports one changed path across this range: `todos/NEURON_V1.md`
 
 Issue #20 requires a frozen domain glossary and identities, Module manifest/package schemas, lockfile contract, Registry and Resolver semantics, Assembly DAG and detached-scope semantics, protocol V1, per-Capability policy, migration compatibility and security model. The roadmap Phase 0 checklist covers these decisions and explicitly gates later implementation.
 
-The roadmap's per-Capability policy decision is important: it belongs to the Capability definition and must not be modeled as Module export metadata, invoke parameters or Executor input. It must also remain distinct from N.O.R.E.'s deployment-level wait/timer policy.
+The roadmap's per-Capability policy decision is important: it belongs to the Capability definition and must not be modeled as Module export metadata, invoke parameters or Executor input. It must also remain distinct from Xiron Engine's deployment-level wait/timer policy.
 
 ## 5. Contract questions that remain unresolved
 
@@ -59,8 +59,8 @@ These are decision inputs, not approved answers:
 
 ## 6. CI evidence at inspected HEAD
 
-- CI run [49032456059](https://github.com/neuron-runtime/neuron/actions/runs/49032456059): completed successfully for `a8fb14f6`.
-- .NET workflow [49032456111](https://github.com/neuron-runtime/neuron/actions/runs/49032456111): completed successfully for `a8fb14f6`.
+- CI run [49032456059](https://github.com/xiron-runtime/xiron/actions/runs/49032456059): completed successfully for `a8fb14f6`.
+- .NET workflow [49032456111](https://github.com/xiron-runtime/xiron/actions/runs/49032456111): completed successfully for `a8fb14f6`.
 
 These are the latest workflow results observed during this inventory. They validate the current branch under the configured workflows; they do not approve the V1 architecture or prove the future Phase 0 deliverables.
 
