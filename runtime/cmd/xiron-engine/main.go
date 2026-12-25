@@ -54,7 +54,7 @@ func main() {
 		durability             string
 		tokenArg               string
 		detachedDrainTimeout   time.Duration
-		capabilityStore        string
+		executorStore          string
 		showVer                bool
 		invokeMode             bool
 		projectMode            bool
@@ -69,23 +69,24 @@ func main() {
 		timerPollBatchSize     int
 	)
 
-	flag.StringVar(&port, "port", "", "TCP address for the N.O.R.E. API; empty disables TCP (default: Unix socket only)")
+	flag.StringVar(&port, "port", "", "TCP address for the Xiron Engine API; empty disables TCP (default: Unix socket only)")
 	flag.StringVar(&socket, "socket", defaultSocket(), "Unix socket for local CLI clients; empty disables Unix socket")
 	flag.IntVar(&workers, "workers", 8, "capability runtime worker count")
 	flag.StringVar(&dataDir, "data-dir", defaultDataDir(), "persistent data directory")
 	flag.StringVar(&storageDriver, "storage-driver", defaultStorageDriver(), "storage backend driver (default: sqlite)")
 	flag.StringVar(&storagePath, "storage-path", "", "storage path override (sqlite)")
-	flag.StringVar(&storageDSN, "storage-dsn", os.Getenv("NEURON_DATABASE_URL"), "storage DSN (postgres)")
+	flag.StringVar(&storageDSN, "storage-dsn", envValue("XIRON_DATABASE_URL", "NEURON_DATABASE_URL"), "storage DSN (postgres)")
 	flag.StringVar(&durability, "durability", "", "execution durability mode: none, history, or durable (default: from config)")
 	flag.StringVar(&tokenArg, "token", "", "API token for authenticating requests; empty loads the token from the socket's token file")
 	flag.DurationVar(&detachedDrainTimeout, "detached-drain-timeout", engine.DefaultDetachedDrainTimeout, "how long detached capability work may run after the daemon begins shutting down")
-	flag.StringVar(&capabilityStore, "capability-runtime-store", defaultCapabilityRuntimeStore(), "capability runtime store directory for resolving installed artifacts")
-	flag.BoolVar(&showVer, "version", false, "print the N.O.R.E. version and exit")
+	flag.StringVar(&executorStore, "executor-store", defaultExecutorStore(), "executor store directory for resolving installed artifacts")
+	flag.StringVar(&executorStore, "capability-runtime-store", defaultExecutorStore(), "deprecated alias for --executor-store")
+	flag.BoolVar(&showVer, "version", false, "print the Xiron Engine version and exit")
 	flag.BoolVar(&invokeMode, "invoke", false, "one-shot direct invocation: read an InvokeRequest from stdin and write an InvokeResponse to stdout")
 	flag.BoolVar(&projectMode, "project", false, "run in project runtime mode (foreground, loopback TCP, auto port)")
 	flag.StringVar(&projectRoot, "project-root", "", "project root directory (required with --project)")
 	flag.StringVar(&host, "host", "127.0.0.1", "host interface to bind to in project mode (default: 127.0.0.1)")
-	flag.StringVar(&builtinPolicyArg, "builtin-policy", "", "JSON policy bounding the built-in capability runtimes (neuron:core:*)")
+	flag.StringVar(&builtinPolicyArg, "builtin-policy", "", "JSON policy bounding the built-in Xiron operations (xiron:core:*)")
 	flag.StringVar(&retentionMaxAge, "retention-max-age", "", "minimum age of a superseded assembly artifact before garbage collection, e.g. 168h (default: keep all)")
 	flag.IntVar(&retentionMaxPerVersion, "retention-max-artifacts-per-version", 0, "maximum assembly artifacts retained per version (default: keep all)")
 	flag.StringVar(&waitDeadlinePolicy, "wait-deadline-policy", core.DefaultWaitDeadlinePolicy, "action when a wait deadline passes: fail, cancel, or continue")
@@ -99,27 +100,27 @@ func main() {
 	// caller actually set, so the two layers keep their intended precedence.
 	explicit := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
-	storageDriver = envUnlessSet(explicit["storage-driver"], storageDriver, "NEURON_STORAGE_DRIVER")
-	storageDSN = envUnlessSet(explicit["storage-dsn"], storageDSN, "NEURON_DATABASE_URL")
-	durability = envUnlessSet(explicit["durability"], durability, "NEURON_EXECUTION_DURABILITY")
-	retentionMaxAge = envUnlessSet(explicit["retention-max-age"], retentionMaxAge, "NEURON_RETENTION_MAX_AGE")
-	waitDeadlinePolicy = envUnlessSet(explicit["wait-deadline-policy"], waitDeadlinePolicy, "NEURON_WAIT_DEADLINE_POLICY")
-	executionMaxLifetime = envUnlessSet(explicit["execution-max-lifetime"], executionMaxLifetime, "NEURON_EXECUTION_MAX_LIFETIME")
-	timerPollInterval = envUnlessSet(explicit["timer-poll-interval"], timerPollInterval, "NEURON_TIMER_POLL_INTERVAL")
+	storageDriver = envUnlessSetWithLegacy(explicit["storage-driver"], storageDriver, "XIRON_STORAGE_DRIVER", "NEURON_STORAGE_DRIVER")
+	storageDSN = envUnlessSetWithLegacy(explicit["storage-dsn"], storageDSN, "XIRON_DATABASE_URL", "NEURON_DATABASE_URL")
+	durability = envUnlessSetWithLegacy(explicit["durability"], durability, "XIRON_EXECUTION_DURABILITY", "NEURON_EXECUTION_DURABILITY")
+	retentionMaxAge = envUnlessSetWithLegacy(explicit["retention-max-age"], retentionMaxAge, "XIRON_RETENTION_MAX_AGE", "NEURON_RETENTION_MAX_AGE")
+	waitDeadlinePolicy = envUnlessSetWithLegacy(explicit["wait-deadline-policy"], waitDeadlinePolicy, "XIRON_WAIT_DEADLINE_POLICY", "NEURON_WAIT_DEADLINE_POLICY")
+	executionMaxLifetime = envUnlessSetWithLegacy(explicit["execution-max-lifetime"], executionMaxLifetime, "XIRON_EXECUTION_MAX_LIFETIME", "NEURON_EXECUTION_MAX_LIFETIME")
+	timerPollInterval = envUnlessSetWithLegacy(explicit["timer-poll-interval"], timerPollInterval, "XIRON_TIMER_POLL_INTERVAL", "NEURON_TIMER_POLL_INTERVAL")
 	if !explicit["retention-max-artifacts-per-version"] {
-		if override := os.Getenv("NEURON_RETENTION_MAX_ARTIFACTS_PER_VERSION"); override != "" {
+		if override := envValue("XIRON_RETENTION_MAX_ARTIFACTS_PER_VERSION", "NEURON_RETENTION_MAX_ARTIFACTS_PER_VERSION"); override != "" {
 			parsed, parseErr := strconv.Atoi(override)
 			if parseErr != nil {
-				log.Fatalf("parse NEURON_RETENTION_MAX_ARTIFACTS_PER_VERSION: %v", parseErr)
+				log.Fatalf("parse XIRON_RETENTION_MAX_ARTIFACTS_PER_VERSION: %v", parseErr)
 			}
 			retentionMaxPerVersion = parsed
 		}
 	}
 	if !explicit["timer-poll-batch-size"] {
-		if override := os.Getenv("NEURON_TIMER_POLL_BATCH_SIZE"); override != "" {
+		if override := envValue("XIRON_TIMER_POLL_BATCH_SIZE", "NEURON_TIMER_POLL_BATCH_SIZE"); override != "" {
 			parsed, parseErr := strconv.Atoi(override)
 			if parseErr != nil {
-				log.Fatalf("parse NEURON_TIMER_POLL_BATCH_SIZE: %v", parseErr)
+				log.Fatalf("parse XIRON_TIMER_POLL_BATCH_SIZE: %v", parseErr)
 			}
 			timerPollBatchSize = parsed
 		}
@@ -144,7 +145,7 @@ func main() {
 	if invokeMode {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		if err := invoke.Run(ctx, capabilityStore, builtinPolicy, os.Stdin, os.Stdout); err != nil {
+		if err := invoke.Run(ctx, executorStore, builtinPolicy, os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -183,7 +184,7 @@ func main() {
 	if projectMode {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		runProjectMode(ctx, host, port, projectRoot, workers, dataDir, storageDriver, storagePath, storageDSN, durability, retentionMaxAge, retentionMaxPerVersion, capabilityStore, detachedDrainTimeout, tokenArg, builtinPolicy, executionPolicy)
+		runProjectMode(ctx, host, port, projectRoot, workers, dataDir, storageDriver, storagePath, storageDSN, durability, retentionMaxAge, retentionMaxPerVersion, executorStore, detachedDrainTimeout, tokenArg, builtinPolicy, executionPolicy)
 		return
 	}
 
@@ -191,7 +192,7 @@ func main() {
 	// A TCP listener is reachable by anything that can route to this host, so it
 	// is refused outright unless an API token is in force. Serving the assembly
 	// registration, instance, and execution API without a credential over TCP
-	// would let a remote caller run arbitrary capability runtimes.
+	// would let a remote caller run arbitrary executors.
 	token, generatedTokenFile, err := resolveAPIToken(tokenArg, socket)
 	if err != nil {
 		log.Fatalf("resolve api token: %v", err)
@@ -206,7 +207,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	plugin.SetStoreRoot(capabilityStore)
+	plugin.SetStoreRoot(executorStore)
 
 	storePath := dataDir
 	if storagePath != "" {
@@ -261,7 +262,7 @@ func main() {
 			log.Fatalf("listen on %s: %v", port, err)
 		}
 		listeners = append(listeners, listenerEntry{"tcp", l})
-		fmt.Printf("Neuron runtime listening on %s\n", port)
+		fmt.Printf("Xiron Engine listening on %s\n", port)
 	}
 
 	if socket != "" {
@@ -285,7 +286,7 @@ func main() {
 			log.Fatalf("secure unix socket %s: %v", socket, err)
 		}
 		listeners = append(listeners, listenerEntry{"unix", l})
-		fmt.Printf("Neuron runtime socket: %s\n", socket)
+		fmt.Printf("Xiron Engine socket: %s\n", socket)
 	}
 
 	if len(listeners) == 0 {
@@ -353,10 +354,27 @@ func shutdownRuntimes(srv *api.Server) {
 // the corresponding flag. It keeps command-line precedence explicit instead of
 // letting environment assignment order decide.
 func envUnlessSet(explicit bool, value, env string) string {
+	return envUnlessSetWithLegacy(explicit, value, env, "")
+}
+
+// envValue prefers the Xiron namespace and falls back to the legacy Neuron
+// name during the rename window. The legacy value is consulted only when the
+// new variable is unset, so the new public name has deterministic precedence.
+func envValue(env, legacy string) string {
+	if value := os.Getenv(env); value != "" {
+		return value
+	}
+	if legacy != "" {
+		return os.Getenv(legacy)
+	}
+	return ""
+}
+
+func envUnlessSetWithLegacy(explicit bool, value, env, legacy string) string {
 	if explicit {
 		return value
 	}
-	if override := os.Getenv(env); override != "" {
+	if override := envValue(env, legacy); override != "" {
 		return override
 	}
 	return value
@@ -471,7 +489,7 @@ func resolveBuiltinPolicy(argument string) (builtins.Policy, error) {
 // The token is taken from the flag first, then from the token file beside the
 // socket, and is generated when neither is present. Generating a token is
 // preferable to running unauthenticated: it is the only way a socket-scoped
-// daemon can protect the ability to run capability runtimes from other local
+// daemon can protect the ability to run executors from other local
 // processes without asking the operator to manage a secret. The returned
 // boolean reports whether the token file was created by this call, so shutdown
 // removes only a credential this process owns.
@@ -509,48 +527,48 @@ func tokenPathFor(socket string) string {
 }
 
 func defaultSocket() string {
-	if value := os.Getenv("NEURON_SOCKET"); value != "" {
+	if value := envValue("XIRON_SOCKET", "NEURON_SOCKET"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "/tmp/neuron/nore.sock"
+		return "/tmp/xiron/xiron-engine.sock"
 	}
-	return filepath.Join(home, ".neuron", "nore.sock")
+	return filepath.Join(home, ".xiron", "xiron-engine.sock")
 }
 
 func defaultStorageDriver() string {
-	if value := os.Getenv("NEURON_STORAGE_PROVIDER"); value != "" {
+	if value := envValue("XIRON_STORAGE_PROVIDER", "NEURON_STORAGE_PROVIDER"); value != "" {
 		return value
 	}
 	return storage.DefaultDriver
 }
 
 func defaultDataDir() string {
-	if value := os.Getenv("NEURON_DATA_DIR"); value != "" {
+	if value := envValue("XIRON_DATA_DIR", "NEURON_DATA_DIR"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "/tmp/neuron/data"
+		return "/tmp/xiron/data"
 	}
-	return filepath.Join(home, ".neuron", "nore")
+	return filepath.Join(home, ".local", "share", "xiron")
 }
 
-func defaultCapabilityRuntimeStore() string {
-	if value := os.Getenv("NEURON_CAPABILITY_RUNTIME_STORE"); value != "" {
+func defaultExecutorStore() string {
+	if value := envValue("XIRON_EXECUTOR_STORE", "NEURON_CAPABILITY_RUNTIME_STORE"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".neuron/capabilityRuntimes"
+		return ".xiron/executors"
 	}
-	return filepath.Join(home, ".neuron", "capabilityRuntimes")
+	return filepath.Join(home, ".xiron", "executors")
 }
 
-// runProjectMode runs N.O.R.E. as a foreground project runtime with auto port
+// runProjectMode runs Xiron Engine as a foreground project runtime with auto port
 // allocation and discovery metadata.
-func runProjectMode(ctx context.Context, host, port, projectRoot string, workers int, dataDir, storageDriver, storagePath, storageDSN, durability, retentionMaxAge string, retentionMaxPerVersion int, capabilityStore string, detachedDrainTimeout time.Duration, tokenArg string, builtinPolicy builtins.Policy, executionPolicy runtimeconfig.ExecutionPolicy) {
+func runProjectMode(ctx context.Context, host, port, projectRoot string, workers int, dataDir, storageDriver, storagePath, storageDSN, durability, retentionMaxAge string, retentionMaxPerVersion int, executorStore string, detachedDrainTimeout time.Duration, tokenArg string, builtinPolicy builtins.Policy, executionPolicy runtimeconfig.ExecutionPolicy) {
 	if projectRoot == "" {
 		log.Fatal("--project-root is required when --project is set")
 	}
@@ -561,7 +579,7 @@ func runProjectMode(ctx context.Context, host, port, projectRoot string, workers
 		log.Fatalf("resolve project root: %v", err)
 	}
 
-	// The project root is the root the built-in capability runtimes are
+	// The project root is the root the built-in executors are
 	// confined to. The runtime knows the project it was started for, so it
 	// states the root itself rather than trusting the one that arrived with
 	// the policy.
@@ -623,7 +641,7 @@ func runProjectMode(ctx context.Context, host, port, projectRoot string, workers
 		}
 	}
 
-	plugin.SetStoreRoot(capabilityStore)
+	plugin.SetStoreRoot(executorStore)
 
 	assemblies := assembly.NewRepository(store)
 	if err := pruneAssemblies(ctx, store, assemblies, retentionMaxAge, retentionMaxPerVersion); err != nil {
@@ -666,7 +684,7 @@ func runProjectMode(ctx context.Context, host, port, projectRoot string, workers
 
 	// Print the canonical URL only after storage ownership and discovery are
 	// ready for clients.
-	fmt.Printf("Neuron project runtime started on http://%s:%s\n", host, portStr)
+	fmt.Printf("Xiron Engine project runtime started on http://%s:%s\n", host, portStr)
 	fmt.Printf("Project root: %s\n", absRoot)
 	fmt.Printf("Press Ctrl-C to stop\n")
 
