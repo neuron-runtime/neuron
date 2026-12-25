@@ -138,13 +138,23 @@ func writeFrozenInstalledRuntime(t *testing.T, storeDir, typ, version, registry 
 	stage := t.TempDir()
 	manifestPath := filepath.Join(stage, executorrt.ManifestFile)
 	manifest := fmt.Sprintf("{\"apiVersion\":\"xiron/v1\",\"kind\":\"Executor\",\"metadata\":{\"name\":%q,\"version\":%q},\"runtime\":{\"type\":\"process\",\"entrypoint\":\"run.sh\"},\"capabilities\":[\"echo\"]}", typ, version)
-	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(stage, "run.sh"), []byte("#!/bin/sh\necho frozen\n"), 0o755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "run.sh"), []byte("#!/bin/sh\necho frozen\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	digest, err := artifact.DigestTree(stage)
-	if err != nil { t.Fatalf("digest frozen artifact: %v", err) }
+	if err != nil {
+		t.Fatalf("digest frozen artifact: %v", err)
+	}
 	dir := filepath.Join(storeDir, filepath.FromSlash(typePath), version, strings.TrimPrefix(digest, "sha256:"))
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil { t.Fatal(err) }
-	if err := os.Rename(stage, dir); err != nil { t.Fatal(err) }
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(stage, dir); err != nil {
+		t.Fatal(err)
+	}
 	manifestPath = filepath.Join(dir, executorrt.ManifestFile)
 	runtime := executor.RuntimeSpec{Type: executorrt.RuntimeKindProcess, Entrypoint: "run.sh"}
 	record := executor.InstallRecord{
