@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 const generationPinReadyEventEnv = "XIRON_GENERATION_PIN_READY_EVENT"

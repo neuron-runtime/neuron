@@ -1,7 +1,7 @@
 package capabilityruntime
 
 import (
-	v1 "github.com/xiron-runtime/xiron/shared/protocol/capabilityruntime/v1"
+	v1 "github.com/xiron-runtime/xiron/shared/protocol/executor/v1"
 )
 
 // WaitType values for SuspendOutcome.WaitType.

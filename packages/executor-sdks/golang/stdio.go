@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 
-	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // readRequestFromStdin reads a single JSON Request document from stdin.
