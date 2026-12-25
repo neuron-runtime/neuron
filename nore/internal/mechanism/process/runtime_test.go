@@ -1246,7 +1246,6 @@ func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 	containment := &retryableWorkerContainment{failures: 10}
 	secondContainment := &retryableWorkerContainment{failures: 10}
 	pin := &countingGenerationPin{}
-	before := ProcessCleanupQuarantine()
 	retainWorkerContainmentQuarantine([]retainedWorkerContainment{
 		{closer: containment, incidentID: id},
 		{closer: containment, incidentID: id},
