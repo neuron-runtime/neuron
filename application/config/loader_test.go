@@ -515,9 +515,15 @@ func TestCanonicalXironEnvironmentOverrides(t *testing.T) {
 	t.Setenv("XIRON_RUNTIME_HOST", "10.0.0.22")
 	t.Setenv("XIRON_RUNTIME_EXECUTION_DURABILITY", "history")
 	cfg, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectPath: write(t, t.TempDir(), "xiron.config.yaml", "runtime:\n  host: localhost\n"), Environment: true})
-	if err != nil { t.Fatal(err) }
-	if cfg.Runtime.Host != "10.0.0.22" { t.Errorf("runtime.host = %q, want canonical XIRON override", cfg.Runtime.Host) }
-	if cfg.Runtime.Execution.Durability != "history" { t.Errorf("durability = %q, want canonical XIRON override", cfg.Runtime.Execution.Durability) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Runtime.Host != "10.0.0.22" {
+		t.Errorf("runtime.host = %q, want canonical XIRON override", cfg.Runtime.Host)
+	}
+	if cfg.Runtime.Execution.Durability != "history" {
+		t.Errorf("durability = %q, want canonical XIRON override", cfg.Runtime.Execution.Durability)
+	}
 }
 
 func TestRuntimeHostEnvOverride(t *testing.T) {
