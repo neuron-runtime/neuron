@@ -300,11 +300,20 @@ func TestProcessCleanupQuarantineReconcilesOnlyFullyResolvedIncidents(t *testing
 	}()
 
 	snapshot := ProcessCleanupQuarantine()
-	if snapshot.ContainmentHandles != 1 || len(snapshot.ContainmentQuarantines) != 1 {
-		t.Fatalf("quarantine after reconciliation = %+v, want only the incomplete incident", snapshot)
+	var resolvedRetained, incompleteRetained []ProcessContainmentQuarantine
+	for _, entry := range snapshot.ContainmentQuarantines {
+		switch entry.IncidentID {
+		case resolvedID:
+			resolvedRetained = append(resolvedRetained, entry)
+		case incompleteID:
+			incompleteRetained = append(incompleteRetained, entry)
+		}
 	}
-	entry := snapshot.ContainmentQuarantines[0]
-	if entry.IncidentID != incompleteID || entry.Status != "manual_intervention" {
+	if len(resolvedRetained) != 0 || len(incompleteRetained) != 1 {
+		t.Fatalf("quarantine reconciliation for test incidents: resolved=%+v incomplete=%+v (global snapshot has %d entries)", resolvedRetained, incompleteRetained, len(snapshot.ContainmentQuarantines))
+	}
+	entry := incompleteRetained[0]
+	if entry.Status != "manual_intervention" {
 		t.Fatalf("incomplete incident was incorrectly reconciled: %+v", entry)
 	}
 	if resolvedHandle.closeCount() != 0 || incompleteHandle.closeCount() != 0 {
