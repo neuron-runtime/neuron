@@ -23,7 +23,7 @@ import (
 const (
 	directEchoSourceDir   = "../../../../examples/executors/echo"
 	directEngineSourceDir = "../../../../runtime/cmd/xiron-engine"
-	directXironSourceDir  = "../../../cmd/xiron" 
+	directXironSourceDir  = "../../../cmd/xiron"
 )
 
 var directE2E struct {
