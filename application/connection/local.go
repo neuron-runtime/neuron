@@ -3,8 +3,8 @@ package connection
 import (
 	"context"
 	"net"
-	"os"
 	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 

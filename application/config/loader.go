@@ -217,10 +217,10 @@ func bindEnvironment(v *viper.Viper) error {
 	// order; do not pre-bind their mechanically-derived names here, otherwise
 	// a legacy NEURON value could outrank a short-form XIRON value.
 	specialKeys := map[string]struct{}{
-		"runtime.execution.durability":       {},
-		"runtime.execution.waitDeadlinePolicy": {},
-		"runtime.execution.maxLifetime":      {},
-		"runtime.execution.timerPoll.interval": {},
+		"runtime.execution.durability":          {},
+		"runtime.execution.waitDeadlinePolicy":  {},
+		"runtime.execution.maxLifetime":         {},
+		"runtime.execution.timerPoll.interval":  {},
 		"runtime.execution.timerPoll.batchSize": {},
 	}
 	keys := v.AllKeys()
