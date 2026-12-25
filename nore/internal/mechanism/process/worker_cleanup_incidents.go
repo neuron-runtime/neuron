@@ -174,8 +174,21 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 	if !ok {
 		return
 	}
-	incident.ContainmentClosed = closed
-	if err != nil {
+	if closed {
+		// Cleanup proofs are monotonic. A delayed failure notification from a
+		// stale owner must never revoke a containment close already confirmed
+		// by the current owner.
+		incident.ContainmentClosed = true
+		incident.ContainmentError = ""
+		incident.DescendantsConfirmed = true
+		// Reconcile the complete proof set, not just the incident's previous
+		// state. Once every independently required predicate is true, the
+		// incident is recovered even if an earlier attempt recorded a failure.
+		if processCleanupIncidentResolved(incident) {
+			incident.State = ProcessCleanupIncidentRecovered
+			incident.CompletedAt = time.Now().UTC()
+		}
+	} else if !incident.ContainmentClosed && err != nil {
 		incident.ContainmentError = err.Error()
 		// A failed retry does not turn a recoverable incident into an
 		// independent cleanup failure. Keep it awaiting containment so a
@@ -183,19 +196,6 @@ func updateProcessCleanupContainmentResult(id uint64, closed bool, err error) {
 		if incident.State != ProcessCleanupIncidentAwaitingContainment &&
 			incident.State != ProcessCleanupIncidentRecovering {
 			incident.State = ProcessCleanupIncidentFailed
-			incident.CompletedAt = time.Now().UTC()
-		}
-	} else {
-		incident.ContainmentError = ""
-		incident.DescendantsConfirmed = true
-		// Reconcile the complete proof set, not just the incident's previous
-		// state. A cleanup round may have conservatively labelled an incident
-		// failed while a separate owner was still resolving containment. Once
-		// every independently required predicate is now true, the incident is
-		// recovered; an unrelated failure remains terminal because its missing
-		// proof bit keeps processCleanupIncidentResolved false.
-		if processCleanupIncidentResolved(incident) {
-			incident.State = ProcessCleanupIncidentRecovered
 			incident.CompletedAt = time.Now().UTC()
 		}
 	}
