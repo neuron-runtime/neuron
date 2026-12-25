@@ -3,6 +3,7 @@
 package process
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -38,21 +39,27 @@ func killProcessTree(process *os.Process) error {
 	return err
 }
 
-// terminateWorkerDescendants kills the worker process group even when the
-// group leader has already exited. Call before Wait reaps the leader so the
-// process-group ID remains allocated while descendants are being terminated.
-func terminateWorkerDescendants(process *os.Process) error {
-	return killProcessTree(process)
-}
-
 // waitWorkerDescendants confirms the process group is empty after the group
 // leader has been reaped. A surviving or uninterruptible descendant keeps the
 // generation pin quarantined instead of allowing artifact collection.
 func waitWorkerDescendants(process *os.Process, timeout time.Duration) error {
+	return waitWorkerDescendantsContext(context.Background(), process, timeout)
+}
+
+// waitWorkerDescendantsContext confirms process-group exit while respecting the
+// provider shutdown context. A cancelled wait is not evidence of containment:
+// callers must retain the generation pin when descendants cannot be confirmed.
+func waitWorkerDescendantsContext(ctx context.Context, process *os.Process, timeout time.Duration) error {
 	if process == nil {
 		return nil
 	}
-	deadline := time.Now().Add(timeout)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
 	for {
 		err := syscall.Kill(-process.Pid, 0)
 		if errors.Is(err, syscall.ESRCH) {
@@ -61,9 +68,12 @@ func waitWorkerDescendants(process *os.Process, timeout time.Duration) error {
 		if err != nil {
 			return fmt.Errorf("inspect worker process group %d: %w", process.Pid, err)
 		}
-		if !time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for worker process group %d: %w", process.Pid, ctx.Err())
+		case <-timer.C:
 			return fmt.Errorf("timed out waiting for worker process group %d to exit", process.Pid)
+		case <-ticker.C:
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }

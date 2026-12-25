@@ -13,12 +13,15 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	v1 "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1"
 	"github.com/neuron-runtime/neuron/shared/runtimepin"
 	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	"github.com/neuron-runtime/neuron/shared/types/provider"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -471,6 +474,1301 @@ func TestPoolIsSharedAcrossInstancesAndSurvivesHolderRelease(t *testing.T) {
 	}
 }
 
+// TestProviderCloseDoesNotWaitOnGenerationPinAcquisitionUnderProviderLock
+// verifies pin acquisition happens outside Provider.mu and that a pin acquired
+// after Close begins is released instead of publishing an unreachable pool.
+// TestConcurrentProviderStartsShareOnePinAcquisition verifies that moving
+// generation-pin acquisition outside Provider.mu does not permit duplicate
+// pool construction for the same immutable runtime identity.
+func TestConcurrentProviderStartsShareOnePinAcquisition(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	pin := &countingGenerationPin{}
+	acquisitions := 0
+	spec := provider.Spec{
+		Type: "example:concurrent-pool-creation", Version: "1.0.0", Digest: "sha256:concurrent-pool",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			acquisitions++
+			close(entered)
+			<-release
+			return pin, nil
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	defer func() { _ = r.Close(context.Background()) }()
+
+	type startResult struct {
+		instance provider.Instance
+		err      error
+	}
+	results := make(chan startResult, 2)
+	go func() {
+		instance, err := r.Start(context.Background(), spec)
+		results <- startResult{instance: instance, err: err}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("first Start did not begin pin acquisition")
+	}
+	go func() {
+		instance, err := r.Start(context.Background(), spec)
+		results <- startResult{instance: instance, err: err}
+	}()
+	// Give the second Start an opportunity to join the in-flight reservation.
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+
+	first := <-results
+	second := <-results
+	if first.err != nil || second.err != nil {
+		t.Fatalf("concurrent Start errors: first=%v second=%v", first.err, second.err)
+	}
+	if acquisitions != 1 {
+		t.Fatalf("generation-pin acquisitions = %d, want exactly 1", acquisitions)
+	}
+	firstPool := poolForTest(t, first.instance)
+	secondPool := poolForTest(t, second.instance)
+	if firstPool != secondPool {
+		t.Fatal("concurrent Starts published distinct pools for the same identity")
+	}
+	if err := first.instance.Close(context.Background()); err != nil {
+		t.Fatalf("close first instance: %v", err)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("pin closed while second holder remained: close count %d", got)
+	}
+	if err := second.instance.Close(context.Background()); err != nil {
+		t.Fatalf("close second instance: %v", err)
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("pin close count after final holder = %d, want 1", got)
+	}
+}
+
+func TestConcurrentProviderStartRetriesAfterCreatorCancellation(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	firstAcquisition := make(chan struct{})
+	var mu sync.Mutex
+	acquisitions := 0
+	pin := &countingGenerationPin{}
+	spec := provider.Spec{
+		Type: "example:creator-cancellation", Version: "1.0.0", Digest: "sha256:creator-cancellation",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+			mu.Lock()
+			acquisitions++
+			attempt := acquisitions
+			mu.Unlock()
+			if attempt == 1 {
+				close(firstAcquisition)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return pin, nil
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	defer func() { _ = r.Close(context.Background()) }()
+
+	creatorCtx, cancelCreator := context.WithCancel(context.Background())
+	creatorResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(creatorCtx, spec)
+		creatorResult <- err
+	}()
+	select {
+	case <-firstAcquisition:
+	case <-time.After(time.Second):
+		t.Fatal("creator did not begin generation-pin acquisition")
+	}
+
+	type waiterStartResult struct {
+		instance provider.Instance
+		err      error
+	}
+	waiterResult := make(chan waiterStartResult, 1)
+	go func() {
+		instance, err := r.Start(context.Background(), spec)
+		waiterResult <- waiterStartResult{instance: instance, err: err}
+	}()
+	// Allow the second caller to observe and join the active creation
+	// reservation before cancelling the caller that owns it.
+	time.Sleep(25 * time.Millisecond)
+	cancelCreator()
+
+	if err := <-creatorResult; !errors.Is(err, context.Canceled) {
+		t.Fatalf("creator Start error = %v, want context.Canceled", err)
+	}
+	waiter := <-waiterResult
+	if waiter.err != nil {
+		t.Fatalf("independent waiter inherited creator cancellation: %v", waiter.err)
+	}
+	if waiter.instance == nil {
+		t.Fatal("waiter Start returned a nil instance")
+	}
+	mu.Lock()
+	gotAcquisitions := acquisitions
+	mu.Unlock()
+	if gotAcquisitions != 2 {
+		t.Fatalf("generation-pin acquisitions = %d, want creator attempt plus waiter retry", gotAcquisitions)
+	}
+	if err := waiter.instance.Close(context.Background()); err != nil {
+		t.Fatalf("close waiter instance: %v", err)
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("generation pin close count = %d, want 1", got)
+	}
+}
+
+// TestProviderCloseCancelsCooperativePinAcquisition verifies provider shutdown
+// propagates cancellation to an in-flight generation-pin acquisition instead
+// of waiting for the Start caller's independent context to expire.
+type retryableWorkerContainment struct {
+	mu       sync.Mutex
+	attempts int
+	failures int
+}
+
+func (c *retryableWorkerContainment) Close() error {
+	return c.CloseContext(context.Background())
+}
+
+func (c *retryableWorkerContainment) WaitForWorkerDescendants(ctx context.Context) error {
+	return c.CloseContext(ctx)
+}
+
+func (c *retryableWorkerContainment) CloseContext(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.attempts++
+	failures := c.failures
+	if failures == 0 {
+		failures = 1
+	}
+	if c.attempts <= failures {
+		return fmt.Errorf("simulated transient containment query failure %d", c.attempts)
+	}
+	return nil
+}
+
+func TestShutdownContainmentRoundKeepsIncidentRecoverableAfterPartialSuccess(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:partial-shutdown-containment-round"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                           424256,
+		RuntimeType:                   "example:partial-shutdown-containment-round",
+		State:                         ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped:                 true,
+		GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved:        true,
+	})
+	first := &retryableWorkerContainment{failures: 1}
+	second := &retryableWorkerContainment{failures: 3}
+	retained := []retainedWorkerContainment{
+		{closer: first, incidentID: id},
+		{closer: second, incidentID: id},
+	}
+	retainWorkerContainmentQuarantine(retained)
+	defer func() {
+		releaseWorkerContainmentQuarantine(retained)
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, id)
+		processCleanupIncidents.Unlock()
+	}()
+
+	pending, failures := closeWorkerContainmentRecoveryBatch(context.Background(), []retainedWorkerContainment{
+		{closer: first, incidentID: id},
+		{closer: second, incidentID: id},
+	})
+	if len(failures) != 1 || len(pending) != 1 || !sameWorkerCloser(pending[0].closer, second) {
+		t.Fatalf("initial shutdown round failures/pending = %d/%d, want only second handle pending", len(failures), len(pending))
+	}
+	if !processCleanupIncidentCanRecoverContainment(id) {
+		t.Fatalf("incident lost containment-recovery eligibility after partial handle success: %+v", ProcessCleanupIncidents())
+	}
+	quarantined := 0
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			quarantined++
+		}
+	}
+	if quarantined != 1 {
+		t.Fatalf("quarantined handles after partial success = %d, want only the failed sibling", quarantined)
+	}
+	if !pool.startRetainedContainmentRecovery(pending) {
+		t.Fatal("recovery owner rejected incident after partial shutdown success")
+	}
+	deadline := time.After(2 * time.Second)
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("generation pin was not released after remaining handle recovered")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if pin.closeCount() != 1 {
+		t.Fatalf("generation pin close count = %d, want 1", pin.closeCount())
+	}
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			t.Fatalf("recovered containment handle remains quarantined: %+v", item)
+		}
+	}
+	var got *ProcessCleanupIncident
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			copy := incident
+			got = &copy
+			break
+		}
+	}
+	if got == nil || got.State != ProcessCleanupIncidentRecovered ||
+		!processCleanupIncidentResolved(*got) || got.ContainmentAttempts != 6 {
+		t.Fatalf("incident did not resolve after remaining handle closed: %+v", got)
+	}
+}
+
+func TestRetainedContainmentRecoveryWaitsForEveryHandle(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:multi-handle-containment-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                           424257,
+		RuntimeType:                   "example:multi-handle-containment-recovery",
+		State:                         ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped:                 true,
+		DescendantsConfirmed:          false,
+		GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved:        true,
+		ContainmentClosed:             false,
+	})
+	// The first handle succeeds during the first recovery round. The second
+	// needs another round, so incident-level containment must remain open
+	// until that second independent native handle is also closed.
+	first := &retryableWorkerContainment{failures: 1}
+	second := &retryableWorkerContainment{failures: 3}
+	retained := []retainedWorkerContainment{
+		{closer: first, incidentID: id},
+		{closer: second, incidentID: id},
+	}
+	if !pool.startRetainedContainmentRecovery(retained) {
+		t.Fatal("multi-handle containment recovery owner was not started")
+	}
+	visible := 0
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			visible++
+		}
+	}
+	if visible != len(retained) {
+		t.Fatalf("quarantined handles during recovery = %d, want %d", visible, len(retained))
+	}
+
+	deadline := time.After(2 * time.Second)
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("generation pin was not released after every containment handle closed")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("generation pin close count = %d, want 1", got)
+	}
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			t.Fatalf("successfully recovered handle remains quarantined: %+v", item)
+		}
+	}
+	var incident *ProcessCleanupIncident
+	for _, candidate := range ProcessCleanupIncidents() {
+		if candidate.ID == id {
+			copy := candidate
+			incident = &copy
+			break
+		}
+	}
+	if incident == nil || incident.State != ProcessCleanupIncidentRecovered ||
+		!processCleanupIncidentResolved(*incident) || incident.ContainmentAttempts != 6 {
+		t.Fatalf("incident was not reconciled after all native handles closed: %+v", incident)
+	}
+	first.mu.Lock()
+	firstAttempts := first.attempts
+	first.mu.Unlock()
+	second.mu.Lock()
+	secondAttempts := second.attempts
+	second.mu.Unlock()
+	if firstAttempts != 2 || secondAttempts != 4 {
+		t.Fatalf("native containment close attempts = first:%d second:%d, want 2 and 4", firstAttempts, secondAttempts)
+	}
+}
+
+func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(provider.Spec{Type: "example:late-reap-containment-recovery"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
+	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                           424258,
+		RuntimeType:                   "example:late-reap-containment-recovery",
+		State:                         ProcessCleanupIncidentAwaitingReap,
+		ProcessReaped:                 false,
+		DescendantsConfirmed:          false,
+		GenerationPinDescriptorClosed: false,
+		SocketDirectoryRemoved:        true,
+		ContainmentClosed:             false,
+		Error:                         "process reap and containment cleanup are pending",
+	})
+	done := make(chan struct{})
+	containment := &retryableWorkerContainment{failures: 1}
+	retained := []retainedWorkerContainment{{closer: containment, incidentID: id}}
+	if !pool.startLateReapPinRecovery(
+		[]lateReapRecovery{{incidentID: id, done: done}}, retained,
+	) {
+		t.Fatal("coordinated late-reap recovery owner was not started")
+	}
+	defer func() {
+		releaseWorkerContainmentQuarantine(retained)
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, id)
+		processCleanupIncidents.Unlock()
+	}()
+	visible := 0
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			visible++
+		}
+	}
+	if visible != 1 {
+		t.Fatalf("containment handles visible while waiting for original Wait = %d, want 1", visible)
+	}
+	updateProcessCleanupIncidentReapResult(id, true, false, nil)
+	close(done)
+
+	deadline := time.After(2 * time.Second)
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("generation pin was not released after both process and containment proofs completed")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if pin.closeCount() != 1 {
+		t.Fatalf("generation pin close count = %d, want 1", pin.closeCount())
+	}
+	for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+		if item.IncidentID == id {
+			t.Fatalf("late-reap recovered containment remains quarantined: %+v", item)
+		}
+	}
+	var recovered bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			recovered = incident.State == ProcessCleanupIncidentRecovered &&
+				processCleanupIncidentResolved(incident) && incident.ContainmentAttempts == 2
+		}
+	}
+	if !recovered {
+		t.Fatalf("coordinated cleanup incident was not fully reconciled: %+v", ProcessCleanupIncidents())
+	}
+}
+
+func TestLateReapRecoveryCoordinatesIndependentContainmentIncident(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:mixed-cleanup-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = 10 * time.Millisecond
+	lateID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424271, RuntimeType: "example:mixed-cleanup-recovery",
+		State:                  ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved: true,
+	})
+	containmentID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424272, RuntimeType: "example:mixed-cleanup-recovery",
+		State:         ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true,
+	})
+	done := make(chan struct{})
+	lateHandle := &retryableWorkerContainment{}
+	independentHandle := &retryableWorkerContainment{failures: 3}
+	handles := []retainedWorkerContainment{
+		{closer: lateHandle, incidentID: lateID},
+		// A repeated reference to the same incident-owned native handle must
+		// be normalized before any CloseContext call is made.
+		{closer: lateHandle, incidentID: lateID},
+		{closer: independentHandle, incidentID: containmentID},
+	}
+	if !pool.startLateReapPinRecovery(
+		[]lateReapRecovery{{incidentID: lateID, done: done}}, handles,
+	) {
+		t.Fatal("mixed cleanup recovery owner was not started")
+	}
+	defer func() {
+		releaseWorkerContainmentQuarantine(handles)
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, lateID)
+		delete(processCleanupIncidents.records, containmentID)
+		processCleanupIncidents.Unlock()
+	}()
+	for _, id := range []uint64{lateID, containmentID} {
+		visible := 0
+		for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+			if item.IncidentID == id {
+				visible++
+			}
+		}
+		if visible != 1 {
+			t.Fatalf("incident %d visible quarantine handles = %d, want 1", id, visible)
+		}
+	}
+	updateProcessCleanupIncidentReapResult(lateID, true, false, nil)
+	close(done)
+
+	deadline := time.After(2 * time.Second)
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("shared generation pin was not released after mixed cleanup recovery")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("shared generation pin close count = %d, want 1", got)
+	}
+	for _, id := range []uint64{lateID, containmentID} {
+		var found bool
+		for _, incident := range ProcessCleanupIncidents() {
+			if incident.ID == id {
+				found = true
+				if incident.State != ProcessCleanupIncidentRecovered || !processCleanupIncidentResolved(incident) {
+					t.Fatalf("incident %d not fully recovered: %+v", id, incident)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("cleanup incident %d disappeared before verification", id)
+		}
+		for _, item := range ProcessCleanupQuarantine().ContainmentQuarantines {
+			if item.IncidentID == id {
+				t.Fatalf("recovered incident %d remains quarantined: %+v", id, item)
+			}
+		}
+	}
+	independentHandle.mu.Lock()
+	attempts := independentHandle.attempts
+	independentHandle.mu.Unlock()
+	if attempts != 4 {
+		t.Fatalf("independent containment close attempts = %d, want 4", attempts)
+	}
+	lateHandle.mu.Lock()
+	lateAttempts := lateHandle.attempts
+	lateHandle.mu.Unlock()
+	if lateAttempts != 1 {
+		t.Fatalf("duplicate late-reap handle close attempts = %d, want 1", lateAttempts)
+	}
+}
+
+func TestRecoveryContainmentNormalizationRejectsAliasedOwnership(t *testing.T) {
+	handle := &retryableWorkerContainment{}
+	normalized, ok := normalizeWorkerContainments([]retainedWorkerContainment{
+		{closer: handle, incidentID: 7001},
+		{closer: handle, incidentID: 7001},
+	})
+	if !ok || len(normalized) != 1 {
+		t.Fatalf("same-incident duplicate normalization = (%d, %v), want (1, true)", len(normalized), ok)
+	}
+	if _, ok := normalizeWorkerContainments([]retainedWorkerContainment{
+		{closer: handle, incidentID: 7001},
+		{closer: handle, incidentID: 7002},
+	}); ok {
+		t.Fatal("one native closer was accepted as independently owned by two incidents")
+	}
+	if _, ok := normalizeWorkerContainments([]retainedWorkerContainment{
+		{closer: handle, incidentID: 0},
+	}); ok {
+		t.Fatal("zero incident ID was accepted for recovery ownership")
+	}
+}
+
+func TestMixedRecoveryRejectsCloserSharedAcrossIncidents(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:aliased-cleanup-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	firstID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424281, RuntimeType: "example:aliased-cleanup-recovery",
+		State: ProcessCleanupIncidentAwaitingReap, SocketDirectoryRemoved: true,
+	})
+	secondID := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424282, RuntimeType: "example:aliased-cleanup-recovery",
+		State:         ProcessCleanupIncidentAwaitingContainment,
+		ProcessReaped: true, GenerationPinDescriptorClosed: true,
+		SocketDirectoryRemoved: true,
+	})
+	defer func() {
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, firstID)
+		delete(processCleanupIncidents.records, secondID)
+		processCleanupIncidents.Unlock()
+	}()
+	done := make(chan struct{})
+	shared := &retryableWorkerContainment{}
+	if pool.startLateReapPinRecovery(
+		[]lateReapRecovery{{incidentID: firstID, done: done}},
+		[]retainedWorkerContainment{
+			{closer: shared, incidentID: firstID},
+			{closer: shared, incidentID: secondID},
+		},
+	) {
+		t.Fatal("recovery accepted one native closer as owned by two incidents")
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == firstID && incident.State != ProcessCleanupIncidentAwaitingReap {
+			t.Fatalf("late-reap incident changed state after rejected transfer: %+v", incident)
+		}
+		if incident.ID == secondID && incident.State != ProcessCleanupIncidentAwaitingContainment {
+			t.Fatalf("containment incident changed state after rejected transfer: %+v", incident)
+		}
+	}
+	shared.mu.Lock()
+	attempts := shared.attempts
+	shared.mu.Unlock()
+	if attempts != 0 || pin.closeCount() != 0 {
+		t.Fatalf("rejected transfer touched resources: close attempts=%d pin closes=%d", attempts, pin.closeCount())
+	}
+}
+
+func TestLateReapRecoveryDoesNotCloseContainmentWithoutExitProof(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:late-reap-no-exit-proof"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = time.Millisecond
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                    424261,
+		RuntimeType:            "example:late-reap-no-exit-proof",
+		State:                  ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved: true,
+		ContainmentClosed:      false,
+	})
+	done := make(chan struct{})
+	containment := &retryableWorkerContainment{failures: 0}
+	if !pool.startLateReapPinRecovery(
+		[]lateReapRecovery{{incidentID: id, done: done}},
+		[]retainedWorkerContainment{{closer: containment, incidentID: id}},
+	) {
+		t.Fatal("late-reap recovery owner was not started")
+	}
+	updateProcessCleanupIncidentReapResult(id, false, false, errors.New("wait returned without process state"))
+	close(done)
+
+	deadline := time.After(time.Second)
+	for {
+		retainedWorkerContainments.Lock()
+		retained := false
+		for _, item := range retainedWorkerContainments.items {
+			if item.item.incidentID == id {
+				retained = true
+				break
+			}
+		}
+		retainedWorkerContainments.Unlock()
+		if retained {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("containment handle was not transferred to process-lifetime quarantine")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 0 {
+		t.Fatalf("containment close attempts without process exit proof = %d, want 0", attempts)
+	}
+	if pin.closeCount() != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 without process exit proof", pin.closeCount())
+	}
+	retainedWorkerContainments.Lock()
+	keptContainments := retainedWorkerContainments.items[:0]
+	for _, item := range retainedWorkerContainments.items {
+		if item.item.incidentID != id {
+			keptContainments = append(keptContainments, item)
+		}
+	}
+	retainedWorkerContainments.items = keptContainments
+	retainedWorkerContainments.Unlock()
+	retainedWorkerGenerationPins.Lock()
+	for i, candidate := range retainedWorkerGenerationPins.pins {
+		if candidate.closer == pin {
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+}
+
+func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                    424262,
+		RuntimeType:            "example:quarantine-diagnostics",
+		State:                  ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved: true,
+	})
+	containment := &retryableWorkerContainment{failures: 10}
+	secondContainment := &retryableWorkerContainment{failures: 10}
+	pin := &countingGenerationPin{}
+	before := ProcessCleanupQuarantine()
+	retainWorkerContainmentQuarantine([]retainedWorkerContainment{
+		{closer: containment, incidentID: id},
+		{closer: containment, incidentID: id},
+		{closer: secondContainment, incidentID: id},
+	})
+	retainWorkerGenerationPin(pin)
+	// A pool and its asynchronous recovery owner can converge on the same
+	// failure path; retaining the same pointer-backed pin twice must not
+	// inflate quarantine accounting or create duplicate ownership references.
+	retainWorkerGenerationPin(pin)
+
+	got := ProcessCleanupQuarantine()
+	if got.ContainmentHandles != before.ContainmentHandles+2 {
+		t.Fatalf("quarantined containment handles = %d, want %d (same-handle dedup, distinct-handle retention)", got.ContainmentHandles, before.ContainmentHandles+2)
+	}
+	if got.GenerationPins != before.GenerationPins+1 {
+		t.Fatalf("quarantined generation pins = %d, want %d", got.GenerationPins, before.GenerationPins+1)
+	}
+	found := false
+	for i, gotID := range got.IncidentIDs {
+		if i > 0 && got.IncidentIDs[i-1] >= gotID {
+			t.Fatalf("quarantine incident IDs are not strictly sorted: %v", got.IncidentIDs)
+		}
+		if gotID == id {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("quarantine snapshot omitted incident %d: %v", id, got.IncidentIDs)
+	}
+
+	// Remove test-owned global references so this test does not affect later
+	// diagnostics or retain fixture resources for the rest of the test process.
+	retainedWorkerContainments.Lock()
+	for i, item := range retainedWorkerContainments.items {
+		if item.item.incidentID == id {
+			retainedWorkerContainments.items = append(retainedWorkerContainments.items[:i], retainedWorkerContainments.items[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerContainments.Unlock()
+	retainedWorkerGenerationPins.Lock()
+	for i, candidate := range retainedWorkerGenerationPins.pins {
+		if candidate.closer == pin {
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+}
+
+func TestPoolDeduplicatesRetainedCleanupOwnership(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:deduplicated-cleanup-ownership"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                           424260,
+		RuntimeType:                   "example:deduplicated-cleanup-ownership",
+		State:                         ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved:        true,
+		GenerationPinDescriptorClosed: false,
+	})
+	closer := &retryableWorkerContainment{}
+	secondCloser := &retryableWorkerContainment{}
+	done := make(chan struct{})
+	var registrations sync.WaitGroup
+	for range 8 {
+		registrations.Add(1)
+		go func() {
+			defer registrations.Done()
+			pool.retainWorkerContainmentIncident(closer, id)
+			pool.retainLateReapRecovery(id, done)
+		}()
+	}
+	registrations.Wait()
+	// A second native handle under the same cleanup transaction is separate
+	// ownership and must not be discarded by incident-level deduplication.
+	pool.retainWorkerContainmentIncident(secondCloser, id)
+
+	pool.mu.Lock()
+	containmentCount := len(pool.retainedContainments)
+	reapCount := len(pool.lateReapRecoveries)
+	pool.mu.Unlock()
+	if containmentCount != 2 || reapCount != 1 {
+		t.Fatalf("retained ownership entries = containment:%d reap:%d, want two distinct handles and one reap observer", containmentCount, reapCount)
+	}
+}
+
+func TestLateReapRecoveryRefusalRetainsContainmentAndPin(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(provider.Spec{Type: "example:late-reap-containment-quarantine"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID:                           424259,
+		RuntimeType:                   "example:late-reap-containment-quarantine",
+		State:                         ProcessCleanupIncidentAwaitingReap,
+		ProcessReaped:                 false,
+		DescendantsConfirmed:          false,
+		GenerationPinDescriptorClosed: false,
+		SocketDirectoryRemoved:        true,
+		ContainmentClosed:             false,
+		Error:                         "containment retry is not context-aware",
+	})
+	done := make(chan struct{})
+	close(done)
+	legacy := workerContainmentFunc(func() error { return nil })
+	pool.mu.Lock()
+	pool.lateReapRecoveries = append(pool.lateReapRecoveries, lateReapRecovery{incidentID: id, done: done})
+	pool.retainedContainments = append(pool.retainedContainments, retainedWorkerContainment{closer: legacy, incidentID: id})
+	pool.mu.Unlock()
+
+	pool.shutdownWorkers(context.Background())
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if retained != 1 {
+		t.Fatalf("containment handles retained after refused recovery transfer = %d, want 1", retained)
+	}
+	retainedWorkerContainments.Lock()
+	quarantined := false
+	for _, item := range retainedWorkerContainments.items {
+		if item.item.incidentID == id {
+			quarantined = true
+			break
+		}
+	}
+	retainedWorkerContainments.Unlock()
+	if !quarantined {
+		t.Fatal("containment handle was not retained in process-lifetime quarantine")
+	}
+	if pin.closeCount() != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 when coordinated recovery cannot own the legacy handle", pin.closeCount())
+	}
+	retainedWorkerGenerationPins.Lock()
+	for i, candidate := range retainedWorkerGenerationPins.pins {
+		if candidate.closer == pin {
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+	retainedWorkerContainments.Lock()
+	for i, item := range retainedWorkerContainments.items {
+		if item.item.incidentID == id {
+			retainedWorkerContainments.items = append(retainedWorkerContainments.items[:i], retainedWorkerContainments.items[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerContainments.Unlock()
+}
+
+func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:published-containment-recovery"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	containment := &retryableWorkerContainment{failures: 2}
+	socketDir := t.TempDir()
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, &worker{
+		containment: containment,
+		socketDir:   socketDir,
+		logger:      slog.New(slog.DiscardHandler),
+	})
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("pool shutdown did not recover published worker containment: %v", err)
+	}
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 3 {
+		t.Fatalf("containment cleanup attempts = %d, want two worker-close failures and one pool-shutdown recovery", attempts)
+	}
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	teardownErr := pool.teardownErr
+	pool.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("successfully recovered worker containment remains retained: %d", retained)
+	}
+	if teardownErr != nil {
+		t.Fatalf("recoverable worker containment poisoned pool teardown: %v", teardownErr)
+	}
+	if pool.shutdownErr != nil {
+		t.Fatalf("pool shutdown retained recoverable worker containment failure: %v", pool.shutdownErr)
+	}
+	var recovered bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:published-containment-recovery" {
+			recovered = incident.State == ProcessCleanupIncidentRecovered &&
+				incident.ContainmentClosed && incident.ContainmentAttempts == 3
+		}
+	}
+	if !recovered {
+		for _, incident := range ProcessCleanupIncidents() {
+			if incident.RuntimeType == "example:published-containment-recovery" {
+				t.Errorf("published-worker incident after retry: %+v", incident)
+			}
+		}
+		t.Fatal("published-worker cleanup incident was not recovered after pool containment retry")
+	}
+}
+
+func TestPublishedWorkerFailedCleanupIncidentTracksContainmentRetry(t *testing.T) {
+	wantErr := errors.New("published worker containment remains unavailable")
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:published-cleanup-incident-failure"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	w := &worker{
+		process: &os.Process{Pid: 424256},
+		wait: func() (*os.ProcessState, error) {
+			return nil, errors.New("simulated process wait failure")
+		},
+		terminateProc: func() error { return nil },
+		containment:   failingWorkerContainment{err: wantErr},
+		socketDir:     t.TempDir(),
+		type_:         "example:published-cleanup-incident-failure",
+		version:       "1.0.0",
+		digest:        "sha256:published-cleanup-incident-failure",
+		logger:        slog.New(slog.DiscardHandler),
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, w)
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("pool shutdown error = %v, want containment failure %v", err, wantErr)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 while process and containment remain unconfirmed", got)
+	}
+
+	var found bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType != "example:published-cleanup-incident-failure" {
+			continue
+		}
+		found = true
+		if incident.State != ProcessCleanupIncidentFailed || incident.ProcessReaped ||
+			incident.ContainmentClosed || incident.ContainmentAttempts < 2 {
+			t.Fatalf("published worker failure incident lost unresolved cleanup state: %+v", incident)
+		}
+		if incident.GenerationPinDescriptorClosed || incident.DescendantsConfirmed {
+			t.Fatalf("incident claimed unverified cleanup phases: %+v", incident)
+		}
+		if !strings.Contains(incident.Error, "simulated process wait failure") ||
+			!strings.Contains(incident.Error, wantErr.Error()) {
+			t.Fatalf("incident does not preserve process and containment failures: %+v", incident)
+		}
+	}
+	if !found {
+		t.Fatal("published worker cleanup failure was not recorded")
+	}
+
+	retainedWorkerGenerationPins.Lock()
+	for i, retained := range retainedWorkerGenerationPins.pins {
+		if retained.closer == pin {
+			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+}
+
+func TestWorkerShutdownAcceptsReapedProcessAfterTerminationRequestFailure(t *testing.T) {
+	cmd := exec.Command(fixtures.envProbe)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start short-lived worker: %v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("wait for short-lived worker: %v", err)
+	}
+	if cmd.ProcessState == nil {
+		t.Fatal("fixture process has no exit status")
+	}
+
+	worker := &worker{
+		process: cmd.Process,
+		wait: func() (*os.ProcessState, error) {
+			return cmd.ProcessState, nil
+		},
+		terminateProc: func() error {
+			return errors.New("simulated termination request failure")
+		},
+		socketDir: t.TempDir(),
+		logger:    slog.New(slog.DiscardHandler),
+	}
+	if err := worker.shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown rejected an independently reaped process: %v", err)
+	}
+}
+
+func TestWorkerShutdownRecoversTransientAuthoritativeContainmentFailure(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:published-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	containment := &retryableWorkerContainment{}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, &worker{
+		containment: containment,
+		logger:      slog.New(slog.DiscardHandler),
+	})
+	pool.mu.Unlock()
+
+	pool.shutdownWorkers(context.Background())
+
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 2 {
+		t.Fatalf("containment cleanup attempts = %d, want one bounded retry", attempts)
+	}
+	if pool.shutdownErr != nil {
+		t.Fatalf("shutdown retained a transient containment error after successful authoritative retry: %v", pool.shutdownErr)
+	}
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("successfully retried containment remains retained: %d", retained)
+	}
+}
+
+func TestCloseWorkerContainmentWithRetryHonorsCancelledContext(t *testing.T) {
+	containment := &retryableWorkerContainment{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := closeWorkerContainmentWithRetry(ctx, containment)
+	if err == nil {
+		t.Fatal("cancelled containment cleanup unexpectedly succeeded")
+	}
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 1 {
+		t.Fatalf("containment cleanup attempts = %d, want one attempt when caller context is cancelled", attempts)
+	}
+}
+
+func TestPoolShutdownRetriesRetainedWorkerContainment(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:retained-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	attempts := 0
+	containment := workerContainmentFunc(func() error {
+		attempts++
+		if attempts == 1 {
+			return errors.New("simulated transient cgroup cleanup failure")
+		}
+		return nil
+	})
+	if err := containment.Close(); err == nil {
+		t.Fatal("initial containment cleanup unexpectedly succeeded")
+	}
+	pool.retainWorkerContainment(containment)
+	pool.recordTeardownFailure(errors.New("startup rollback could not confirm containment cleanup"))
+	pool.shutdownWorkers(context.Background())
+	if attempts != 2 {
+		t.Fatalf("containment cleanup attempts = %d, want initial failure plus one shutdown retry", attempts)
+	}
+	if pool.shutdownErr == nil {
+		t.Fatal("shutdown discarded the original startup rollback failure")
+	}
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("successfully reclaimed containment remains retained: %d", retained)
+	}
+}
+
+type retryableRetainedWorkerContainment struct {
+	mu       sync.Mutex
+	attempts int
+	failures int
+}
+
+func (c *retryableRetainedWorkerContainment) Close() error {
+	return c.CloseContext(context.Background())
+}
+
+func (c *retryableRetainedWorkerContainment) CloseContext(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.attempts++
+	if c.attempts <= c.failures {
+		return fmt.Errorf("simulated containment cleanup failure %d", c.attempts)
+	}
+	return nil
+}
+
+func TestPoolShutdownRetriesRetainedContextAwareContainment(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:retained-context-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	containment := &retryableRetainedWorkerContainment{failures: 2}
+	if err := containment.CloseContext(context.Background()); err == nil {
+		t.Fatal("initial containment cleanup unexpectedly succeeded")
+	}
+	pool.retainWorkerContainment(containment)
+	pool.recordTeardownFailure(errors.New("startup rollback could not confirm containment cleanup"))
+
+	pool.shutdownWorkers(context.Background())
+
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 3 {
+		t.Fatalf("containment cleanup attempts = %d, want initial failure, failed shutdown attempt, and successful shutdown retry", attempts)
+	}
+	pool.mu.Lock()
+	retained := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if retained != 0 {
+		t.Fatalf("successfully reclaimed containment remains retained: %d", retained)
+	}
+	if pool.shutdownErr == nil {
+		t.Fatal("shutdown discarded the original startup rollback uncertainty")
+	}
+}
+
+func TestRollbackStartedWorkerKillsReapsAndRemovesStartupArtifacts(t *testing.T) {
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:launch-rollback", Version: "1.0.0", Entrypoint: fixtures.stubborn},
+		capabilityrt.ProtocolV1,
+		1,
+		slog.New(slog.DiscardHandler),
+	)
+	socketDir := t.TempDir()
+	readyFile := filepath.Join(socketDir, "ready")
+	cmd := exec.CommandContext(context.Background(), fixtures.stubborn)
+	configureProcessCommand(cmd)
+	cmd.Env = append(pool.workerEnv(), capabilityrt.EnvReady+"="+readyFile)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start stubborn worker fixture: %v", err)
+	}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil && cmd.Process != nil {
+			_ = killProcessTree(cmd.Process)
+			_ = cmd.Wait()
+		}
+	})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(readyFile); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("stubborn worker did not become ready")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	containment := &retryableWorkerContainment{failures: 2}
+	rollbackErr := pool.rollbackStartedWorker(cmd, func() {}, nil, containment, socketDir)
+	if rollbackErr == nil {
+		t.Fatal("rollback unexpectedly hid persistent initial containment failures")
+	}
+	if cmd.ProcessState == nil {
+		t.Fatal("rollback returned without reaping the worker process")
+	}
+	if _, err := os.Stat(socketDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("startup socket directory remains after rollback: %v", err)
+	}
+
+	// Startup rollback has independently confirmed process reaping and
+	// reclaimed all non-containment resources. Pool retirement owns the
+	// retained authoritative handle and can clear this recoverable failure
+	// only after its final cleanup attempt succeeds.
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("pool shutdown did not recover retained containment: %v", err)
+	}
+	containment.mu.Lock()
+	containmentAttempts := containment.attempts
+	containment.mu.Unlock()
+	if containmentAttempts != 3 {
+		t.Fatalf("containment cleanup attempts = %d, want two rollback failures and one shutdown recovery", containmentAttempts)
+	}
+	pool.mu.Lock()
+	teardownErr := pool.teardownErr
+	retainedContainments := len(pool.retainedContainments)
+	pool.mu.Unlock()
+	if teardownErr != nil {
+		t.Fatalf("successful authoritative recovery left permanent teardown error: %v", teardownErr)
+	}
+	if retainedContainments != 0 {
+		t.Fatalf("successfully cleaned containment remains retained: %d", retainedContainments)
+	}
+	if pool.shutdownErr != nil {
+		t.Fatalf("pool shutdown retained recoverable containment failure: %v", pool.shutdownErr)
+	}
+}
+
+func TestCleanupUnstartedWorkerReleasesTransferredPinAndSocketDirectory(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:launch-rollback"}, capabilityrt.ProtocolV1, 1, logger)
+	socketDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(socketDir, "partial"), []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pinPath := filepath.Join(t.TempDir(), "pin")
+	pin, err := os.Create(pinPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled := false
+	cleanupErr := pool.cleanupUnstartedWorker(socketDir, func() { cancelled = true }, pin)
+	if cleanupErr != nil {
+		t.Fatalf("cleanupUnstartedWorker: %v", cleanupErr)
+	}
+	if !cancelled {
+		t.Fatal("process lifetime context was not cancelled")
+	}
+	if _, err := os.Stat(socketDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("socket directory still exists: %v", err)
+	}
+	if _, err := pin.Stat(); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("transferred pin descriptor remains open: %v", err)
+	}
+	pool.mu.Lock()
+	teardownErr := pool.teardownErr
+	pool.mu.Unlock()
+	if teardownErr != nil {
+		t.Fatalf("successful rollback recorded teardown failure: %v", teardownErr)
+	}
+}
+
+func TestProviderCloseCancelsCooperativePinAcquisition(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	spec := provider.Spec{
+		Type: "example:cancellable-pin-acquisition", Version: "1.0.0", Digest: "sha256:cancellable-pin",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+			close(entered)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	startDone := make(chan error, 1)
+	go func() {
+		_, err := r.Start(context.Background(), spec)
+		startDone <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("Start did not enter generation-pin acquisition")
+	}
+
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- r.Close(context.Background()) }()
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("Provider.Close: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Provider.Close did not cancel and join pin acquisition")
+	}
+	if err := <-startDone; err == nil || !strings.Contains(err.Error(), "provider is closed") {
+		t.Fatalf("Start after Provider.Close cancellation = %v, want provider-closed error", err)
+	}
+}
+
+func TestProviderCloseDoesNotWaitOnGenerationPinAcquisitionUnderProviderLock(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	pin := &countingGenerationPin{}
+	spec := provider.Spec{
+		Type: "example:blocked-pin-acquisition", Version: "1.0.0", Digest: "sha256:blocked-pin",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			close(entered)
+			// Model an acquisition backend that cannot abort once its
+			// cross-process lock operation has begun. Close must still join
+			// it and release any pin it eventually returns.
+			<-release
+			return pin, nil
+		},
+	}
+	r := New(slog.New(slog.DiscardHandler))
+	startDone := make(chan error, 1)
+	go func() {
+		_, err := r.Start(context.Background(), spec)
+		startDone <- err
+	}()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("Start did not enter generation-pin acquisition")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := r.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close while pin acquisition is blocked = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("Close blocked on generation-pin acquisition for %s", elapsed)
+	}
+
+	close(release)
+	if err := <-startDone; err == nil || !strings.Contains(err.Error(), "provider is closed") {
+		t.Fatalf("Start after provider closure = %v, want provider-closed error", err)
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("late-acquired generation pin close count = %d, want 1", got)
+	}
+	if err := r.Close(context.Background()); err != nil {
+		t.Fatalf("final Close after startup reservation resolved: %v", err)
+	}
+	r.mu.RLock()
+	poolCount := len(r.pools)
+	creationCount := len(r.creating)
+	r.mu.RUnlock()
+	if poolCount != 0 || creationCount != 0 {
+		t.Fatalf("provider retained %d pools and %d creation reservations after Close", poolCount, creationCount)
+	}
+}
+
 func TestProviderCloseRejectsSubsequentStarts(t *testing.T) {
 	specs := []provider.Spec{
 		newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1),
@@ -562,15 +1860,19 @@ func TestProviderCloseRejectsStartAndJoinsConcurrentClose(t *testing.T) {
 	}
 }
 
-// TestStartReplacesPoolClosingBeforeDeregistration covers the window between a
-// pool marking itself closed and its owner removing it from the pool index. A
-// concurrent Start must create a fresh pool, and the old callback must not
-// remove that replacement.
-func TestStartReplacesPoolClosingBeforeDeregistration(t *testing.T) {
+// TestStartWaitsForPoolRetirementBeforeReplacement covers the window between a
+// pool closing admission and completing deregistration/teardown. A replacement
+// must not overlap the old generation's worker or containment lifetime.
+func TestStartWaitsForPoolRetirementBeforeReplacement(t *testing.T) {
 	rt := New(nil)
 	defer func() { _ = rt.Close(context.Background()) }()
 
 	spec := newSpec("example:grpc-echo", fixtures.grpcEcho, capabilityrt.ProtocolV1, 1)
+	var pinAcquisitions atomic.Int32
+	spec.AcquireGenerationPin = func(context.Context) (io.Closer, error) {
+		pinAcquisitions.Add(1)
+		return &countingGenerationPin{}, nil
+	}
 	first, err := rt.Start(context.Background(), spec)
 	if err != nil {
 		t.Fatal(err)
@@ -580,6 +1882,9 @@ func TestStartReplacesPoolClosingBeforeDeregistration(t *testing.T) {
 	originalOnShutdown := oldPool.onShutdown
 	shutdownEntered := make(chan struct{})
 	releaseShutdown := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseShutdown) }) }
+	defer release()
 	oldPool.onShutdown = func() {
 		close(shutdownEntered)
 		<-releaseShutdown
@@ -592,25 +1897,59 @@ func TestStartReplacesPoolClosingBeforeDeregistration(t *testing.T) {
 	go func() { closeDone <- first.Close(context.Background()) }()
 	<-shutdownEntered
 
-	second, err := rt.Start(context.Background(), spec)
-	if err != nil {
-		close(releaseShutdown)
-		t.Fatalf("Start while previous pool was closing: %v", err)
+	startCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
+	startDone := make(chan struct {
+		instance provider.Instance
+		err      error
+	}, 1)
+	go func() {
+		instance, startErr := rt.Start(startCtx, spec)
+		startDone <- struct {
+			instance provider.Instance
+			err      error
+		}{instance: instance, err: startErr}
+	}()
+	select {
+	case <-startCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("replacement Start did not reach the pool-retirement wait")
+	}
+
+	// The retiring identity remains reserved until worker/containment teardown
+	// completes. In particular, Start must not acquire a second generation pin
+	// or launch an overlapping worker while the old callback is blocked.
+	select {
+	case result := <-startDone:
+		if result.instance != nil {
+			_ = result.instance.Close(context.Background())
+		}
+		t.Fatalf("Start returned before old pool retirement completed: %v", result.err)
+	default:
+	}
+	if got := pinAcquisitions.Load(); got != 1 {
+		t.Fatalf("generation-pin acquisitions while old pool was retiring = %d, want 1", got)
+	}
+
+	release()
+	if err := <-closeDone; err != nil {
+		t.Fatalf("closing old pool: %v", err)
+	}
+	result := <-startDone
+	if result.err != nil {
+		t.Fatalf("Start after old pool retirement: %v", result.err)
+	}
+	second := result.instance
+	if got := pinAcquisitions.Load(); got != 2 {
+		t.Fatalf("generation-pin acquisitions after old retirement = %d, want 2", got)
 	}
 	newPool := poolForTest(t, second)
 	if newPool == oldPool {
-		close(releaseShutdown)
 		t.Fatal("Start returned the pool whose final holder had begun shutdown")
-	}
-
-	close(releaseShutdown)
-	if err := <-closeDone; err != nil {
-		t.Fatalf("closing old pool: %v", err)
 	}
 
 	third, err := rt.Start(context.Background(), spec)
 	if err != nil {
-		t.Fatalf("Start after old pool deregistration: %v", err)
+		t.Fatalf("Start after replacement publication: %v", err)
 	}
 	if got := poolForTest(t, third); got != newPool {
 		t.Fatal("old shutdown callback removed or replaced the newer pool")
@@ -986,14 +2325,63 @@ func TestWorkerEnvIsAllowlisted(t *testing.T) {
 	}
 }
 
+type gracefulShutdownClient struct {
+	v1.CapabilityRuntimeServiceClient
+	onShutdown func()
+}
+
+func (c gracefulShutdownClient) Shutdown(context.Context, *v1.ShutdownRequest, ...grpc.CallOption) (*v1.ShutdownResponse, error) {
+	if c.onShutdown != nil {
+		c.onShutdown()
+	}
+	return &v1.ShutdownResponse{}, nil
+}
+
+func TestWorkerShutdownWaitsForGracefulExitBeforeTermination(t *testing.T) {
+	gracefulExit := make(chan struct{})
+	waitFinished := make(chan struct{})
+	cancelled := make(chan struct{})
+	forcedTermination := make(chan struct{}, 1)
+	w := &worker{
+		process: &os.Process{Pid: 12345},
+		wait: func() (*os.ProcessState, error) {
+			<-gracefulExit
+			close(waitFinished)
+			return &os.ProcessState{}, nil
+		},
+		client:        gracefulShutdownClient{onShutdown: func() { close(gracefulExit) }},
+		cancelProc:    func() { close(cancelled) },
+		terminateProc: func() error { forcedTermination <- struct{}{}; return nil },
+		socketDir:     t.TempDir(),
+		logger:        slog.New(slog.DiscardHandler),
+	}
+	if err := w.shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	select {
+	case <-waitFinished:
+	default:
+		t.Fatal("shutdown returned before graceful process wait completed")
+	}
+	select {
+	case <-cancelled:
+	default:
+		t.Fatal("process context was not released after wait completed")
+	}
+	select {
+	case <-forcedTermination:
+		t.Fatal("forced termination ran despite graceful worker exit")
+	default:
+	}
+}
+
 // TestShutdownIsBoundedWhenWorkerRefusesToExit is a regression test for a
 // shutdown hang. A worker process that ignores the graceful stop can only be
 // reclaimed by the forced-kill path. Shutdown must still complete in bounded
 // time, and must not leave the child process behind.
 //
-// It also covers the signal that the wait goroutine always closes its done
-// channel: a wait error that skipped the close would block shutdown forever
-// after the kill, because nothing would ever signal that the process is gone.
+// It also verifies that a non-zero process exit is delivered through the
+// wait-result channel and does not leave shutdown blocked after forced termination.
 func TestShutdownIsBoundedWhenWorkerRefusesToExit(t *testing.T) {
 	pool := newWorkerPool(
 		provider.Spec{Type: "example:stubborn", Version: "1.0.0", Entrypoint: fixtures.stubborn},
@@ -1039,12 +2427,13 @@ func TestShutdownIsBoundedWhenWorkerRefusesToExit(t *testing.T) {
 			err := cmd.Wait()
 			return cmd.ProcessState, err
 		},
-		cancelProc: stopProcess,
-		socketDir:  socketDir,
-		readyFile:  readyFile,
-		type_:      "example:stubborn",
-		version:    "1.0.0",
-		logger:     slog.Default(),
+		cancelProc:    stopProcess,
+		terminateProc: cmd.Cancel,
+		socketDir:     socketDir,
+		readyFile:     readyFile,
+		type_:         "example:stubborn",
+		version:       "1.0.0",
+		logger:        slog.Default(),
 	}
 
 	start := time.Now()
@@ -1215,7 +2604,7 @@ func TestWorkerPoolsAreIsolatedByGenerationDigest(t *testing.T) {
 func TestAwaitWorkerExitReturnsWhenProcessNeverReaps(t *testing.T) {
 	terminated := make(chan struct{})
 	started := time.Now()
-	result, err := awaitWorkerExit(make(chan workerWaitResult), 20*time.Millisecond, func() error {
+	result, err := awaitWorkerExit(context.Background(), make(chan workerWaitResult), 20*time.Millisecond, func() error {
 		close(terminated)
 		return nil
 	})
@@ -1235,10 +2624,97 @@ func TestAwaitWorkerExitReturnsWhenProcessNeverReaps(t *testing.T) {
 	}
 }
 
+// TestAwaitWorkerExitStartsPostTerminationBudgetAfterKillCompletes verifies
+// that a slow OS termination call does not consume the bounded wait window
+// used to confirm process exit.
+func TestAwaitWorkerExitStartsPostTerminationBudgetAfterKillCompletes(t *testing.T) {
+	const timeout = 30 * time.Millisecond
+	done := make(chan workerWaitResult, 1)
+	terminationStarted := make(chan struct{})
+	started := time.Now()
+
+	result, err := awaitWorkerExit(context.Background(), done, timeout, func() error {
+		close(terminationStarted)
+		// Simulate a process-tree termination call that itself takes longer
+		// than the graceful-exit budget.
+		time.Sleep(2 * timeout)
+		go func() {
+			time.Sleep(timeout / 2)
+			done <- workerWaitResult{state: &os.ProcessState{}}
+		}()
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("awaitWorkerExit after slow termination: %v", err)
+	}
+	if result.state == nil {
+		t.Fatal("awaitWorkerExit returned without the completed process state")
+	}
+	select {
+	case <-terminationStarted:
+	default:
+		t.Fatal("termination was not attempted")
+	}
+	if elapsed := time.Since(started); elapsed < 2*timeout {
+		t.Fatalf("awaitWorkerExit returned after %s; slow termination was not accounted for", elapsed)
+	}
+}
+
+func TestAwaitWorkerExitHonorsShutdownContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan workerWaitResult)
+	terminated := make(chan struct{})
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		cancel()
+	}()
+	started := time.Now()
+	result, err := awaitWorkerExit(ctx, done, 40*time.Millisecond, func() error {
+		close(terminated)
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "after forced termination") {
+		t.Fatalf("awaitWorkerExit error = %v, want bounded post-termination timeout", err)
+	}
+	if result.state != nil || result.err != nil {
+		t.Fatalf("awaitWorkerExit result = %+v, want empty result", result)
+	}
+	select {
+	case <-terminated:
+	default:
+		t.Fatal("shutdown context cancellation did not trigger forced termination")
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("context cancellation was not honored promptly: %s", elapsed)
+	}
+}
+
+func TestAwaitWorkerExitPrefersCompletedWaitOnCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	expected := workerWaitResult{err: errors.New("worker exited")}
+	done := make(chan workerWaitResult, 1)
+	done <- expected
+	terminated := false
+	result, err := awaitWorkerExit(ctx, done, time.Second, func() error {
+		terminated = true
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("awaitWorkerExit error = %v, want nil", err)
+	}
+	if result.err != expected.err {
+		t.Fatalf("wait result error = %v, want %v", result.err, expected.err)
+	}
+	if terminated {
+		t.Fatal("termination was attempted after Wait had already completed")
+	}
+}
+
 func TestAwaitWorkerExitDoesNotTerminateWorkerThatExitsGracefully(t *testing.T) {
 	expected := workerWaitResult{err: errors.New("worker exit status")}
 	terminated := false
-	result, err := awaitWorkerExit(func() <-chan workerWaitResult {
+	result, err := awaitWorkerExit(context.Background(), func() <-chan workerWaitResult {
 		done := make(chan workerWaitResult, 1)
 		done <- expected
 		return done
@@ -1319,6 +2795,84 @@ func TestSharedWorkerPoolOwnsOneGenerationPin(t *testing.T) {
 	}
 }
 
+type authoritativeWorkerContainment struct {
+	closeCalls int
+	waitCalls  int
+}
+
+func (c *authoritativeWorkerContainment) Close() error {
+	c.closeCalls++
+	return nil
+}
+
+func (c *authoritativeWorkerContainment) CloseContext(context.Context) error {
+	c.closeCalls++
+	return nil
+}
+
+func (c *authoritativeWorkerContainment) WaitForWorkerDescendants(context.Context) error {
+	c.waitCalls++
+	return errors.New("duplicate descendant teardown must not be invoked")
+}
+
+func TestWorkerShutdownUsesAuthoritativeContainmentExactlyOnce(t *testing.T) {
+	containment := &authoritativeWorkerContainment{}
+	w := &worker{
+		process:       &os.Process{Pid: 1},
+		wait:          func() (*os.ProcessState, error) { return &os.ProcessState{}, nil },
+		terminateProc: func() error { return os.ErrProcessDone },
+		containment:   containment,
+		logger:        slog.New(slog.DiscardHandler),
+	}
+	if err := w.shutdown(context.Background()); err != nil {
+		t.Fatalf("worker shutdown: %v", err)
+	}
+	if containment.waitCalls != 0 {
+		t.Fatalf("WaitForWorkerDescendants calls = %d, want 0; CloseContext owns the authoritative join", containment.waitCalls)
+	}
+	if containment.closeCalls != 1 {
+		t.Fatalf("containment close calls = %d, want exactly 1", containment.closeCalls)
+	}
+}
+
+type contextAwareWorkerContainment struct {
+	ctx    context.Context
+	called bool
+}
+
+func (c *contextAwareWorkerContainment) Close() error {
+	return errors.New("legacy Close should not be called")
+}
+
+func (c *contextAwareWorkerContainment) CloseContext(ctx context.Context) error {
+	c.called = true
+	c.ctx = ctx
+	return nil
+}
+
+func TestCloseWorkerContainmentPropagatesShutdownContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	containment := &contextAwareWorkerContainment{}
+	if err := closeWorkerContainment(ctx, containment); err != nil {
+		t.Fatalf("closeWorkerContainment: %v", err)
+	}
+	if !containment.called {
+		t.Fatal("CloseContext was not selected for context-aware containment")
+	}
+	if containment.ctx != ctx {
+		t.Fatal("shutdown context was not propagated to containment")
+	}
+}
+
+func TestCloseWorkerContainmentSupportsLegacyClosers(t *testing.T) {
+	wantErr := errors.New("legacy containment close failed")
+	legacy := failingWorkerContainment{err: wantErr}
+	if err := closeWorkerContainment(context.Background(), legacy); !errors.Is(err, wantErr) {
+		t.Fatalf("closeWorkerContainment error = %v, want %v", err, wantErr)
+	}
+}
+
 type blockingWorkerContainment struct {
 	entered chan struct{}
 	release chan struct{}
@@ -1380,7 +2934,7 @@ func TestWorkerCloseReplaysTeardownFailureToPoolShutdown(t *testing.T) {
 	retainedWorkerGenerationPins.Lock()
 	found := false
 	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
+		if retained.closer == pin {
 			found = true
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
@@ -1391,6 +2945,10 @@ func TestWorkerCloseReplaysTeardownFailureToPoolShutdown(t *testing.T) {
 		t.Fatal("generation pin was not quarantined after worker teardown failed")
 	}
 }
+
+type workerContainmentFunc func() error
+
+func (f workerContainmentFunc) Close() error { return f() }
 
 type failingWorkerContainment struct{ err error }
 
@@ -1407,8 +2965,15 @@ func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t 
 		pin,
 	)
 	w := &worker{
-		containment: failingWorkerContainment{err: wantErr},
-		logger:      slog.New(slog.DiscardHandler),
+		// Model a started process whose wait result cannot prove an exit. A
+		// containment-close failure is recoverable only after the primary
+		// process has independently been reaped; this fixture must exercise
+		// the permanent fail-closed path instead.
+		process:       &os.Process{Pid: 424245},
+		wait:          func() (*os.ProcessState, error) { return nil, nil },
+		terminateProc: func() error { return nil },
+		containment:   failingWorkerContainment{err: wantErr},
+		logger:        slog.New(slog.DiscardHandler),
 	}
 	pool.mu.Lock()
 	pool.workers = append(pool.workers, w)
@@ -1436,7 +3001,7 @@ func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t 
 	retainedWorkerGenerationPins.Lock()
 	found := false
 	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
+		if retained.closer == pin {
 			found = true
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
@@ -1448,19 +3013,63 @@ func TestDiscardWorkerContainmentFailureClosesPoolAndQuarantinesGenerationPin(t 
 	}
 }
 
-func TestStartingWorkerContainmentFailurePoisonsPool(t *testing.T) {
+func TestStartupRollbackWithoutConfirmedProcessExitRemainsFailClosed(t *testing.T) {
+	wantErr := errors.New("containment cleanup failed without a process exit proof")
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:rollback-without-process-proof"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	err := pool.rollbackStartedWorker(nil, nil, nil, failingWorkerContainment{err: wantErr}, t.TempDir())
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("rollback error = %v, want %v", err, wantErr)
+	}
+	pool.mu.Lock()
+	teardownErr := pool.teardownErr
+	pool.mu.Unlock()
+	if teardownErr == nil {
+		t.Fatal("rollback without a process-exit proof was treated as recoverable")
+	}
+	if err := pool.shutdown(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("pool shutdown error = %v, want retained containment failure", err)
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin close count = %d, want 0 while process/containment state is unproven", got)
+	}
+	var failedIncident bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:rollback-without-process-proof" {
+			failedIncident = incident.State == ProcessCleanupIncidentFailed && !incident.ProcessReaped
+		}
+	}
+	if !failedIncident {
+		t.Fatal("unconfirmed process rollback was not recorded as a failed cleanup incident")
+	}
+}
+
+func TestStartingWorkerContainmentFailureRecoversDuringPoolRetirement(t *testing.T) {
 	wantErr := errors.New("startup worker containment close failed")
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(
-		provider.Spec{Type: "example:starting-containment-failure"},
+		provider.Spec{Type: "example:starting-containment-recovery"},
 		capabilityrt.ProtocolV1,
 		1,
 		slog.New(slog.DiscardHandler),
 		pin,
 	)
+	attempts := 0
 	w := &worker{
-		containment: failingWorkerContainment{err: wantErr},
-		logger:      slog.New(slog.DiscardHandler),
+		// Startup has not published a process yet. The first containment
+		// close fails transiently; retirement owns the retained handle and
+		// must retry it before releasing the generation pin.
+		containment: workerContainmentFunc(func() error {
+			attempts++
+			if attempts == 1 {
+				return wantErr
+			}
+			return nil
+		}),
+		logger: slog.New(slog.DiscardHandler),
 	}
 	gotErr := pool.closeStartingWorker(w, errors.New("worker initialization failed"))
 	if !errors.Is(gotErr, wantErr) {
@@ -1474,27 +3083,32 @@ func TestStartingWorkerContainmentFailurePoisonsPool(t *testing.T) {
 	if !closed {
 		t.Fatal("pool remained open after startup worker containment failure")
 	}
-	if !errors.Is(teardownErr, wantErr) {
-		t.Fatalf("pool teardown error = %v, want %v", teardownErr, wantErr)
+	if teardownErr != nil {
+		t.Fatalf("recoverable containment failure poisoned pool teardown: %v", teardownErr)
 	}
-	if err := pool.shutdown(context.Background()); !errors.Is(err, wantErr) {
-		t.Fatalf("pool shutdown error = %v, want %v", err, wantErr)
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("pool shutdown failed after retained containment retry: %v", err)
 	}
-	if got := pin.closeCount(); got != 0 {
-		t.Fatalf("generation pin close count = %d, want 0", got)
+	if attempts != 2 {
+		t.Fatalf("containment close attempts = %d, want initial failure plus one retirement retry", attempts)
 	}
-	retainedWorkerGenerationPins.Lock()
-	found := false
-	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
-			found = true
-			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
-			break
+	var recovered bool
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:starting-containment-recovery" {
+			recovered = incident.State == ProcessCleanupIncidentRecovered &&
+				incident.ContainmentClosed && incident.ContainmentAttempts == 2
 		}
 	}
-	retainedWorkerGenerationPins.Unlock()
-	if !found {
-		t.Fatal("generation pin was not quarantined after startup teardown failure")
+	if !recovered {
+		for _, incident := range ProcessCleanupIncidents() {
+			if incident.RuntimeType == "example:starting-containment-recovery" {
+				t.Errorf("startup incident after retry: %+v", incident)
+			}
+		}
+		t.Fatal("startup containment incident was not marked recovered after the pool's successful retry")
+	}
+	if got := pin.closeCount(); got != 1 {
+		t.Fatalf("generation pin close count = %d, want 1 after authoritative containment retry", got)
 	}
 }
 
@@ -1535,7 +3149,7 @@ func TestShutdownObservesStartupTeardownFailureRecordedWhileWaiting(t *testing.T
 	retainedWorkerGenerationPins.Lock()
 	found := false
 	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
+		if retained.closer == pin {
 			found = true
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
@@ -1578,7 +3192,7 @@ func TestWorkerPoolRetainsGenerationPinWhenPinReleaseFails(t *testing.T) {
 	retainedWorkerGenerationPins.Lock()
 	found := false
 	for i, retained := range retainedWorkerGenerationPins.pins {
-		if retained == pin {
+		if retained.closer == pin {
 			found = true
 			retainedWorkerGenerationPins.pins = append(retainedWorkerGenerationPins.pins[:i], retainedWorkerGenerationPins.pins[i+1:]...)
 			break
@@ -1743,4 +3357,1131 @@ func TestWorkerStartFailureReleasesTransferredGenerationPin(t *testing.T) {
 		t.Fatalf("exclusive pin after failed worker start: %v", err)
 	}
 	_ = exclusive.Close()
+}
+
+// TestProviderClosePreservesEveryPoolShutdownError verifies provider-level
+// teardown retains the identity of failures from every pool. Callers need
+// errors.Is/errors.As to distinguish cancellation, process-reaping failures,
+// and generation-pin quarantine rather than parsing a flattened error string.
+// TestProviderCloseCanBeRejoinedAfterCallerDeadline verifies Provider.Close
+// does not publish completion merely because one caller stopped waiting. A
+// later Close call must be able to join the still-running pool teardown.
+func TestProviderCloseCanBeRejoinedAfterCallerDeadline(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:provider-close-deadline"}, capabilityrt.ProtocolV1, 1, nil)
+	pool.starts.Add(1)
+
+	rt := New(nil)
+	rt.pools = map[string]*workerPool{"provider-close": pool}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- rt.Close(context.Background()) }()
+
+	select {
+	case <-pool.startCtx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("Provider.Close did not begin pool shutdown")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := rt.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second Provider.Close = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("second Provider.Close ignored its context for %s", elapsed)
+	}
+	select {
+	case <-rt.closeDone:
+		t.Fatal("Provider.Close published completion while pool startup was still active")
+	default:
+	}
+
+	pool.starts.Done()
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first Provider.Close: %v", err)
+	}
+	if err := rt.Close(context.Background()); err != nil {
+		t.Fatalf("later Provider.Close did not observe completed teardown: %v", err)
+	}
+}
+
+func TestProviderClosePreservesEveryPoolShutdownError(t *testing.T) {
+	firstErr := errors.New("first pool teardown failed")
+	secondErr := errors.New("second pool teardown failed")
+
+	first := newWorkerPool(provider.Spec{Type: "example:first"}, capabilityrt.ProtocolV1, 1, nil)
+	first.teardownErr = firstErr
+	second := newWorkerPool(provider.Spec{Type: "example:second"}, capabilityrt.ProtocolV1, 1, nil)
+	second.teardownErr = secondErr
+
+	rt := New(nil)
+	rt.pools = map[string]*workerPool{
+		"first":  first,
+		"second": second,
+	}
+
+	closeErr := rt.Close(context.Background())
+	if closeErr == nil {
+		t.Fatal("Provider.Close() = nil, want aggregated pool teardown errors")
+	}
+	for _, want := range []error{firstErr, secondErr} {
+		if !errors.Is(closeErr, want) {
+			t.Errorf("Provider.Close() error %v does not preserve cause %v", closeErr, want)
+		}
+	}
+
+	// Concurrent/repeated Close callers observe the same completed result.
+	if repeatedErr := rt.Close(context.Background()); !errors.Is(repeatedErr, firstErr) || !errors.Is(repeatedErr, secondErr) {
+		t.Errorf("repeated Provider.Close() error = %v, want both original causes", repeatedErr)
+	}
+}
+
+// TestProviderCloseShutsDownIndependentPoolsConcurrently ensures a slow
+// Executor pool cannot consume the shutdown window before other pools begin
+// teardown. Each pool's shutdown callback is reached before either is released.
+func TestProviderCloseShutsDownIndependentPoolsConcurrently(t *testing.T) {
+	first := newWorkerPool(provider.Spec{Type: "example:first"}, capabilityrt.ProtocolV1, 1, nil)
+	second := newWorkerPool(provider.Spec{Type: "example:second"}, capabilityrt.ProtocolV1, 1, nil)
+
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	first.onShutdown = func() {
+		entered <- struct{}{}
+		<-release
+	}
+	second.onShutdown = func() {
+		entered <- struct{}{}
+		<-release
+	}
+
+	rt := New(nil)
+	rt.pools = map[string]*workerPool{"first": first, "second": second}
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- rt.Close(context.Background()) }()
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			close(release)
+			<-closeDone
+			t.Fatal("Provider.Close did not start every pool shutdown concurrently")
+		}
+	}
+	close(release)
+	if err := <-closeDone; err != nil {
+		t.Fatalf("Provider.Close: %v", err)
+	}
+}
+
+// TestPoolShutdownPreservesGracefulWorkerExit verifies that pool shutdown
+// cancels pending starts without cancelling the process context of workers
+// that have already completed startup. The worker must receive Shutdown and
+// exit before CommandContext cancellation becomes observable.
+func TestPoolShutdownPreservesGracefulWorkerExit(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:graceful-pool"}, capabilityrt.ProtocolV1, 1, logger)
+
+	processContextCancelled := make(chan struct{})
+	context.AfterFunc(pool.lifetimeCtx, func() { close(processContextCancelled) })
+
+	gracefulExit := make(chan struct{})
+	shutdownRPC := make(chan struct{})
+	cancelledBeforeShutdown := make(chan struct{})
+	worker := &worker{
+		process: &os.Process{Pid: 12345},
+		wait: func() (*os.ProcessState, error) {
+			<-gracefulExit
+			return &os.ProcessState{}, nil
+		},
+		client: gracefulShutdownClient{onShutdown: func() {
+			select {
+			case <-processContextCancelled:
+				close(cancelledBeforeShutdown)
+			default:
+			}
+			close(shutdownRPC)
+			close(gracefulExit)
+		}},
+		cancelProc: func() {},
+		terminateProc: func() error {
+			return errors.New("unexpected forced termination")
+		},
+		socketDir: t.TempDir(),
+		logger:    logger,
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, worker)
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("pool shutdown: %v", err)
+	}
+	<-shutdownRPC
+	select {
+	case <-cancelledBeforeShutdown:
+		t.Fatal("pool cancelled the worker process context before its graceful Shutdown RPC")
+	default:
+	}
+	select {
+	case <-processContextCancelled:
+	case <-time.After(time.Second):
+		t.Fatal("pool process context was not released after worker shutdown")
+	}
+	select {
+	case <-gracefulExit:
+	default:
+		t.Fatal("worker did not exit through the graceful shutdown RPC")
+	}
+}
+
+// TestRecordTeardownFailureDoesNotAbortOtherWorkers verifies that one worker's
+// uncertain teardown closes pool admission without cancelling healthy workers'
+// process context before pool shutdown can send their graceful Shutdown RPC.
+func TestRecordTeardownFailureDoesNotAbortOtherWorkers(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:partial-teardown"}, capabilityrt.ProtocolV1, 1, logger)
+
+	startCancelled := make(chan struct{})
+	processCancelled := make(chan struct{})
+	context.AfterFunc(pool.startCtx, func() { close(startCancelled) })
+	context.AfterFunc(pool.lifetimeCtx, func() { close(processCancelled) })
+
+	pool.recordTeardownFailure(errors.New("one worker could not be reaped"))
+	select {
+	case <-startCancelled:
+	case <-time.After(time.Second):
+		t.Fatal("teardown failure did not cancel pending worker starts")
+	}
+	select {
+	case <-processCancelled:
+		t.Fatal("teardown failure cancelled the process context before pool shutdown")
+	default:
+	}
+
+	gracefulExit := make(chan struct{})
+	shutdownRPC := make(chan struct{})
+	worker := &worker{
+		process: &os.Process{Pid: 12345},
+		wait: func() (*os.ProcessState, error) {
+			<-gracefulExit
+			return &os.ProcessState{}, nil
+		},
+		client: gracefulShutdownClient{onShutdown: func() {
+			select {
+			case <-processCancelled:
+				t.Error("process context cancelled before graceful Shutdown RPC")
+			default:
+			}
+			close(shutdownRPC)
+			close(gracefulExit)
+		}},
+		cancelProc: func() {},
+		terminateProc: func() error {
+			return errors.New("unexpected forced termination")
+		},
+		socketDir: t.TempDir(),
+		logger:    logger,
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, worker)
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); err == nil {
+		t.Fatal("pool shutdown succeeded despite the recorded teardown failure")
+	}
+	<-shutdownRPC
+	select {
+	case <-processCancelled:
+	case <-time.After(time.Second):
+		t.Fatal("pool shutdown did not cancel process context after worker teardown")
+	}
+}
+
+// TestPoolShutdownClosesWorkersConcurrently ensures a slow worker cannot
+// prevent other workers from receiving their graceful Shutdown RPC.
+func TestPoolShutdownClosesWorkersConcurrently(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	pool := newWorkerPool(provider.Spec{Type: "example:concurrent-workers"}, capabilityrt.ProtocolV1, 2, logger)
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	var workers []*worker
+
+	for i := 0; i < 2; i++ {
+		gracefulExit := make(chan struct{})
+		w := &worker{
+			process: &os.Process{Pid: 12345 + i},
+			wait: func() (*os.ProcessState, error) {
+				<-gracefulExit
+				return &os.ProcessState{}, nil
+			},
+			client: gracefulShutdownClient{onShutdown: func() {
+				entered <- struct{}{}
+				<-release
+				close(gracefulExit)
+			}},
+			cancelProc: func() {},
+			terminateProc: func() error {
+				return errors.New("unexpected forced termination")
+			},
+			socketDir: t.TempDir(),
+			logger:    logger,
+		}
+		workers = append(workers, w)
+	}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, workers...)
+	pool.mu.Unlock()
+
+	shutdownDone := make(chan error, 1)
+	go func() { shutdownDone <- pool.shutdown(context.Background()) }()
+	for i := 0; i < 2; i++ {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			close(release)
+			<-shutdownDone
+			t.Fatal("pool shutdown did not start every worker teardown concurrently")
+		}
+	}
+	close(release)
+	if err := <-shutdownDone; err != nil {
+		t.Fatalf("pool shutdown: %v", err)
+	}
+}
+
+// TestPoolShutdownHonorsEachCallersContext verifies a caller can stop
+// waiting for shutdown while startup cleanup continues to own the generation
+// pin. A later caller can still observe the single shared teardown result.
+func TestPoolDoesNotLeaseWorkerPublishedBeforeShutdown(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:publication-race"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	worker := &worker{}
+	worker.healthy.Store(true)
+
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, worker)
+	pool.markClosedLocked()
+	pool.mu.Unlock()
+
+	if err := pool.admitStartedWorker(worker); err == nil {
+		t.Fatal("admitted a newly published worker after pool shutdown began")
+	}
+}
+
+func TestPoolShutdownHonorsEachCallersContext(t *testing.T) {
+	reader, pin, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+
+	pool := newWorkerPool(provider.Spec{Type: "example:shutdown-deadline"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin)
+	pool.starts.Add(1)
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- pool.shutdown(context.Background()) }()
+
+	select {
+	case <-pool.startCtx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("shutdown did not cancel pending starts")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := pool.shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second shutdown = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("second shutdown ignored its context for %s", elapsed)
+	}
+	if _, err := pin.Write([]byte("still pinned")); err != nil {
+		t.Fatalf("shutdown released generation pin while startup was still active: %v", err)
+	}
+
+	// Startup owns the launch reservation until its cleanup path completes.
+	// Shutdown must not release the pool pin or publish completion before it.
+	select {
+	case <-pool.shutdownDone:
+		t.Fatal("shutdown completed while a startup reservation remained")
+	default:
+	}
+	pool.starts.Done()
+
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first shutdown: %v", err)
+	}
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("completed shutdown did not replay its result: %v", err)
+	}
+	if _, err := pin.Write([]byte("closed")); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("generation pin write after completed shutdown = %v, want os.ErrClosed", err)
+	}
+}
+
+// TestPoolInstanceCloseHonorsEachCallersContext verifies a timed-out
+// Close call does not permanently cache its caller's deadline as the instance
+// teardown result. A later caller can join the same holder release.
+// TestPoolShutdownInitiatorDeadlineDoesNotCancelTeardown verifies that the
+// first caller's deadline only bounds that caller's wait. The pool must finish
+// worker containment cleanup and release its generation pin after a later
+// caller (or no caller) remains to wait for it.
+func TestPoolShutdownInitiatorDeadlineDoesNotCancelTeardown(t *testing.T) {
+	containment := &blockingWorkerContainment{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:shutdown-initiator-deadline"},
+		capabilityrt.ProtocolV1,
+		1,
+		slog.New(slog.DiscardHandler),
+		pin,
+	)
+	w := &worker{containment: containment, logger: slog.New(slog.DiscardHandler)}
+	w.healthy.Store(true)
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, w)
+	pool.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := pool.shutdown(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("initiating shutdown = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("initiating shutdown ignored its caller deadline for %s", elapsed)
+	}
+
+	select {
+	case <-containment.entered:
+	case <-time.After(time.Second):
+		t.Fatal("pool teardown did not continue after initiating caller returned")
+	}
+	if pin.closeCount() != 0 {
+		t.Fatal("generation pin released while worker containment was still active")
+	}
+	close(containment.release)
+
+	select {
+	case <-pool.shutdownDone:
+	case <-time.After(time.Second):
+		t.Fatal("pool teardown did not complete after containment cleanup")
+	}
+	if pin.closeCount() != 1 {
+		t.Fatal("pool teardown did not release generation pin after successful cleanup")
+	}
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("later shutdown did not observe successful teardown: %v", err)
+	}
+}
+
+func TestPoolInstanceCloseHonorsEachCallersContext(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:instance-close-deadline"}, capabilityrt.ProtocolV1, 1, nil)
+	pool.starts.Add(1)
+	instance := newWorkerPoolInstance(pool)
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- instance.Close(context.Background()) }()
+
+	select {
+	case <-pool.startCtx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("instance Close did not begin pool shutdown")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := instance.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second instance Close = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("second instance Close ignored its context for %s", elapsed)
+	}
+
+	pool.starts.Done()
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first instance Close: %v", err)
+	}
+	if err := instance.Close(context.Background()); err != nil {
+		t.Fatalf("later instance Close did not observe completed teardown: %v", err)
+	}
+}
+
+func TestWorkerCloseHonorsEachCallersContext(t *testing.T) {
+	containment := &blockingWorkerContainment{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	w := &worker{
+		containment: containment,
+		logger:      slog.New(slog.DiscardHandler),
+	}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- w.close(context.Background()) }()
+	select {
+	case <-containment.entered:
+	case <-time.After(time.Second):
+		t.Fatal("first close did not enter containment teardown")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if err := w.close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("second close = %v, want caller deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("second close ignored its own context for %s", elapsed)
+	}
+
+	close(containment.release)
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first close: %v", err)
+	}
+	if err := w.close(context.Background()); err != nil {
+		t.Fatalf("completed close did not replay its result: %v", err)
+	}
+}
+
+func TestReapStartedWorkerBoundsUnresponsiveWait(t *testing.T) {
+	releaseWait := make(chan struct{})
+	waitReturned := make(chan struct{})
+	terminateCalled := make(chan struct{}, 1)
+
+	started := time.Now()
+	err := reapStartedWorker(func() (*os.ProcessState, error) {
+		defer close(waitReturned)
+		<-releaseWait
+		return nil, nil
+	}, func() error {
+		terminateCalled <- struct{}{}
+		return nil
+	}, 10*time.Millisecond, 424245, "test:unresponsive", "1.0.0", "sha256:test")
+	if err == nil || !strings.Contains(err.Error(), "did not exit within") {
+		t.Fatalf("reapStartedWorker error = %v, want bounded post-termination timeout", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("rollback reaping exceeded its bound: %s", elapsed)
+	}
+	select {
+	case <-terminateCalled:
+	default:
+		t.Fatal("rollback did not retry process termination after the initial wait")
+	}
+
+	close(releaseWait)
+	select {
+	case <-waitReturned:
+	case <-time.After(time.Second):
+		t.Fatal("background process wait did not finish after release")
+	}
+}
+func TestReapStartedWorkerRequiresExitStatus(t *testing.T) {
+	err := reapStartedWorker(func() (*os.ProcessState, error) {
+		return nil, nil
+	}, func() error {
+		t.Fatal("termination called after wait already completed")
+		return nil
+	}, time.Second, 424246, "test:missing-status", "1.0.0", "sha256:test")
+	if err == nil || !strings.Contains(err.Error(), "without an exit status") {
+		t.Fatalf("reapStartedWorker error = %v, want missing exit-status error", err)
+	}
+}
+func TestPublishStartedWorkerRejectsCancelledStartup(t *testing.T) {
+	pool := newWorkerPool(provider.Spec{Type: "example:cancelled-publication"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
+	if !pool.reserveSlot() {
+		t.Fatal("reserveSlot() = false, want one startup reservation")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	worker := &worker{logger: slog.New(slog.DiscardHandler)}
+	worker.healthy.Store(true)
+	err := pool.publishStartedWorker(ctx, worker)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("publishStartedWorker error = %v, want context.Canceled", err)
+	}
+
+	pool.mu.Lock()
+	registered := len(pool.workers)
+	reserved := pool.reserved
+	pool.mu.Unlock()
+	if registered != 0 {
+		t.Fatalf("published workers = %d, want 0 after startup cancellation", registered)
+	}
+	if reserved != 1 {
+		t.Fatalf("reserved slots = %d, want startup caller to retain its reservation for rollback", reserved)
+	}
+
+	pool.releaseSlot()
+	if err := pool.shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown after cancelled publication: %v", err)
+	}
+}
+
+// blockingCloseGenerationPin lets a test hold acquisition rollback open while
+// the initiating request's context changes independently.
+type blockingCloseGenerationPin struct {
+	entered chan struct{}
+	release chan struct{}
+	err     error
+}
+
+func (p *blockingCloseGenerationPin) Close() error {
+	close(p.entered)
+	<-p.release
+	return p.err
+}
+
+// TestConcurrentProviderStartDoesNotRetryIndependentCancellationError ensures
+// cancellation that happens during pin cleanup cannot retroactively reclassify
+// an independent acquisition error as a creator-context cancellation.
+func TestConcurrentProviderStartDoesNotRetryIndependentCancellationError(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	pin := &blockingCloseGenerationPin{entered: make(chan struct{}), release: make(chan struct{})}
+	var mu sync.Mutex
+	acquisitions := 0
+	spec := provider.Spec{
+		Type: "example:independent-acquisition-cancellation", Version: "1.0.0",
+		Digest:   "sha256:independent-acquisition-cancellation",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			mu.Lock()
+			acquisitions++
+			attempt := acquisitions
+			mu.Unlock()
+			if attempt == 1 {
+				// This error is returned while the creator context is still live.
+				return pin, context.Canceled
+			}
+			return &countingGenerationPin{}, nil
+		},
+	}
+
+	r := New(slog.New(slog.DiscardHandler))
+	defer func() { _ = r.Close(context.Background()) }()
+
+	creatorCtx, cancelCreator := context.WithCancel(context.Background())
+	defer cancelCreator()
+	creatorResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(creatorCtx, spec)
+		creatorResult <- err
+	}()
+
+	select {
+	case <-pin.entered:
+	case <-time.After(time.Second):
+		t.Fatal("creator did not enter generation-pin rollback")
+	}
+
+	waiterCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
+	waiterResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(waiterCtx, spec)
+		waiterResult <- err
+	}()
+	select {
+	case <-waiterCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("waiter did not join the active creation reservation")
+	}
+
+	// Cancellation occurs after the acquisition error was returned, but before
+	// its pin cleanup completes. It must not change the failure's classification.
+	cancelCreator()
+	close(pin.release)
+
+	if err := <-creatorResult; !errors.Is(err, context.Canceled) {
+		t.Fatalf("creator Start error = %v, want context.Canceled", err)
+	}
+	if err := <-waiterResult; !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiter Start error = %v, want the shared acquisition error", err)
+	}
+	mu.Lock()
+	gotAcquisitions := acquisitions
+	mu.Unlock()
+	if gotAcquisitions != 1 {
+		t.Fatalf("generation-pin acquisitions = %d, want 1 (no retry)", gotAcquisitions)
+	}
+}
+
+// TestConcurrentProviderStartDoesNotRetryAfterPinReleaseFailure verifies that
+// waiters receive the rollback failure instead of retrying pool creation when
+// the creator's generation pin cannot be released.
+func TestConcurrentProviderStartDoesNotRetryAfterPinReleaseFailure(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	releaseErr := errors.New("generation pin release failed")
+	pin := &blockingCloseGenerationPin{
+		entered: make(chan struct{}), release: make(chan struct{}), err: releaseErr,
+	}
+	var mu sync.Mutex
+	acquisitions := 0
+	spec := provider.Spec{
+		Type: "example:pin-release-failure", Version: "1.0.0",
+		Digest:   "sha256:pin-release-failure",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(ctx context.Context) (io.Closer, error) {
+			mu.Lock()
+			acquisitions++
+			mu.Unlock()
+			<-ctx.Done()
+			return pin, ctx.Err()
+		},
+	}
+
+	r := New(slog.New(slog.DiscardHandler))
+	defer func() { _ = r.Close(context.Background()) }()
+
+	creatorCtx, cancelCreator := context.WithCancel(context.Background())
+	creatorResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(creatorCtx, spec)
+		creatorResult <- err
+	}()
+	// Wait until the acquisition callback is active before cancelling it.
+	deadline := time.After(time.Second)
+	for {
+		mu.Lock()
+		started := acquisitions
+		mu.Unlock()
+		if started == 1 {
+			break
+		}
+		select {
+		case <-deadline:
+			t.Fatal("creator did not begin generation-pin acquisition")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	cancelCreator()
+	select {
+	case <-pin.entered:
+	case <-time.After(time.Second):
+		t.Fatal("creator did not enter generation-pin rollback")
+	}
+
+	waiterCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
+	waiterResult := make(chan error, 1)
+	go func() {
+		_, err := r.Start(waiterCtx, spec)
+		waiterResult <- err
+	}()
+	select {
+	case <-waiterCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("waiter did not join the active creation reservation")
+	}
+	close(pin.release)
+
+	if err := <-creatorResult; !errors.Is(err, releaseErr) {
+		t.Fatalf("creator Start error = %v, want generation-pin release failure", err)
+	}
+	if err := <-waiterResult; !errors.Is(err, releaseErr) {
+		t.Fatalf("waiter Start error = %v, want shared generation-pin release failure", err)
+	}
+	mu.Lock()
+	gotAcquisitions := acquisitions
+	mu.Unlock()
+	if gotAcquisitions != 1 {
+		t.Fatalf("generation-pin acquisitions = %d, want 1 (rollback failure must block retry)", gotAcquisitions)
+	}
+}
+
+// TestProviderStartWaitsForPreviousPoolRetirement ensures a replacement pool
+// for the same runtime identity cannot acquire a generation pin until the
+// previous pool has completed worker and containment teardown.
+func TestProviderStartWaitsForPreviousPoolRetirement(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	retirementEntered := make(chan struct{})
+	releaseRetirement := make(chan struct{})
+	oldPool := newWorkerPool(
+		provider.Spec{Type: "example:retirement-barrier", Version: "1.0.0", Digest: "sha256:retirement"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler),
+	)
+	oldPool.onShutdown = func() {
+		close(retirementEntered)
+		<-releaseRetirement
+	}
+
+	r := New(slog.New(slog.DiscardHandler))
+	key := instanceKey("example:retirement-barrier", "1.0.0", "sha256:retirement")
+	r.pools[key] = oldPool
+	oldShutdown := oldPool.beginShutdown(context.Background())
+	select {
+	case <-retirementEntered:
+	case <-time.After(time.Second):
+		t.Fatal("previous pool did not enter shutdown")
+	}
+
+	var acquisitions atomic.Int32
+	spec := provider.Spec{
+		Type: "example:retirement-barrier", Version: "1.0.0",
+		Digest:   "sha256:retirement",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			acquisitions.Add(1)
+			return &countingGenerationPin{}, nil
+		},
+	}
+	startDone := make(chan error, 1)
+	var instance provider.Instance
+	startCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
+	go func() {
+		var err error
+		instance, err = r.Start(startCtx, spec)
+		startDone <- err
+	}()
+
+	// Done is observed only after Start has reached the retirement wait. It
+	// must not begin a second pin acquisition while old teardown is blocked.
+	select {
+	case <-startCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("replacement Start did not wait for previous pool retirement")
+	}
+	select {
+	case err := <-startDone:
+		t.Fatalf("replacement Start returned before previous shutdown: %v", err)
+	default:
+	}
+	if got := acquisitions.Load(); got != 0 {
+		t.Fatalf("generation-pin acquisitions before retirement completed = %d, want 0", got)
+	}
+
+	close(releaseRetirement)
+	select {
+	case <-oldShutdown:
+	case <-time.After(time.Second):
+		t.Fatal("previous pool shutdown did not complete")
+	}
+	if err := <-startDone; err != nil {
+		t.Fatalf("replacement Start after retirement: %v", err)
+	}
+	if got := acquisitions.Load(); got != 1 {
+		t.Fatalf("generation-pin acquisitions after retirement = %d, want 1", got)
+	}
+	if err := instance.Close(context.Background()); err != nil {
+		t.Fatalf("close replacement instance: %v", err)
+	}
+	if err := r.Close(context.Background()); err != nil {
+		t.Fatalf("close provider: %v", err)
+	}
+}
+
+// TestProviderCloseJoinsAlreadyRetiringPools verifies provider shutdown does
+// not return while a pool removed from the active index is still tearing down.
+func TestProviderCloseJoinsAlreadyRetiringPools(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	pool := newWorkerPool(provider.Spec{Type: "example:already-retiring"}, capabilityrt.ProtocolV1, 1, nil)
+	wantErr := errors.New("retiring pool shutdown failed")
+	pool.teardownErr = wantErr
+	r := New(nil)
+	key := instanceKey("example:already-retiring", "", "")
+	r.pools[key] = pool
+	pool.onShutdown = func() {
+		r.mu.Lock()
+		delete(r.pools, key)
+		r.retiring[key] = pool
+		r.mu.Unlock()
+		close(entered)
+		<-release
+	}
+	poolDone := pool.beginShutdown(context.Background())
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("pool did not enter retirement")
+	}
+
+	closeDone := make(chan error, 1)
+	closeCtx := &doneSignalContext{Context: context.Background(), doneCalled: make(chan struct{})}
+	go func() { closeDone <- r.Close(closeCtx) }()
+	select {
+	case <-closeCtx.doneCalled:
+	case <-time.After(time.Second):
+		t.Fatal("Provider.Close did not begin waiting for retirement")
+	}
+	select {
+	case err := <-closeDone:
+		t.Fatalf("Provider.Close returned before retiring pool completed: %v", err)
+	default:
+	}
+	close(release)
+	select {
+	case <-poolDone:
+	case <-time.After(time.Second):
+		t.Fatal("retiring pool did not finish")
+	}
+	select {
+	case err := <-closeDone:
+		if !errors.Is(err, wantErr) {
+			t.Fatalf("Provider.Close error = %v, want retiring pool error", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Provider.Close did not join the already-retiring pool")
+	}
+}
+
+// TestProviderStartRejectsReplacementAfterFailedPoolRetirement ensures that
+// completed-but-failed teardown remains a fail-closed identity tombstone.
+func TestProviderStartRejectsReplacementAfterFailedPoolRetirement(t *testing.T) {
+	root := t.TempDir()
+	entrypoint := filepath.Join(root, "runtime")
+	if err := os.WriteFile(entrypoint, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wantErr := errors.New("old worker containment could not be released")
+	oldPool := newWorkerPool(
+		provider.Spec{Type: "example:failed-retirement", Version: "1.0.0", Digest: "sha256:failed-retirement"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler),
+	)
+	oldPool.teardownErr = wantErr
+	r := New(slog.New(slog.DiscardHandler))
+	key := instanceKey("example:failed-retirement", "1.0.0", "sha256:failed-retirement")
+	r.pools[key] = oldPool
+
+	if err := oldPool.shutdown(context.Background()); !errors.Is(err, wantErr) {
+		t.Fatalf("old pool shutdown error = %v, want %v", err, wantErr)
+	}
+
+	var acquisitions atomic.Int32
+	spec := provider.Spec{
+		Type: "example:failed-retirement", Version: "1.0.0",
+		Digest:   "sha256:failed-retirement",
+		Protocol: capabilityrt.ProtocolV1, Entrypoint: entrypoint, RootDir: root,
+		AcquireGenerationPin: func(context.Context) (io.Closer, error) {
+			acquisitions.Add(1)
+			return &countingGenerationPin{}, nil
+		},
+	}
+	if _, err := r.Start(context.Background(), spec); !errors.Is(err, wantErr) {
+		t.Fatalf("replacement Start error = %v, want previous shutdown error", err)
+	}
+	if got := acquisitions.Load(); got != 0 {
+		t.Fatalf("generation-pin acquisitions after failed retirement = %d, want 0", got)
+	}
+
+	// A second attempt must observe the retained tombstone too; failed
+	// retirement must not silently become retryable after the first rejection.
+	if _, err := r.Start(context.Background(), spec); !errors.Is(err, wantErr) {
+		t.Fatalf("second replacement Start error = %v, want previous shutdown error", err)
+	}
+	if got := acquisitions.Load(); got != 0 {
+		t.Fatalf("generation-pin acquisitions after repeated failed retirement = %d, want 0", got)
+	}
+}
+
+func TestPoolShutdownContinuesRecoverableContainmentRetriesAfterReturning(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:async-containment-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	pool.containmentRecoveryInterval = 50 * time.Millisecond
+	// Both synchronous retry rounds and the first asynchronous retry round
+	// fail. The process-lifetime recovery owner must keep retrying with backoff.
+	containment := &retryableWorkerContainment{failures: 6}
+	pool.mu.Lock()
+	pool.workers = append(pool.workers, &worker{
+		containment: containment,
+		logger:      slog.New(slog.DiscardHandler),
+		type_:       "example:async-containment-recovery",
+		version:     "1.0.0",
+		digest:      "sha256:async-containment-recovery",
+	})
+	pool.mu.Unlock()
+
+	if err := pool.shutdown(context.Background()); err == nil {
+		t.Fatal("shutdown unexpectedly hid the failed synchronous containment retries")
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin closed before asynchronous containment proof: %d", got)
+	}
+	foundRecovering := false
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:async-containment-recovery" {
+			foundRecovering = incident.State == ProcessCleanupIncidentRecovering
+		}
+	}
+	if !foundRecovering {
+		t.Fatal("cleanup incident did not expose background recovery ownership")
+	}
+	if stats := ProcessCleanupIncidentsStats(); stats.Recovering == 0 {
+		t.Fatalf("cleanup incident stats do not expose active recovery: %+v", stats)
+	}
+
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		containment.mu.Lock()
+		attempts := containment.attempts
+		containment.mu.Unlock()
+		if attempts >= 6 {
+			break
+		}
+		select {
+		case <-deadline.C:
+			t.Fatalf("background recovery did not perform its first retry round; attempts=%d", attempts)
+		case <-ticker.C:
+		}
+	}
+	if pin.closeCount() != 0 {
+		t.Fatal("generation pin closed after a failed background retry round")
+	}
+	stillRecovering := false
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType == "example:async-containment-recovery" {
+			stillRecovering = incident.State == ProcessCleanupIncidentRecovering &&
+				incident.ContainmentAttempts == 6 && incident.ContainmentError != ""
+		}
+	}
+	if !stillRecovering {
+		t.Fatal("failed background retry did not retain recovering state and latest error")
+	}
+
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline.C:
+			containment.mu.Lock()
+			attempts := containment.attempts
+			containment.mu.Unlock()
+			t.Fatalf("asynchronous containment recovery did not release the proven pin; attempts=%d", attempts)
+		case <-ticker.C:
+		}
+	}
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
+	if attempts != 7 {
+		t.Fatalf("containment close calls = %d, want six failed calls plus one asynchronous success", attempts)
+	}
+	if stats := ProcessCleanupIncidentsStats(); stats.Recovering != 0 || stats.Recovered == 0 {
+		t.Fatalf("cleanup incident stats after recovery = %+v", stats)
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.RuntimeType != "example:async-containment-recovery" {
+			continue
+		}
+		if incident.State != ProcessCleanupIncidentRecovered ||
+			!processCleanupIncidentResolved(incident) ||
+			incident.ContainmentAttempts != 7 {
+			t.Fatalf("asynchronously recovered incident = %+v", incident)
+		}
+		return
+	}
+	t.Fatal("asynchronous recovery incident was not retained")
+}
+
+func TestPoolLateReapRecoveryOwnsGenerationPinUntilExitProof(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:late-reap-pin-recovery"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424270, RuntimeType: "example:late-reap-pin-recovery",
+		State:         ProcessCleanupIncidentAwaitingReap,
+		ProcessReaped: false, DescendantsConfirmed: false,
+		GenerationPinDescriptorClosed: false, SocketDirectoryRemoved: true,
+		ContainmentClosed: true, ReapError: "wait timed out",
+	})
+	done := make(chan struct{})
+	if !pool.startLateReapPinRecovery([]lateReapRecovery{{incidentID: id, done: done}}, nil) {
+		t.Fatal("late-reap recovery ownership transfer failed")
+	}
+	if pin.closeCount() != 0 {
+		t.Fatal("generation pin closed before late process exit proof")
+	}
+	foundRecovering := false
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			foundRecovering = incident.State == ProcessCleanupIncidentRecoveringReap
+		}
+	}
+	if !foundRecovering {
+		t.Fatal("incident did not expose recovering-reap ownership")
+	}
+
+	updateProcessCleanupIncidentReapResult(id, true, true, nil)
+	close(done)
+	deadline := time.NewTimer(time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	for pin.closeCount() == 0 {
+		select {
+		case <-deadline.C:
+			t.Fatal("generation pin was not released after complete late-reap proof")
+		case <-ticker.C:
+		}
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			if incident.State != ProcessCleanupIncidentRecovered ||
+				!processCleanupIncidentResolved(incident) ||
+				!incident.GenerationPinDescriptorClosed {
+				t.Fatalf("late-reap recovery incident = %+v", incident)
+			}
+			return
+		}
+	}
+	t.Fatal("late-reap incident was not retained")
+}
+
+func TestPoolLateReapRecoveryQuarantinesPinWhenWaitFails(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:late-reap-pin-quarantine"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424271, RuntimeType: "example:late-reap-pin-quarantine",
+		State:                  ProcessCleanupIncidentAwaitingReap,
+		SocketDirectoryRemoved: true, ContainmentClosed: true,
+	})
+	done := make(chan struct{})
+	if !pool.startLateReapPinRecovery([]lateReapRecovery{{incidentID: id, done: done}}, nil) {
+		t.Fatal("late-reap recovery ownership transfer failed")
+	}
+	waitErr := errors.New("wait completed without process state")
+	updateProcessCleanupIncidentReapResult(id, false, false, waitErr)
+	close(done)
+	time.Sleep(10 * time.Millisecond)
+	if pin.closeCount() != 0 {
+		t.Fatal("generation pin released without authoritative process-reap proof")
+	}
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id && (incident.State != ProcessCleanupIncidentFailed ||
+			incident.ReapError != waitErr.Error()) {
+			t.Fatalf("failed late-reap incident = %+v", incident)
+		}
+	}
 }

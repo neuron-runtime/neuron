@@ -382,3 +382,13 @@ and transfer-file handles are closed, and exclusive acquisition remains
 blocked while the SDK retains its descriptor. After the SDK releases its
 reference, exclusive acquisition succeeds. This proves the SDK ownership
 path preserves the actual OS lock, not merely a regular open file.
+
+## Implementation note: Linux delegated cgroup v2 containment
+
+The Linux process provider now detects whether its current cgroup is writable and exposes the cgroup v2 `cgroup.kill` interface. When available, it launches the worker under exec tracing so the child stops at the exec boundary. Before the worker's first userspace instruction, the provider assigns it to a dedicated child cgroup and detaches the trace. Descendants inherit cgroup membership even if they call `setsid` or change process groups, provided the runtime cannot write to a writable ancestor/peer `cgroup.procs` and migrate itself out. A delegated cgroup hierarchy is not, by itself, a security boundary against same-UID code that has permission to manipulate that hierarchy; deployments must keep the worker's cgroup-control files inaccessible to the worker or use a separate restricted identity.
+
+Worker shutdown uses the cgroup's authoritative population state and `cgroup.kill` to terminate and join every remaining process in that worker cgroup. If assignment or resumption fails, the provider keeps the traced child from running uncontained, attempts cleanup, and reports cleanup errors so the generation pin remains quarantined. If delegated cgroup v2 is unavailable, or exec tracing is denied by the host security policy before the child starts, the provider retains the existing Unix process-group behavior and emits a warning when it falls back. If cgroup availability changes after a traced child has started, startup fails closed rather than resuming it outside containment.
+
+The Linux tests cover cgroup population parsing, empty-cgroup release, cancellation after issuing the kill request, malformed population state, and an end-to-end escaped-session descendant test that runs when the CI host exposes a writable delegated cgroup v2 hierarchy.
+
+This implementation improves Linux graceful-shutdown containment only. It does not make cgroup membership survive a host crash by itself, does not establish the equivalent guarantee on macOS/BSD or Windows, and does not authorize automatic generation collection. The crash-safe GC gate remains closed pending host-crash recovery and per-platform acceptance evidence.

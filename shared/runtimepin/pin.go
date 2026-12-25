@@ -183,6 +183,15 @@ func (l *Lock) ForkForTransfer(ctx context.Context) (*os.File, error) {
 	return file, nil
 }
 
+// PinPath returns the persistent lock-file path for this pin. The path is immutable
+// for the lifetime of the Lock and remains available after descriptor transfer.
+func (l *Lock) PinPath() string {
+	if l == nil {
+		return ""
+	}
+	return l.path
+}
+
 // Mode returns the mode held by this lock.
 func (l *Lock) Mode() Mode {
 	if l == nil {
@@ -245,6 +254,14 @@ func waitRetry(ctx context.Context) error {
 type GenerationLease struct {
 	RootDir string
 	pin     *Lock
+}
+
+// PinPath returns the persistent lock-file path protecting this generation.
+func (l *GenerationLease) PinPath() string {
+	if l == nil || l.pin == nil {
+		return ""
+	}
+	return l.pin.PinPath()
 }
 
 // Close releases the generation pin. It is safe to call more than once.

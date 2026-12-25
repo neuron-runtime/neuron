@@ -3,6 +3,7 @@
 package process
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"time"
@@ -28,11 +29,15 @@ func killProcessTree(process *os.Process) error {
 	return process.Kill()
 }
 
-// Windows Job Object ownership is the descendant-containment mechanism.
-// Closing that job after the primary process is reaped terminates remaining
-// descendants and waits for the active-process count to reach zero.
-func terminateWorkerDescendants(process *os.Process) error { return nil }
-
 // The Job Object Close operation below performs the authoritative descendant
 // wait on Windows; there is no portable process-group query equivalent here.
 func waitWorkerDescendants(process *os.Process, timeout time.Duration) error { return nil }
+
+// waitWorkerDescendantsContext is intentionally a no-op on Windows. Pooled
+// workers are assigned to a kill-on-close Job Object before their primary
+// thread is resumed; the Job Object's CloseContext path terminates and waits
+// for every process in that containment boundary. A process-group probe would
+// be both inapplicable and weaker than that authoritative accounting.
+func waitWorkerDescendantsContext(ctx context.Context, process *os.Process, timeout time.Duration) error {
+	return nil
+}

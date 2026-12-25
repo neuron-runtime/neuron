@@ -61,6 +61,10 @@ const (
 	// The process provider sets it only for a worker whose artifact generation is pinned.
 	EnvGenerationPinFD = "NEURON_GENERATION_PIN_FD"
 
+	// EnvGenerationPinPath is the exact lock-file path corresponding to an inherited
+	// generation-pin descriptor. Workers compare descriptor identity with this path.
+	EnvGenerationPinPath = "NEURON_GENERATION_PIN_PATH"
+
 	// EnvGenerationPinType, EnvGenerationPinVersion, and EnvGenerationPinDigest
 	// describe the immutable generation associated with EnvGenerationPinFD.
 	EnvGenerationPinType    = "NEURON_GENERATION_PIN_TYPE"
