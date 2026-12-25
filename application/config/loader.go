@@ -204,8 +204,7 @@ func projectRootFor(opts Options, projectPath string) string {
 	}
 }
 
-// bindEnvironment binds every known configuration key to both the current
-// XIRON namespace and its legacy XIRON equivalent. Binding known keys (rather
+// bindEnvironment binds every known configuration key to the XIRON namespace. Binding known keys (rather
 // than relying only on AutomaticEnv) keeps defaults, global/project values,
 // and environment overrides on the same precedence path.
 func bindEnvironment(v *viper.Viper) error {
@@ -229,14 +228,14 @@ func bindEnvironment(v *viper.Viper) error {
 			continue
 		}
 		envKey := strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(key))
-		if err := v.BindEnv(key, "XIRON_"+envKey, "XIRON_"+envKey); err != nil {
+		if err := v.BindEnv(key, "XIRON_"+envKey); err != nil {
 			return fmt.Errorf("bind %s environment: %w", key, err)
 		}
 	}
 
 	// These deployment controls have short, documented names in addition to
 	// their mechanically-derived config paths. Keep both spellings available
-	// in each namespace, with all XIRON variants ahead of XIRON variants.
+	// with the short deployment alias taking precedence over the full config-path spelling.
 	aliases := []struct {
 		key   string
 		names []string
@@ -245,13 +244,11 @@ func bindEnvironment(v *viper.Viper) error {
 			key: "runtime.execution.durability",
 			names: []string{
 				"XIRON_EXECUTION_DURABILITY", "XIRON_RUNTIME_EXECUTION_DURABILITY",
-				"XIRON_EXECUTION_DURABILITY", "XIRON_RUNTIME_EXECUTION_DURABILITY",
 			},
 		},
 		{
 			key: "runtime.execution.waitDeadlinePolicy",
 			names: []string{
-				"XIRON_WAIT_DEADLINE_POLICY", "XIRON_RUNTIME_EXECUTION_WAIT_DEADLINE_POLICY",
 				"XIRON_WAIT_DEADLINE_POLICY", "XIRON_RUNTIME_EXECUTION_WAIT_DEADLINE_POLICY",
 			},
 		},
@@ -259,20 +256,17 @@ func bindEnvironment(v *viper.Viper) error {
 			key: "runtime.execution.maxLifetime",
 			names: []string{
 				"XIRON_EXECUTION_MAX_LIFETIME", "XIRON_RUNTIME_EXECUTION_MAX_LIFETIME",
-				"XIRON_EXECUTION_MAX_LIFETIME", "XIRON_RUNTIME_EXECUTION_MAX_LIFETIME",
 			},
 		},
 		{
 			key: "runtime.execution.timerPoll.interval",
 			names: []string{
 				"XIRON_TIMER_POLL_INTERVAL", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_INTERVAL",
-				"XIRON_TIMER_POLL_INTERVAL", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_INTERVAL",
 			},
 		},
 		{
 			key: "runtime.execution.timerPoll.batchSize",
 			names: []string{
-				"XIRON_TIMER_POLL_BATCH_SIZE", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_BATCHSIZE",
 				"XIRON_TIMER_POLL_BATCH_SIZE", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_BATCHSIZE",
 			},
 		},
