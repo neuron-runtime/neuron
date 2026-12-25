@@ -744,3 +744,56 @@ func TestGenerationPinCloseHasOneConcurrentOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestConcurrentWorkerPoolShutdownsShareGenerationPinCloseOwnership(t *testing.T) {
+	pin := &generationPinCloseFailure{}
+	newPool := func(runtimeType string) *workerPool {
+		return &workerPool{
+			type_:          runtimeType,
+			closedCh:       make(chan struct{}),
+			cancelStarts:   func() {},
+			cancelLifetime: func() {},
+			shutdownDone:   make(chan struct{}),
+			generationPin:  pin,
+		}
+	}
+	pools := []*workerPool{
+		newPool("shutdown-owner-a"),
+		newPool("shutdown-owner-b"),
+	}
+
+	start := make(chan struct{})
+	var shutdowns sync.WaitGroup
+	for _, pool := range pools {
+		shutdowns.Add(1)
+		go func(pool *workerPool) {
+			defer shutdowns.Done()
+			<-start
+			pool.shutdownWorkers(context.Background())
+		}(pool)
+	}
+	close(start)
+	shutdowns.Wait()
+
+	if got := pin.closeCalls(); got != 1 {
+		t.Fatalf("concurrent pool shutdowns called generation pin Close %d times, want exactly once", got)
+	}
+	var succeeded, rejected int
+	for _, pool := range pools {
+		if pool.generationPin != nil {
+			t.Errorf("pool %q retained generation pin after shutdown", pool.type_)
+		}
+		if pool.shutdownErr == nil {
+			succeeded++
+			continue
+		}
+		if !errors.Is(pool.shutdownErr, errWorkerGenerationPinCloseAlreadyAttempted) {
+			t.Errorf("pool %q shutdown error = %v, want close ownership rejection", pool.type_, pool.shutdownErr)
+			continue
+		}
+		rejected++
+	}
+	if succeeded != 1 || rejected != 1 {
+		t.Fatalf("shutdown outcomes = %d successful, %d ownership-rejected; want one of each", succeeded, rejected)
+	}
+}
