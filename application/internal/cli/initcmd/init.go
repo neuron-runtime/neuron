@@ -7,31 +7,31 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	"github.com/neuron-runtime/neuron/application/language"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
+	"github.com/xiron-runtime/xiron/application/language"
 )
 
-// implicitCapabilityRuntimeRoot is the canonical project-scoped capability runtime directory a
-// scaffold advertises via capabilityRuntimes.localRoots. The capability runtime catalog always
-// scans it, so capability runtimes placed there resolve without extra configuration.
-const implicitCapabilityRuntimeRoot = "neuron/capabilityRuntimes"
+// implicitExecutorRoot is the canonical project-scoped executor directory a
+// scaffold advertises via executors.localRoots. The executor catalog always
+// scans it, so executors placed there resolve without extra configuration.
+const implicitExecutorRoot = "xiron/executors"
 
 // scaffoldAssemblyVersion is the Assembly version every scaffold writes into
-// the project configuration (neuron.config.*), which owns the Assembly
+// the project configuration (xiron.config.*), which owns the Assembly
 // identity for every language. No authored Assembly surface repeats it: the
-// TypeScript and YAML scaffolds both author no identity, and `neuron build`
+// TypeScript and YAML scaffolds both author no identity, and `xiron build`
 // injects the configured name/version at the shared build seam.
 const scaffoldAssemblyVersion = "1.0.0"
 
 func New() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   command.Init,
-		Short: "Scaffold a new neuron project",
-		Long: "Create a runnable Neuron project in the given directory (or the " +
+		Short: "Scaffold a new xiron project",
+		Long: "Create a runnable Xiron project in the given directory (or the " +
 			"current one). The project is scaffolded only: install dependencies, " +
-			"run `neuron build`, then start the project runtime with `neuron` and " +
-			"execute `neuron run`.",
+			"run `xiron build`, then start the project runtime with `xiron` and " +
+			"execute `xiron run`.",
 		RunE: initCmdHandler,
 	}
 
@@ -54,7 +54,7 @@ func initCmdHandler(cmd *cobra.Command, args []string) error {
 	}
 	name := filepath.Base(abs)
 	if name == "." || name == string(filepath.Separator) || name == "" {
-		name = "neuron-project"
+		name = "xiron-project"
 	}
 
 	langFlag, _ := cmd.Flags().GetString("lang")
@@ -80,7 +80,7 @@ func initCmdHandler(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("unsupported scaffold language %q", lang)
 	}
 
-	if err := ensureImplicitCapabilityRuntimeRoot(abs); err != nil {
+	if err := ensureImplicitExecutorRoot(abs); err != nil {
 		return err
 	}
 
@@ -120,13 +120,13 @@ func writeJSON(path string, data any) error {
 	return createFile(path, string(raw)+"\n", 0o644)
 }
 
-// configTemplate is the scaffolded neuron.config.json shared by both
+// configTemplate is the scaffolded xiron.config.json shared by both
 // languages. It declares the project identity (name/version), which is the
 // single source of the Assembly identity for YAML projects and the
 // authoritative value the TypeScript scaffold's authored metadata must match,
 // plus the authoring language, the single declared Assembly, the loopback runtime
-// endpoint, and the canonical local capability runtime root. Everything the
-// runtime needs beyond that has sane defaults inside N.O.R.E. The keys are
+// endpoint, and the canonical local executor root. Everything the
+// runtime needs beyond that has sane defaults inside Xiron Engine The keys are
 // exactly the strict project configuration schema: unknown keys are rejected
 // at load time.
 func configTemplate(name, lang, entry string) map[string]any {
@@ -136,7 +136,7 @@ func configTemplate(name, lang, entry string) map[string]any {
 		"lang":    lang,
 		// A project declares one or more named Assemblies. The scaffold
 		// declares one, named after the project (so its registered identity is
-		// the project name) and marked as the default for `neuron run`.
+		// the project name) and marked as the default for `xiron run`.
 		"assemblies": []map[string]any{
 			{
 				"name":    name,
@@ -152,10 +152,10 @@ func configTemplate(name, lang, entry string) map[string]any {
 				"timeout": "30m",
 			},
 		},
-		"capabilityRuntimes": map[string]any{
-			// The project-scoped capability runtime root. CapabilityRuntimes placed here are
+		"executors": map[string]any{
+			// The project-scoped executor root. Executors placed here are
 			// resolved automatically; no registry entry is required.
-			"localRoots": []string{"./" + implicitCapabilityRuntimeRoot},
+			"localRoots": []string{"./" + implicitExecutorRoot},
 		},
 		"inspector": map[string]any{
 			"enabled": true,
@@ -164,26 +164,26 @@ func configTemplate(name, lang, entry string) map[string]any {
 	}
 }
 
-// ensureImplicitCapabilityRuntimeRoot keeps the canonical ./neuron/capabilityRuntimes directory
-// present so locally-authored capability runtimes have an obvious home from day one. The
+// ensureImplicitExecutorRoot keeps the canonical ./xiron/executors directory
+// present so locally-authored executors have an obvious home from day one. The
 // .gitkeep marker keeps the empty folder tracked; it is only written when the
 // directory is created fresh.
-func ensureImplicitCapabilityRuntimeRoot(root string) error {
-	dir := filepath.Join(root, implicitCapabilityRuntimeRoot)
+func ensureImplicitExecutorRoot(root string) error {
+	dir := filepath.Join(root, implicitExecutorRoot)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", implicitCapabilityRuntimeRoot, err)
+		return fmt.Errorf("create %s: %w", implicitExecutorRoot, err)
 	}
 	marker := filepath.Join(dir, ".gitkeep")
 	if _, err := os.Stat(marker); os.IsNotExist(err) {
 		if err := os.WriteFile(marker, nil, 0o644); err != nil {
-			return fmt.Errorf("create %s/.gitkeep: %w", implicitCapabilityRuntimeRoot, err)
+			return fmt.Errorf("create %s/.gitkeep: %w", implicitExecutorRoot, err)
 		}
 	}
 	return nil
 }
 
 func scaffoldTypeScript(root, name string) error {
-	if err := writeJSON(filepath.Join(root, "neuron.config.json"), configTemplate(name, "typescript", "assembly.ts")); err != nil {
+	if err := writeJSON(filepath.Join(root, "xiron.config.json"), configTemplate(name, "typescript", "assembly.ts")); err != nil {
 		return err
 	}
 
@@ -193,13 +193,13 @@ func scaffoldTypeScript(root, name string) error {
 		"private": true,
 		"type":    "module",
 		"scripts": map[string]any{
-			"start":                  "neuron run",
-			"register":               "neuron register",
-			"typecheck":              "tsc --noEmit",
-			"capability runtime:add": "neuron add",
+			"start":        "xiron run",
+			"register":     "xiron register",
+			"typecheck":    "tsc --noEmit",
+			"executor:add": "xiron add",
 		},
 		"dependencies": map[string]any{
-			"@neuronruntime/sdk": "^0.1.0",
+			"@xiron/sdk": "^0.1.0",
 		},
 		"devDependencies": map[string]any{
 			"tsx":        "^4.19.2",
@@ -229,13 +229,13 @@ func scaffoldTypeScript(root, name string) error {
 	}
 
 	// The TypeScript assembly authors no identity and no description:
-	// neuron.config.json owns the Assembly name/version, and `neuron build`
+	// xiron.config.json owns the Assembly name/version, and `xiron build`
 	// injects them at the shared build seam. Scaffolding them here would
 	// duplicate the configuration.
-	assembly := `import { Capability, Assembly } from "@neuronruntime/sdk";
+	assembly := `import { Capability, Assembly } from "@xiron/sdk";
 
 const sayHello = Capability("hello.say")
-  .runtime({ name: "neuron:core:set" })
+  .runtime({ name: "xiron:core:set" })
   .paramsSchema<{ name: string }>()
   .resultSchema<{ name: string; message: string }>();
 
@@ -251,7 +251,7 @@ export default manifest;
 }
 
 func scaffoldYAML(root, name string) error {
-	if err := writeJSON(filepath.Join(root, "neuron.config.json"), configTemplate(name, "yaml", "assembly.yaml")); err != nil {
+	if err := writeJSON(filepath.Join(root, "xiron.config.json"), configTemplate(name, "yaml", "assembly.yaml")); err != nil {
 		return err
 	}
 
@@ -260,7 +260,7 @@ func scaffoldYAML(root, name string) error {
 		return fmt.Errorf("create capabilities directory: %w", err)
 	}
 
-	capability := `apiVersion: neuron/v1
+	capability := `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -269,17 +269,17 @@ metadata:
   description: Return a friendly greeting
 
 spec:
-  capability runtime:
-    type: neuron:core:set
+  executor:
+    type: xiron:core:set
 `
 	if err := createFile(filepath.Join(capabilitiesDir, "say-hello.yaml"), capability, 0o644); err != nil {
 		return err
 	}
 
-	// The YAML assembly authors no identity and no description: neuron.config.json
-	// owns the Assembly name/version, and `neuron build` injects them at the
+	// The YAML assembly authors no identity and no description: xiron.config.json
+	// owns the Assembly name/version, and `xiron build` injects them at the
 	// shared build seam. Scaffolding them here would duplicate the configuration.
-	assembly := `apiVersion: neuron/v1
+	assembly := `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -295,13 +295,13 @@ func printNextSteps(dir string, lang language.Language) {
 	if lang == language.TypeScript {
 		fmt.Println("\nNext steps:")
 		fmt.Println("  npm install        # install the SDK and toolchain")
-		fmt.Println("  neuron build       # build the Assembly and register it with the runtime")
-		fmt.Println("  neuron             # start the project runtime (terminal 1)")
-		fmt.Println("  neuron run         # execute the built Assembly (terminal 2)")
+		fmt.Println("  xiron build       # build the Assembly and register it with the runtime")
+		fmt.Println("  xiron             # start the project runtime (terminal 1)")
+		fmt.Println("  xiron run         # execute the built Assembly (terminal 2)")
 	} else {
 		fmt.Println("\nNext steps:")
-		fmt.Println("  neuron build       # build the Assembly and register it with the runtime")
-		fmt.Println("  neuron             # start the project runtime (terminal 1)")
-		fmt.Println("  neuron run         # execute the built Assembly (terminal 2)")
+		fmt.Println("  xiron build       # build the Assembly and register it with the runtime")
+		fmt.Println("  xiron             # start the project runtime (terminal 1)")
+		fmt.Println("  xiron run         # execute the built Assembly (terminal 2)")
 	}
 }

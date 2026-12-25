@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// writeExecutable creates a file that behaves like a runnable nore binary.
+// writeExecutable creates a file that behaves like a runnable xiron-engine binary.
 func writeExecutable(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -18,9 +18,9 @@ func writeExecutable(t *testing.T, path string) {
 	}
 }
 
-func TestResolveNoreBinaryCustomOverrideWins(t *testing.T) {
-	explicit := "/usr/local/bin/custom-nore"
-	got, err := resolveNoreBinary(explicit, "/opt/neuron/neuron")
+func TestResolveEngineBinaryCustomOverrideWins(t *testing.T) {
+	explicit := "/usr/local/bin/custom-xiron-engine"
+	got, err := resolveEngineBinary(explicit, "/opt/xiron/xiron")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -29,12 +29,12 @@ func TestResolveNoreBinaryCustomOverrideWins(t *testing.T) {
 	}
 }
 
-func TestResolveNoreBinaryPrefersBundledSibling(t *testing.T) {
+func TestResolveEngineBinaryPrefersBundledSibling(t *testing.T) {
 	binDir := t.TempDir()
-	sibling := filepath.Join(binDir, "nore")
+	sibling := filepath.Join(binDir, "xiron-engine")
 	writeExecutable(t, sibling)
 
-	got, err := resolveNoreBinary("", filepath.Join(binDir, "neuron"))
+	got, err := resolveEngineBinary("", filepath.Join(binDir, "xiron"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestResolveNoreBinaryPrefersBundledSibling(t *testing.T) {
 	}
 }
 
-func TestResolveNoreBinaryCheckoutFallback(t *testing.T) {
+func TestResolveEngineBinaryCheckoutFallback(t *testing.T) {
 	t.Setenv("PATH", "")
 	root := t.TempDir()
 	// Simulate a checkout three levels deep under the current directory.
@@ -51,7 +51,7 @@ func TestResolveNoreBinaryCheckoutFallback(t *testing.T) {
 	if err := os.MkdirAll(cwd, 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", cwd, err)
 	}
-	daemon := filepath.Join(root, "nore/cmd/nore/nore-daemon")
+	daemon := filepath.Join(root, "runtime/cmd/xiron-engine/xiron-engine")
 	writeExecutable(t, daemon)
 
 	oldWd, err := os.Getwd()
@@ -63,7 +63,7 @@ func TestResolveNoreBinaryCheckoutFallback(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(oldWd) }()
 
-	got, err := resolveNoreBinary("", "")
+	got, err := resolveEngineBinary("", "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestResolveNoreBinaryCheckoutFallback(t *testing.T) {
 	}
 }
 
-func TestResolveNoreBinaryNotFound(t *testing.T) {
+func TestResolveEngineBinaryNotFound(t *testing.T) {
 	t.Setenv("PATH", "")
 	oldWd, err := os.Getwd()
 	if err != nil {
@@ -84,11 +84,11 @@ func TestResolveNoreBinaryNotFound(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(oldWd) }()
 
-	_, err = resolveNoreBinary("", filepath.Join(t.TempDir(), "neuron"))
+	_, err = resolveEngineBinary("", filepath.Join(t.TempDir(), "xiron"))
 	if err == nil {
-		t.Fatal("expected an error when no nore binary can be found")
+		t.Fatal("expected an error when no xiron-engine binary can be found")
 	}
-	if !strings.Contains(err.Error(), "--nore-path") {
-		t.Fatalf("error should guide the user to set --nore-path, got: %v", err)
+	if !strings.Contains(err.Error(), "--engine-path") {
+		t.Fatalf("error should guide the user to set --engine-path, got: %v", err)
 	}
 }

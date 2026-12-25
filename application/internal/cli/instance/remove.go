@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/neuron-runtime/neuron/application/client"
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/internal/cli/bootstrap"
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	"github.com/neuron-runtime/neuron/application/internal/cli/utils"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/client"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/internal/cli/bootstrap"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
+	"github.com/xiron-runtime/xiron/application/internal/cli/utils"
 )
 
 func newRemoveCmd() *cobra.Command {

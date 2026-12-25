@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 // Canonicalize rewrites an authored manifest in place so identifier keys

@@ -1,0 +1,63 @@
+{
+  "apiVersion": "xiron/v1",
+  "kind": "Assembly",
+  "capabilities": [
+    {
+      "name": "hello.say",
+      "executor": {
+        "name": "xiron:core:set"
+      },
+      "params": [],
+      "results": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": false,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "bindings": [],
+  "result": {
+    "schema": [
+      {
+        "name": "name",
+        "type": "string",
+        "required": false,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "message",
+        "type": "string",
+        "required": false,
+        "rules": {
+          "type": "string"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "name": "name",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "hello.say",
+          "path": [
+            "name"
+          ]
+        }
+      },
+      {
+        "name": "message",
+        "source": {
+          "kind": "literal",
+          "value": "Hello, Xiron!"
+        }
+      }
+    ]
+  }
+}

@@ -11,33 +11,33 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/neuron-runtime/neuron/application/capabilityruntime"
-	"github.com/neuron-runtime/neuron/application/capabilityruntime/source/local"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	"github.com/xiron-runtime/xiron/application/executor"
+	"github.com/xiron-runtime/xiron/application/executor/source/local"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
-// BuildOptions controls how BuildLocal materializes local capability runtimes.
+// BuildOptions controls how BuildLocal materializes local executors.
 type BuildOptions struct {
-	// MaxWorkers bounds how many capability runtime build commands run concurrently.
+	// MaxWorkers bounds how many executor build commands run concurrently.
 	// Zero means one at a time (the safe default: builds share the project).
 	MaxWorkers int
 
-	// Force rebuilds every capability runtime even when its cached inputs are
+	// Force rebuilds every executor even when its cached inputs are
 	// unchanged, then reinstalls it from the freshly built payload.
 	Force bool
 
-	// ProjectRoot is exported to build commands as NEURON_PROJECT_ROOT so a
+	// ProjectRoot is exported to build commands as XIRON_PROJECT_ROOT so a
 	// package can reference sibling source in its monorepo. It also locates the
-	// project-local .neuron build cache; without it builds run uncached.
+	// project-local .xiron build cache; without it builds run uncached.
 	ProjectRoot string
 
-	// Status receives one line per capability runtime decision (cached / built /
+	// Status receives one line per executor decision (cached / built /
 	// installed / error). Used by the CLI to render aggregate progress.
 	Status func(typ, version, message string)
 }
 
 // RuntimeBuildAction is the stable description of what BuildLocal did for one
-// capability runtime. Status messages are human-facing; these values are for
+// executor. Status messages are human-facing; these values are for
 // callers that need to assert cache behavior.
 type RuntimeBuildAction string
 
@@ -53,7 +53,7 @@ const (
 	RuntimeBuildActionInstalled RuntimeBuildAction = "installed"
 )
 
-// RuntimeBuildResult is one capability runtime's outcome in a BuildReport.
+// RuntimeBuildResult is one executor's outcome in a BuildReport.
 type RuntimeBuildResult struct {
 	Type    string             `json:"type"`
 	Version string             `json:"version"`
@@ -72,14 +72,14 @@ type localJob struct {
 	spec *local.VersionSpec
 }
 
-// BuildLocal materializes every capability runtime under the catalog's local roots into
-// the store. A capability runtime whose build inputs changed (or whose payload is
+// BuildLocal materializes every executor under the catalog's local roots into
+// the store. A executor whose build inputs changed (or whose payload is
 // missing) runs build.command in its version directory and is reinstalled from the
 // produced payload. Unchanged inputs reuse both the built artifact and the installed
-// copy through the project-local .neuron cache. Force disables that reuse.
+// copy through the project-local .xiron cache. Force disables that reuse.
 //
-// A local capability runtime with neither an existing payload nor a build.command is a
-// hard error naming the capability runtime; builds never silently skip a broken
+// A local executor with neither an existing payload nor a build.command is a
+// hard error naming the executor; builds never silently skip a broken
 // definition. Callers without a ProjectRoot run uncached with the original
 // "build only when the payload is missing" behavior.
 func (c *Catalog) BuildLocal(ctx context.Context, opts BuildOptions) (*BuildReport, error) {
@@ -108,7 +108,7 @@ func (c *Catalog) BuildLocal(ctx context.Context, opts BuildOptions) (*BuildRepo
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			result, err := c.ensureLocalCapabilityRuntime(ctx, job, opts)
+			result, err := c.ensureLocalExecutor(ctx, job, opts)
 			report.Runtimes[index] = result
 			if err != nil {
 				mu.Lock()
@@ -125,8 +125,8 @@ func (c *Catalog) BuildLocal(ctx context.Context, opts BuildOptions) (*BuildRepo
 	return report, firstErr
 }
 
-// ensureLocalCapabilityRuntime makes sure job's version dir is buildable and installed.
-func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob, opts BuildOptions) (RuntimeBuildResult, error) {
+// ensureLocalExecutor makes sure job's version dir is buildable and installed.
+func (c *Catalog) ensureLocalExecutor(ctx context.Context, job localJob, opts BuildOptions) (RuntimeBuildResult, error) {
 	spec := job.spec
 	result := RuntimeBuildResult{Type: spec.Type, Version: spec.Version}
 
@@ -155,8 +155,8 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 	if needsBuild && spec.BuildCommand != "" {
 		notifyStatus(opts.Status, spec.Type, spec.Version, "building")
 
-		if err := runCapabilityRuntimeBuild(ctx, spec, opts.ProjectRoot); err != nil {
-			return result, fmt.Errorf("build capability runtime %s@%s: %w", spec.Type, spec.Version, err)
+		if err := runExecutorBuild(ctx, spec, opts.ProjectRoot); err != nil {
+			return result, fmt.Errorf("build executor %s@%s: %w", spec.Type, spec.Version, err)
 		}
 
 		// Re-discover: the build should have produced the payload. It may
@@ -164,7 +164,7 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 		// canonical archive when artifact.path pointed at a directory).
 		red, err := local.DiscoverVersion(job.root, spec.Type, spec.Version)
 		if err != nil {
-			return result, fmt.Errorf("capability runtime %s@%s: after build.command the payload is unresolvable: %w", spec.Type, spec.Version, err)
+			return result, fmt.Errorf("executor %s@%s: after build.command the payload is unresolvable: %w", spec.Type, spec.Version, err)
 		}
 		spec = red
 		built = true
@@ -175,7 +175,7 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 		if spec.Manifest != nil && spec.Manifest.Artifact != nil && spec.Manifest.Artifact.Path != "" {
 			hint = fmt.Sprintf("artifact.path %q was not produced by the build command", spec.Manifest.Artifact.Path)
 		}
-		return result, fmt.Errorf("build capability runtime %s@%s: command ran but %s", spec.Type, spec.Version, hint)
+		return result, fmt.Errorf("build executor %s@%s: command ran but %s", spec.Type, spec.Version, hint)
 	}
 
 	// Only an unchanged cached build may reuse the installed copy. A rebuilt or
@@ -195,16 +195,16 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 
 	pkg, err := local.PackageFromSpec(spec)
 	if err != nil {
-		return result, fmt.Errorf("resolve local capability runtime package %s@%s: %w", spec.Type, spec.Version, err)
+		return result, fmt.Errorf("resolve local executor package %s@%s: %w", spec.Type, spec.Version, err)
 	}
-	var installResult *capabilityruntime.InstallResult
+	var installResult *executor.InstallResult
 	if replaceInstalled {
 		installResult, err = c.Installer.Replace(ctx, pkg)
 	} else {
 		installResult, err = c.Installer.Install(ctx, pkg)
 	}
 	if err != nil {
-		return result, fmt.Errorf("install capability runtime %s@%s: %w", spec.Type, spec.Version, err)
+		return result, fmt.Errorf("install executor %s@%s: %w", spec.Type, spec.Version, err)
 	}
 	if installResult.AlreadyPresent && !replaceInstalled {
 		notifyStatus(opts.Status, spec.Type, spec.Version, "using cached version")
@@ -235,14 +235,14 @@ func (c *Catalog) ensureLocalCapabilityRuntime(ctx context.Context, job localJob
 			return result, err
 		}
 		if err := writeBuildCache(path, finalFingerprint); err != nil {
-			return result, fmt.Errorf("record capability runtime %s@%s build cache: %w", spec.Type, spec.Version, err)
+			return result, fmt.Errorf("record executor %s@%s build cache: %w", spec.Type, spec.Version, err)
 		}
 	}
 	return result, nil
 }
 
 // versionDirToTypVersion maps a local version directory path to its logical
-// (type, version) pair. A type must satisfy the capability-runtime type grammar,
+// (type, version) pair. A type must satisfy the executor type grammar,
 // and the version must be a safe single path segment. Invalid or unrelated
 // directories return empty strings so archive discovery can ignore them.
 func versionDirToTypVersion(relPath string) (typ, version string) {
@@ -252,10 +252,10 @@ func versionDirToTypVersion(relPath string) (typ, version string) {
 	}
 	version = segments[len(segments)-1]
 	typ = strings.Join(segments[:len(segments)-1], ":")
-	if _, err := capabilityrt.TypePath(typ); err != nil {
+	if _, err := executorrt.TypePath(typ); err != nil {
 		return "", ""
 	}
-	if err := capabilityrt.ValidatePathSegment(version); err != nil {
+	if err := executorrt.ValidatePathSegment(version); err != nil {
 		return "", ""
 	}
 	return typ, version
@@ -290,7 +290,7 @@ func collectLocalJobs(roots []string) ([]localJob, error) {
 
 			spec, err := local.DiscoverVersion(root, typ, version)
 			if err != nil {
-				return nil, fmt.Errorf("discover capability runtime %s@%s: %w", typ, version, err)
+				return nil, fmt.Errorf("discover executor %s@%s: %w", typ, version, err)
 			}
 			jobs = append(jobs, localJob{root: root, spec: spec})
 		}
@@ -318,7 +318,7 @@ func collectLocalJobs(roots []string) ([]localJob, error) {
 
 			spec, err := local.DiscoverVersion(root, typ, version)
 			if err != nil {
-				return nil, fmt.Errorf("discover capability runtime %s@%s: %w", typ, version, err)
+				return nil, fmt.Errorf("discover executor %s@%s: %w", typ, version, err)
 			}
 			jobs = append(jobs, localJob{root: root, spec: spec})
 		}
@@ -331,7 +331,7 @@ func collectLocalJobs(roots []string) ([]localJob, error) {
 func findLocalManifests(root string) []string {
 	var out []string
 	_ = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() || info.Name() != capabilityrt.ManifestFile {
+		if err != nil || info.IsDir() || info.Name() != executorrt.ManifestFile {
 			return nil
 		}
 		out = append(out, path)
@@ -356,7 +356,7 @@ func findLocalArchiveDirs(root string) []string {
 			return nil
 		}
 		// Skip the root itself and directories whose relative layout cannot
-		// resolve to a valid capability runtime type/version pair.
+		// resolve to a valid executor type/version pair.
 		if path == root {
 			return nil
 		}
@@ -373,7 +373,7 @@ func findLocalArchiveDirs(root string) []string {
 		entries, readErr := os.ReadDir(path)
 		if readErr == nil {
 			for _, e := range entries {
-				if e.Name() == capabilityrt.ManifestFile {
+				if e.Name() == executorrt.ManifestFile {
 					hasManifest = true
 					break
 				}
@@ -386,7 +386,7 @@ func findLocalArchiveDirs(root string) []string {
 		hasArchive := false
 		if readErr == nil {
 			for _, e := range entries {
-				if strings.HasSuffix(e.Name(), capabilityrt.PackageArchiveSuffix) {
+				if strings.HasSuffix(e.Name(), executorrt.PackageArchiveSuffix) {
 					hasArchive = true
 					break
 				}
@@ -410,10 +410,10 @@ func payloadExists(path string) bool {
 	return err == nil
 }
 
-// runCapabilityRuntimeBuild executes the manifest build.command in the version
+// runExecutorBuild executes the manifest build.command in the version
 // directory through the platform shell. It receives only the allowlisted
 // environment from buildEnvironment and remains bound to ctx for cancellation.
-func runCapabilityRuntimeBuild(ctx context.Context, spec *local.VersionSpec, projectRoot string) error {
+func runExecutorBuild(ctx context.Context, spec *local.VersionSpec, projectRoot string) error {
 	full := spec.BuildCommand
 	dir := spec.Root
 	env := buildEnvironment(projectRoot, dir)
@@ -434,7 +434,7 @@ func runCapabilityRuntimeBuild(ctx context.Context, spec *local.VersionSpec, pro
 }
 
 // isStoreNotFound reports whether err is a store miss (delete of a missing
-// capability runtime is treated as idempotent).
+// executor is treated as idempotent).
 func isStoreNotFound(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "not found")
 }

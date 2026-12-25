@@ -50,7 +50,7 @@ export type FilesystemResultType = {
  */
 export function filesystem(name: string): CapabilityDefinition<FilesystemParamsType, FilesystemResultType, "typed", "typed"> {
     return Capability(name)
-        .runtime({ name: "neuron:core:filesystem" })
+        .runtime({ name: "xiron:core:filesystem" })
         .paramsSchema<FilesystemParamsType>()
         .resultSchema<FilesystemResultType>();
 }

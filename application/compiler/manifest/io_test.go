@@ -13,18 +13,18 @@ func TestAssemblyManifestPathIsPerAssembly(t *testing.T) {
 	if a == b {
 		t.Fatalf("distinct assembly names produced the same path: %s", a)
 	}
-	want := "/proj/.neuron/assemblies/orders/manifest.json"
+	want := "/proj/.xiron/assemblies/orders/manifest.json"
 	if a != want {
 		t.Fatalf("path = %q, want %q", a, want)
 	}
-	if filepath.ToSlash(SDKManifestPath(root)) != "/proj/.neuron/manifest.json" {
+	if filepath.ToSlash(SDKManifestPath(root)) != "/proj/.xiron/manifest.json" {
 		t.Fatalf("SDK manifest path = %q", SDKManifestPath(root))
 	}
 }
 
 func TestSaveLoadAssemblyRoundTrips(t *testing.T) {
 	root := t.TempDir()
-	m := &Assembly{APIVersion: "neuron/v1", Kind: "Assembly"}
+	m := &Assembly{APIVersion: "xiron/v1", Kind: "Assembly"}
 	m.Metadata.Name = "orders"
 	m.Metadata.Version = "1.2.3"
 

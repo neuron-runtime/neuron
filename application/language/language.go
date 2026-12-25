@@ -1,7 +1,7 @@
-// Package language enumerates the authoring languages a Neuron project can be
+// Package language enumerates the authoring languages a Xiron project can be
 // written in. A language identifies how a project's source is turned into the
-// canonical .neuron/manifest.json. It is intentionally distinct from both the
-// capability runtime protocol and the manifest schema: adding a new authoring language
+// canonical .xiron/manifest.json. It is intentionally distinct from both the
+// executor protocol and the manifest schema: adding a new authoring language
 // must not require runtime changes.
 package language
 

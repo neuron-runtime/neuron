@@ -8,19 +8,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/capabilityruntime"
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/project"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/executor"
+	"github.com/xiron-runtime/xiron/application/project"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 func testConfig() config.Config {
 	return config.Config{
-		CapabilityRuntimes: config.CapabilityRuntimesConfig{
+		Executors: config.ExecutorsConfig{
 			DefaultRegistries: []string{"local"},
-			Registries: []config.CapabilityRuntimeRegistry{
-				{Name: "local", URL: "./capabilityRuntimes"},
+			Registries: []config.ExecutorRegistry{
+				{Name: "local", URL: "./executors"},
 			},
 		},
 		Runtime: config.RuntimeConfig{
@@ -36,7 +36,7 @@ func testM() *manifest.Assembly {
 		Capabilities: []manifest.Capability{
 			{
 				Name: "hello",
-				CapabilityRuntime: manifest.CapabilityRuntimeSpec{
+				Executor: manifest.ExecutorSpec{
 					Name:     "example:echo",
 					Version:  "^1.0.0",
 					Registry: "local",
@@ -46,14 +46,14 @@ func testM() *manifest.Assembly {
 	}
 }
 
-// TestBuildCommandExposesForceFlag pins the explicit `neuron build --force`
+// TestBuildCommandExposesForceFlag pins the explicit `xiron build --force`
 // surface. The same flag set is read by Handler, so a registered flag is what
 // makes --force reach the build pipeline.
 func TestBuildCommandExposesForceFlag(t *testing.T) {
 	cmd := New()
 	flag := cmd.Flags().Lookup("force")
 	if flag == nil {
-		t.Fatal("`neuron build` has no explicit --force flag")
+		t.Fatal("`xiron build` has no explicit --force flag")
 	}
 	if flag.DefValue != "false" {
 		t.Errorf("--force default = %q, want false", flag.DefValue)
@@ -70,8 +70,8 @@ func TestBuildCommandExposesForceFlag(t *testing.T) {
 func TestBuildExecutionConfigurations(t *testing.T) {
 	ec := buildExecutionConfigurations(testConfig(), testM())
 
-	if len(ec.CapabilityRuntimeRegistries) != 1 || ec.CapabilityRuntimeRegistries[0].Name != "local" {
-		t.Fatalf("registries = %#v, want the configured local registry", ec.CapabilityRuntimeRegistries)
+	if len(ec.ExecutorRegistries) != 1 || ec.ExecutorRegistries[0].Name != "local" {
+		t.Fatalf("registries = %#v, want the configured local registry", ec.ExecutorRegistries)
 	}
 	if ec.Runtime.Execution.Mode != "wait" || ec.Runtime.Execution.Timeout != "30m" {
 		t.Errorf("runtime = %#v, want mode/execution from config", ec.Runtime.Execution)
@@ -82,22 +82,22 @@ func TestBuildExecutionConfigurations(t *testing.T) {
 	if !ec.Inspector.Enabled {
 		t.Errorf("inspector = %#v, want enabled from config", ec.Inspector)
 	}
-	if len(ec.CapabilityRuntimeRequirements) != 1 {
-		t.Fatalf("requirements = %d, want 1 indexed from manifest capabilities", len(ec.CapabilityRuntimeRequirements))
+	if len(ec.ExecutorRequirements) != 1 {
+		t.Fatalf("requirements = %d, want 1 indexed from manifest capabilities", len(ec.ExecutorRequirements))
 	}
-	if req := ec.CapabilityRuntimeRequirements[0]; req.Name != "example:echo" || req.Capabilities[0] != "hello" {
+	if req := ec.ExecutorRequirements[0]; req.Name != "example:echo" || req.Capabilities[0] != "hello" {
 		t.Errorf("requirement = %#v, want example:echo for hello", req)
 	}
 }
 
-// A selective `neuron build --assembly X` must reuse the previously built entry
+// A selective `xiron build --assembly X` must reuse the previously built entry
 // for an unrelated Assembly Y rather than rebuild it, so Y's manifest and frozen
-// capability runtime set are preserved unchanged. This is the decision that
+// executor set are preserved unchanged. This is the decision that
 // makes independent rebuilds possible.
 func TestCarryForwardReusesUnselectedAssembly(t *testing.T) {
 	prior := project.AssemblyBuild{
 		Name:         "y",
-		ManifestPath: ".neuron/assemblies/y/manifest.json",
+		ManifestPath: ".xiron/assemblies/y/manifest.json",
 		Fingerprint:  "fp-y",
 	}
 	record := &project.BuildRecord{Assemblies: []project.AssemblyBuild{prior}}
@@ -127,9 +127,9 @@ func TestCarryForwardMissesAreRebuilt(t *testing.T) {
 // writeFrozenInstalledRuntime places an installed artifact in the store and returns
 // the matching entry from a prior build record. No local source root is created:
 // the installed artifact is the only source a frozen build can use.
-func writeFrozenInstalledRuntime(t *testing.T, storeDir, typ, version, registry string) capabilityrt.ResolvedCapabilityRuntime {
+func writeFrozenInstalledRuntime(t *testing.T, storeDir, typ, version, registry string) executorrt.ResolvedExecutor {
 	t.Helper()
-	typePath, err := capabilityrt.TypePath(typ)
+	typePath, err := executorrt.TypePath(typ)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,13 +138,13 @@ func writeFrozenInstalledRuntime(t *testing.T, storeDir, typ, version, registry 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifestPath := filepath.Join(dir, capabilityrt.ManifestFile)
-	manifest := `{"apiVersion":"neuron/v1","kind":"CapabilityRuntime","metadata":{"name":"` + typ + `","version":"` + version + `"},"runtime":{"type":"process","entrypoint":"run.sh"},"capabilities":["echo"]}`
+	manifestPath := filepath.Join(dir, executorrt.ManifestFile)
+	manifest := `{"apiVersion":"xiron/v1","kind":"Executor","metadata":{"name":"` + typ + `","version":"` + version + `"},"runtime":{"type":"process","entrypoint":"run.sh"},"capabilities":["echo"]}`
 	if err := os.WriteFile(manifestPath, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runtime := capabilityruntime.RuntimeSpec{Type: capabilityrt.RuntimeKindProcess, Entrypoint: "run.sh"}
-	record := capabilityruntime.InstallRecord{
+	runtime := executor.RuntimeSpec{Type: executorrt.RuntimeKindProcess, Entrypoint: "run.sh"}
+	record := executor.InstallRecord{
 		Type:         typ,
 		Version:      version,
 		Digest:       digest,
@@ -153,15 +153,15 @@ func writeFrozenInstalledRuntime(t *testing.T, storeDir, typ, version, registry 
 		ManifestPath: manifestPath,
 		Runtime:      runtime,
 	}
-	if err := capabilityruntime.WriteInstallRecord(filepath.Join(dir, capabilityrt.InstallFile), record); err != nil {
+	if err := executor.WriteInstallRecord(filepath.Join(dir, executorrt.InstallFile), record); err != nil {
 		t.Fatal(err)
 	}
-	return capabilityrt.ResolvedCapabilityRuntime{
+	return executorrt.ResolvedExecutor{
 		Type:            typ,
 		ResolvedVersion: version,
 		Registry:        registry,
 		Digest:          record.Digest,
-		Runtime: capabilityrt.RuntimeInfo{
+		Runtime: executorrt.RuntimeInfo{
 			Type:       runtime.Type,
 			Entrypoint: runtime.Entrypoint,
 		},
@@ -171,27 +171,27 @@ func writeFrozenInstalledRuntime(t *testing.T, storeDir, typ, version, registry 
 func frozenTestConfig(root string) config.Config {
 	cfg := testConfig()
 	cfg.ProjectDir = root
-	cfg.CapabilityRuntimes.Registries = nil
-	cfg.CapabilityRuntimes.LocalRoots = nil
-	cfg.CapabilityRuntimes.StoreDir = filepath.Join(root, "store")
-	cfg.CapabilityRuntimes.DefaultRegistries = []string{"local"}
+	cfg.Executors.Registries = nil
+	cfg.Executors.LocalRoots = nil
+	cfg.Executors.StoreDir = filepath.Join(root, "store")
+	cfg.Executors.DefaultRegistries = []string{"local"}
 	return cfg
 }
 
 // A frozen rebuild has no local sources, so its floating requirement must be
 // pinned to the exact version already resolved by the current build record.
-func TestResolveFrozenCapabilityRuntimesUsesInstalledArtifactWhenRegistryUnavailable(t *testing.T) {
+func TestResolveFrozenExecutorsUsesInstalledArtifactWhenRegistryUnavailable(t *testing.T) {
 	root := t.TempDir()
 	cfg := frozenTestConfig(root)
-	frozen := writeFrozenInstalledRuntime(t, cfg.CapabilityRuntimes.StoreDir, "example:echo", "1.0.0", "local")
-	requirements := []manifest.CapabilityRuntimeRequirement{{Name: "example:echo"}}
+	frozen := writeFrozenInstalledRuntime(t, cfg.Executors.StoreDir, "example:echo", "1.0.0", "local")
+	requirements := []manifest.ExecutorRequirement{{Name: "example:echo"}}
 
-	got, err := resolveFrozenCapabilityRuntimes(context.Background(), cfg, requirements, []capabilityrt.ResolvedCapabilityRuntime{frozen}, nil)
+	got, err := resolveFrozenExecutors(context.Background(), cfg, requirements, []executorrt.ResolvedExecutor{frozen}, nil)
 	if err != nil {
-		t.Fatalf("resolve frozen capability runtimes: %v", err)
+		t.Fatalf("resolve frozen executors: %v", err)
 	}
 	if len(got) != 1 {
-		t.Fatalf("resolved %d capability runtimes, want 1: %#v", len(got), got)
+		t.Fatalf("resolved %d executors, want 1: %#v", len(got), got)
 	}
 	if got[0].ResolvedVersion != "1.0.0" {
 		t.Errorf("resolved version = %q, want the frozen 1.0.0 artifact", got[0].ResolvedVersion)
@@ -206,27 +206,27 @@ func TestResolveFrozenCapabilityRuntimesUsesInstalledArtifactWhenRegistryUnavail
 
 // Reusing a frozen artifact must not hide a registry that was never configured
 // or that differs from the one named by the previous build record.
-func TestResolveFrozenCapabilityRuntimesUnconfiguredRegistryStillErrors(t *testing.T) {
+func TestResolveFrozenExecutorsUnconfiguredRegistryStillErrors(t *testing.T) {
 	root := t.TempDir()
 	cfg := frozenTestConfig(root)
-	requirements := []manifest.CapabilityRuntimeRequirement{{Name: "example:echo", Registry: "local"}}
+	requirements := []manifest.ExecutorRequirement{{Name: "example:echo", Registry: "local"}}
 
 	cases := []struct {
 		name  string
-		prior []capabilityrt.ResolvedCapabilityRuntime
+		prior []executorrt.ResolvedExecutor
 	}{
 		{name: "no prior build"},
-		{name: "prior build from another registry", prior: []capabilityrt.ResolvedCapabilityRuntime{{
+		{name: "prior build from another registry", prior: []executorrt.ResolvedExecutor{{
 			Type: "example:echo", ResolvedVersion: "1.0.0", Registry: "github",
 		}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := resolveFrozenCapabilityRuntimes(context.Background(), cfg, requirements, tc.prior, nil)
+			_, err := resolveFrozenExecutors(context.Background(), cfg, requirements, tc.prior, nil)
 			if err == nil {
 				t.Fatal("resolution succeeded with an unconfigured registry")
 			}
-			if !strings.Contains(err.Error(), `capability runtime registry not configured: "local"`) {
+			if !strings.Contains(err.Error(), `executor registry not configured: "local"`) {
 				t.Errorf("error = %q, want an unconfigured local registry error", err)
 			}
 		})

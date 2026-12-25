@@ -1,20 +1,20 @@
-# `@neuronruntime/sdk`
+# `@xiron/sdk`
 
-A TypeScript SDK for defining **typed, composable Neuron assemblies** — describe capabilities, their contracts, and how they connect. The SDK compiles everything into a portable JSON **manifest** that the Neuron compiler and runtime consume.
+A TypeScript SDK for defining **typed, composable Xiron assemblies** — describe capabilities, their contracts, and how they connect. The SDK compiles everything into a portable JSON **manifest** that the Xiron compiler and runtime consume.
 
 ```mermaid
 flowchart LR
-    A[TypeScript<br/>define capabilities, contracts, connections] --> B[@neuronruntime/sdk]
+    A[TypeScript<br/>define capabilities, contracts, connections] --> B[@xiron/sdk]
     B --> C[AssemblyManifest<br/>canonical JSON]
-    C --> D[neuron compiler]
-    D --> E[Neuron runtime]
+    C --> D[xiron compiler]
+    D --> E[Xiron runtime]
 ```
 
 > [!IMPORTANT]
 > The SDK defines assemblies. It does not execute them.
-> The manifest it produces is consumed by the Neuron compiler and runtime.
+> The manifest it produces is consumed by the Xiron compiler and runtime.
 
-[![Version](https://img.shields.io/badge/version-0.1.0-3178C6?style=flat-square)](https://github.com/neuron-runtime/neuron/releases)
+[![Version](https://img.shields.io/badge/version-0.1.0-3178C6?style=flat-square)](https://github.com/xiron-runtime/xiron/releases)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square)](https://www.typescriptlang.org)
 [![License](https://img.shields.io/badge/license-MIT-18181B?style=flat-square)](../../../LICENSE)
 
@@ -23,7 +23,7 @@ flowchart LR
 ## Quick install
 
 ```bash
-pnpm add @neuronruntime/sdk
+pnpm add @xiron/sdk
 ```
 
 ---
@@ -47,28 +47,28 @@ Six capabilities, typed contracts, a conditional guard, and a final manifest. By
 
 ## Define a capability
 
-A `Capability` is a named unit of work. Every capability has an **identity**, a **capability runtime** (the machinery that runs it), and typed **params/results contracts**.
+A `Capability` is a named unit of work. Every capability has an **identity**, a **Executor** (the machinery that runs it), and typed **params/results contracts**.
 
 ```ts
-import { Capability } from "@neuronruntime/sdk";
+import { Capability } from "@xiron/sdk";
 
 const validateOrder = Capability("order.validate")
-  .runtime({ name: "neuron:core:set" })
+  .runtime({ name: "xiron:core:set" })
   .paramsSchema<{ order: Order }>()
   .resultSchema<{ order: Order }>();
 ```
 
-`Capability(name)` takes the capability's logical identity — the string every binding, source reference, and the assembly uses to address it. The implementation version and registry identity live on the capability runtime declaration (`.runtime({ name, version, registry })`), not on the capability itself.
+`Capability(name)` takes the capability's logical identity — the string every binding, source reference, and the assembly uses to address it. The implementation version and registry identity live on the Executor declaration (`.runtime({ name, version, registry })`), not on the capability itself.
 
 > [!NOTE]
-> Capability runtime names follow the `owner:capability:sub` convention (for example `neuron:core:set`, `example:echo`, `github:read`), so a capability without an explicit `.runtime()` defaults to the in-process built-in `neuron:core:set` and runs without any registry or installation. To run a capability through an external module — a signed process or a WebAssembly worker — set `.runtime({ name: "<owner>:<capability>", version, registry })` explicitly; the resolved artifact is verified and frozen at `neuron build` time. See [docs/MODULES.md](../../../docs/MODULES.md).
+> Capability runtime names follow the `owner:capability:sub` convention (for example `xiron:core:set`, `example:echo`, `github:read`), so a capability without an explicit `.runtime()` defaults to the in-process built-in `xiron:core:set` and runs without any registry or installation. To run a capability through an external module — a signed process or a WebAssembly worker — set `.runtime({ name: "<owner>:<capability>", version, registry })` explicitly; the resolved artifact is verified and frozen at `xiron build` time. See [docs/MODULES.md](../../../docs/MODULES.md).
 
 > [!NOTE]
-> A built-in capability runtime runs in-process, so it is never resolved and never installed. It therefore carries no version and no registry: the manifest writes `"capabilityRuntime": { "name": "neuron:core:set" }` and nothing more. A version and a registry on a built-in would state that a package that does not exist has a version.
+> A built-in Executor runs in-process, so it is never resolved and never installed. It therefore carries no version and no registry: the manifest writes `"executor": { "name": "xiron:core:set" }` and nothing more. A version and a registry on a built-in would state that a package that does not exist has a version.
 
 ### Runtime configuration
 
-A capability runtime declares **what** runs a capability. A `runtimeConfig` declares **how the runtime should drive** it: execution mode, timeout, retry behavior, and (reserved) resource constraints.
+A Executor declares **what** runs a capability. A `runtimeConfig` declares **how the runtime should drive** it: execution mode, timeout, retry behavior, and (reserved) resource constraints.
 
 ```ts
 const callPartner = Capability("partner.call")
@@ -95,7 +95,7 @@ Every field is optional and every group is optional. Anything left unset is supp
 | `retry` | `initialBackoff` / `maxBackoff` | Durations between attempts. |
 | `resources` | — | Reserved for per-runtime resource constraints. No backend enforces these yet, so any key here is rejected rather than silently ignored. |
 
-A `runtimeConfig` is **per capability**, not per capability runtime: two capabilities may share one runtime artifact while driving it differently.
+A `runtimeConfig` is **per capability**, not per Executor: two capabilities may share one runtime artifact while driving it differently.
 
 ```ts
 const artifact = { name: "acme:http", version: "1.2.0", registry: "github" } as const;
@@ -105,7 +105,7 @@ Capability("partner.notify").runtime({ ...artifact, runtimeConfig: { execution: 
 ```
 
 > [!IMPORTANT]
-> A `runtimeConfig` is an instruction to the runtime engine, not capability input. It is never merged into params or `config`, and is never sent to the capability runtime — the capability only ever receives the params you declare.
+> A `runtimeConfig` is an instruction to the runtime engine, not capability input. It is never merged into params or `config`, and is never sent to the Executor — the capability only ever receives the params you declare.
 
 What you declare is compiled, validated, and frozen into the registered assembly, so it participates in the assembly's identity hash. The runtime's defaults are applied when an execution plan is built and do not change the hash, so changing a default never rewrites a deployed assembly.
 
@@ -131,7 +131,7 @@ type Order = {
 };
 
 const validateOrder = Capability("order.validate")
-  .runtime({ name: "neuron:core:set" })
+  .runtime({ name: "xiron:core:set" })
   .paramsSchema<{ order: Order }>()
   .resultSchema<{ order: Order }>();
 ```
@@ -143,7 +143,7 @@ The generic form produces type-safe expressions everywhere: `validateOrder.resul
 For cases where runtime validation rules are needed — maximum lengths, presence and nullability, format constraints — the SDK provides builder functions:
 
 ```ts
-import { string, number, boolean } from "@neuronruntime/sdk";
+import { string, number, boolean } from "@xiron/sdk";
 
 const authorizePayment = Capability("payment.authorize").paramsSchema({
   orderId: string(),
@@ -205,7 +205,7 @@ validateOrder.result.nonExistent
 Expressions carry comparison operators that build guard conditions:
 
 ```ts
-import { type Expression } from "@neuronruntime/sdk";
+import { type Expression } from "@xiron/sdk";
 
 const approved: Expression<boolean> =
   authorizePayment.result.approved.equals(true);
@@ -250,8 +250,8 @@ Bindings can include static values alongside expressions:
 
 ```ts
 githubRead.withParams({
-  owner: "neuron-runtime",
-  repository: "neuron",
+  owner: "xiron-runtime",
+  repository: "xiron",
   path: "README.md",
 });
 ```
@@ -314,7 +314,7 @@ When automatic field-by-field binding isn't enough — different field names, a 
 `.connect()` is fully typed: the callback receives the source result, and the returned object is checked against the target's params schema:
 
 ```ts
-import { connect } from "@neuronruntime/sdk";
+import { connect } from "@xiron/sdk";
 
 // Map a GitHub-read result to an analyzer's expected params shape
 const githubToAnalyzer = connect<GitHubReadResult, AnalyzeParams>(
@@ -339,7 +339,7 @@ githubRead.bind(analyzeContent.withParams(githubToAnalyzer));
 Connections support `.when()` for conditional logic — useful when a filter should gate an entire mapping:
 
 ```ts
-import { connect } from "@neuronruntime/sdk";
+import { connect } from "@xiron/sdk";
 
 const verifiedOnly = connect<{ verified: boolean; id: string }, { id: string }>(
   (src) => ({ id: src.result.id })
@@ -408,7 +408,7 @@ const sys = Assembly().run([
 
 ### Fan-in to a shared target field
 
-Multiple sources may contribute to the same target field. Neuron treats these as
+Multiple sources may contribute to the same target field. Xiron treats these as
 separate inputs to the target's join; it does not add, concatenate, or otherwise
 combine the values automatically. JavaScript arithmetic such as `a.result.value + b.result.value`
 is not an Assembly mapping expression.
@@ -437,10 +437,10 @@ run in parallel.
 
 ## The assembly — composing the full pipeline
 
-An `Assembly` ties everything together. It declares an optional typed input contract and the capability composition. The Assembly identity — `name` and `version` — is owned by `neuron.config.*`, and `neuron build` injects it into the canonical manifest; the SDK never authors it:
+An `Assembly` ties everything together. It declares an optional typed input contract and the capability composition. The Assembly identity — `name` and `version` — is owned by `xiron.config.*`, and `xiron build` injects it into the canonical manifest; the SDK never authors it:
 
 ```ts
-import { Assembly } from "@neuronruntime/sdk";
+import { Assembly } from "@xiron/sdk";
 
 const manifest = Assembly()
   .paramsSchema<{ order: Order }>()
@@ -532,18 +532,18 @@ required field, or mapping an undeclared field produces a clear build error.
 
 ```json
 {
-  "apiVersion": "neuron/v1",
+  "apiVersion": "xiron/v1",
   "kind": "Assembly",
   "capabilities": [
     {
       "name": "order.validate",
-      "capabilityRuntime": { "name": "neuron:core:set" },
+      "executor": { "name": "xiron:core:set" },
       "params": [],
       "results": []
     },
     {
       "name": "payment.authorize",
-      "capabilityRuntime": { "name": "neuron:core:set" },
+      "executor": { "name": "xiron:core:set" },
       "params": [],
       "results": []
     }
@@ -568,7 +568,7 @@ required field, or mapping an undeclared field produces a clear build error.
 }
 ```
 
-The Assembly's own identity (`name`/`version`) is not part of `toManifest()`; `neuron build` injects it from `neuron.config.*`. Declared `params` and `result` contracts appear as top-level keys when authored.
+The Assembly's own identity (`name`/`version`) is not part of `toManifest()`; `xiron build` injects it from `xiron.config.*`. Declared `params` and `result` contracts appear as top-level keys when authored.
 
 | Field | What it contains |
 | --- | --- |
@@ -585,20 +585,20 @@ The Assembly's own identity (`name`/`version`) is not part of `toManifest()`; `n
 The SDK ships a small CLI to build your project into a manifest:
 
 ```bash
-npx neuron-sdk build
+npx xiron-sdk build
 ```
 
-This compiles the entry file (default `index.ts`) and writes the manifest to `.neuron/manifest.json`.
+This compiles the entry file (default `index.ts`) and writes the manifest to `.xiron/manifest.json`.
 
 ```bash
-npx neuron-sdk build --entry assembly.ts   # build a specific entry file
-npx neuron-sdk version                   # print the SDK version
-npx neuron-sdk help                      # show usage
+npx xiron-sdk build --entry assembly.ts   # build a specific entry file
+npx xiron-sdk version                   # print the SDK version
+npx xiron-sdk help                      # show usage
 ```
 
 ### Entry selection
 
-The entry file default-exporting the manifest (`Assembly(...).toManifest()`) is selected by passing `--entry` to `neuron-sdk build`. When the SDK is driven through the `neuron` CLI (the normal path for a project), the entry is taken from the project's `neuron.config.*` `entry` field and forwarded as `--entry`; no SDK-side configuration file exists.
+The entry file default-exporting the manifest (`Assembly(...).toManifest()`) is selected by passing `--entry` to `xiron-sdk build`. When the SDK is driven through the `xiron` CLI (the normal path for a project), the entry is taken from the project's `xiron.config.*` `entry` field and forwarded as `--entry`; no SDK-side configuration file exists.
 
 ---
 
@@ -616,7 +616,7 @@ The entry file default-exporting the manifest (`Assembly(...).toManifest()`) is 
 | `AssemblyManifest`, `CapabilityManifest`, `BindingManifest` | Manifest structure types |
 | `Infer`, `Schema`, `SchemaField` | Schema type inference |
 
-The `@neuronruntime/sdk/core` entry point exports the built-in capability runtimes:
+The `@xiron/sdk/core` entry point exports the built-in Executors:
 
 | Export | Purpose |
 | --- | --- |
@@ -627,12 +627,12 @@ The `@neuronruntime/sdk/core` entry point exports the built-in capability runtim
 
 ---
 
-## Built-in capability runtimes
+## Built-in Executors
 
-The runtime provides four capability runtimes. They run in-process, they are never installed from a registry, and each one takes the name of the capability it runs.
+The runtime provides four Executors. They run in-process, they are never installed from a registry, and each one takes the name of the capability it runs.
 
 ```ts
-import { http, command, filesystem } from "@neuronruntime/sdk/core";
+import { http, command, filesystem } from "@xiron/sdk/core";
 
 const fetchUser = http("users.get");
 const listFiles = filesystem("files.list");
@@ -648,18 +648,18 @@ Each export returns a capability definition with the contract of the built-in al
 | `command` | `command`, `args`, `env`, `cwd`, `stdin`, `timeout`, `format`, `failOnNonZeroExit`, `maxOutputBytes` | `exit_code`, `stdout`, `stderr`, `success`, `timed_out`, `duration_ms` |
 | `filesystem` | `operation`, `path`, `recursive`, `format` | `path`, `content`, `size`, `entries`, `exists`, `type` |
 
-The runtime enforces the boundary of each built-in on the assembly's behalf, and the project configuration may only narrow it. `neuron builtins` reports the contract the runtime publishes, including those boundaries.
+The runtime enforces the boundary of each built-in on the assembly's behalf, and the project configuration may only narrow it. `xiron builtins` reports the contract the runtime publishes, including those boundaries.
 
 ```bash
-neuron builtins            # every built-in
-neuron builtins http       # one built-in
-neuron builtins http -v    # with the full descriptions
+xiron builtins            # every built-in
+xiron builtins http       # one built-in
+xiron builtins http -v    # with the full descriptions
 ```
 
 ### Migrating from the earlier core exports
 
 - `delay` is gone. It only waited, which is a sequencing concern rather than a capability; use an explicit dependency between the capabilities that must run in order instead.
-- The exports are factories now. `http` was a capability definition named `neuron:core:http`; it is now `http("name")`, so each capability that uses the built-in has a name of its own.
+- The exports are factories now. `http` was a capability definition named `xiron:core:http`; it is now `http("name")`, so each capability that uses the built-in has a name of its own.
 - The `http` contract matches what the runtime publishes: the query parameters, the content type, the credentials, and the retry policy are accepted, and the response headers, content type, and duration are produced.
 
 ---
@@ -684,4 +684,4 @@ Tests live in `packages/assembly-sdks/typescript/test/` and cover capabilities, 
 
 ## License
 
-[MIT](https://github.com/neuron-runtime/neuron/blob/main/LICENSE) — see the repository `LICENSE` for terms.
+[MIT](https://github.com/xiron-runtime/xiron/blob/main/LICENSE) — see the repository `LICENSE` for terms.

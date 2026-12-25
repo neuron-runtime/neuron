@@ -1,6 +1,6 @@
 //go:build aix || darwin || dragonfly || freebsd || linux || netbsd || openbsd || solaris
 
-package capabilityruntime
+package executor
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // startCommandWithGenerationPinContext starts cmd with an additional descriptor
@@ -19,7 +19,7 @@ import (
 // child before its entrypoint runs, so the ownership handoff is complete at exec.
 func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) error {
 	if cmd == nil {
-		return errors.New("capability runtime: command is nil")
+		return errors.New("Executor: command is nil")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -39,10 +39,10 @@ func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) er
 		if err != nil {
 			return fmt.Errorf("duplicate generation pin descriptor: %w", err)
 		}
-		transfer = os.NewFile(uintptr(fd), "neuron-generation-pin-transfer")
+		transfer = os.NewFile(uintptr(fd), "xiron-generation-pin-transfer")
 		if transfer == nil {
 			_ = syscall.Close(fd)
-			return errors.New("capability runtime: duplicated generation pin descriptor is invalid")
+			return errors.New("Executor: duplicated generation pin descriptor is invalid")
 		}
 	} else if transferable, ok := pinOwner.(interface {
 		ForkForTransfer(context.Context) (*os.File, error)
@@ -53,7 +53,7 @@ func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) er
 			return fmt.Errorf("fork generation pin for subprocess: %w", err)
 		}
 	} else {
-		return errors.New("capability runtime: no transferable Unix generation pin is retained")
+		return errors.New("Executor: no transferable Unix generation pin is retained")
 	}
 	if path == "" {
 		if pathProvider, ok := pinOwner.(interface{ PinPath() string }); ok {
@@ -62,7 +62,7 @@ func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) er
 	}
 	if path == "" {
 		_ = transfer.Close()
-		return errors.New("capability runtime: retained generation pin has no lock-file path")
+		return errors.New("Executor: retained generation pin has no lock-file path")
 	}
 
 	if err := ctx.Err(); err != nil {

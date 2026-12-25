@@ -5,13 +5,13 @@ import (
 	"sort"
 	"strings"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // Provider manifest constants.
 const (
 	// APIVersion is the schema version of every provider.runtime.json manifest.
-	APIVersion = "neuron/provider/v1"
+	APIVersion = "xiron/provider/v1"
 
 	// Kind is the discriminant of every provider.runtime.json manifest.
 	Kind = "ProviderRuntime"
@@ -25,8 +25,8 @@ const (
 	InstallFile = "install.json"
 
 	// PackageArchiveSuffix is the canonical suffix for provider package
-	// archives: <name>-<version>-provider.neuron.tar.gz
-	PackageArchiveSuffix = "-provider.neuron.tar.gz"
+	// archives: <name>-<version>-provider.xiron.tar.gz
+	PackageArchiveSuffix = "-provider.xiron.tar.gz"
 )
 
 // PackageArchiveName returns the canonical name of the provider package
@@ -90,19 +90,19 @@ type Platform struct {
 // host's ability is checked separately at registry selection time.
 func knownRuntimeKinds() map[string]struct{} {
 	return map[string]struct{}{
-		capabilityrt.RuntimeKindProcess:   {},
-		capabilityrt.RuntimeKindWasm:      {},
-		capabilityrt.RuntimeKindContainer: {},
-		capabilityrt.RuntimeKindRemote:    {},
+		executorrt.RuntimeKindProcess:   {},
+		executorrt.RuntimeKindWasm:      {},
+		executorrt.RuntimeKindContainer: {},
+		executorrt.RuntimeKindRemote:    {},
 	}
 }
 
-// knownProtocols is the set of Capability Runtime invocation protocols a
+// knownProtocols is the set of Executor invocation protocols a
 // provider artifact may declare it carries.
 func knownProtocols() map[string]struct{} {
 	return map[string]struct{}{
-		capabilityrt.ProtocolV1:     {},
-		capabilityrt.ProtocolJSONV1: {},
+		executorrt.ProtocolV1:     {},
+		executorrt.ProtocolJSONV1: {},
 	}
 }
 
@@ -184,11 +184,11 @@ func (m *Manifest) ToDescriptor() Descriptor {
 	}
 	sort.Strings(platforms)
 	return Descriptor{
-		Name:                       m.Metadata.Name,
-		Version:                    m.Metadata.Version,
-		ProtocolVersion:            proto,
-		RuntimeKinds:               append([]string(nil), m.RuntimeKinds...),
-		CapabilityRuntimeProtocols: append([]string(nil), m.Protocols...),
-		Platforms:                  platforms,
+		Name:              m.Metadata.Name,
+		Version:           m.Metadata.Version,
+		ProtocolVersion:   proto,
+		RuntimeKinds:      append([]string(nil), m.RuntimeKinds...),
+		ExecutorProtocols: append([]string(nil), m.Protocols...),
+		Platforms:         platforms,
 	}
 }

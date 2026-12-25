@@ -33,11 +33,11 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Runtime.Execution.Timeout != "30m" {
 		t.Errorf("default timeout = %q, want 30m", cfg.Runtime.Execution.Timeout)
 	}
-	if len(cfg.CapabilityRuntimes.Registries) != 0 {
-		t.Errorf("default registries = %d, want 0 (none compiled in)", len(cfg.CapabilityRuntimes.Registries))
+	if len(cfg.Executors.Registries) != 0 {
+		t.Errorf("default registries = %d, want 0 (none compiled in)", len(cfg.Executors.Registries))
 	}
-	if len(cfg.CapabilityRuntimes.DefaultRegistries) != 1 || cfg.CapabilityRuntimes.DefaultRegistries[0] != "local" {
-		t.Errorf("default defaultRegistries = %v, want [local]", cfg.CapabilityRuntimes.DefaultRegistries)
+	if len(cfg.Executors.DefaultRegistries) != 1 || cfg.Executors.DefaultRegistries[0] != "local" {
+		t.Errorf("default defaultRegistries = %v, want [local]", cfg.Executors.DefaultRegistries)
 	}
 	if len(cfg.Providers.Registries) != 0 {
 		t.Errorf("default provider registries = %d, want 0 (none compiled in)", len(cfg.Providers.Registries))
@@ -59,7 +59,7 @@ runtime:
     min: 4
     max: 8
 `)
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 runtime:
   workers:
     max: 16
@@ -67,7 +67,7 @@ runtime:
 
 	cfg, err := Load(Options{
 		GlobalPath:  global,
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ runtime:
 func TestCLIOverridesProject(t *testing.T) {
 	dir := t.TempDir()
 
-	write(t, dir, "neuron.config.json", `
+	write(t, dir, "xiron.config.json", `
 {
   "runtime": {
     "execution": {
@@ -98,7 +98,7 @@ func TestCLIOverridesProject(t *testing.T) {
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.json"),
+		ProjectPath: filepath.Join(dir, "xiron.config.json"),
 		CLI: map[string]any{
 			"runtime.execution.mode": "detach",
 		},
@@ -119,7 +119,7 @@ func TestDefaultTimeoutSurvivesProjectModeOverride(t *testing.T) {
 	dir := t.TempDir()
 
 	// Project only sets mode; timeout should fall back to the 30m default.
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 runtime:
   execution:
     mode: detach
@@ -127,7 +127,7 @@ runtime:
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -153,13 +153,13 @@ func TestDetachedDrainTimeoutDefaultsTo30s(t *testing.T) {
 
 func TestDetachedDrainTimeoutFromProjectConfig(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 runtime:
   detachedDrainTimeout: 45s
 `)
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +172,7 @@ runtime:
 func TestEntryExpandsAgainstProjectRoot(t *testing.T) {
 	dir := t.TempDir()
 
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 lang: typescript
 entry: assembly.ts
 `)
@@ -180,7 +180,7 @@ entry: assembly.ts
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
 		ProjectDir:  dir,
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -195,12 +195,12 @@ entry: assembly.ts
 func TestDiscoveryPrefersJSON(t *testing.T) {
 	dir := t.TempDir()
 
-	write(t, dir, "neuron.yaml", `
+	write(t, dir, "xiron.yaml", `
 runtime:
   workers:
     max: 8
 `)
-	write(t, dir, "neuron.config.json", `{"runtime": {"workers": {"max": 32}}}`)
+	write(t, dir, "xiron.config.json", `{"runtime": {"workers": {"max": 32}}}`)
 
 	cfg, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectDir: dir})
 	if err != nil {
@@ -208,12 +208,12 @@ runtime:
 	}
 
 	if cfg.Runtime.Workers.Max != 32 {
-		t.Errorf("max = %d, want 32 (neuron.config.json wins over legacy neuron.yaml)", cfg.Runtime.Workers.Max)
+		t.Errorf("max = %d, want 32 (xiron.config.json wins over legacy xiron.yaml)", cfg.Runtime.Workers.Max)
 	}
 }
 
 func TestLegacyConfigRejected(t *testing.T) {
-	for _, name := range []string{"neuron.yaml", "neuron.yml"} {
+	for _, name := range []string{"xiron.yaml", "xiron.yml"} {
 		dir := t.TempDir()
 		write(t, dir, name, "lang: yaml\n")
 
@@ -230,16 +230,16 @@ func TestLegacyConfigRejected(t *testing.T) {
 
 func TestExplicitLegacyConfigRejected(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.yaml", "lang: yaml\n")
+	write(t, dir, "xiron.yaml", "lang: yaml\n")
 
 	_, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.yaml"),
 	})
 	if err == nil {
 		t.Fatal("Load succeeded, want explicit legacy name rejected")
 	}
-	if !strings.Contains(err.Error(), "neuron.yaml") {
+	if !strings.Contains(err.Error(), "xiron.yaml") {
 		t.Errorf("error = %v, want it to mention the removed name", err)
 	}
 }
@@ -247,7 +247,7 @@ func TestExplicitLegacyConfigRejected(t *testing.T) {
 func TestVariablesFromConfig(t *testing.T) {
 	dir := t.TempDir()
 
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 lang: yaml
 variables:
   environment: development
@@ -258,7 +258,7 @@ variables:
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -286,46 +286,46 @@ func TestDefaultVariablesEmpty(t *testing.T) {
 	}
 }
 
-func TestCapabilityRuntimeRegistriesFromProjectConfig(t *testing.T) {
+func TestExecutorRegistriesFromProjectConfig(t *testing.T) {
 	dir := t.TempDir()
 
-	write(t, dir, "neuron.config.yaml", `
-capabilityRuntimes:
+	write(t, dir, "xiron.config.yaml", `
+executors:
   registries:
     - name: local
-      url: ./capabilityRuntimes
+      url: ./executors
     - name: github
-      url: https://registry.neuron.dev
+      url: https://registry.xiron.dev
 `)
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(cfg.CapabilityRuntimes.Registries) != 2 {
-		t.Fatalf("registries = %d, want 2", len(cfg.CapabilityRuntimes.Registries))
+	if len(cfg.Executors.Registries) != 2 {
+		t.Fatalf("registries = %d, want 2", len(cfg.Executors.Registries))
 	}
-	if cfg.CapabilityRuntimes.Registries[0].Name != "local" || cfg.CapabilityRuntimes.Registries[0].URL == "" {
-		t.Errorf("registries[0] = %#v, want named local", cfg.CapabilityRuntimes.Registries[0])
+	if cfg.Executors.Registries[0].Name != "local" || cfg.Executors.Registries[0].URL == "" {
+		t.Errorf("registries[0] = %#v, want named local", cfg.Executors.Registries[0])
 	}
-	if len(cfg.CapabilityRuntimes.DefaultRegistries) != 1 || cfg.CapabilityRuntimes.DefaultRegistries[0] != "local" {
-		t.Errorf("defaultRegistries = %v, want [local] preserved", cfg.CapabilityRuntimes.DefaultRegistries)
+	if len(cfg.Executors.DefaultRegistries) != 1 || cfg.Executors.DefaultRegistries[0] != "local" {
+		t.Errorf("defaultRegistries = %v, want [local] preserved", cfg.Executors.DefaultRegistries)
 	}
 }
 
 func TestRejectStorageKey(t *testing.T) {
 	dir := t.TempDir()
 
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 storage:
   directory: ./data
 `)
 
-	_, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectPath: filepath.Join(dir, "neuron.config.yaml")})
+	_, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectPath: filepath.Join(dir, "xiron.config.yaml")})
 	if err == nil {
 		t.Fatal("Load succeeded, want error for `storage` in project config")
 	}
@@ -337,14 +337,14 @@ storage:
 func TestRejectStoreDirKey(t *testing.T) {
 	dir := t.TempDir()
 
-	write(t, dir, "neuron.config.yaml", `
-capabilityRuntimes:
+	write(t, dir, "xiron.config.yaml", `
+executors:
   storeDir: /somewhere
 `)
 
-	_, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectPath: filepath.Join(dir, "neuron.config.yaml")})
+	_, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectPath: filepath.Join(dir, "xiron.config.yaml")})
 	if err == nil {
-		t.Fatal("Load succeeded, want error for `capabilityRuntimes.storeDir` in project config")
+		t.Fatal("Load succeeded, want error for `executors.storeDir` in project config")
 	}
 	if !strings.Contains(err.Error(), "storeDir") {
 		t.Errorf("error = %v, want it to mention `storeDir`", err)
@@ -367,7 +367,7 @@ storage:
 
 func TestDiscoveryWalksUpward(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, "neuron.config.json", `{"lang":"typescript"}`)
+	write(t, root, "xiron.config.json", `{"lang":"typescript"}`)
 	subDir := filepath.Join(root, "capabilities", "orders")
 	if err := os.MkdirAll(subDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -388,7 +388,7 @@ func TestDiscoveryWalksUpward(t *testing.T) {
 
 func TestProjectDirUsesConfigDirectoryWhenFlagOnSubdir(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, "neuron.config.json", `{}`)
+	write(t, root, "xiron.config.json", `{}`)
 	subDir := filepath.Join(root, "nested")
 	if err := os.MkdirAll(subDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -405,8 +405,8 @@ func TestProjectDirUsesConfigDirectoryWhenFlagOnSubdir(t *testing.T) {
 
 func TestMultipleConfigCandidatesWarned(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.json", `{"lang":"typescript"}`)
-	write(t, dir, "neuron.config.yaml", "lang: yaml\n")
+	write(t, dir, "xiron.config.json", `{"lang":"typescript"}`)
+	write(t, dir, "xiron.config.yaml", "lang: yaml\n")
 
 	cfg, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectDir: dir})
 	if err != nil {
@@ -422,40 +422,40 @@ func TestMultipleConfigCandidatesWarned(t *testing.T) {
 
 func TestLocalRootsExpandedAgainstProjectDir(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.json", `{
-  "capabilityRuntimes": { "localRoots": ["./custom", "./myown"] }
+	write(t, dir, "xiron.config.json", `{
+  "executors": { "localRoots": ["./custom", "./myown"] }
 }`)
 
 	cfg, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectDir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.CapabilityRuntimes.LocalRoots) != 2 {
-		t.Fatalf("localRoots = %d, want 2", len(cfg.CapabilityRuntimes.LocalRoots))
+	if len(cfg.Executors.LocalRoots) != 2 {
+		t.Fatalf("localRoots = %d, want 2", len(cfg.Executors.LocalRoots))
 	}
-	if cfg.CapabilityRuntimes.LocalRoots[0] != filepath.Join(dir, "custom") {
-		t.Errorf("localRoots[0] = %q, want %q", cfg.CapabilityRuntimes.LocalRoots[0], filepath.Join(dir, "custom"))
+	if cfg.Executors.LocalRoots[0] != filepath.Join(dir, "custom") {
+		t.Errorf("localRoots[0] = %q, want %q", cfg.Executors.LocalRoots[0], filepath.Join(dir, "custom"))
 	}
 }
 
 func TestLocalRegistryURLExpandedAgainstProjectDir(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
-capabilityRuntimes:
+	write(t, dir, "xiron.config.yaml", `
+executors:
   registries:
     - name: local
-      url: ./capabilityRuntimes
+      url: ./executors
 `)
 
 	cfg, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectDir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.CapabilityRuntimes.Registries) != 1 {
-		t.Fatalf("registries = %d, want 1", len(cfg.CapabilityRuntimes.Registries))
+	if len(cfg.Executors.Registries) != 1 {
+		t.Fatalf("registries = %d, want 1", len(cfg.Executors.Registries))
 	}
-	if cfg.CapabilityRuntimes.Registries[0].URL != filepath.Join(dir, "capabilityRuntimes") {
-		t.Errorf("local registry url = %q, want %q", cfg.CapabilityRuntimes.Registries[0].URL, filepath.Join(dir, "capabilityRuntimes"))
+	if cfg.Executors.Registries[0].URL != filepath.Join(dir, "executors") {
+		t.Errorf("local registry url = %q, want %q", cfg.Executors.Registries[0].URL, filepath.Join(dir, "executors"))
 	}
 }
 
@@ -471,7 +471,7 @@ func TestDevMaxWorkersDefaultsToOne(t *testing.T) {
 
 func TestDevMaxWorkersFromProjectConfig(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.json", `{"dev":{"maxWorkers":4}}`)
+	write(t, dir, "xiron.config.json", `{"dev":{"maxWorkers":4}}`)
 
 	cfg, err := Load(Options{GlobalPath: "/nonexistent/global.yaml", ProjectDir: dir})
 	if err != nil {
@@ -494,14 +494,14 @@ func TestRuntimeHostDefault(t *testing.T) {
 
 func TestRuntimeHostFromProjectConfig(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 runtime:
   host: 127.0.0.1
 `)
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -511,18 +511,64 @@ runtime:
 	}
 }
 
+func TestLegacyNeuronEnvironmentFallback(t *testing.T) {
+	t.Setenv("XIRON_RUNTIME_HOST", "")
+	t.Setenv("NEURON_RUNTIME_HOST", "10.0.0.21")
+	t.Setenv("XIRON_EXECUTION_DURABILITY", "")
+	t.Setenv("NEURON_EXECUTION_DURABILITY", "durable")
+
+	cfg, err := Load(Options{
+		GlobalPath:  "/nonexistent/global.yaml",
+		ProjectPath: write(t, t.TempDir(), "xiron.config.yaml", "runtime:\n  host: localhost\n"),
+		Environment: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Runtime.Host != "10.0.0.21" {
+		t.Errorf("runtime.host = %q, want legacy NEURON override", cfg.Runtime.Host)
+	}
+	if cfg.Runtime.Execution.Durability != "durable" {
+		t.Errorf("durability = %q, want legacy short-name override", cfg.Runtime.Execution.Durability)
+	}
+}
+
+func TestXironEnvironmentOverridesLegacyNeuron(t *testing.T) {
+	t.Setenv("XIRON_RUNTIME_HOST", "10.0.0.22")
+	t.Setenv("NEURON_RUNTIME_HOST", "10.0.0.21")
+	t.Setenv("XIRON_EXECUTION_DURABILITY", "history")
+	t.Setenv("XIRON_RUNTIME_EXECUTION_DURABILITY", "none")
+	t.Setenv("NEURON_EXECUTION_DURABILITY", "durable")
+	t.Setenv("NEURON_RUNTIME_EXECUTION_DURABILITY", "none")
+
+	cfg, err := Load(Options{
+		GlobalPath:  "/nonexistent/global.yaml",
+		ProjectPath: write(t, t.TempDir(), "xiron.config.yaml", "runtime:\n  host: localhost\n"),
+		Environment: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Runtime.Host != "10.0.0.22" {
+		t.Errorf("runtime.host = %q, want XIRON value to win", cfg.Runtime.Host)
+	}
+	if cfg.Runtime.Execution.Durability != "history" {
+		t.Errorf("durability = %q, want XIRON short-name value to win", cfg.Runtime.Execution.Durability)
+	}
+}
+
 func TestRuntimeHostEnvOverride(t *testing.T) {
-	t.Setenv("NEURON_RUNTIME_HOST", "10.0.0.9")
+	t.Setenv("XIRON_RUNTIME_HOST", "10.0.0.9")
 
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 runtime:
   host: 127.0.0.1
 `)
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 		Environment: true,
 	})
 	if err != nil {
@@ -535,14 +581,14 @@ runtime:
 
 func TestNameVersionFromProjectConfig(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 name: my-proj
 version: 1.2.3
 `)
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -561,11 +607,11 @@ version: 1.2.3
 // version.
 func TestVersionIntegerRejected(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", "version: 1\n")
+	write(t, dir, "xiron.config.yaml", "version: 1\n")
 
 	_, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err == nil {
 		t.Fatal("Load succeeded, want integer `version` to be rejected")
@@ -580,11 +626,11 @@ func TestVersionIntegerRejected(t *testing.T) {
 // enforced later, at build time.
 func TestNameVersionAbsentLeavesEmptyStrings(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", "lang: yaml\n")
+	write(t, dir, "xiron.config.yaml", "lang: yaml\n")
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)

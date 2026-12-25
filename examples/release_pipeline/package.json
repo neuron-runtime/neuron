@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "dependencies": {
-    "@neuronruntime/sdk": "workspace:*"
+    "@xiron/sdk": "workspace:*"
   },
   "devDependencies": {
     "tsx": "^4.19.2",

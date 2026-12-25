@@ -1,5 +1,5 @@
 {
-  "apiVersion": "neuron/module-lock/v1",
+  "apiVersion": "xiron/module-lock/v1",
   "kind": "module-lock",
   "lockVersion": 1,
   "project": {
@@ -25,7 +25,7 @@
       "dependencies": {},
       "executors": {
         "release-core": {
-          "protocol": "neuron/executor/v1",
+          "protocol": "xiron/executor/v1",
           "runtime": "process",
           "artifacts": {
             "linux-amd64": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

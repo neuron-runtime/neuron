@@ -62,11 +62,11 @@ breaks `ci.yml:113`; that line must be replaced as part of the example consolida
 | Example | `typecheck` | `test` | `build` |
 |---|---|---|---|
 | `hello` | `tsc --noEmit` | none | none |
-| `assembly_sdk_e2e` | `tsc --noEmit` | none | `neuron build` |
+| `assembly_sdk_e2e` | `tsc --noEmit` | none | `xiron build` |
 | `durable_execution_ts` | `tsc --noEmit` | none | none |
 | `ecommerce_order_ts` | `tsc --noEmit` | none | none |
 | `ecommerce_order` | none (no `package.json`, YAML) | none | none |
-| `capability-runtimes` | none | none | `build.sh` (not a pnpm package) |
+| `executors` | none | none | `build.sh` (not a pnpm package) |
 
 No example has a test runner or test file. Vitest exists only in
 `packages/assembly-sdks/typescript`.
@@ -86,7 +86,7 @@ No example has a test runner or test file. Vitest exists only in
 - Go 1.26.5, Node 22, pnpm 10.33.0, TypeScript 5.9.2.
 - `pnpm install --frozen-lockfile` and Go workspace builds do not need network when the store
   and module cache are warm; CI populates them from cache.
-- Nothing in CI requires the GitHub capability-runtime registry. The flagship example must stay
+- Nothing in CI requires the GitHub executor registry. The flagship example must stay
   local-registry only, with no outbound HTTP at test time.
 
 ## (f) Risks

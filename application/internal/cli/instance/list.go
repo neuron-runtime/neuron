@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	"github.com/neuron-runtime/neuron/application/internal/cli/render"
-	"github.com/neuron-runtime/neuron/application/internal/cli/utils"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
+	"github.com/xiron-runtime/xiron/application/internal/cli/render"
+	"github.com/xiron-runtime/xiron/application/internal/cli/utils"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 func newListCmd() *cobra.Command {

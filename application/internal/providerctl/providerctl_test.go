@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/internal/providerctl"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/internal/providerctl"
 )
 
 func TestBuildCatalogDefaults(t *testing.T) {

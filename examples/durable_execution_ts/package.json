@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "dependencies": {
-    "@neuronruntime/sdk": "file:../../packages/assembly-sdks/typescript"
+    "@xiron/sdk": "file:../../packages/assembly-sdks/typescript"
   },
   "devDependencies": {
     "typescript": "^5.9.2"

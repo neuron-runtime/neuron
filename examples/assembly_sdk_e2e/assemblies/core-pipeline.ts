@@ -1,12 +1,12 @@
-import { Assembly, Capability, number, string } from "@neuronruntime/sdk";
+import { Assembly, Capability, number, string } from "@xiron/sdk";
 
 const validate = Capability("order.validate")
-  .runtime({ name: "neuron:core:set" })
+  .runtime({ name: "xiron:core:set" })
   .paramsSchema({ orderId: string(), totalCents: number().min(1) })
   .resultSchema({ orderId: string(), totalCents: number().min(1) });
 
 const record = Capability("order.record")
-  .runtime({ name: "neuron:core:set" })
+  .runtime({ name: "xiron:core:set" })
   .paramsSchema({
     orderId: string(),
     amountCents: number().min(1),

@@ -27,11 +27,11 @@ func TestLocalFileURLPathHandlesWindowsDriveForms(t *testing.T) {
 		t.Skip("Windows drive-qualified file URLs are platform-specific")
 	}
 
-	want := filepath.FromSlash("C:/neuron/runtime.bin")
+	want := filepath.FromSlash("C:/xiron/runtime.bin")
 	for _, rawURL := range []string{
-		"file://C:/neuron/runtime.bin",
-		"file:///C:/neuron/runtime.bin",
-		"file://localhost/C:/neuron/runtime.bin",
+		"file://C:/xiron/runtime.bin",
+		"file:///C:/xiron/runtime.bin",
+		"file://localhost/C:/xiron/runtime.bin",
 	} {
 		got, err := LocalFileURLPath(rawURL)
 		if err != nil {

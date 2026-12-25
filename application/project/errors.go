@@ -2,10 +2,10 @@ package project
 
 import "errors"
 
-// ImplicitCapabilityRuntimeRoot is the canonical project-scoped directory for
-// locally-authored capability runtimes. It is always a local capability runtime search root, so
-// capability runtimes placed there resolve without any registry configuration.
-const ImplicitCapabilityRuntimeRoot = "neuron/capabilityRuntimes"
+// ImplicitExecutorRoot is the canonical project-scoped directory for
+// locally-authored executors. It is always a local executor search root, so
+// executors placed there resolve without any registry configuration.
+const ImplicitExecutorRoot = "xiron/executors"
 
 var (
 	ErrInvalidAssembly   = errors.New("invalid assemblies definition")

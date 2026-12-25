@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/process"
+	"github.com/xiron-runtime/xiron/application/process"
 )
 
 func TestTSLoaderPreservesBuildDiagnostics(t *testing.T) {
-	const marker = "NEURON_TS_LOADER_DIAGNOSTIC_HELPER"
+	const marker = "XIRON_TS_LOADER_DIAGNOSTIC_HELPER"
 	if os.Getenv(marker) == "1" {
 		fmt.Fprintln(os.Stderr, "TypeScript diagnostic: assembly result field \"orderId\" is missing")
 		os.Exit(23)

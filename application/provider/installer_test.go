@@ -10,11 +10,11 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/internal/artifact"
-	"github.com/neuron-runtime/neuron/application/provider"
-	providerstore "github.com/neuron-runtime/neuron/application/provider/store"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/internal/artifact"
+	"github.com/xiron-runtime/xiron/application/provider"
+	providerstore "github.com/xiron-runtime/xiron/application/provider/store"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 func newInstaller(t *testing.T) (*provider.Installer, *providerstore.FileSystemStore) {
@@ -34,8 +34,8 @@ func writeSource(t *testing.T, name, version string, files map[string]string) st
 		Kind:         providertypes.Kind,
 		Metadata:     providertypes.ManifestMetadata{Name: name, Version: version},
 		Provider:     providertypes.ManifestProvider{ProtocolVersion: providertypes.ProtocolVersion},
-		RuntimeKinds: []string{capabilityrt.RuntimeKindProcess},
-		Protocols:    []string{capabilityrt.ProtocolV1, capabilityrt.ProtocolJSONV1},
+		RuntimeKinds: []string{executorrt.RuntimeKindProcess},
+		Protocols:    []string{executorrt.ProtocolV1, executorrt.ProtocolJSONV1},
 		Platforms:    map[string]providertypes.Platform{"linux-amd64": {}},
 		Build:        &providertypes.ManifestBuild{Command: "go build"},
 	}

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/neuron-runtime/neuron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/apitoken"
 )
 
 // recordingServer captures the Authorization header of every request so the
@@ -90,7 +90,7 @@ func TestOpenWebSocketAuthenticatesUpgrade(t *testing.T) {
 		case seen <- r.Header.Get(apitoken.AuthorizationHeader):
 		default:
 		}
-		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"neuron.v1"}})
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"xiron.v1"}})
 		if err != nil {
 			return
 		}
@@ -121,7 +121,7 @@ func TestOpenWebSocketAuthenticatesUpgrade(t *testing.T) {
 }
 
 func TestLocalAPITokenReadsTokenFileBesideSocket(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "nore.sock")
+	socket := filepath.Join(t.TempDir(), "xiron-engine.sock")
 	if err := apitoken.Write(apitoken.TokenFilePath(socket), "from-file"); err != nil {
 		t.Fatalf("write token: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestLocalAPITokenReadsTokenFileBesideSocket(t *testing.T) {
 }
 
 func TestLocalAPITokenPrefersExplicitEnvironment(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "nore.sock")
+	socket := filepath.Join(t.TempDir(), "xiron-engine.sock")
 	if err := apitoken.Write(apitoken.TokenFilePath(socket), "from-file"); err != nil {
 		t.Fatalf("write token: %v", err)
 	}
@@ -146,10 +146,36 @@ func TestLocalAPITokenPrefersExplicitEnvironment(t *testing.T) {
 }
 
 func TestLocalAPITokenMissingFileIsNotAnError(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "nore.sock")
+	socket := filepath.Join(t.TempDir(), "xiron-engine.sock")
 
 	if got, ok := LocalAPIToken(socket); ok {
 		t.Fatalf("LocalAPIToken = %q, true for a missing token file", got)
+	}
+}
+
+func TestLocalAPITokenFallsBackToLegacyEnvironmentToken(t *testing.T) {
+	t.Setenv(apitoken.EnvToken, "")
+	t.Setenv(apitoken.LegacyEnvToken, "legacy-local-token")
+
+	got, ok := LocalAPIToken(filepath.Join(t.TempDir(), "xiron-engine.sock"))
+	if !ok || got != "legacy-local-token" {
+		t.Fatalf("LocalAPIToken = %q, %v; want legacy environment token", got, ok)
+	}
+}
+
+func TestLocalAPITokenFallsBackToLegacyTokenFileEnvironment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.token")
+	if err := apitoken.Write(path, "legacy-file-token"); err != nil {
+		t.Fatalf("write token: %v", err)
+	}
+	t.Setenv(apitoken.EnvToken, "")
+	t.Setenv(apitoken.LegacyEnvToken, "")
+	t.Setenv(apitoken.EnvTokenFile, "")
+	t.Setenv(apitoken.LegacyEnvTokenFile, path)
+
+	got, ok := LocalAPIToken(filepath.Join(t.TempDir(), "xiron-engine.sock"))
+	if !ok || got != "legacy-file-token" {
+		t.Fatalf("LocalAPIToken = %q, %v; want legacy token-file override", got, ok)
 	}
 }
 
@@ -169,6 +195,50 @@ func TestNewRemoteUsesEnvironmentToken(t *testing.T) {
 	case got := <-seen:
 		if got != "Bearer remote-token" {
 			t.Fatalf("Authorization = %q, want %q", got, "Bearer remote-token")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no request reached the server")
+	}
+}
+
+func TestNewRemoteFallsBackToLegacyEnvironmentToken(t *testing.T) {
+	seen := make(chan string, 1)
+	srv := recordingServer(t, seen)
+	t.Setenv(apitoken.EnvToken, "")
+	t.Setenv(apitoken.LegacyEnvToken, "legacy-remote-token")
+
+	conn := NewRemote(srv.URL)
+	defer conn.Close()
+
+	if err := conn.Do(context.Background(), http.MethodGet, "/v1/instances", nil, nil); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	select {
+	case got := <-seen:
+		if got != "Bearer legacy-remote-token" {
+			t.Fatalf("Authorization = %q, want legacy token", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no request reached the server")
+	}
+}
+
+func TestNewRemotePrefersXironTokenOverLegacyToken(t *testing.T) {
+	seen := make(chan string, 1)
+	srv := recordingServer(t, seen)
+	t.Setenv(apitoken.EnvToken, "xiron-preferred-token")
+	t.Setenv(apitoken.LegacyEnvToken, "legacy-ignored-token")
+
+	conn := NewRemote(srv.URL)
+	defer conn.Close()
+
+	if err := conn.Do(context.Background(), http.MethodGet, "/v1/instances", nil, nil); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	select {
+	case got := <-seen:
+		if got != "Bearer xiron-preferred-token" {
+			t.Fatalf("Authorization = %q, want XIRON token to win", got)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no request reached the server")
@@ -226,7 +296,7 @@ func unixRecordingServer(t *testing.T, socket string, seen chan<- string) {
 // so the credential has to be resolvable again afterwards.
 func TestLocalLoadsAPITokenWrittenAfterConnect(t *testing.T) {
 	dir := t.TempDir()
-	socket := filepath.Join(dir, "nore.sock")
+	socket := filepath.Join(dir, "xiron-engine.sock")
 	seen := make(chan string, 4)
 	unixRecordingServer(t, socket, seen)
 

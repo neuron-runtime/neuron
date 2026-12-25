@@ -4,14 +4,14 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 func TestCanonicalize(t *testing.T) {
 	// These fixtures use the dialect the engine actually binds: `source.result`
 	// for the upstream capability's result and `execution.params` for the
 	// Assembly's initial parameters. See
-	// nore/internal/execution/scheduler/transition.go.
+	// runtime/internal/execution/scheduler/transition.go.
 	m := &Assembly{
 		Bindings: []Binding{
 			{

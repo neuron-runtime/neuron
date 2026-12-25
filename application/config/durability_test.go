@@ -57,7 +57,7 @@ runtime:
   execution:
     durability: history
 `)
-	t.Setenv("NEURON_EXECUTION_DURABILITY", DurabilityDurable)
+	t.Setenv("XIRON_EXECUTION_DURABILITY", DurabilityDurable)
 
 	cfg, err := Load(Options{
 		GlobalPath:  global,
@@ -74,7 +74,7 @@ runtime:
 
 func TestProjectFileRejectsDurability(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 runtime:
   execution:
     durability: durable
@@ -82,7 +82,7 @@ runtime:
 
 	_, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err == nil {
 		t.Fatal("expected the project file to reject durability")

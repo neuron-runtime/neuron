@@ -10,11 +10,11 @@ import (
 
 	goruntime "runtime"
 
-	"github.com/neuron-runtime/neuron/application/client"
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/connection"
-	"github.com/neuron-runtime/neuron/application/daemon"
-	"github.com/neuron-runtime/neuron/application/runtime"
+	"github.com/xiron-runtime/xiron/application/client"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/connection"
+	"github.com/xiron-runtime/xiron/application/daemon"
+	"github.com/xiron-runtime/xiron/application/runtime"
 )
 
 // Options carries everything SetupClient needs. It is filled in by the CLI
@@ -56,14 +56,14 @@ func SetupClient(ctx context.Context, opts Options) (*client.Client, func(), err
 	// The daemon binary path is resolved lazily by the runtime manager: it is
 	// needed only when a local daemon must be started. A daemon already running
 	// (started by a previous command) is reused as-is, so a source-tree checkout
-	// without --nore-path still works as long as the daemon is healthy.
-	rtManager := runtime.NewManager(dCfg, conn, func() (string, error) { return NoreBinaryPath(cfg) })
+	// without --engine-path still works as long as the daemon is healthy.
+	rtManager := runtime.NewManager(dCfg, conn, func() (string, error) { return EngineBinaryPath(cfg) })
 
 	// Ensure N.O.R.E is running & accessible
 	// If daemon.Endpoint is set, we simply ping the remote server and skip the daemon!
 	if err := rtManager.Ensure(ctx, cfg.Daemon.Endpoint != ""); err != nil {
 		_ = conn.Close()
-		return nil, nil, fmt.Errorf("failed to ensure Neuron runtime: %w", err)
+		return nil, nil, fmt.Errorf("failed to ensure Xiron runtime: %w", err)
 	}
 
 	// A daemon generates its API token when it starts, so a client that
@@ -84,60 +84,60 @@ func SetupClient(ctx context.Context, opts Options) (*client.Client, func(), err
 	return c, cleanup, nil
 }
 
-// NoreBinaryPath resolves the nore binary, honoring an explicit config path
-// first, then the bundled binary that ships next to the neuron executable, then
+// EngineBinaryPath resolves the xiron-engine binary, honoring an explicit config path
+// first, then the bundled binary that ships next to the xiron executable, then
 // the assembly PATH, and finally a local development fallback.
 //
 // Resolution order:
 //
-//  1. daemon.norePath (config file, environment, or --nore-path). Explicit
+//  1. daemon.enginePath (config file, environment, or --engine-path). Explicit
 //     override, always honored.
-//  2. The bundled release binary: the product archive ships `neuron` and `nore`
-//     side by side, so the CLI prefers a `nore` executable in its own directory
+//  2. The bundled release binary: the product archive ships `xiron` and `xiron-engine`
+//     side by side, so the CLI prefers a `xiron-engine` executable in its own directory
 //     over anything on PATH.
-//  3. `nore` on the assembly PATH (globally installed runtime).
+//  3. `xiron-engine` on the assembly PATH (globally installed runtime).
 //  4. Development fallback for a local repository checkout.
-func NoreBinaryPath(cfg config.Config) (string, error) {
-	return NoreBinaryPathFromPath(cfg.Daemon.NorePath)
+func EngineBinaryPath(cfg config.Config) (string, error) {
+	return EngineBinaryPathFromPath(cfg.Daemon.EnginePath)
 }
 
-// NoreBinaryPathFromPath resolves the nore binary from an explicit override
+// EngineBinaryPathFromPath resolves the xiron-engine binary from an explicit override
 // path and the standard fallbacks, without requiring a loaded project
 // configuration. It is the entry point for commands that deliberately run
-// outside a project, such as direct Capability Runtime invocation, where
-// loading neuron.config.* is not permitted.
-func NoreBinaryPathFromPath(custom string) (string, error) {
+// outside a project, such as direct Executor invocation, where
+// loading xiron.config.* is not permitted.
+func EngineBinaryPathFromPath(custom string) (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		// Degrade gracefully: PATH and the checkout fallback remain usable.
 		exe = ""
 	}
-	return resolveNoreBinary(custom, exe)
+	return resolveEngineBinary(custom, exe)
 }
 
-func resolveNoreBinary(custom, exe string) (string, error) {
+func resolveEngineBinary(custom, exe string) (string, error) {
 	if custom != "" {
 		return custom, nil
 	}
 
 	if exe != "" {
-		sibling := filepath.Join(filepath.Dir(exe), binaryName("nore"))
+		sibling := filepath.Join(filepath.Dir(exe), binaryName("xiron-engine"))
 		if isRunnable(sibling) {
 			return sibling, nil
 		}
 	}
 
-	if path, err := exec.LookPath("nore"); err == nil {
+	if path, err := exec.LookPath("xiron-engine"); err == nil {
 		return path, nil
 	}
 
 	if cwd, err := os.Getwd(); err == nil {
 		for _, candidate := range []string{
-			filepath.Join(cwd, "../../../nore/cmd/nore/nore-daemon"),
-			filepath.Join(cwd, "../../../nore/cmd/nore/nore"),
-			filepath.Join(cwd, "../../../nore/cmd/nore/nore.exe"),
-			filepath.Join(cwd, "nore/cmd/nore/nore-daemon"),
-			filepath.Join(cwd, "nore/cmd/nore/nore"),
+			filepath.Join(cwd, "../../../runtime/cmd/xiron-engine/xiron-engine"),
+			filepath.Join(cwd, "../../../runtime/cmd/xiron-engine/xiron-engine"),
+			filepath.Join(cwd, "../../../runtime/cmd/xiron-engine/xiron-engine.exe"),
+			filepath.Join(cwd, "runtime/cmd/xiron-engine/xiron-engine"),
+			filepath.Join(cwd, "runtime/cmd/xiron-engine/xiron-engine"),
 		} {
 			if isRunnable(candidate) {
 				return candidate, nil
@@ -146,7 +146,7 @@ func resolveNoreBinary(custom, exe string) (string, error) {
 	}
 
 	return "", errors.New(
-		"Neuron runtime binary not found: set --nore-path (or daemon.norePath) to the runtime binary",
+		"Xiron runtime binary not found: set --engine-path (or daemon.enginePath) to the runtime binary",
 	)
 }
 

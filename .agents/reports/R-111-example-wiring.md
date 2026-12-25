@@ -35,7 +35,7 @@ R-109 (SDK report) already established the newer convention; the `file:` example
 
 - `go.work:1-8` contains only `./application`, `./nore`, `./packages/executor-sdks/golang`,
   `./shared`.
-- Example Go modules are standalone; `examples/capability-runtimes/build.sh` builds with
+- Example Go modules are standalone; `examples/executors/build.sh` builds with
   `GOWORK=off` (R-103/R-107).
 - `scripts/script.sh:9-14` validates only those four modules. A flagship Go runtime must be
   built by the example's own script, not by the Go module loop.
@@ -73,7 +73,7 @@ R-109 (SDK report) already established the newer convention; the `file:` example
 
 ## Agent-reported, not independently re-verified
 
-- Exact `.gitignore` entries and whether example `.neuron/` / `node_modules/` are tracked.
+- Exact `.gitignore` entries and whether example `.xiron/` / `node_modules/` are tracked.
 - The end-to-end "token/discovery" recipe: the agent claimed no API token is needed for local
   development. This conflicts with R-104 and was not verified; treat R-104 as authoritative.
 - The agent's claim that `durable_execution_ts` is among the examples to delete is **wrong**
@@ -85,13 +85,13 @@ R-109 (SDK report) already established the newer convention; the `file:` example
 R-102 lists `providers.localRoots` / `providers.defaultRegistries` as the local-registry
 surface. That is only the **provider** surface. Capability runtimes use a different block:
 
-- `application/config/config.go:59` declares `capabilityRuntimes`
-  (`yaml:"capabilityRuntimes"`), and `config.go:267-286` defines
+- `application/config/config.go:59` declares `executors`
+  (`yaml:"executors"`), and `config.go:267-286` defines
   `LocalRoots`, `DefaultRegistries`, `Registries`, `StoreDir`.
 - `application/config/config.go:60` and `config.go:302-320` define `providers`, which resolves
-  provider artifacts, not capability runtimes.
-- `application/project/errors.go` defines `ImplicitCapabilityRuntimeRoot`; the project's own
-  `./neuron/capabilityRuntimes` directory is always an implicit capability-runtime local root
+  provider artifacts, not Executors.
+- `application/project/errors.go` defines `ImplicitExecutorRoot`; the project's own
+  `./xiron/executors` directory is always an implicit executor local root
   (`config.go:272-276`). `application/internal/cli/newcmd/newcmd.go` writes new runtime
   catalogs there.
 - `loader.go:365-370` expands both sets of local roots against the project root.
@@ -99,12 +99,12 @@ surface. That is only the **provider** surface. Capability runtimes use a differ
 The flagship must therefore declare:
 
 ```yaml
-capabilityRuntimes:
+executors:
   localRoots: ["catalog"]
   defaultRegistries: ["local"]
 ```
 
-and must not claim `providers.*` configures capability runtimes.
+and must not claim `providers.*` configures Executors.
 
 ## Integration checklist (for the flagship task)
 

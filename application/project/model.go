@@ -2,11 +2,11 @@ package project
 
 import "time"
 
-// ResolvedProject is the result of resolving a neuron project.
+// ResolvedProject is the result of resolving a xiron project.
 //
 // It contains no unresolved entry references.
 //
-// It is still independent from N.O.R.E. core.Assembly.
+// It is still independent from Xiron Engine core.Assembly.
 //
 // The next layer can transform this into:
 //
@@ -26,9 +26,9 @@ type ResolvedProject struct {
 
 	Assembly ResolvedAssembly `json:"assemblies"`
 
-	// CapabilityRuntimeRequirements is an indexed view of the capability runtimes
+	// ExecutorRequirements is an indexed view of the executors
 	// required by all capabilities in this project.
-	CapabilityRuntimeRequirements []CapabilityRuntimeRequirement `json:"capabilityRuntimeRequirements"`
+	ExecutorRequirements []ExecutorRequirement `json:"executorRequirements"`
 
 	// SourceFiles records every source YAML file participating in
 	// this resolved project.
@@ -63,16 +63,16 @@ type ResolvedCapability struct {
 	Definition CapabilityFile `json:"definition"`
 }
 
-// CapabilityRuntimeRequirement is an indexed capability runtime dependency.
+// ExecutorRequirement is an indexed executor dependency.
 //
 // This is useful later for:
 //
-//	capability runtime install
-//	capability runtime resolve
-//	capability runtime registry
+//	executor install
+//	executor resolve
+//	executor registry
 //	container preparation
-//	remote capability runtime discovery
-type CapabilityRuntimeRequirement struct {
+//	remote executor discovery
+type ExecutorRequirement struct {
 	Type    string `json:"type"`
 	Version string `json:"version,omitempty"`
 	Source  string `json:"source,omitempty"`
@@ -89,9 +89,9 @@ type ResolvedSourceFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-func collectCapabilityRuntimeRequirements(
+func collectExecutorRequirements(
 	capabilities []ResolvedCapability,
-) []CapabilityRuntimeRequirement {
+) []ExecutorRequirement {
 
 	type key struct {
 		Type    string
@@ -99,25 +99,25 @@ func collectCapabilityRuntimeRequirements(
 		Source  string
 	}
 
-	index := make(map[key]*CapabilityRuntimeRequirement)
+	index := make(map[key]*ExecutorRequirement)
 
 	for _, capability := range capabilities {
 
-		capabilityRuntime := capability.Definition.Spec.CapabilityRuntime
+		executor := capability.Definition.Spec.Executor
 
 		k := key{
-			Type:    capabilityRuntime.Type,
-			Version: capabilityRuntime.Version,
-			Source:  capabilityRuntime.Source,
+			Type:    executor.Type,
+			Version: executor.Version,
+			Source:  executor.Source,
 		}
 
 		requirement, exists := index[k]
 
 		if !exists {
-			requirement = &CapabilityRuntimeRequirement{
-				Type:    capabilityRuntime.Type,
-				Version: capabilityRuntime.Version,
-				Source:  capabilityRuntime.Source,
+			requirement = &ExecutorRequirement{
+				Type:    executor.Type,
+				Version: executor.Version,
+				Source:  executor.Source,
 			}
 
 			index[k] = requirement
@@ -130,7 +130,7 @@ func collectCapabilityRuntimeRequirements(
 	}
 
 	result := make(
-		[]CapabilityRuntimeRequirement,
+		[]ExecutorRequirement,
 		0,
 		len(index),
 	)

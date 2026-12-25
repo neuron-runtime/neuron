@@ -59,15 +59,15 @@ githubRead.result.metadata.size satisfies Expression<number>;
 githubRead.result.fileData;
 
 githubRead.withParams({
-    owner: "neuron-runtime",
-    repository: "neuron",
+    owner: "xiron-runtime",
+    repository: "xiron",
     path: "README.md",
 });
 
 // @ts-expect-error required params field path is missing.
 githubRead.withParams({
-    owner: "neuron-runtime",
-    repository: "neuron",
+    owner: "xiron-runtime",
+    repository: "xiron",
 });
 
 analyzeContent.withParams({
@@ -233,7 +233,7 @@ Assembly().resultSchema({ summary: string(), sha: string() });
 // Runtime declaration and runtime configuration
 // ---------------------------------------------------------------------------
 
-Capability("minimal").runtime({ name: "neuron:core:set" });
+Capability("minimal").runtime({ name: "xiron:core:set" });
 
 Capability("full").runtime({
     name: "acme:http",
@@ -263,8 +263,8 @@ Capability("flat").runtime({ name: "acme:http", runtimeConfig: { timeout: "5s", 
 // @ts-expect-error the removed capability-level builder is gone.
 Capability("legacy").runtimeConfig({ timeout: "5s" });
 
-// @ts-expect-error the runtime declaration builder replaced capabilityRuntime().
-Capability("legacy-decl").capabilityRuntime({ name: "acme:http" });
+// @ts-expect-error the runtime declaration builder replaced executor().
+Capability("legacy-decl").executor({ name: "acme:http" });
 
 // Two capabilities may declare the same runtime with different configurations.
 const sharedRuntime = { name: "acme:http", version: "1.2.0", registry: "github" } as const;
@@ -273,7 +273,7 @@ Capability("sync-call").runtime({ ...sharedRuntime, runtimeConfig: { execution: 
 Capability("fire-and-forget").runtime({ ...sharedRuntime, runtimeConfig: { execution: { mode: "detach" } } });
 
 // ---------------------------------------------------------------------------
-// Built-in capability runtimes
+// Built-in Executors
 // ---------------------------------------------------------------------------
 
 import { set, http, command, filesystem } from "./core.js";

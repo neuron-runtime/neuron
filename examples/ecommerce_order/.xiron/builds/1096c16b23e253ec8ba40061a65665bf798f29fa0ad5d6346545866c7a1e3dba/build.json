@@ -1,0 +1,17 @@
+{
+  "fingerprint": "1096c16b23e253ec8ba40061a65665bf798f29fa0ad5d6346545866c7a1e3dba",
+  "builtAt": "2026-10-20T00:23:25.192022113Z",
+  "assemblies": [
+    {
+      "name": "order-processing",
+      "manifestPath": ".xiron/assemblies/order-processing/manifest.json",
+      "fingerprint": "1096c16b23e253ec8ba40061a65665bf798f29fa0ad5d6346545866c7a1e3dba",
+      "key": {
+        "assembly_id": "order-processing",
+        "version": "1.0.0",
+        "hash": "a7e811a2060ae24688cc7cb967714ec02d7a9923fa71185d89bf6225746fe6ea",
+        "env": "wait"
+      }
+    }
+  ]
+}

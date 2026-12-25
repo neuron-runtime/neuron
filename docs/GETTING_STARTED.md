@@ -1,6 +1,6 @@
-# Getting Started with Neuron
+# Getting Started with Xiron
 
-This guide builds the repository's flagship release-engineering project, registers its three TypeScript Assemblies using a local-only capability runtime catalog, starts the project runtime, and executes the offline and opt-in network paths.
+This guide builds the repository's flagship release-engineering project, registers its three TypeScript Assemblies using a local-only Executor catalog, starts the project runtime, and executes the offline and opt-in network paths.
 
 The flagship is an educational release validation and deployment simulation. It does not publish artifacts or deploy to real infrastructure.
 
@@ -16,14 +16,14 @@ From the repository root:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm --filter @neuronruntime/sdk build
+pnpm --filter @xiron/sdk build
 
 mkdir -p bin
-(cd nore && go build -o ../bin/nore ./cmd/nore)
-(cd application && go build -o ../bin/neuron ./cmd/neuron)
+(cd runtime && go build -o ../bin/xiron-engine ./cmd/xiron-engine)
+(cd application && go build -o ../bin/xiron ./cmd/xiron)
 ```
 
-The SDK build provides the `neuron-sdk` authoring CLI through the workspace package's `node_modules/.bin` entry. The Go commands build the Neuron CLI and N.O.R.E. runtime from this checkout.
+The SDK build provides the `xiron-sdk` authoring CLI through the workspace package's `node_modules/.bin` entry. The Go commands build the Xiron CLI and Xiron Engine from this checkout.
 
 ## 2. Validate and package the flagship project
 
@@ -33,15 +33,15 @@ pnpm --dir examples/release_pipeline test
 pnpm --dir examples/release_pipeline build:runtimes
 ```
 
-The runtime builder compiles four host-platform Go capability runtimes, writes manifests with SHA-256 checksums, and packages them into the project's local catalog. The catalog is generated output and is not committed.
+The runtime builder compiles four host-platform Go Executors, writes manifests with SHA-256 checksums, and packages them into the project's local catalog. The catalog is generated output and is not committed.
 
 ## 3. Register the Assemblies locally
 
 ```bash
 cd examples/release_pipeline
-../../bin/neuron provider build
+../../bin/xiron provider build
 PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" \
-  ../../bin/neuron --nore-path ../../bin/nore build
+  ../../bin/xiron --engine-path ../../bin/xiron-engine build
 ```
 
 The project config declares only the local catalog and the `local` registry. The build installs the four runtime packages from that catalog; it does not require or fall back to a GitHub registry.
@@ -60,7 +60,7 @@ In the first terminal, still in `examples/release_pipeline`:
 
 ```bash
 PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" \
-  ../../bin/neuron --nore-path ../../bin/nore
+  ../../bin/xiron --engine-path ../../bin/xiron-engine
 ```
 
 Leave this foreground process running. In a second terminal, change to the same project directory and run the Assemblies.
@@ -68,13 +68,13 @@ Leave this foreground process running. In a second terminal, change to the same 
 ## 5. Run the offline release gate
 
 ```bash
-../../bin/neuron run release-gate --format json
+../../bin/xiron run release-gate --format json
 ```
 
 The verified result includes:
 
 - `approved: true`
-- release ID `neuron-2026.12.07`
+- release ID `xiron-2026.12.07`
 - version `1.4.0-rc.1`
 - three passing validation checks
 - a canonical aggregate manifest digest
@@ -85,7 +85,7 @@ The digest is calculated from caller-supplied artifact digest declarations. The 
 ## 6. Dispatch the simulated publish
 
 ```bash
-../../bin/neuron run release-publish --params '{"target":"staging"}' --format json
+../../bin/xiron run release-publish --params '{"target":"staging"}' --format json
 ```
 
 The parent Assembly returns a `deployment_dispatched` acknowledgement. Its deploy capability runs detached with retry; the acknowledgement is not the detached child's terminal result. The deploy runtime is simulation-only and performs no external side effect. Its stable idempotency key demonstrates how an at-least-once retry should be correlated by a real deployer.
@@ -95,10 +95,10 @@ The parent Assembly returns a `deployment_dispatched` acknowledgement. Its deplo
 Only run this when network access is available:
 
 ```bash
-../../bin/neuron run upstream-status --format json
+../../bin/xiron run upstream-status --format json
 ```
 
-The Assembly makes a GET request to the public GitHub endpoint for `neuron-runtime/neuron`, sends a User-Agent header, requires no token, and is restricted to `api.github.com` by the built-in HTTP host allowlist. A successful smoke test returned HTTP 200 and the expected repository identity. Network availability, DNS, and GitHub rate limits can still affect this optional path.
+The Assembly makes a GET request to the public GitHub endpoint for `xiron-runtime/xiron`, sends a User-Agent header, requires no token, and is restricted to `api.github.com` by the built-in HTTP host allowlist. A successful smoke test returned HTTP 200 and the expected repository identity. Network availability, DNS, and GitHub rate limits can still affect this optional path.
 
 The default `release-gate` and simulated `release-publish` paths are offline.
 
@@ -110,9 +110,9 @@ From the repository root:
 ./scripts/script.sh
 ```
 
-The script checks Go modules and pnpm packages, builds the CLI and N.O.R.E. from the checkout, registers the flagship project using its local catalog, and exercises the SDK durable restart harness. CI runs this same script; the verified run printed `All modules built and tested successfully.`.
+The script checks Go modules and pnpm packages, builds the CLI and Xiron Engine from the checkout, registers the flagship project using its local catalog, and exercises the SDK durable restart harness. CI runs this same script; the verified run printed `All modules built and tested successfully.`.
 
-The restart harness uses the dedicated `examples/assembly_sdk_e2e` project. It starts a durable runtime, dispatches a detached execution, forcibly terminates Neuron and N.O.R.E., restarts against the same project store, and retrieves the terminal result by both instance ID and execution ID. The verified result was `completed` with `output: "recovered-once"`, `success: true`, and `exitCode: 0`.
+The restart harness uses the dedicated `examples/assembly_sdk_e2e` project. It starts a durable runtime, dispatches a detached execution, forcibly terminates Xiron and Xiron Engine, restarts against the same project store, and retrieves the terminal result by both instance ID and execution ID. The verified result was `completed` with `output: "recovered-once"`, `success: true`, and `exitCode: 0`.
 
 Durable execution is at-least-once. External side effects must be idempotent and keyed by a stable business identifier. Stop the foreground project runtime with Ctrl-C when finished.
 
@@ -120,7 +120,7 @@ Durable execution is at-least-once. External side effects must be idempotent and
 
 - [Flagship project details](../examples/release_pipeline/README.md)
 - [Architecture](./ARCHITECTURE.md)
-- [Assemblies and capability runtimes](./MODULES.md)
+- [Assemblies and Executors](./MODULES.md)
 - [Installation](./INSTALLATION.md)
 - [CLI reference](../application/README.md)
 - [TypeScript SDK](../packages/assembly-sdks/typescript/README.md)

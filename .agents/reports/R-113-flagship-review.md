@@ -46,7 +46,7 @@ The child execution's eventual result remains a separate execution concern and m
 
 ### 2.3 Approval built-in result schema did not match the value set
 
-The `neuron:core:set` approval capability declared an `approved` result but did not pass an `approved` parameter, so the built-in had no value to return.
+The `xiron:core:set` approval capability declared an `approved` result but did not pass an `approved` parameter, so the built-in had no value to return.
 
 **Change made:** the capability input now includes `approved`, populated from the guarded validation result.
 
@@ -58,7 +58,7 @@ This remains Unix-path-specific because the project policy allowlists `/usr/bin/
 
 ### 2.5 Filesystem built-in input did not match its runtime contract
 
-The draft declared `document_path` as the input to `neuron:core:filesystem`, but the built-in requires `path`. The Assembly input may remain named `document_path`; the mapping into the built-in must target `path`.
+The draft declared `document_path` as the input to `xiron:core:filesystem`, but the built-in requires `path`. The Assembly input may remain named `document_path`; the mapping into the built-in must target `path`.
 
 **Change made:** the capability schema and mapping now use the built-in's actual `path` parameter.
 
@@ -68,7 +68,7 @@ The draft package declared:
 
 - `build:runtimes` → `runtimes/build.sh` (missing);
 - `test` → `test/*.test.ts` (missing);
-- `build` → the missing runtime script and a second `neuron build --root yaml` target, where no nested YAML project existed.
+- `build` → the missing runtime script and a second `xiron build --root yaml` target, where no nested YAML project existed.
 
 These scripts made the project appear runnable while pointing at absent implementation. They were removed for now; the package retains only the validly defined `typecheck` script. Reintroduce build/test scripts only alongside their actual build script, tests, catalog generation, and runbook.
 
@@ -77,10 +77,10 @@ These scripts made the project appear runnable while pointing at absent implemen
 These are not silently treated as fixed:
 
 1. **No runtime builder:** `examples/release_pipeline/runtimes/build.sh` is absent. There is no code that compiles the three Go entrypoints, writes their `runtime.json` manifests, computes artifact checksums, creates canonical package archives, or places them into the configured local catalog.
-2. **No local runtime catalog:** `neuron.config.yaml` points `capabilityRuntimes.localRoots` at `catalog`, but no catalog generation path is committed.
+2. **No local runtime catalog:** `xiron.config.yaml` points `executors.localRoots` at `catalog`, but no catalog generation path is committed.
 3. **No manifest tests:** the package's prior `test/*.test.ts` target had no corresponding test directory or test files.
 4. **No project runbook:** `examples/release_pipeline/README.md` is absent. There is no validated input fixture or precise command sequence.
-5. **No public REST API assembly:** the draft has no `neuron:core:http` capability or opt-in public API assembly. It therefore does not satisfy the requested REST API demonstration.
+5. **No public REST API assembly:** the draft has no `xiron:core:http` capability or opt-in public API assembly. It therefore does not satisfy the requested REST API demonstration.
 6. **No complete end-to-end wiring:** the existing source does not yet provide a coherent, runnable path from a checked-in release document through validation, artifact handling, approval, and deployment.
 7. **Artifact digest semantics are illustrative, not real artifact hashing:** the draft artifacts runtime synthesizes a digest from name/platform/version when the input digest is absent. That must not be presented as a cryptographic digest of an actual file. The final design must either require supplied content digests or hash actual, confined files and clearly define the canonical digest input.
 8. **Validation helper is too weak for release semantics:** the current version check is a simple three-numeric-component check, not full SemVer; it should reject leading-zero numeric identifiers and document whether prerelease/build metadata are supported. Artifact validation should require a valid digest if the digest is used for release identity.
@@ -90,7 +90,7 @@ These are not silently treated as fixed:
 
 ## 4. Recommended flagship project — proposal, not implemented here
 
-Use a **release engineering / artifact promotion system** as the single flagship scenario. It is more representative than a toy echo project and can demonstrate Neuron's composition model without pretending to be a production deployment platform.
+Use a **release engineering / artifact promotion system** as the single flagship scenario. It is more representative than a toy echo project and can demonstrate Xiron's composition model without pretending to be a production deployment platform.
 
 Keep one TypeScript project with multiple named Assemblies. All Assembly definitions use the current workspace TypeScript SDK. The project config may be JSON or YAML, but it must not mix authoring languages inside one project.
 
@@ -108,16 +108,16 @@ The public API assembly must be separate and opt-in. It must not be part of defa
 
 Use the actual in-process built-ins to show their distinct responsibilities:
 
-- `neuron:core:filesystem`: read a checked-in release descriptor and list/read confined project artifacts.
-- `neuron:core:set`: shape and pass typed data between steps; demonstrate a literal/config value and a result projection.
-- `neuron:core:command`: run one committed deterministic validation/inspection script through an explicitly allowlisted interpreter, with project-root confinement, bounded timeout, and bounded output.
-- `neuron:core:http`: used only by `upstream-status`, with an explicit host allowlist.
+- `xiron:core:filesystem`: read a checked-in release descriptor and list/read confined project artifacts.
+- `xiron:core:set`: shape and pass typed data between steps; demonstrate a literal/config value and a result projection.
+- `xiron:core:command`: run one committed deterministic validation/inspection script through an explicitly allowlisted interpreter, with project-root confinement, bounded timeout, and bounded output.
+- `xiron:core:http`: used only by `upstream-status`, with an explicit host allowlist.
 
-Do not invent a built-in module for hashing or approval. Use a local capability runtime for domain-specific validation/digest work, and let the composition express when it runs.
+Do not invent a built-in module for hashing or approval. Use a local Executor for domain-specific validation/digest work, and let the composition express when it runs.
 
-### Local capability runtimes
+### Local Executors
 
-Build three independently packaged Go capability runtimes from one Go module using the repository's canonical Go executor SDK and gRPC protocol template:
+Build three independently packaged Go Executors from one Go module using the repository's canonical Go executor SDK and gRPC protocol template:
 
 1. `release:validate` — validate release ID, supported SemVer, artifact list, unique artifact identities, and required digest shape; return structured checks/failures.
 2. `release:artifacts` — verify digest inputs and calculate a deterministic aggregate release manifest digest. If it reads files, enforce project-root confinement; never synthesize a file digest from labels.
@@ -136,7 +136,7 @@ Package each runtime separately in the local catalog, with its own `runtime.json
 - Multi-Assembly registration and selecting a non-default Assembly by name.
 - Explicit local runtime requirement versions and local-only registry resolution.
 
-Do not claim TypeScript SDK support for signal/timer authoring or variables until the SDK exposes and tests those authoring APIs. Do not claim project config `runtime.execution.mode/timeout` changes execution semantics; the current evidence says those keys are inert. Durability is a deployment setting via `NEURON_EXECUTION_DURABILITY=durable`.
+Do not claim TypeScript SDK support for signal/timer authoring or variables until the SDK exposes and tests those authoring APIs. Do not claim project config `runtime.execution.mode/timeout` changes execution semantics; the current evidence says those keys are inert. Durability is a deployment setting via `XIRON_EXECUTION_DURABILITY=durable`.
 
 ### Test strategy
 
@@ -144,7 +144,7 @@ Separate deterministic/offline checks from network and manual durability demonst
 
 1. `typecheck`: TypeScript typecheck of all Assembly source and tests.
 2. `test`: SDK manifest assertions only; no runtime, local catalog, shell, or network required.
-3. `build`: build local Go runtimes, package/checksum them, then run `neuron build` using only the local registry.
+3. `build`: build local Go runtimes, package/checksum them, then run `xiron build` using only the local registry.
 4. Runtime smoke: execute default gate and publish simulation with a local CLI built from the same tree.
 5. Optional REST smoke: run `upstream-status` explicitly, outside CI, and document expected rate-limit/network failure behavior.
 6. Durability runbook: detached publish + forced restart + instance-scoped result lookup; state at-least-once semantics and idempotency requirements.

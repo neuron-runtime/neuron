@@ -1,8 +1,8 @@
-# Neuron / N.O.R.E. — Engineering Contract
+# Xiron / Xiron Engine — Engineering Contract
 
 ## Purpose
 
-This repository contains **Neuron**, including its system-definition SDK, compiler, loaders, runtime integration, and **N.O.R.E.**, the execution engine.
+This repository contains **Xiron**, including its system-definition SDK, compiler, loaders, runtime integration, and **Xiron Engine**, the execution engine.
 
 This is infrastructure software. It is not a demo application, workflow toy, collection of unrelated utilities, or experimental codebase where architectural correctness can be traded for convenience.
 
@@ -48,14 +48,14 @@ Role-specific rules live in the global agent files at `~/.config/opencode/agents
 ```text
 application/    compiler, loader, language, project, runtime, capabilityruntime,
                 provider, client, daemon, config, connection, process, build, cmd, internal
-nore/           N.O.R.E. engine: assembly, contracts, planner, execution, invoke, instance,
+nore/           Xiron Engine engine: assembly, contracts, planner, execution, invoke, instance,
                 event, stream, types, builtins, registry, resolver, plugin, mechanism,
                 runtimeconfig, storage, data, analytics, api, cmd
 packages/assembly-sdks/   authoring SDKs
-packages/executor-sdks/   capability runtime SDKs
+packages/executor-sdks/   Executor SDKs
 shared/         protocol, types, version
 docs/           architecture, CLI, API, guides, migration
-examples/       runnable assemblies and capability runtimes
+examples/       runnable assemblies and Executors
 scripts/        build, install, release, validation
 todos/          product backlog
 .agents/        coordination ledger, ownership, reports, decisions
@@ -110,7 +110,7 @@ Those responsibilities belong to their respective layers.
 
 ### Executor model
 
-An Executor is a runtime capability contract. It MUST NOT be equated with one particular binary format or implementation technology. It MAY be a native executable, a managed application, a WASM module, an OCI/container image, a remote service, or anything else implementing the capability runtime protocol.
+An Executor is a runtime capability contract. It MUST NOT be equated with one particular binary format or implementation technology. It MAY be a native executable, a managed application, a WASM module, an OCI/container image, a remote service, or anything else implementing the Executor protocol.
 
 The model MUST remain language- and runtime-independent and SHOULD distinguish:
 
@@ -123,7 +123,7 @@ Do not collapse these concepts merely because one package currently implements s
 
 ### Executor runtime
 
-N.O.R.E. SHOULD host executors through runtime backends:
+Xiron Engine SHOULD host executors through runtime backends:
 
 ```text
 Executor Runtime
@@ -137,7 +137,7 @@ The runtime backend owns starting, connecting, health checking, executing, cance
 
 ### Capability runtime protocol
 
-The protocol MUST be language independent. Do not require a particular language or require compilation to WASM. It SHOULD use a stable, versioned RPC boundary supporting handshake, version negotiation, runtime identity, capabilities, initialization, execution, structured input/output/errors, cancellation, deadlines, health, and graceful shutdown. Transport details MUST remain behind the capability runtime abstraction.
+The protocol MUST be language independent. Do not require a particular language or require compilation to WASM. It SHOULD use a stable, versioned RPC boundary supporting handshake, version negotiation, runtime identity, capabilities, initialization, execution, structured input/output/errors, cancellation, deadlines, health, and graceful shutdown. Transport details MUST remain behind the Executor abstraction.
 
 ### Installation lifecycle
 
@@ -170,7 +170,7 @@ Do not casually expose internal types or implementation details.
 
 ### CLI discipline
 
-CLI commands MUST correspond to coherent domain operations (`neuron add`, `build`, `run`, `inspect`, `remove`), not internal implementation steps. Internal lifecycle operations remain implementation details unless there is a deliberate operational reason to expose them.
+CLI commands MUST correspond to coherent domain operations (`xiron add`, `build`, `run`, `inspect`, `remove`), not internal implementation steps. Internal lifecycle operations remain implementation details unless there is a deliberate operational reason to expose them.
 
 ### Isolation, duplication, dead code, naming
 
@@ -195,7 +195,7 @@ Executors are arbitrary code. Treat external executors as untrusted unless expli
 
 ### Runtime isolation
 
-Do not execute arbitrary external code directly inside the N.O.R.E. process. Prefer process isolation for external executors, and support dedicated runtime backends (process, WASM, container, remote) for stronger isolation. Do not load arbitrary third-party executor libraries into the N.O.R.E. address space without a deliberate, documented reason. Dependency collisions, memory corruption, crashes, untrusted code, and incompatible runtimes MUST NOT compromise the core engine unnecessarily.
+Do not execute arbitrary external code directly inside the Xiron Engine process. Prefer process isolation for external executors, and support dedicated runtime backends (process, WASM, container, remote) for stronger isolation. Do not load arbitrary third-party executor libraries into the Xiron Engine address space without a deliberate, documented reason. Dependency collisions, memory corruption, crashes, untrusted code, and incompatible runtimes MUST NOT compromise the core engine unnecessarily.
 
 ### Performance
 
@@ -212,7 +212,7 @@ Requests SHOULD be leased to available workers. The runtime SHOULD support worke
 
 ### Execution-facing model vs internal events
 
-N.O.R.E. may use events internally for scheduling, state transitions, diagnostics, observability, persistence, and recovery. Internal events MUST NOT automatically become the public abstraction. The execution-facing model remains closer to:
+Xiron Engine may use events internally for scheduling, state transitions, diagnostics, observability, persistence, and recovery. Internal events MUST NOT automatically become the public abstraction. The execution-facing model remains closer to:
 
 ```text
 input → execution → output / stderr / status
@@ -454,4 +454,4 @@ When forced to choose between guessing and asking for clarification, ask for cla
 
 When forced to choose between declaring a task done and finishing it correctly, finish it correctly.
 
-Neuron/N.O.R.E. is infrastructure. Treat every boundary, protocol, package, runtime, and public API as something that must remain understandable and defensible years after the original implementation.
+Xiron/Xiron Engine is infrastructure. Treat every boundary, protocol, package, runtime, and public API as something that must remain understandable and defensible years after the original implementation.

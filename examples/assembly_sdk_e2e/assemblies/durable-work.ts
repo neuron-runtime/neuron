@@ -1,14 +1,14 @@
-import { Assembly, Capability, boolean, number, string } from "@neuronruntime/sdk";
+import { Assembly, Capability, boolean, number, string } from "@xiron/sdk";
 
 const describeJob = Capability("durable.describe")
-  .runtime({ name: "neuron:core:set" })
+  .runtime({ name: "xiron:core:set" })
   .paramsSchema({ jobId: string(), nullableLabel: string().nullable() })
   .resultSchema({ jobId: string(), nullableLabel: string().nullable() });
 
 // The 25-second built-in command leaves a controlled window to stop and
-// restart N.O.R.E. while the logical execution is still in flight.
+// restart Xiron Engine while the logical execution is still in flight.
 const holdWork = Capability("durable.hold")
-  .runtime({ name: "neuron:core:command" })
+  .runtime({ name: "xiron:core:command" })
   .paramsSchema<{
     command: string;
     args: string[];

@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/client"
+	"github.com/xiron-runtime/xiron/application/client"
 )
 
 func main() {
@@ -17,7 +17,7 @@ func main() {
 	defer c.Close()
 
 	if err := c.Health(ctx); err != nil {
-		log.Fatalf("N.O.R.E. is not healthy: %v", err.Error())
+		log.Fatalf("Xiron Engine is not healthy: %v", err.Error())
 	}
 
 	instances, err := c.ListInstances(ctx, "")
@@ -27,5 +27,5 @@ func main() {
 
 	fmt.Printf("N.O.R.E instances %v\n", instances)
 
-	fmt.Println("N.O.R.E. is healthy")
+	fmt.Println("Xiron Engine is healthy")
 }

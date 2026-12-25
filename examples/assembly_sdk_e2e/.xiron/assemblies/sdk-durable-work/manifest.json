@@ -1,0 +1,228 @@
+{
+  "apiVersion": "xiron/v1",
+  "kind": "Assembly",
+  "metadata": {
+    "name": "sdk-durable-work",
+    "version": "1.0.0"
+  },
+  "capabilities": [
+    {
+      "name": "durable.describe",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": ""
+      },
+      "params": [
+        {
+          "name": "jobId",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "nullableLabel",
+          "type": "string",
+          "required": true,
+          "nullable": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "jobId",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "nullableLabel",
+          "type": "string",
+          "required": true,
+          "nullable": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "name": "durable.hold",
+      "executor": {
+        "name": "xiron:core:command",
+        "version": "",
+        "registry": ""
+      },
+      "params": [],
+      "results": []
+    }
+  ],
+  "bindings": [
+    {
+      "from": "durable.describe",
+      "to": "durable.hold",
+      "mappings": [
+        {
+          "target": "command",
+          "source": {
+            "kind": "literal",
+            "value": "node"
+          }
+        },
+        {
+          "target": "args",
+          "source": {
+            "kind": "array",
+            "items": [
+              {
+                "kind": "literal",
+                "value": "-e"
+              },
+              {
+                "kind": "literal",
+                "value": "setTimeout(() =\u003e process.stdout.write('recovered-once'), 25000)"
+              }
+            ]
+          }
+        },
+        {
+          "target": "timeout",
+          "source": {
+            "kind": "literal",
+            "value": "60s"
+          }
+        },
+        {
+          "target": "format",
+          "source": {
+            "kind": "literal",
+            "value": "text"
+          }
+        }
+      ],
+      "validations": []
+    }
+  ],
+  "params": [
+    {
+      "name": "jobId",
+      "type": "string",
+      "required": true,
+      "rules": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "nullableLabel",
+      "type": "string",
+      "required": true,
+      "nullable": true,
+      "rules": {
+        "type": "string"
+      }
+    }
+  ],
+  "result": {
+    "schema": [
+      {
+        "name": "jobId",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "label",
+        "type": "string",
+        "required": true,
+        "nullable": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "output",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "success",
+        "type": "boolean",
+        "required": true,
+        "rules": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "exitCode",
+        "type": "number",
+        "required": true,
+        "rules": {
+          "type": "number"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "name": "jobId",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "durable.describe",
+          "path": [
+            "job_id"
+          ]
+        }
+      },
+      {
+        "name": "label",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "durable.describe",
+          "path": [
+            "nullable_label"
+          ]
+        }
+      },
+      {
+        "name": "output",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "durable.hold",
+          "path": [
+            "stdout"
+          ]
+        }
+      },
+      {
+        "name": "success",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "durable.hold",
+          "path": [
+            "success"
+          ]
+        }
+      },
+      {
+        "name": "exitCode",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "durable.hold",
+          "path": [
+            "exit_code"
+          ]
+        }
+      }
+    ]
+  }
+}

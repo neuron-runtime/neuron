@@ -1,6 +1,6 @@
-# Investigation Report: E-202 — Inventory capability-runtime authoring paths, local runtime catalog, and built-in capability contracts
+# Investigation Report: E-202 — Inventory executor authoring paths, local runtime catalog, and built-in capability contracts
 
-**Repository**: /home/muhammad/Desktop/neuron  
+**Repository**: /home/muhammad/Desktop/xiron  
 **Branch**: feature/flagship-example-and-runtime-hardening  
 **Thoroughness**: Very thorough  
 **Date**: 2026-12-07
@@ -15,14 +15,14 @@ All runtime manifests conform to the schema defined in
 
 | Field | JSON key | Required? | Description |
 |-------|----------|-----------|-------------|
-| `apiVersion` | `apiVersion` | Yes | Must be `"neuron/v1"` |
-| `kind` | `kind` | Yes | Must be `"CapabilityRuntime"` |
+| `apiVersion` | `apiVersion` | Yes | Must be `"xiron/v1"` |
+| `kind` | `kind` | Yes | Must be `"Executor"` |
 | `metadata.name` | `metadata.name` | Yes | Logical name, e.g. `"example:echo"`; must contain at least one `:` and pass `ValidatePathSegment` |
 | `metadata.version` | `metadata.version` | Yes | Version string, e.g. `"1.0.0"`; passes `ValidatePathSegment` |
 | `metadata.description` | `metadata.description,omitempty` | No | Human-readable description |
 | `runtime.type` | `runtime.type` | Yes | Runtime backend kind: `"process"`, `"wasm"`, `"container"`, `"remote"` |
 | `runtime.entrypoint` | `runtime.entrypoint` | Yes | Executable path relative to installed root |
-| `runtime.protocol` | `runtime.protocol,omitempty` | No | Wire protocol: `"neuron/capability-runtime-v1"` or `"neuron/capability-runtime-v1-json"` |
+| `runtime.protocol` | `runtime.protocol,omitempty` | No | Wire protocol: `"xiron/executor-v1"` or `"xiron/executor-v1-json"` |
 | `runtime.maxWorkers` | `runtime.maxWorkers,omitempty` | No | Only meaningful for `"process"` type; 0 = backend default |
 | `capabilities` | `capabilities` | Yes | At least one capability name, no duplicates, no empty strings |
 | `features` | `features,omitempty` | No | Feature advertisements, e.g. `["suspend"]` |
@@ -39,20 +39,20 @@ type Platform struct {
 
 ### Build archive layout
 
-From `examples/capability-runtimes/build.sh` (lines 85-94):
+From `examples/executors/build.sh` (lines 85-94):
 
 ```bash
 # Archive contains runtime.json + platform artifacts at the archive root (no wrapping dir)
-tar -C "$echo_dir" -czf "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" runtime.json echo
+tar -C "$echo_dir" -czf "$stage/example-echo-1.0.0-executor.xiron.tar.gz" runtime.json echo
 # → catalog/example/echo/1.0.0/runtime.json + catalog/example/echo/1.0.0/echo
 ```
 
-Archive naming convention: `<name>-<version>-capability-runtime.neuron.tar.gz`  
+Archive naming convention: `<name>-<version>-executor.xiron.tar.gz`  
 (`PackageArchiveName` in `shared/types/capabilityruntime/manifest.go:73-76`)
 
-### gRPC protocol (`neuron/capability-runtime-v1`)
+### gRPC protocol (`xiron/executor-v1`)
 
-Defined in `shared/protocol/capabilityruntime/v1/capability_runtime.proto`. The service is `CapabilityRuntimeService` with four RPCs:
+Defined in `shared/protocol/capabilityruntime/v1/executor.proto`. The service is `ExecutorService` with four RPCs:
 
 **Initialize** (lines 45-74)
 - Request: `protocol_version` (string), `metadata` (map[string]string)
@@ -73,7 +73,7 @@ Defined in `shared/protocol/capabilityruntime/v1/capability_runtime.proto`. The 
 - Request: `timeout_ms` (int64)
 - Response: empty
 
-### stdin/stdout JSON protocol (`neuron/capability-runtime-v1-json`)
+### stdin/stdout JSON protocol (`xiron/executor-v1-json`)
 
 Defined in `shared/protocol/capabilityruntime/protocol.go:6-36`. This is the legacy one-shot protocol:
 
@@ -81,10 +81,10 @@ Defined in `shared/protocol/capabilityruntime/protocol.go:6-36`. This is the leg
 - **Response** (stdout): Single JSON document `{ "result": map[string]any, "error": "optional string" }`
 - **Suspend**: NOT supported; returning a suspend outcome over this transport is treated as an explicit error (`stdio.go:39-44`)
 - **Environment variables** injected by runtime backend:
-  - `NEURON_CAPABILITY_RUNTIME_PROTOCOL`
-  - `NEURON_CAPABILITY_RUNTIME_TYPE`
-  - `NEURON_CAPABILITY_RUNTIME_VERSION`
-- **Host SDK auto-detection** (`capabilityruntime.go:101-111`): `Serve` checks `NEURON_CAPABILITY_RUNTIME_SOCKET`; if set → gRPC mode, otherwise → stdin/stdout JSON mode
+  - `XIRON_EXECUTOR_PROTOCOL`
+  - `XIRON_EXECUTOR_TYPE`
+  - `XIRON_EXECUTOR_VERSION`
+- **Host SDK auto-detection** (`capabilityruntime.go:101-111`): `Serve` checks `XIRON_EXECUTOR_SOCKET`; if set → gRPC mode, otherwise → stdin/stdout JSON mode
 
 ### Go SDK Handler interface (`packages/executor-sdks/golang/capabilityruntime.go:49-77`)
 
@@ -102,7 +102,7 @@ type Handler struct {
 - `SuspendOutcome` (suspend.go:39-57): `CorrelationKey`, `WaitType` ("signal" or "timer"), `ExpectedSignal` (for signal), `DeadlineUnixMs` (positive for timer), `PayloadSchema`
 - `ResumeInput` (suspend.go:60-75): `Cause` ("signal"/"timer"/"deadline"), `SignalName`, `DeliveryID`, `Payload`
 
-### .NET ExecutorHandler interface (`packages/executor-sdks/dotnet/src/Neuron.Executor/ExecutorHandler.cs:8-37`)
+### .NET ExecutorHandler interface (`packages/executor-sdks/dotnet/src/Xiron.Executor/ExecutorHandler.cs:8-37`)
 
 ```csharp
 public sealed class ExecutorHandler
@@ -121,7 +121,7 @@ public sealed class ExecutorHandler
 ---
 ## (b) Local registry discovery / packaging rules
 
-### Catalog layout (from `examples/capability-runtimes/build.sh`)
+### Catalog layout (from `examples/executors/build.sh`)
 
 ```
 catalog/
@@ -140,8 +140,8 @@ From `build.sh` lines 85-94:
 
 ```bash
 stage="$(mktemp -d)"
-tar -C "$echo_dir" -czf "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" runtime.json echo
-mv "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" "$echo_dir/"
+tar -C "$echo_dir" -czf "$stage/example-echo-1.0.0-executor.xiron.tar.gz" runtime.json echo
+mv "$stage/example-echo-1.0.0-executor.xiron.tar.gz" "$echo_dir/"
 ```
 
 - Files placed at archive root (no wrapping directory like `example-echo-1.0.0/`)
@@ -183,14 +183,14 @@ mv "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" "$echo_dir/"
 ### Go SDK (`packages/executor-sdks/golang`)
 
 **Transports** (capabilityruntime.go:23-32):
-- **gRPC over Unix domain socket**: when `NEURON_CAPABILITY_RUNTIME_SOCKET` is set → long-lived worker mode
+- **gRPC over Unix domain socket**: when `XIRON_EXECUTOR_SOCKET` is set → long-lived worker mode
 - **stdin/stdout JSON**: when socket NOT set → one-shot mode (used by WASM and legacy process runtimes)
 
 **Key advantage**: Same binary works in both modes; transport auto-detected from environment.
 
 **Public API**: `capabilityruntime.Serve(Handler{...})` (capabilityruntime.go:101-111)
 
-**Build dependencies**: Go only, stdlib-only. The echo example (`examples/capability-runtimes/echo/main.go`) imports nothing but `encoding/json`, `fmt`, `io`, `os` — no cgo, no external dependencies.
+**Build dependencies**: Go only, stdlib-only. The echo example (`examples/executors/echo/main.go`) imports nothing but `encoding/json`, `fmt`, `io`, `os` — no cgo, no external dependencies.
 
 **CI feasibility**: ✅ **Excellent**
 - `GOWORK=off` enables independent offline builds (build.sh line 24)
@@ -203,9 +203,9 @@ mv "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" "$echo_dir/"
 **Transports**: gRPC over Unix domain socket ONLY (ExecutorServer.cs:18-21 deliberately does NOT provide stdin/stdout JSON)
 
 **Requirements**:
-- `NEURON_CAPABILITY_RUNTIME_SOCKET` must be set
-- `NEURON_CAPABILITY_RUNTIME_READY` file must be created after gRPC server starts accepting connections
-- Protocol must be `"neuron/capability-runtime-v1"` (constants.cs:39-51)
+- `XIRON_EXECUTOR_SOCKET` must be set
+- `XIRON_EXECUTOR_READY` file must be created after gRPC server starts accepting connections
+- Protocol must be `"xiron/executor-v1"` (constants.cs:39-51)
 - .NET 8+ SDK required
 
 **Public API**: `ExecutorHandler` with Initialize/Execute/Health/Shutdown callbacks (ExecutorHandler.cs:15-37)
@@ -224,9 +224,9 @@ mv "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" "$echo_dir/"
 **Requirements**:
 - Read single JSON from stdin: `{ "params": ... }`
 - Write single JSON to stdout: `{ "result": ..., "error": ... }` (or error only)
-- Handle `NEURON_CAPABILITY_RUNTIME_*` environment vars
+- Handle `XIRON_EXECUTOR_*` environment vars
 
-**Build**: Go only, stdlib-only. Demonstrated by `examples/capability-runtimes/echo/main.go` — zero external dependencies.
+**Build**: Go only, stdlib-only. Demonstrated by `examples/executors/echo/main.go` — zero external dependencies.
 
 **CI feasibility**: ✅ **Excellent** — same as Go SDK without the gRPC dependency
 
@@ -234,7 +234,7 @@ mv "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" "$echo_dir/"
 
 - **Purpose**: Authoring assemblies and capabilities, NOT implementing runtimes
 - **Features**: `CapabilityDefinition`, `paramsSchema`, `resultSchema`, `runtime()`, `toManifest()`
-- **Does not**: Implement a capability runtime binary or transport
+- **Does not**: Implement a Executor binary or transport
 - **CI feasibility**: ✅ Excellent for assembly authoring
 
 ### Recommended runtime authoring path for CI-safe flagship example
@@ -252,7 +252,7 @@ mv "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" "$echo_dir/"
 **Implementation minimal example** (see section e for full details):
 
 ```go
-// main.go — minimal capability runtime speaking stdio JSON protocol
+// main.go — minimal Executor speaking stdio JSON protocol
 package main
 
 import (
@@ -268,17 +268,17 @@ import (
 **Manifest** (runtime.json):
 ```json
 {
-  "apiVersion": "neuron/v1",
-  "kind": "CapabilityRuntime",
+  "apiVersion": "xiron/v1",
+  "kind": "Executor",
   "metadata": {
     "name": "example:my-runtime",
     "version": "1.0.0",
-    "description": "My custom capability runtime"
+    "description": "My custom Executor"
   },
   "runtime": {
     "type": "process",
     "entrypoint": "my-runtime",
-    "protocol": "neuron/capability-runtime-v1-json"
+    "protocol": "xiron/executor-v1-json"
   },
   "capabilities": ["example:my-runtime"],
   "platforms": {
@@ -305,7 +305,7 @@ cp my-runtime catalog/example/my-runtime/1.0.0/
 
 # 4. Build archive
 cd catalog/example/my-runtime/1.0.0
-tar -czf ../my-runtime-1.0.0-capability-runtime.neuron.tar.gz runtime.json my-runtime
+tar -czf ../my-runtime-1.0.0-executor.xiron.tar.gz runtime.json my-runtime
 ```
 
 ---
@@ -313,14 +313,14 @@ tar -czf ../my-runtime-1.0.0-capability-runtime.neuron.tar.gz runtime.json my-ru
 
 | Capability | Input parameters | Key result fields | Sandboxing / policy | Timeouts | Suspend |
 |---|---|---|---|---|---|
-| **neuron:core:set** | configs + params (params override) | merged map (all values except "format") | none | none | no |
-| **neuron:core:command** | `command` (required), `args`, `timeout`, `failOnNonZeroExit`, `format`, `maxOutputBytes`, `cwd`, `env` | `{stdout, stderr, exit_code, success, timed_out, duration_ms, *_truncated}` | Roots-confined working dir; AllowedExecutables allowlist; env inherits limited vars (PATH, HOME, LANG, LC_ALL, TZ, TMPDIR) | policy.Timeout() ceiling (default 60s); capability can request shorter | no |
-| **neuron:core:filesystem** | `operation` (read/list/stat), `path`, `recursive`, `format` | `{path, content/size, entries, exists, type, modified}` | Roots-confined (project root + filesystem roots); symlinks followed but must stay within roots | policy ceiling (default 60s); MaxFileReadBytes (8 MiB), MaxDirectoryEntries (1000) | no |
-| **neuron:core:http** | `url` (required), `method`, `query`, `headers`, `contentType`, `body`, `format`, `followRedirects`, `retry`, `auth` | `{status_code, headers, body (parsed JSON or text), content_type, duration_ms}` | AllowedHTTPHosts (empty → refuses loopback/private/multicast); AllowPrivateNetworks carried through (not a limit) | policy.Timeout() ceiling (default 60s); MaxHTTPRequestBodyBytes (1 MiB), MaxHTTPResponseBytes (8 MiB) | no |
+| **xiron:core:set** | configs + params (params override) | merged map (all values except "format") | none | none | no |
+| **xiron:core:command** | `command` (required), `args`, `timeout`, `failOnNonZeroExit`, `format`, `maxOutputBytes`, `cwd`, `env` | `{stdout, stderr, exit_code, success, timed_out, duration_ms, *_truncated}` | Roots-confined working dir; AllowedExecutables allowlist; env inherits limited vars (PATH, HOME, LANG, LC_ALL, TZ, TMPDIR) | policy.Timeout() ceiling (default 60s); capability can request shorter | no |
+| **xiron:core:filesystem** | `operation` (read/list/stat), `path`, `recursive`, `format` | `{path, content/size, entries, exists, type, modified}` | Roots-confined (project root + filesystem roots); symlinks followed but must stay within roots | policy ceiling (default 60s); MaxFileReadBytes (8 MiB), MaxDirectoryEntries (1000) | no |
+| **xiron:core:http** | `url` (required), `method`, `query`, `headers`, `contentType`, `body`, `format`, `followRedirects`, `retry`, `auth` | `{status_code, headers, body (parsed JSON or text), content_type, duration_ms}` | AllowedHTTPHosts (empty → refuses loopback/private/multicast); AllowPrivateNetworks carried through (not a limit) | policy.Timeout() ceiling (default 60s); MaxHTTPRequestBodyBytes (1 MiB), MaxHTTPResponseBytes (8 MiB) | no |
 
 ### Detailed built-in parameter contracts
 
-**neuron:core:command** (command.go:75-216):
+**xiron:core:command** (command.go:75-216):
 - `command` (required string) — program to execute
 - `args` (string[], optional) — program arguments
 - `timeout` (duration, optional) — bounded by policy ceiling; must be positive; requested > ceiling is an error
@@ -330,13 +330,13 @@ tar -czf ../my-runtime-1.0.0-capability-runtime.neuron.tar.gz runtime.json my-ru
 - `cwd` (optional string) — working directory; resolved against roots, must be within permitted roots
 - `env` (map[string]string, optional) — environment variables; inherited vars (PATH, HOME, etc.) come first, then requested vars override
 
-**neuron:core:filesystem** (filesystem.go:63-94):
+**xiron:core:filesystem** (filesystem.go:63-94):
 - `operation` (required string) — "read", "list", or "stat" (case-insensitive)
 - `path` (required string) — path to act upon; resolved against roots, must be within permitted reach
 - `recursive` (bool, optional, default false) — for "list" operation
 - `format` (optional, default "json") — "json" or "text" output representation
 
-**neuron:core:http** (http.go:68-100):
+**xiron:core:http** (http.go:68-100):
 - `url` (required string) — http/https URL (validated: scheme must be http/https, host must be present)
 - `query` (map[string]string, optional) — query parameters appended to URL
 - `method` (string, optional, default "GET") — GET, POST, PUT, DELETE, HEAD, OPTIONS
@@ -358,7 +358,7 @@ tar -czf ../my-runtime-1.0.0-capability-runtime.neuron.tar.gz runtime.json my-ru
 - ✅ `GOWORK=off` enables fully offline, independent builds (build.sh line 24)
 - ✅ Stdio JSON protocol — no gRPC socket, no registry, no network needed at test time
 - ✅ Single binary output — trivial to catalog, install, and distribute
-- ✅ The existing `examples/capability-runtimes/echo/` demonstrates the complete pattern
+- ✅ The existing `examples/executors/echo/` demonstrates the complete pattern
 - ✅ Zero external dependencies — only stdlib (`encoding/json`, `fmt`, `io`, `os`)
 - ✅ Works on any Linux/macOS/Windows CI agent with Go installed
 
@@ -402,8 +402,8 @@ func main() {
 
 	out := map[string]any{
 		"params":   req.Params,
-		"type":     os.Getenv("NEURON_CAPABILITY_RUNTIME_TYPE"),
-		"version":  os.Getenv("NEURON_CAPABILITY_RUNTIME_VERSION"),
+		"type":     os.Getenv("XIRON_EXECUTOR_TYPE"),
+		"version":  os.Getenv("XIRON_EXECUTOR_VERSION"),
 	}
 	if value, ok := req.Params["value"]; ok {
 		out["value"] = value
@@ -437,17 +437,17 @@ func writeError(message string) {
 
 ```json
 {
-  "apiVersion": "neuron/v1",
-  "kind": "CapabilityRuntime",
+  "apiVersion": "xiron/v1",
+  "kind": "Executor",
   "metadata": {
     "name": "example:my-runtime",
     "version": "1.0.0",
-    "description": "My custom capability runtime"
+    "description": "My custom Executor"
   },
   "runtime": {
     "type": "process",
     "entrypoint": "my-runtime",
-    "protocol": "neuron/capability-runtime-v1-json"
+    "protocol": "xiron/executor-v1-json"
   },
   "capabilities": ["example:my-runtime"],
   "platforms": {
@@ -485,14 +485,14 @@ process_sha256="sha256:$(sha256sum "$CATALOG/example/my-runtime/$VERSION/my-runt
 
 cat > "$CATALOG/example/my-runtime/$VERSION/runtime.json" <<EOF
 {
-  "apiVersion": "neuron/v1",
-  "kind": "CapabilityRuntime",
+  "apiVersion": "xiron/v1",
+  "kind": "Executor",
   "metadata": {
     "name": "example:my-runtime",
     "version": "$VERSION",
-    "description": "My custom capability runtime"
+    "description": "My custom Executor"
   },
-  "runtime": { "type": "process", "entrypoint": "my-runtime", "protocol": "neuron/capability-runtime-v1-json" },
+  "runtime": { "type": "process", "entrypoint": "my-runtime", "protocol": "xiron/executor-v1-json" },
   "capabilities": ["example:my-runtime"],
   "platforms": { "linux-amd64": { "artifact": "my-runtime", "sha256": "$process_sha256" } }
 }
@@ -500,23 +500,23 @@ EOF
 
 # Build archive
 stage="$(mktemp -d)"
-rm -f "$CATALOG/example/my-runtime/$VERSION/example-my-runtime-1.0.0-capability-runtime.neuron.tar.gz"
-tar -C "$CATALOG/example/my-runtime/$VERSION" -czf "$stage/example-my-runtime-1.0.0-capability-runtime.neuron.tar.gz" runtime.json my-runtime
-mv "$stage/example-my-runtime-1.0.0-capability-runtime.neuron.tar.gz" "$CATALOG/example/my-runtime/$VERSION/"
+rm -f "$CATALOG/example/my-runtime/$VERSION/example-my-runtime-1.0.0-executor.xiron.tar.gz"
+tar -C "$CATALOG/example/my-runtime/$VERSION" -czf "$stage/example-my-runtime-1.0.0-executor.xiron.tar.gz" runtime.json my-runtime
+mv "$stage/example-my-runtime-1.0.0-executor.xiron.tar.gz" "$CATALOG/example/my-runtime/$VERSION/"
 
-echo "Built capability runtime into $CATALOG"
+echo "Built Executor into $CATALOG"
 ```
 
 **4. Catalog consumption**
 
-The catalog can be consumed via `neuron add` or `neuron build`. The local registry scans `catalog/` directories, validates manifests, and makes runtimes available for assembly composition.
+The catalog can be consumed via `xiron add` or `xiron build`. The local registry scans `catalog/` directories, validates manifests, and makes runtimes available for assembly composition.
 
 ### Alternative: Go SDK with gRPC
 
 If gRPC long-lived workers are needed, the Go SDK provides the same binary in both modes. Authors can implement the `capabilityruntime.Handler` interface and `capabilityruntime.Serve()` will auto-detect the transport. This requires:
 
-- `NEURON_CAPABILITY_RUNTIME_SOCKET` env var set for gRPC mode
-- `NEURON_CAPABILITY_RUNTIME_READY` file creation
+- `XIRON_EXECUTOR_SOCKET` env var set for gRPC mode
+- `XIRON_EXECUTOR_READY` file creation
 - gRPC protobuf contract adherence (same SDK handles it)
 
 However, for a **CI-safe flagship example** with no network dependency, the stdio JSON path is simpler and more portable.
@@ -530,19 +530,19 @@ If the goal is to author assemblies (not runtimes), the TypeScript SDK at `packa
 
 ### Gaps
 
-1. **No .NET capability-runtime template for stdin/stdout JSON** — `neuron new capability-runtime` only supports Go language target. Authors wanting .NET runtimes must manually implement the stdio JSON protocol or use gRPC with the .NET SDK.
+1. **No .NET executor template for stdin/stdout JSON** — `xiron new executor` only supports Go language target. Authors wanting .NET runtimes must manually implement the stdio JSON protocol or use gRPC with the .NET SDK.
 
-2. **No WASM scaffold/template** — No `neuron new capability-runtime --lang go --wasm` scaffold exists. WASM runtimes must be authored by cross-compiling Go: `GOOS=wasip1 GOARCH=wasm go build`, as demonstrated by the echo example.
+2. **No WASM scaffold/template** — No `xiron new executor --lang go --wasm` scaffold exists. WASM runtimes must be authored by cross-compiling Go: `GOOS=wasip1 GOARCH=wasm go build`, as demonstrated by the echo example.
 
 3. **Suspend/resume over stdio JSON not supported** — The legacy JSON transport explicitly reports suspend as an error (`stdio.go:39-44`). Authors needing suspend/resume must use gRPC mode.
 
-4. **No public local-registry API** — No programmatic API for listing/searching local capability runtimes beyond what `neuron add`/`neuron build` CLI commands provide.
+4. **No public local-registry API** — No programmatic API for listing/searching local Executors beyond what `xiron add`/`xiron build` CLI commands provide.
 
 5. **Authoring-time hints stripped at install** — The `build` and `artifact` fields in runtime.json are stripped via `Sanitized()` when installed, meaning local dev workflows (with build commands) differ from released package workflows. Authors must ensure artifacts are prebuilt.
 
 6. **No container runtime implementation** — `runtime.type` includes "container" in the known kinds, but no scaffold or Docker-based implementation exists yet.
 
-7. **No multi-platform build scaffold** — Authors must manually build binaries for each target platform or use WASM portability. No `neuron new` template generates multi-platform catalog layouts.
+7. **No multi-platform build scaffold** — Authors must manually build binaries for each target platform or use WASM portability. No `xiron new` template generates multi-platform catalog layouts.
 
 8. **Checksum verification at install time** — While `validChecksum()` only checks syntax (64 hex chars), actual artifact verification happens at install. Mistmatch between declared sha256 and actual binary causes install failure.
 
@@ -557,9 +557,9 @@ If the goal is to author assemblies (not runtimes), the TypeScript SDK at `packa
 
 3. **Protocol version mismatch** — Manifest declares protocol but the runtime must actually speak it. The stdio JSON protocol has subtle differences from gRPC (e.g., suspend handling as error vs. valid response). Authors must ensure their runtime implementation matches the declared protocol.
 
-4. **Environment variable leakage** — The runtime backend injects `NEURON_CAPABILITY_RUNTIME_*` env vars. Runtimes must handle missing vars gracefully; assuming presence could cause runtime failures in different N.O.R.E. versions or configurations.
+4. **Environment variable leakage** — The runtime backend injects `XIRON_EXECUTOR_*` env vars. Runtimes must handle missing vars gracefully; assuming presence could cause runtime failures in different Xiron Engine versions or configurations.
 
-5. **Working directory escapes** — Even with roots-based sandboxing (paths package), incorrect policy configuration could allow custom runtimes to escape project boundaries. Authors building custom runtimes that touch the filesystem must implement their own reach confinement, or rely on N.O.R.E.'s policy enforcement at a higher layer.
+5. **Working directory escapes** — Even with roots-based sandboxing (paths package), incorrect policy configuration could allow custom runtimes to escape project boundaries. Authors building custom runtimes that touch the filesystem must implement their own reach confinement, or rely on Xiron Engine's policy enforcement at a higher layer.
 
 6. **Dependency on go.work/go.mod** — The workspace configuration (`go.work`) affects builds. The `GOWORK=off` environment variable (build.sh line 24) is required for standalone offline builds. Authors unfamiliar with Go workspaces may encounter build errors when moving runtimes between environments.
 
@@ -569,23 +569,23 @@ If the goal is to author assemblies (not runtimes), the TypeScript SDK at `packa
 
 ### Summary recommendation
 
-For a **flagship example project** demonstrating multiple assemblies, built-in capabilities, and 2-3 local capability runtimes with CI safety:
+For a **flagship example project** demonstrating multiple assemblies, built-in capabilities, and 2-3 local Executors with CI safety:
 
 **Primary path**: Author 2-3 Go stdio JSON runtimes (following the echo pattern), each with:
 - `runtime.type: "process"`
-- `runtime.protocol: "neuron/capability-runtime-v1-json"`
+- `runtime.protocol: "xiron/executor-v1-json"`
 - Prebuilt binaries in the local catalog
 - Validated sha256 checksums in runtime.json
 
-**Secondary path (if gRPC needed)**: Use the Go SDK `capabilityruntime.Serve()` which auto-detects transport, but accept that CI will need the `NEURON_CAPABILITY_RUNTIME_SOCKET` environment var set and a ready file mechanism.
+**Secondary path (if gRPC needed)**: Use the Go SDK `capabilityruntime.Serve()` which auto-detects transport, but accept that CI will need the `XIRON_EXECUTOR_SOCKET` environment var set and a ready file mechanism.
 
 **Avoid**: .NET runtimes (requires .NET SDK), container runtimes (not implemented), or any runtime requiring network access at test time.
 
 **CI workflow**:
 1. `go build -o <binary> .` for each runtime (with `GOWORK=off`)
 2. `./build.sh`-style catalog generation with sha256 checksums
-3. `neuron add` / `neuron build` to register runtimes
+3. `xiron add` / `xiron build` to register runtimes
 4. Assembly composition using `Capability("runtime-name")` with params/result schemas
-5. `neuron` to build and start the project runtime
+5. `xiron` to build and start the project runtime
 
 All steps are network-independent after the initial repo checkout.

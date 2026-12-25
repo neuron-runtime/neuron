@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 const (
-	neuronDirectory     = ".neuron"
+	xironDirectory      = ".xiron"
 	buildRecordFile     = "build.json"
 	buildsDirectory     = "builds"
 	assembliesDirectory = "assemblies"
@@ -27,19 +27,19 @@ const (
 	currentPointerFile  = "current.json"
 )
 
-// BuildRecord is the persisted outcome of a successful `neuron build`.
-// It is stored immutably under .neuron/builds/<fingerprint>/build.json.
-// `neuron run` reads the current build via .neuron/current.json which points
+// BuildRecord is the persisted outcome of a successful `xiron build`.
+// It is stored immutably under .xiron/builds/<fingerprint>/build.json.
+// `xiron run` reads the current build via .xiron/current.json which points
 // to the fingerprint of the active build.
 //
 // One project build holds the complete set of its Assemblies. Each Assembly
 // carries its own build identity (its per-Assembly fingerprint, registered key,
-// and frozen capability runtime set) so a change to one Assembly does not
+// and frozen executor set) so a change to one Assembly does not
 // rewrite the identity of the others.
 type BuildRecord struct {
 	// Fingerprint is the content hash of the project's authoring inputs at
 	// build time (config file, every Assembly entry, project sources, local
-	// capability runtime roots).
+	// executor roots).
 	Fingerprint string `json:"fingerprint"`
 
 	// BuiltAt is when the build completed.
@@ -48,14 +48,14 @@ type BuildRecord struct {
 	// Assemblies is the set of Assemblies produced by this build.
 	Assemblies []AssemblyBuild `json:"assemblies"`
 
-	// LegacyKey and LegacyCapabilityRuntimes are read-only compatibility fields
+	// LegacyKey and LegacyExecutors are read-only compatibility fields
 	// for build records written before a project could hold multiple
 	// Assemblies. A record carrying them is migrated to a single AssemblyBuild
 	// by LoadBuildRecord. They exist only to read an already-persisted record;
 	// they are never written (nil is omitted). Removal condition: once 0.1.x
 	// migration is complete and no pre-multi-Assembly build records remain.
-	LegacyKey                *protocol.InstanceKey                    `json:"key,omitempty"`
-	LegacyCapabilityRuntimes []capabilityrt.ResolvedCapabilityRuntime `json:"capabilityRuntimes,omitempty"`
+	LegacyKey       *protocol.InstanceKey         `json:"key,omitempty"`
+	LegacyExecutors []executorrt.ResolvedExecutor `json:"executors,omitempty"`
 }
 
 // AssemblyBuild is the build outcome of one named Assembly of a project.
@@ -64,23 +64,23 @@ type AssemblyBuild struct {
 	Name string `json:"name"`
 
 	// ManifestPath is the project-relative path of the Assembly's canonical
-	// manifest artifact (.neuron/assemblies/<name>/manifest.json).
+	// manifest artifact (.xiron/assemblies/<name>/manifest.json).
 	ManifestPath string `json:"manifestPath"`
 
 	// Fingerprint is the content hash of this Assembly's authoring inputs
 	// (the project config, its own entry, and the shared project sources).
 	Fingerprint string `json:"fingerprint"`
 
-	// Key is the registered assembly key N.O.R.E. assigned.
+	// Key is the registered assembly key Xiron Engine assigned.
 	Key protocol.InstanceKey `json:"key"`
 
-	// CapabilityRuntimes is the frozen capability runtime set resolved and
+	// Executors is the frozen executor set resolved and
 	// installed for this Assembly's requirements. Empty when built-in only.
-	CapabilityRuntimes []capabilityrt.ResolvedCapabilityRuntime `json:"capabilityRuntimes,omitempty"`
+	Executors []executorrt.ResolvedExecutor `json:"executors,omitempty"`
 
 	// Providers is the frozen provider identity set resolved from the
-	// installed store for this Assembly's capability runtime kinds. Empty
-	// when only in-process built-in capability runtimes are used.
+	// installed store for this Assembly's executor kinds. Empty
+	// when only in-process built-in executors are used.
 	Providers []providertypes.ResolvedProvider `json:"providers,omitempty"`
 }
 
@@ -101,7 +101,7 @@ type CurrentPointer struct {
 
 // BuildDir returns the immutable build directory for a given fingerprint.
 func BuildDir(projectRoot, fingerprint string) string {
-	return filepath.Join(projectRoot, neuronDirectory, buildsDirectory, fingerprint)
+	return filepath.Join(projectRoot, xironDirectory, buildsDirectory, fingerprint)
 }
 
 // BuildRecordPath returns the path of the immutable build record for a fingerprint.
@@ -111,11 +111,11 @@ func BuildRecordPath(projectRoot, fingerprint string) string {
 
 // CurrentPointerPath returns the path of the mutable current build pointer.
 func CurrentPointerPath(projectRoot string) string {
-	return filepath.Join(projectRoot, neuronDirectory, currentPointerFile)
+	return filepath.Join(projectRoot, xironDirectory, currentPointerFile)
 }
 
 // SaveBuildRecord persists an immutable build record for projectRoot at the
-// given fingerprint. The record is written to .neuron/builds/<fingerprint>/build.json.
+// given fingerprint. The record is written to .xiron/builds/<fingerprint>/build.json.
 // The current pointer is NOT updated; call UpdateCurrentPointer separately.
 func SaveBuildRecord(projectRoot, fingerprint string, record BuildRecord) error {
 	dir := BuildDir(projectRoot, fingerprint)
@@ -154,7 +154,7 @@ func LoadBuildRecord(projectRoot, fingerprint string, out *BuildRecord) error {
 }
 
 // migrateLegacy upgrades a pre-multi-Assembly build record in place. Such a
-// record stored a single assembly key and frozen capability runtime set and no
+// record stored a single assembly key and frozen executor set and no
 // `assemblies` list; it is presented as one AssemblyBuild named by the recorded
 // key, so consumers do not need a second code path for old records. The legacy
 // fields are cleared so a subsequent save writes only the current shape.
@@ -164,13 +164,13 @@ func (r *BuildRecord) migrateLegacy() {
 	}
 	name := r.LegacyKey.AssemblyID
 	r.Assemblies = []AssemblyBuild{{
-		Name:               name,
-		ManifestPath:       filepath.ToSlash(filepath.Join(neuronDirectory, assembliesDirectory, name, manifestFile)),
-		Key:                *r.LegacyKey,
-		CapabilityRuntimes: r.LegacyCapabilityRuntimes,
+		Name:         name,
+		ManifestPath: filepath.ToSlash(filepath.Join(xironDirectory, assembliesDirectory, name, manifestFile)),
+		Key:          *r.LegacyKey,
+		Executors:    r.LegacyExecutors,
 	}}
 	r.LegacyKey = nil
-	r.LegacyCapabilityRuntimes = nil
+	r.LegacyExecutors = nil
 }
 
 // SaveCurrentPointer atomically updates the current build pointer.
@@ -224,11 +224,11 @@ type FingerprintInputs struct {
 	Entry string
 
 	// Sources are additional authoring inputs: capability/ directory, local
-	// capability runtime roots, any file whose change invalidates the built Assembly.
+	// executor roots, any file whose change invalidates the built Assembly.
 	Sources []string
 
 	// Exclude are absolute paths whose content does NOT participate in the
-	// hash (for example local capability runtime build artifacts whose exact bytes are
+	// hash (for example local executor build artifacts whose exact bytes are
 	// derived by build commands and would otherwise churn the fingerprint).
 	// A path that names a directory excludes that entire subtree. Files under
 	// an excluded directory never resolve it into a fingerprint input.
@@ -237,7 +237,7 @@ type FingerprintInputs struct {
 
 // ComputeFingerprint hashes the authoring inputs listed in in. Files inside
 // scanned directories are sorted so the fingerprint is stable; generated or
-// environment-owned directories (.neuron, node_modules, .git) are skipped.
+// environment-owned directories (.xiron, node_modules, .git) are skipped.
 // A declared input that does not exist is an error: the fingerprint must
 // reflect exactly what the build consumed.
 func ComputeFingerprint(in FingerprintInputs) (string, error) {
@@ -300,7 +300,7 @@ func collectFingerprintFiles(dir string, excluded map[string]bool) ([]string, er
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".git", ".neuron", "node_modules", "dist", "build", ".publish":
+			case ".git", ".xiron", "node_modules", "dist", "build", ".publish":
 				return filepath.SkipDir
 			}
 			return nil

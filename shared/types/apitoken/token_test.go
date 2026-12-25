@@ -6,7 +6,7 @@ import (
 )
 
 func TestTokenFilePath(t *testing.T) {
-	if got := TokenFilePath("/run/neuron/nore.sock"); got != "/run/neuron/nore.sock.token" {
+	if got := TokenFilePath("/run/xiron/xiron-engine.sock"); got != "/run/xiron/xiron-engine.sock.token" {
 		t.Fatalf("TokenFilePath = %q", got)
 	}
 	if got := TokenFilePath(""); got != "" {
@@ -32,7 +32,7 @@ func TestGenerateIsUniqueAndRandom(t *testing.T) {
 }
 
 func TestWriteAndReadAppliesOwnerOnlyPermissions(t *testing.T) {
-	path := t.TempDir() + "/nested/nore.sock.token"
+	path := t.TempDir() + "/nested/xiron-engine.sock.token"
 	token := "s3cret"
 
 	if err := Write(path, token); err != nil {
@@ -54,7 +54,7 @@ func TestWriteAndReadAppliesOwnerOnlyPermissions(t *testing.T) {
 }
 
 func TestWriteReplacesLoosePermissions(t *testing.T) {
-	path := t.TempDir() + "/nore.sock.token"
+	path := t.TempDir() + "/xiron-engine.sock.token"
 	if err := Write(path, "old"); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -86,6 +86,32 @@ func TestReadMissingOrEmptyFile(t *testing.T) {
 	}
 	if _, ok := Read(path); ok {
 		t.Fatal("Read reported a token for a blank file")
+	}
+}
+
+func TestTokenFromEnvironmentPrefersXironAndFallsBackToNeuron(t *testing.T) {
+	t.Setenv(EnvToken, "")
+	t.Setenv(LegacyEnvToken, " legacy-token ")
+	if got := TokenFromEnvironment(); got != "legacy-token" {
+		t.Fatalf("TokenFromEnvironment() = %q, want trimmed legacy token", got)
+	}
+
+	t.Setenv(EnvToken, " xiron-token ")
+	if got := TokenFromEnvironment(); got != "xiron-token" {
+		t.Fatalf("TokenFromEnvironment() = %q, want XIRON token", got)
+	}
+}
+
+func TestTokenFileFromEnvironmentPrefersXironAndFallsBackToNeuron(t *testing.T) {
+	t.Setenv(EnvTokenFile, "")
+	t.Setenv(LegacyEnvTokenFile, " /legacy/token ")
+	if got := TokenFileFromEnvironment(); got != "/legacy/token" {
+		t.Fatalf("TokenFileFromEnvironment() = %q, want trimmed legacy path", got)
+	}
+
+	t.Setenv(EnvTokenFile, "/xiron/token")
+	if got := TokenFileFromEnvironment(); got != "/xiron/token" {
+		t.Fatalf("TokenFileFromEnvironment() = %q, want XIRON path", got)
 	}
 }
 

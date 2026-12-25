@@ -27,8 +27,8 @@ const defaultIO: BuildIO = {
 };
 
 /**
- * buildCmdHandler produces .neuron/manifest.json from the assembly entry file.
- * The entry is provided by the neuron CLI (build --entry), which owns the
+ * buildCmdHandler produces .xiron/manifest.json from the assembly entry file.
+ * The entry is provided by the xiron CLI (build --entry), which owns the
  * project configuration; when omitted it defaults to <root>/index.ts.
  */
 export async function buildCmdHandler(

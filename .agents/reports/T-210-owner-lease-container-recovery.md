@@ -29,8 +29,8 @@ The previously failing `TestR5_22_SuspendRestartDeliverSignalResumesWithPayload`
 - Go workspace `go vet`: passed.
 - Go workspace `go test -race`: passed, including the acceptance package.
 - `./scripts/script.sh`: passed after installing the workspace dependencies with `pnpm install --frozen-lockfile`; the script completed with “All modules built and tested successfully.” The durable restart harness recovered the detached execution to terminal success with output `recovered-once`.
-- GitHub CI run [47918401338](https://github.com/neuron-runtime/neuron/actions/runs/47918401338): all five jobs passed, including Windows capability-runtime store, Go workspace, TypeScript SDK, module integrity, and release build matrix.
-- Executor .NET run [47918401082](https://github.com/neuron-runtime/neuron/actions/runs/47918401082): passed.
+- GitHub CI run [47918401338](https://github.com/xiron-runtime/xiron/actions/runs/47918401338): all five jobs passed, including Windows executor store, Go workspace, TypeScript SDK, module integrity, and release build matrix.
+- Executor .NET run [47918401082](https://github.com/xiron-runtime/xiron/actions/runs/47918401082): passed.
 
 ## Safety boundary
 

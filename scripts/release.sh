@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
-# release.sh — build and package the Neuron 0.1.x release artifacts.
+# release.sh — build and package the Xiron 0.1.x release artifacts.
 #
 # Produces, for every supported platform, an archive containing the complete
-# product (the `neuron` CLI and the N.O.R.E. daemon as its bundled runtime),
+# product (the `xiron` CLI and the Xiron Engine daemon as its bundled runtime),
 # plus a SHA256SUMS manifest covering every archive.
 #
 # Layout produced under the output directory (default ./dist):
 #
 #   dist/<version>/
-#     neuron-<version>-<os>-<arch>.tar.gz   linux/darwin: contains neuron/neuron + neuron/nore
-#     neuron-<version>-windows-amd64.zip    windows:      contains neuron/neuron.exe + neuron/nore.exe
+#     xiron-<version>-<os>-<arch>.tar.gz   linux/darwin: contains xiron/xiron + xiron/xiron-engine
+#     xiron-<version>-windows-amd64.zip    windows:      contains xiron/xiron.exe + xiron/xiron-engine.exe
 #     SHA256SUMS
 #
 # Usage:
@@ -19,7 +19,7 @@
 #   ./scripts/release.sh --out /tmp/dist      # output directory
 #
 # The version is the single authoritative release version: it is injected into
-# both binaries through shared/version so `neuron version` and `nore version`
+# both binaries through shared/version so `xiron version` and `xiron-engine version`
 # report the same value.
 
 set -euo pipefail
@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-LDFLAGS="-s -w -X github.com/neuron-runtime/neuron/shared/version.Version=${VERSION}"
+LDFLAGS="-s -w -X github.com/xiron-runtime/xiron/shared/version.Version=${VERSION}"
 TARGETS=(
   "linux amd64"
   "linux arm64"
@@ -69,7 +69,7 @@ trap 'rm -rf "$STAGING_DIR"' EXIT
 RELEASE_DIR="${OUT_DIR}/${VERSION}"
 mkdir -p "$RELEASE_DIR"
 
-echo ">> neuron release ${VERSION}"
+echo ">> xiron release ${VERSION}"
 echo ">> artifacts -> ${RELEASE_DIR}"
 echo
 
@@ -81,32 +81,32 @@ for target in "${TARGETS[@]}"; do
     bin_suffix=".exe"
   fi
 
-  build_dir="${STAGING_DIR}/${os}-${arch}/neuron"
+  build_dir="${STAGING_DIR}/${os}-${arch}/xiron"
   mkdir -p "$build_dir"
 
   echo ">> building ${os}/${arch}"
   GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build \
     -ldflags "$LDFLAGS" \
-    -o "$build_dir/neuron${bin_suffix}" \
-    "$REPO_ROOT/application/cmd/neuron"
+    -o "$build_dir/xiron${bin_suffix}" \
+    "$REPO_ROOT/application/cmd/xiron"
 
   GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build \
     -ldflags "$LDFLAGS" \
-    -o "$build_dir/nore${bin_suffix}" \
-    "$REPO_ROOT/nore/cmd/nore"
+    -o "$build_dir/xiron-engine${bin_suffix}" \
+    "$REPO_ROOT/runtime/cmd/xiron-engine"
 
   (
     cd "$(dirname "$build_dir")"
     case "$os" in
       windows)
-        archive_name="neuron-${VERSION}-windows-${arch}.zip"
+        archive_name="xiron-${VERSION}-windows-${arch}.zip"
         command -v zip >/dev/null 2>&1 \
-          && zip -qr "$RELEASE_DIR/$archive_name" neuron \
-          || tar -czf "$RELEASE_DIR/${archive_name%.zip}.tar.gz" neuron
+          && zip -qr "$RELEASE_DIR/$archive_name" xiron \
+          || tar -czf "$RELEASE_DIR/${archive_name%.zip}.tar.gz" xiron
         ;;
       linux|darwin)
-        archive_name="neuron-${VERSION}-${os}-${arch}.tar.gz"
-        tar -czf "$RELEASE_DIR/$archive_name" neuron
+        archive_name="xiron-${VERSION}-${os}-${arch}.tar.gz"
+        tar -czf "$RELEASE_DIR/$archive_name" xiron
         ;;
     esac
   )
@@ -130,5 +130,5 @@ ls -1 "$RELEASE_DIR"
 echo
 echo ">> Optional next step:"
 echo "   gh release create ${VERSION}" \
-     "$RELEASE_DIR"/neuron-${VERSION}-* "$RELEASE_DIR/SHA256SUMS" \
-     --title "Neuron ${VERSION}" --notes ""
+     "$RELEASE_DIR"/xiron-${VERSION}-* "$RELEASE_DIR/SHA256SUMS" \
+     --title "Xiron ${VERSION}" --notes ""

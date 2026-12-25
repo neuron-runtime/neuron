@@ -14,7 +14,7 @@ type requestEnvelope struct {
 
 func projectConfig() map[string]any {
 	headers := make(map[string]string, 2)
-	headers["User-Agent"] = "neuron-release-pipeline/1.0"
+	headers["User-Agent"] = "xiron-release-pipeline/1.0"
 	headers["Accept"] = "application/vnd.github+json"
 
 	descriptor := make(map[string]any, 3)
@@ -23,7 +23,7 @@ func projectConfig() map[string]any {
 	descriptor["format"] = "text"
 
 	upstream := make(map[string]any, 5)
-	upstream["url"] = "https://api.github.com/repos/neuron-runtime/neuron"
+	upstream["url"] = "https://api.github.com/repos/xiron-runtime/xiron"
 	upstream["method"] = "GET"
 	upstream["headers"] = headers
 	upstream["format"] = "json"

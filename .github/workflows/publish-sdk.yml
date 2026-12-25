@@ -1,4 +1,4 @@
-# Publish @neuronruntime/sdk to npm.
+# Publish @xiron/sdk to npm.
 #
 # Authentication uses an npm automation/granular access token stored as a
 # GitHub Actions secret in the `release` environment. The workflow also
@@ -7,7 +7,7 @@
 #
 # One-time setup (required):
 #   1. Create an npm automation or granular access token with publish rights
-#      for the @neuronruntime scope: https://www.npmjs.com/settings → Access Tokens.
+#      for the @xironruntime scope: https://www.npmjs.com/settings → Access Tokens.
 #   2. In the GitHub repository: Settings → Environments → New environment
 #      named `release`.
 #   3. Under the `release` environment's secrets, add `NPM_TOKEN`
@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   publish:
-    name: Publish @neuronruntime/sdk
+    name: Publish @xiron/sdk
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: release
@@ -54,7 +54,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build SDK
-        run: pnpm --filter @neuronruntime/sdk build
+        run: pnpm --filter @xiron/sdk build
 
       - name: Set version from tag
         working-directory: packages/assembly-sdks/typescript

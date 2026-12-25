@@ -9,7 +9,7 @@
 
 ### Project shape
 - Three named TypeScript Assemblies are registered in one project: default `release-gate`, optional `release-publish`, and opt-in `upstream-status`.
-- Runtime resolution is local-only through `capabilityRuntimes.localRoots: ["catalog"]` and `defaultRegistries: ["local"]`. No GitHub registry is configured.
+- Runtime resolution is local-only through `executors.localRoots: ["catalog"]` and `defaultRegistries: ["local"]`. No GitHub registry is configured.
 - The public HTTP Assembly is separately registered and constrained by `builtins.http.allowedHosts: ["api.github.com"]`; its response limit is narrowed to 256 KiB.
 
 ### Runtime packaging and contracts
@@ -27,15 +27,15 @@
 
 ## Live verification
 
-GitHub Actions run [47878158533](https://github.com/neuron-runtime/neuron/actions/runs/47878158533) completed successfully on the feature branch. The run verified:
+GitHub Actions run [47878158533](https://github.com/xiron-runtime/xiron/actions/runs/47878158533) completed successfully on the feature branch. The run verified:
 
 - TypeScript SDK tests: 148 passed; SDK typecheck passed.
 - Flagship TypeScript typecheck and manifest contract tests passed.
 - All four local Go runtimes packaged successfully and installed from the local catalog; local-only Assembly registration passed.
-- Actual `release-gate` execution returned `approved: true`, release ID `neuron-2026.12.07`, three successful validation checks, an aggregate digest, and workspace exit code 0.
+- Actual `release-gate` execution returned `approved: true`, release ID `xiron-2026.12.07`, three successful validation checks, an aggregate digest, and workspace exit code 0.
 - Actual `release-publish` execution returned `deployment_dispatched` for `staging`.
-- Actual opt-in `upstream-status` execution returned HTTP 200 and repository identity `neuron-runtime/neuron`.
-- The durable restart harness dispatched `sdk-durable-work`, forcibly terminated the Neuron and N.O.R.E. runtime processes, restarted with `NEURON_EXECUTION_DURABILITY=durable` against the same project store, and retrieved the result by both instance and execution IDs. The terminal result was `completed`, with `output: "recovered-once"`, `success: true`, and `exitCode: 0`.
+- Actual opt-in `upstream-status` execution returned HTTP 200 and repository identity `xiron-runtime/xiron`.
+- The durable restart harness dispatched `sdk-durable-work`, forcibly terminated the Xiron and Xiron Engine runtime processes, restarted with `XIRON_EXECUTION_DURABILITY=durable` against the same project store, and retrieved the result by both instance and execution IDs. The terminal result was `completed`, with `output: "recovered-once"`, `success: true`, and `exitCode: 0`.
 - Go workspace tests, Go vet, standalone module integrity, and the release build matrix passed.
 
 A preceding run exposed a timing flaw in `TestGetExecutionResultReturnsCompletedResult`: it queried immediately after asynchronous dispatch and intermittently received the expected pending 409. The test now polls the result endpoint for up to five seconds until terminal completion. The subsequent run above passed the Go workspace job.
@@ -44,13 +44,13 @@ A preceding run exposed a timing flaw in `TestGetExecutionResultReturnsCompleted
 
 The CI workflow now runs the offline gate, simulated publish, opt-in public REST request, and forced-restart durability test as separate checks.
 
-The root `scripts/script.sh` previously attempted to run `neuron build` from the `assembly_sdk_e2e` package before building the CLI binary. The script now defers that package's build to its CLI integration phase, builds its local runtime catalog, registers its Assemblies with the CLI built from this checkout, stops the background build daemon after each project registration, and runs the durable restart harness. CI invokes the full script as a required step.
+The root `scripts/script.sh` previously attempted to run `xiron build` from the `assembly_sdk_e2e` package before building the CLI binary. The script now defers that package's build to its CLI integration phase, builds its local runtime catalog, registers its Assemblies with the CLI built from this checkout, stops the background build daemon after each project registration, and runs the durable restart harness. CI invokes the full script as a required step.
 
-CI run [47880571884](https://github.com/neuron-runtime/neuron/actions/runs/47880571884) passed all four jobs. Its full validation step completed with `All modules built and tested successfully.`; the embedded durable restart test again returned a completed result with `output: "recovered-once"`, `success: true`, and `exitCode: 0`.
+CI run [47880571884](https://github.com/xiron-runtime/xiron/actions/runs/47880571884) passed all four jobs. Its full validation step completed with `All modules built and tested successfully.`; the embedded durable restart test again returned a completed result with `output: "recovered-once"`, `success: true`, and `exitCode: 0`.
 
 ## Documentation consolidation
 
-T-205 is complete. The root README now points to the release-pipeline flagship; `docs/GETTING_STARTED.md` walks through local tool builds, local runtime packaging, local-only registration, the offline gate, simulated publish, optional REST, and full validation. Installation, architecture, CLI, and examples documentation no longer point to the obsolete hello/ecommerce example directories. The focused example inventory now describes only maintained test harnesses and the capability-runtime reference.
+T-205 is complete. The root README now points to the release-pipeline flagship; `docs/GETTING_STARTED.md` walks through local tool builds, local runtime packaging, local-only registration, the offline gate, simulated publish, optional REST, and full validation. Installation, architecture, CLI, and examples documentation no longer point to the obsolete hello/ecommerce example directories. The focused example inventory now describes only maintained test harnesses and the executor reference.
 
 A content scan of `README.md`, `docs/GETTING_STARTED.md`, `docs/INSTALLATION.md`, `docs/ARCHITECTURE.md`, `application/README.md`, and `examples/README.md` found no references to `examples/hello`, `examples/ecommerce_order`, or `examples/ecommerce_order_ts`. The Getting Started commands correspond to the successful full validation and live smoke paths in CI run 47880571884.
 
@@ -58,7 +58,7 @@ A content scan of `README.md`, `docs/GETTING_STARTED.md`, `docs/INSTALLATION.md`
 
 T-206 is complete. Removed all tracked files from `examples/hello`, `examples/ecommerce_order`, and `examples/ecommerce_order_ts`. The pnpm lockfile was regenerated by pnpm 10.33.0 in GitHub Actions and committed from the generated output; the old workspace importers are absent. The obsolete ecommerce TypeScript CI check was removed, and a recursive tree check confirms all three directories are gone.
 
-CI run [47883145913](https://github.com/neuron-runtime/neuron/actions/runs/47883145913) passed all four jobs after the cleanup. Its `pnpm install --frozen-lockfile` step reported that the lockfile was up to date; the full development validation script and all live Assembly/durability checks also passed.
+CI run [47883145913](https://github.com/xiron-runtime/xiron/actions/runs/47883145913) passed all four jobs after the cleanup. Its `pnpm install --frozen-lockfile` step reported that the lockfile was up to date; the full development validation script and all live Assembly/durability checks also passed.
 
 ## Remaining work and boundaries
 

@@ -6,15 +6,15 @@ import (
 	"log"
 
 	executor "{{.SDKModule}}"
-	capabilityrt "{{.SharedTypes}}"
+	executorrt "{{.SharedTypes}}"
 )
 
 func main() {
 	if err := executor.Serve(executor.Handler{
 		Initialize: func(ctx context.Context, protocol string, metadata map[string]string) (*executor.InitializeResult, error) {
-			log.Printf("Initializing %s capability runtime", {{.NameGo}})
+			log.Printf("Initializing %s executor", {{.NameGo}})
 			return &executor.InitializeResult{
-				ProtocolVersion: capabilityrt.ProtocolV1,
+				ProtocolVersion: executorrt.ProtocolV1,
 				Metadata:        map[string]string{"capability": {{.CapabilityGo}}},
 			}, nil
 		},

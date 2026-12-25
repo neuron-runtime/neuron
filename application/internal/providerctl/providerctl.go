@@ -1,7 +1,7 @@
 // Package providerctl assembles the provider registry pipeline from the
 // application config and provides the user-facing provider operations used
-// by the `neuron install --provider` CLI. It is the provider-side
-// counterpart of the capability runtime runtimectl package.
+// by the `xiron install --provider` CLI. It is the provider-side
+// counterpart of the executor runtimectl package.
 package providerctl
 
 import (
@@ -10,12 +10,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/internal/githubrepo"
-	"github.com/neuron-runtime/neuron/application/provider"
-	providergithub "github.com/neuron-runtime/neuron/application/provider/source/github"
-	"github.com/neuron-runtime/neuron/application/provider/source/local"
-	providerstore "github.com/neuron-runtime/neuron/application/provider/store"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/internal/githubrepo"
+	"github.com/xiron-runtime/xiron/application/provider"
+	providergithub "github.com/xiron-runtime/xiron/application/provider/source/github"
+	"github.com/xiron-runtime/xiron/application/provider/source/local"
+	providerstore "github.com/xiron-runtime/xiron/application/provider/store"
 )
 
 // Catalog bundles the wired provider pipeline.
@@ -58,7 +58,7 @@ func BuildCatalog(cfg CatalogConfig) (*Catalog, error) {
 
 	token := cfg.GitHubToken
 	if token == "" {
-		token = os.Getenv("NEURON_GITHUB_TOKEN")
+		token = os.Getenv("XIRON_GITHUB_TOKEN")
 	}
 
 	// Explicitly configured local roots form the "local" source. A root

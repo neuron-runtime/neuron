@@ -2,7 +2,7 @@
 
 This example separates assembly authoring from runtime durability policy. The TypeScript SDK emits an ordinary assembly manifest; the runtime deployment configuration determines whether unfinished work is resumed after a restart.
 
-It uses only Neuron's built-in `set` and `command` capability runtimes. The `command` capability invokes Node.js for 30 seconds so there is time to terminate the runtime and observe recovery. Node.js must be installed and permitted by the runtime's command policy.
+It uses only Xiron's built-in `set` and `command` Executors. The `command` capability invokes Node.js for 30 seconds so there is time to terminate the runtime and observe recovery. Node.js must be installed and permitted by the runtime's command policy.
 
 ## Build
 
@@ -11,7 +11,7 @@ From this directory:
 ```bash
 pnpm install
 pnpm typecheck
-neuron build
+xiron build
 ```
 
 ## Start the durable runtime
@@ -19,14 +19,14 @@ neuron build
 Start the project runtime from this project directory:
 
 ```bash
-export NEURON_EXECUTION_DURABILITY=durable
-neuron
+export XIRON_EXECUTION_DURABILITY=durable
+xiron
 ```
 
 In another terminal, from the same project directory, start a detached execution:
 
 ```bash
-neuron run --detach --json --params '{"jobId":"job-42","nullableLabel":null}'
+xiron run --detach --json --params '{"jobId":"job-42","nullableLabel":null}'
 ```
 
 The schema makes `jobId` required by default, `optionalNote` optional, and `nullableLabel` required but nullable. This request omits `optionalNote` and explicitly passes `null` for `nullableLabel`.
@@ -38,14 +38,14 @@ The response contains an `execution_id` and `instance_id`; both are required for
 1. Start the detached execution as shown above.
 2. While the built-in command is still running, forcibly terminate the project runtime process without a graceful shutdown.
 3. Keep the project directory and its runtime store unchanged.
-4. Start the project runtime again from the same directory with `NEURON_EXECUTION_DURABILITY=durable`.
+4. Start the project runtime again from the same directory with `XIRON_EXECUTION_DURABILITY=durable`.
 5. Wait for the recovered command to finish. The runtime re-dispatches the interrupted invocation from its last committed boundary.
 
 Retrieve the terminal Assembly result using the original execution ID:
 
 ```bash
-neuron result <instance-id> <execution-id>
-neuron result <instance-id> <execution-id> --json
+xiron result <instance-id> <execution-id>
+xiron result <instance-id> <execution-id> --json
 ```
 
 A result request before the execution is terminal returns HTTP 409 and the CLI exits non-zero; retry after completion. An unknown execution ID or an instance/execution mismatch returns HTTP 404. The final result should contain `output: "work-finished"` and `success: true`.

@@ -1,4 +1,4 @@
-T-212: BuildLocal discovers archive-only capability-runtime version directories
+T-212: BuildLocal discovers archive-only executor version directories
 ================================================================================
 
 ## Change Summary
@@ -34,10 +34,10 @@ Added to `application/internal/runtimectl/build_test.go`:
 ## Verification Results
 
 ```
-cd /home/muhammad/Desktop/neuron/application && go test -count=1 ./internal/runtimectl/...
-ok  	github.com/neuron-runtime/neuron/application/internal/runtimectl	0.112s
+cd /home/muhammad/Desktop/xiron/application && go test -count=1 ./internal/runtimectl/...
+ok  	github.com/xiron-runtime/xiron/application/internal/runtimectl	0.112s
 
-cd /home/muhammad/Desktop/neuron/application && go test -count=1 -run 'TestVersionDirToTypVersion|TestBuildLocal' -v ./internal/runtimectl/...
+cd /home/muhammad/Desktop/xiron/application && go test -count=1 -run 'TestVersionDirToTypVersion|TestBuildLocal' -v ./internal/runtimectl/...
 === RUN   TestBuildLocalRunsBuildAndStages
 --- PASS: TestBuildLocalRunsBuildAndStages (0.01s)
 === RUN   TestBuildLocalRebuildsMissingPayloadDespiteCachedVersion
@@ -65,15 +65,15 @@ cd /home/muhammad/Desktop/neuron/application && go test -count=1 -run 'TestVersi
 --- PASS: TestBuildLocalPrefersManifestOverArchiveInSameDir (0.01s)
 === RUN   TestBuildLocalFailsOnCorruptArchiveOnlyVersion
 --- PASS: TestBuildLocalFailsOnCorruptArchiveOnlyVersion (0.00s)
-ok  	github.com/neuron-runtime/neuron/application/internal/runtimectl	0.091s
+ok  	github.com/xiron-runtime/xiron/application/internal/runtimectl	0.091s
 
-cd /home/muhammad/Desktop/neuron/application && go vet ./internal/runtimectl/...
+cd /home/muhammad/Desktop/xiron/application && go vet ./internal/runtimectl/...
 (no output, exit code 0)
 
-cd /home/muhammad/Desktop/neuron/application && test -z "$(gofmt -l internal/runtimectl)" && echo "gofmt clean"
+cd /home/muhammad/Desktop/xiron/application && test -z "$(gofmt -l internal/runtimectl)" && echo "gofmt clean"
 gofmt clean
 
-cd /home/muhammad/Desktop/neuron && git status --short
+cd /home/muhammad/Desktop/xiron && git status --short
  M application/internal/runtimectl/build.go
  M application/internal/runtimectl/build_test.go
 ```
@@ -88,7 +88,7 @@ but with non-gzip/non-tar bytes:
   corrupt file.
 - The failure surfaces at the **Installer.Install** stage (`build.go:222-228`), where the
   installer attempts to extract/verify the archive and returns:
-  `install capability runtime github:read@1.0.0: invalid capability runtime manifest: entrypoint
+  `install Executor github:read@1.0.0: invalid Executor manifest: entrypoint
   "run.sh" not materialized` (or similar, depending on the exact failure mode).
 - The test `TestBuildLocalFailsOnCorruptArchiveOnlyVersion` asserts the error contains both
   `github:read` and `1.0.0`.

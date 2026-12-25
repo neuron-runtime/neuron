@@ -4,18 +4,18 @@
 # the recovered result by its instance-scoped execution handle.
 set -euo pipefail
 
-NEURON_BIN="${1:?usage: durable-restart.sh <neuron-binary> <nore-binary>}"
-NORE_BIN="${2:?usage: durable-restart.sh <neuron-binary> <nore-binary>}"
+XIRON_BIN="${1:?usage: durable-restart.sh <xiron-binary> <engine-binary>}"
+XIRON_ENGINE_BIN="${2:?usage: durable-restart.sh <xiron-binary> <engine-binary>}"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIME_LOG="$(mktemp)"
 RESULT_FILE="$(mktemp)"
 ERROR_FILE="$(mktemp)"
 runtime_pid=""
 
-# The CLI can daemonize N.O.R.E. while the foreground CLI process exits. Match
+# The CLI can daemonize Xiron Engine while the foreground CLI process exits. Match
 # only the unique temporary binary paths created by the validation script so
 # both foreground and reparented processes are cleaned up without touching
-# unrelated Neuron runtimes on the host.
+# unrelated Xiron runtimes on the host.
 kill_binary_processes() {
   local binary="$1"
   local pid command
@@ -33,38 +33,38 @@ cleanup() {
     kill "$runtime_pid" 2>/dev/null || true
     wait "$runtime_pid" 2>/dev/null || true
   fi
-  kill_binary_processes "$NORE_BIN"
-  kill_binary_processes "$NEURON_BIN"
+  kill_binary_processes "$XIRON_ENGINE_BIN"
+  kill_binary_processes "$XIRON_BIN"
   rm -f "$RUNTIME_LOG" "$RESULT_FILE" "$ERROR_FILE"
 }
 trap cleanup EXIT
 
 start_runtime() {
-  NEURON_EXECUTION_DURABILITY=durable "$NEURON_BIN" --nore-path "$NORE_BIN" >>"$RUNTIME_LOG" 2>&1 &
+  XIRON_EXECUTION_DURABILITY=durable "$XIRON_BIN" --engine-path "$XIRON_ENGINE_BIN" >>"$RUNTIME_LOG" 2>&1 &
   runtime_pid=$!
 
   for attempt in $(seq 1 30); do
     if ! kill -0 "$runtime_pid" 2>/dev/null; then
       cat "$RUNTIME_LOG" >&2
-      echo "durable Neuron runtime exited during startup" >&2
+      echo "durable Xiron runtime exited during startup" >&2
       return 1
     fi
 
-    if grep -q "Neuron project runtime started" "$RUNTIME_LOG"; then
+    if grep -q "Xiron project runtime started" "$RUNTIME_LOG"; then
       return 0
     fi
     sleep 1
   done
 
   cat "$RUNTIME_LOG" >&2
-  echo "durable Neuron/N.O.R.E. runtime did not become ready" >&2
+  echo "durable Xiron/Xiron Engine runtime did not become ready" >&2
   return 1
 }
 
 cd "$PROJECT_ROOT"
 start_runtime
 
-if ! handle="$("$NEURON_BIN" run sdk-durable-work --detach --json --params '{"jobId":"job-durable-ci","nullableLabel":null}' 2>"$ERROR_FILE")"; then
+if ! handle="$("$XIRON_BIN" run sdk-durable-work --detach --json --params '{"jobId":"job-durable-ci","nullableLabel":null}' 2>"$ERROR_FILE")"; then
   cat "$ERROR_FILE" >&2
   cat "$RUNTIME_LOG" >&2
   exit 1
@@ -82,14 +82,14 @@ fi
 sleep 3
 kill -9 "$runtime_pid" 2>/dev/null || true
 wait "$runtime_pid" 2>/dev/null || true
-kill_binary_processes "$NORE_BIN"
-kill_binary_processes "$NEURON_BIN"
+kill_binary_processes "$XIRON_ENGINE_BIN"
+kill_binary_processes "$XIRON_BIN"
 runtime_pid=""
 
 start_runtime
 
 for attempt in $(seq 1 90); do
-  if "$NEURON_BIN" result "$instance_id" "$execution_id" --json >"$RESULT_FILE" 2>"$ERROR_FILE"; then
+  if "$XIRON_BIN" result "$instance_id" "$execution_id" --json >"$RESULT_FILE" 2>"$ERROR_FILE"; then
     break
   fi
   sleep 1

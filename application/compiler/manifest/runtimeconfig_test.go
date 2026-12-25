@@ -3,14 +3,14 @@ package manifest
 import (
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/project"
-	core "github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/application/project"
+	core "github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 func specWith(declared *core.RuntimeConfig, legacy *project.ExecutionConfig) project.CapabilitySpec {
 	return project.CapabilitySpec{
-		CapabilityRuntime: project.CapabilityRuntimeSpec{
-			Type:          "neuron:core:set",
+		Executor: project.ExecutorSpec{
+			Type:          "xiron:core:set",
 			RuntimeConfig: declared,
 		},
 		Execution: legacy,

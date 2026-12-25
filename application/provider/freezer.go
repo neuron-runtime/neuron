@@ -6,12 +6,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/internal/semverselect"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/internal/semverselect"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // FreezeForKinds returns the frozen identity of the installed provider that
-// hosts each Capability Runtime runtime kind.
+// hosts each Executor runtime kind.
 //
 // Freezing is strictly store-only: it never consults a registry, never
 // downloads, and never installs. A kind with no installed host fails with an
@@ -51,7 +51,7 @@ func FreezeForKinds(ctx context.Context, store Store, kinds []string) ([]provide
 		}
 		if len(candidateNames) == 0 {
 			return nil, fmt.Errorf(
-				"%w: no installed provider hosts runtime kind %q; bootstrap the first-party providers with `neuron provider build` or install one with `neuron install --provider %s@<version>`",
+				"%w: no installed provider hosts runtime kind %q; bootstrap the first-party providers with `xiron provider build` or install one with `xiron install --provider %s@<version>`",
 				ErrNotFound, kind, kind,
 			)
 		}

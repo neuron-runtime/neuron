@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 func writeFile(t *testing.T, path, content string) {
@@ -114,15 +114,15 @@ func TestLoadBuildRecordMigratesLegacyRecord(t *testing.T) {
 	root := t.TempDir()
 	fingerprint := "legacy1"
 
-	// A pre-multi-Assembly record: a single key and capability runtime set, no
+	// A pre-multi-Assembly record: a single key and executor set, no
 	// `assemblies` list.
 	legacy := `{
   "fingerprint": "legacy1",
   "builtAt": "2026-01-01T00:00:00Z",
   "key": {"assembly_id": "demo", "version": "1.0.0", "hash": "h1", "env": "default"},
-  "capabilityRuntimes": []
+  "executors": []
 }`
-	writeFile(t, filepath.Join(root, neuronDirectory, buildsDirectory, fingerprint, buildRecordFile), legacy)
+	writeFile(t, filepath.Join(root, xironDirectory, buildsDirectory, fingerprint, buildRecordFile), legacy)
 
 	var got BuildRecord
 	if err := LoadBuildRecord(root, fingerprint, &got); err != nil {
@@ -179,13 +179,13 @@ func TestFingerprintStableAndContentSensitive(t *testing.T) {
 
 func TestFingerprintExcludesBuildOutputs(t *testing.T) {
 	root := t.TempDir()
-	execRoot := filepath.Join(root, "capabilityRuntimes", "example", "echo", "1.0.0")
+	execRoot := filepath.Join(root, "executors", "example", "echo", "1.0.0")
 	writeFile(t, filepath.Join(execRoot, "runtime.json"), `{"metadata":{"name":"example:echo","version":"1.0.0"}}`)
 	writeFile(t, filepath.Join(execRoot, "main.go"), "package main\n")
 	writeFile(t, filepath.Join(execRoot, "echo"), "#!/bin/sh\n")
 
 	elusive := filepath.Join(execRoot, "echo")
-	opts := FingerprintInputs{Sources: []string{filepath.Join(root, "capabilityRuntimes")}}
+	opts := FingerprintInputs{Sources: []string{filepath.Join(root, "executors")}}
 	withOutput := opts
 	withOutput.Exclude = []string{elusive}
 
@@ -227,7 +227,7 @@ func TestFingerprintSkipsGeneratedDirs(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "capabilities", "hello.yaml"), "capability:\n  name: hello\n")
 	writeFile(t, filepath.Join(root, "node_modules", "pkg", "x"), "junk\n")
-	writeFile(t, filepath.Join(root, ".neuron", "manifest.json"), "junk\n")
+	writeFile(t, filepath.Join(root, ".xiron", "manifest.json"), "junk\n")
 
 	fp, err := ComputeFingerprint(FingerprintInputs{Sources: []string{filepath.Join(root, "capabilities")}})
 	if err != nil {
@@ -237,7 +237,7 @@ func TestFingerprintSkipsGeneratedDirs(t *testing.T) {
 		t.Fatal("empty fingerprint")
 	}
 
-	// node_modules and .neuron are not part of the scanned inputs at all, so
+	// node_modules and .xiron are not part of the scanned inputs at all, so
 	// mutating them must not affect a hash over capabilities/ — and adding a file
 	// to node_modules directly (it was never scanned) changes nothing.
 	writeFile(t, filepath.Join(root, "node_modules", "pkg", "y"), "more junk\n")

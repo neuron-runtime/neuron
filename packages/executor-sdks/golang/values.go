@@ -1,10 +1,10 @@
-package capabilityruntime
+package executor
 
 import (
 	"fmt"
 	"time"
 
-	v1 "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1"
+	v1 "github.com/xiron-runtime/xiron/shared/protocol/executor/v1"
 )
 
 // toProtoValue converts a Go value to a protobuf Value. Supported Go types:

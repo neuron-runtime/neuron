@@ -17,9 +17,9 @@ for (const capability of [
   "release:project-config",
   "release:validate",
   "release:artifacts",
-  "neuron:core:filesystem",
-  "neuron:core:command",
-  "neuron:core:set",
+  "xiron:core:filesystem",
+  "xiron:core:command",
+  "xiron:core:set",
 ]) {
   assertIncludes(gateManifest, capability, "release-gate");
 }
@@ -33,7 +33,7 @@ assertIncludes(publishManifest, "target", "release-publish");
 assertIncludes(publishManifest, "deployment_dispatched", "release-publish");
 
 const upstreamManifest = JSON.stringify(upstreamStatus);
-assertIncludes(upstreamManifest, "neuron:core:http", "upstream-status");
+assertIncludes(upstreamManifest, "xiron:core:http", "upstream-status");
 assertIncludes(upstreamManifest, "release:project-config", "upstream-status");
 assertIncludes(upstreamManifest, "capabilityResult", "upstream-status");
 assertIncludes(upstreamManifest, "url", "upstream-status");

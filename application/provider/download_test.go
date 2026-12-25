@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/internal/artifact"
-	"github.com/neuron-runtime/neuron/application/provider"
+	"github.com/xiron-runtime/xiron/application/internal/artifact"
+	"github.com/xiron-runtime/xiron/application/provider"
 )
 
 // writeTarGz packs dir's files (paths relative to dir) into a .tar.gz.
@@ -103,7 +103,7 @@ func TestHTTPDownloaderVerifiesSHA256(t *testing.T) {
 func TestInstallFromArtifactFileURL(t *testing.T) {
 	// Build a real archive the installer can extract.
 	srcDir := writeSource(t, "process", "1.0.0", map[string]string{"payload.bin": "hello"})
-	archive := filepath.Join(t.TempDir(), "process-1.0.0-provider.neuron.tar.gz")
+	archive := filepath.Join(t.TempDir(), "process-1.0.0-provider.xiron.tar.gz")
 	writeTarGz(t, srcDir, archive)
 
 	installer, _ := newInstaller(t)

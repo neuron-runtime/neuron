@@ -6,13 +6,13 @@ import (
 )
 
 // TestValidateAssemblyBasicAllowsAbsentIdentity pins the P2-6 resolution:
-// neuron.config.* owns the Assembly identity, so a YAML assembly without
+// xiron.config.* owns the Assembly identity, so a YAML assembly without
 // metadata.name / metadata.version validates. manifest.ApplyIdentity fills
 // the values from configuration at the shared build seam, or fails there
 // with a configuration-named error.
 func TestValidateAssemblyBasicAllowsAbsentIdentity(t *testing.T) {
 	assembly := AssemblyFile{
-		APIVersion: "neuron/v1",
+		APIVersion: "xiron/v1",
 		Kind:       "Assembly",
 		Capabilities: []CapabilityReference{
 			{Ref: "greet", Entry: "capabilities/greet.yaml"},
@@ -29,7 +29,7 @@ func TestValidateAssemblyBasicAllowsAbsentIdentity(t *testing.T) {
 // conflict detection lives in manifest.ApplyIdentity, not here.
 func TestValidateAssemblyBasicAllowsPartialIdentity(t *testing.T) {
 	assembly := AssemblyFile{
-		APIVersion: "neuron/v1",
+		APIVersion: "xiron/v1",
 		Kind:       "Assembly",
 		Metadata: AssemblyMetadata{
 			Version: "1.0.0",
@@ -49,7 +49,7 @@ func TestValidateAssemblyBasicAllowsPartialIdentity(t *testing.T) {
 // kind, and at least one capability remain required.
 func TestValidateAssemblyBasicStillRequiresStructuralFields(t *testing.T) {
 	valid := AssemblyFile{
-		APIVersion: "neuron/v1",
+		APIVersion: "xiron/v1",
 		Kind:       "Assembly",
 		Capabilities: []CapabilityReference{
 			{Ref: "greet", Entry: "capabilities/greet.yaml"},
@@ -81,15 +81,15 @@ func TestValidateAssemblyBasicStillRequiresStructuralFields(t *testing.T) {
 
 // TestValidateCapabilityBasicStillRequiresIdentity pins that capability
 // metadata stays required at this boundary: this change relaxes only the
-// Assembly identity (owned by neuron.config.*), never the per-capability
+// Assembly identity (owned by xiron.config.*), never the per-capability
 // metadata that still identifies a capability definition.
 func TestValidateCapabilityBasicStillRequiresIdentity(t *testing.T) {
 	capability := CapabilityFile{
-		APIVersion: "neuron/v1",
+		APIVersion: "xiron/v1",
 		Kind:       "Capability",
 		Spec: CapabilitySpec{
-			CapabilityRuntime: CapabilityRuntimeSpec{
-				Type: "neuron:core:set",
+			Executor: ExecutorSpec{
+				Type: "xiron:core:set",
 			},
 		},
 	}

@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // TestMain replaces HOME with a disposable directory before any binary is
 // built. Go otherwise derives GOCACHE and GOMODCACHE from HOME, so each generated
-// capability runtime would re-download its module graph over the network and
+// executor would re-download its module graph over the network and
 // make this suite depend on proxy latency. Resolve the toolchain's paths while
 // the caller's HOME is still in effect and export them for every child process.
 func init() {
@@ -41,7 +41,7 @@ func overwriteFailingAssembly(t *testing.T, p project, content string) {
 
 // resultManifestYAML is an Assembly whose result maps one capability result.
 func resultManifestYAML(greetEntry, capability, path string) string {
-	return `apiVersion: neuron/v1
+	return `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -70,7 +70,7 @@ result:
 `
 }
 
-const detachedGreetCapability = `apiVersion: neuron/v1
+const detachedGreetCapability = `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -78,8 +78,8 @@ metadata:
   version: 0.1.0
 
 spec:
-  capability runtime:
-    type: neuron:core:set
+  executor:
+    type: xiron:core:set
     runtimeConfig:
       execution:
         mode: detach
@@ -99,7 +99,7 @@ func TestInvalidCapabilityResultReferenceFailsBuild(t *testing.T) {
 	p := writeProject(t)
 	overwriteFailingAssembly(t, p, resultManifestYAML("../../capabilities/greet.yaml", "greet", "missing"))
 
-	res := runNeuron(t, p.root, nil, "build")
+	res := runXiron(t, p.root, nil, "build")
 	if res.code == 0 {
 		t.Fatalf("build succeeded with an unknown result port\nstdout: %s", res.stdout)
 	}
@@ -115,7 +115,7 @@ func TestDetachedCapabilityResultFailsBuild(t *testing.T) {
 	writeFile(t, filepath.Join(p.root, "capabilities", "detached-greet.yaml"), detachedGreetCapability)
 	overwriteFailingAssembly(t, p, resultManifestYAML("../../capabilities/detached-greet.yaml", "greet", "greeting"))
 
-	res := runNeuron(t, p.root, nil, "build")
+	res := runXiron(t, p.root, nil, "build")
 	if res.code == 0 {
 		t.Fatalf("build succeeded with a detached capability result\nstdout: %s", res.stdout)
 	}
@@ -131,7 +131,7 @@ func TestDescendantOfDetachedCapabilityResultFailsBuild(t *testing.T) {
 	writeFile(t, filepath.Join(p.root, "capabilities", "detached-greet.yaml"), detachedGreetCapability)
 	overwriteFailingAssembly(t, p, resultManifestYAML("../../capabilities/detached-greet.yaml", "punctuate", "text"))
 
-	res := runNeuron(t, p.root, nil, "build")
+	res := runXiron(t, p.root, nil, "build")
 	if res.code == 0 {
 		t.Fatalf("build succeeded with a descendant of a detached capability result\nstdout: %s", res.stdout)
 	}
@@ -140,7 +140,7 @@ func TestDescendantOfDetachedCapabilityResultFailsBuild(t *testing.T) {
 	}
 }
 
-const branchCapability = `apiVersion: neuron/v1
+const branchCapability = `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -148,8 +148,8 @@ metadata:
   version: 0.1.0
 
 spec:
-  capability runtime:
-    type: neuron:core:set
+  executor:
+    type: xiron:core:set
 
   config:
     token: branch
@@ -160,7 +160,7 @@ spec:
       target: token
 `
 
-const branchedAssemblyYAML = `apiVersion: neuron/v1
+const branchedAssemblyYAML = `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -218,7 +218,7 @@ func TestIndependentBranchesContributeToResult(t *testing.T) {
 	buildProject(t, p.root)
 	startRuntime(t, p.root)
 
-	result := runNeuron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
+	result := runXiron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
 	if result.code != 0 {
 		t.Fatalf("run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
@@ -254,7 +254,7 @@ func TestAssemblyResultDoesNotDependOnDeclarationOrder(t *testing.T) {
 
 func resultSection(t *testing.T, root, assembly string) json.RawMessage {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, ".neuron", "assemblies", assembly, "manifest.json"))
+	data, err := os.ReadFile(filepath.Join(root, ".xiron", "assemblies", assembly, "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,17 +271,17 @@ func resultSection(t *testing.T, root, assembly string) json.RawMessage {
 // directory untouched and make the new build current.
 func TestTwoImmutableBuildsCoexist(t *testing.T) {
 	p := writeProject(t)
-	first := runNeuron(t, p.root, nil, "build")
+	first := runXiron(t, p.root, nil, "build")
 	if first.code != 0 {
 		t.Fatalf("first build exit = %d\nstdout: %s\nstderr: %s", first.code, first.stdout, first.stderr)
 	}
 
 	firstFingerprint := currentFingerprint(t, p.root)
 	firstRecord := readFile(t, buildRecordPath(p.root, firstFingerprint))
-	firstManifest := readFile(t, filepath.Join(p.root, ".neuron", "assemblies", p.assembly, "manifest.json"))
+	firstManifest := readFile(t, filepath.Join(p.root, ".xiron", "assemblies", p.assembly, "manifest.json"))
 
 	writeFile(t, filepath.Join(p.root, "capabilities", "greet.yaml"), strings.Replace(greetCapability, "greeting: hello", "greeting: hey", 1))
-	second := runNeuron(t, p.root, nil, "build")
+	second := runXiron(t, p.root, nil, "build")
 	if second.code != 0 {
 		t.Fatalf("second build exit = %d\nstdout: %s\nstderr: %s", second.code, second.stdout, second.stderr)
 	}
@@ -297,12 +297,12 @@ func TestTwoImmutableBuildsCoexist(t *testing.T) {
 	if got := readFile(t, buildRecordPath(p.root, firstFingerprint)); string(got) != string(firstRecord) {
 		t.Error("the previous build record was rewritten")
 	}
-	if got := readFile(t, filepath.Join(p.root, ".neuron", "assemblies", p.assembly, "manifest.json")); string(got) == string(firstManifest) {
+	if got := readFile(t, filepath.Join(p.root, ".xiron", "assemblies", p.assembly, "manifest.json")); string(got) == string(firstManifest) {
 		t.Error("the canonical manifest did not change after a source change")
 	}
 
 	startRuntime(t, p.root)
-	result := runNeuron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
+	result := runXiron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
 	if result.code != 0 {
 		t.Fatalf("run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
@@ -312,7 +312,7 @@ func TestTwoImmutableBuildsCoexist(t *testing.T) {
 }
 
 func generatedCapabilityYAML(runtimeType string) string {
-	return `apiVersion: neuron/v1
+	return `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -320,7 +320,7 @@ metadata:
   version: 1.0.0
 
 spec:
-  capability runtime:
+  executor:
     type: ` + runtimeType + `
 
   mappings:
@@ -334,7 +334,7 @@ spec:
 }
 
 func generatedAssemblyYAML() string {
-	return `apiVersion: neuron/v1
+	return `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -354,32 +354,32 @@ result:
 `
 }
 
-// The generated capability runtime template must build through its own
+// The generated executor template must build through its own
 // build.command, install into the store, and execute through the runtime.
-func TestGeneratedCapabilityRuntimeBuildsInstallsAndExecutes(t *testing.T) {
+func TestGeneratedExecutorBuildsInstallsAndExecutes(t *testing.T) {
 	p := generatedRuntimeProject(t, "acctest:echo")
 	startRuntime(t, p.root)
 
-	result := runNeuron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
+	result := runXiron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
 	if result.code != 0 {
 		t.Fatalf("run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
 	if got := decodeSingleJSON(t, result.stdout)["message"]; got != "Hello, World!" {
-		t.Errorf("message = %v, want the generated capability runtime output", got)
+		t.Errorf("message = %v, want the generated executor output", got)
 	}
 }
 
-// generatedRuntimeProject generates the template capability runtime, wires it
+// generatedRuntimeProject generates the template executor, wires it
 // into an Assembly, and builds the project.
 func generatedRuntimeProject(t *testing.T, runtimeType string) project {
 	t.Helper()
 
 	p := writeProject(t)
-	if res := runNeuron(t, p.root, nil, "provider", "build"); res.code != 0 {
+	if res := runXiron(t, p.root, nil, "provider", "build"); res.code != 0 {
 		t.Fatalf("provider build exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
-	if res := runNeuron(t, p.root, nil, "new", "capability-runtime", runtimeType); res.code != 0 {
-		t.Fatalf("new capability-runtime exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+	if res := runXiron(t, p.root, nil, "new", "executor", runtimeType); res.code != 0 {
+		t.Fatalf("new executor exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
 	assertGeneratedProtocol(t, p.root, runtimeType)
 	writeFile(t, filepath.Join(p.root, "capabilities", "generated-echo.yaml"), generatedCapabilityYAML(runtimeType))
@@ -394,47 +394,47 @@ func generatedRuntimeProject(t *testing.T, runtimeType string) project {
 // the build/install/run proof.
 func assertGeneratedProtocol(t *testing.T, root, runtimeType string) {
 	t.Helper()
-	typePath, err := capabilityrt.TypePath(runtimeType)
+	typePath, err := executorrt.TypePath(runtimeType)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(root, "neuron", "capabilityRuntimes", typePath, "1.0.0", "runtime.json")
-	var manifest capabilityrt.Manifest
+	path := filepath.Join(root, "xiron", "executors", typePath, "1.0.0", "runtime.json")
+	var manifest executorrt.Manifest
 	if err := json.Unmarshal(readFile(t, path), &manifest); err != nil {
 		t.Fatalf("decode generated manifest: %v", err)
 	}
-	if manifest.Runtime.Protocol != capabilityrt.ProtocolV1 {
-		t.Errorf("generated protocol = %q, want %q", manifest.Runtime.Protocol, capabilityrt.ProtocolV1)
+	if manifest.Runtime.Protocol != executorrt.ProtocolV1 {
+		t.Errorf("generated protocol = %q, want %q", manifest.Runtime.Protocol, executorrt.ProtocolV1)
 	}
 }
 
-// Nested capability runtime names must produce a nested generated tree and run
+// Nested executor names must produce a nested generated tree and run
 // through the same build/install/execute path as a two-segment name.
-func TestGeneratedNestedCapabilityRuntimeBuildsInstallsAndExecutes(t *testing.T) {
+func TestGeneratedNestedExecutorBuildsInstallsAndExecutes(t *testing.T) {
 	p := generatedRuntimeProject(t, "acctest:nested:echo")
 	startRuntime(t, p.root)
 
-	result := runNeuron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
+	result := runXiron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
 	if result.code != 0 {
 		t.Fatalf("run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
 	if got := decodeSingleJSON(t, result.stdout)["message"]; got != "Hello, World!" {
-		t.Errorf("message = %v, want the generated nested capability runtime output", got)
+		t.Errorf("message = %v, want the generated nested executor output", got)
 	}
 }
 
 // Generation must refuse an unsafe name through the CLI boundary and leave no
 // trace of a generated catalog.
-func TestGeneratedCapabilityRuntimeRefusesUnsafeName(t *testing.T) {
+func TestGeneratedExecutorRefusesUnsafeName(t *testing.T) {
 	p := writeProject(t)
-	res := runNeuron(t, p.root, nil, "new", "capability-runtime", "acctest:../escape")
+	res := runXiron(t, p.root, nil, "new", "executor", "acctest:../escape")
 	if res.code == 0 {
 		t.Fatalf("unsafe name was accepted\nstdout: %s", res.stdout)
 	}
 	if !strings.Contains(res.stderr, "unsupported character") {
 		t.Errorf("stderr does not explain the unsafe name: %s", res.stderr)
 	}
-	if _, err := os.Stat(filepath.Join(p.root, "neuron")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(p.root, "xiron")); !os.IsNotExist(err) {
 		t.Errorf("generation created a catalog before rejecting the name: %v", err)
 	}
 }
@@ -443,12 +443,12 @@ func TestGeneratedCapabilityRuntimeRefusesUnsafeName(t *testing.T) {
 // source tree after the build must not trigger resolution or installation.
 func TestFrozenBuildRunsWithoutLocalSources(t *testing.T) {
 	p := generatedRuntimeProject(t, "acctest:frozen")
-	if err := os.RemoveAll(filepath.Join(p.root, "neuron")); err != nil {
+	if err := os.RemoveAll(filepath.Join(p.root, "xiron")); err != nil {
 		t.Fatal(err)
 	}
 
 	startRuntime(t, p.root)
-	result := runNeuron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
+	result := runXiron(t, p.root, nil, "run", "--params", `{"name":"World"}`)
 	if result.code != 0 {
 		t.Fatalf("run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
@@ -459,7 +459,7 @@ func TestFrozenBuildRunsWithoutLocalSources(t *testing.T) {
 
 func currentFingerprint(t *testing.T, root string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, ".neuron", "current.json"))
+	data, err := os.ReadFile(filepath.Join(root, ".xiron", "current.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,12 +476,12 @@ func currentFingerprint(t *testing.T, root string) string {
 }
 
 func buildRecordPath(root, fingerprint string) string {
-	return filepath.Join(root, ".neuron", "builds", fingerprint, "build.json")
+	return filepath.Join(root, ".xiron", "builds", fingerprint, "build.json")
 }
 
 func buildDirs(t *testing.T, root string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(root, ".neuron", "builds"))
+	entries, err := os.ReadDir(filepath.Join(root, ".xiron", "builds"))
 	if err != nil {
 		t.Fatal(err)
 	}

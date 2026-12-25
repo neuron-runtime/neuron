@@ -1,4 +1,4 @@
-# R-104 — Public runtime API and built-in capability runtimes
+# R-104 — Public runtime API and built-in Executors
 
 Agent: explore (read-only).
 
@@ -15,7 +15,7 @@ Agent: explore (read-only).
   (`instance_executions.go:173-245`; `instance_execution_result.go:19-58`).
 - `GET .../executions?status=waiting`; primary signal route
   `POST /v1/executions/{id}/signals/{name}` (`endpoints.go:27-35`; `ARCHITECTURE.md:801-816`).
-- Auth: `Authorization: Bearer <token>`; local token from `$NEURON_API_TOKEN` or token file
+- Auth: `Authorization: Bearer <token>`; local token from `$XIRON_API_TOKEN` or token file
   next to socket (`shared/types/apitoken/token.go`; `application/connection/local.go`).
 
 Advanced/admin surfaces: register/create/remove instance, cancel, event list/SSE, WebSocket
@@ -23,19 +23,19 @@ rooms. Label as advanced in example docs.
 
 ## Built-ins (evidence)
 
-- `neuron:core:set` — merge/value formatting (`nore/internal/builtins/set/set.go`).
-- `neuron:core:http` — guarded HTTP; timeout, retry, redirects, body limits
+- `xiron:core:set` — merge/value formatting (`nore/internal/builtins/set/set.go`).
+- `xiron:core:http` — guarded HTTP; timeout, retry, redirects, body limits
   (`nore/internal/builtins/http/http.go`; `shared/types/builtins/policy.go`).
-- `neuron:core:command` — allowlisted command, cwd confinement, env allowlist, bounded output,
+- `xiron:core:command` — allowlisted command, cwd confinement, env allowlist, bounded output,
   default 60s timeout (`nore/internal/builtins/command/command.go`).
-- `neuron:core:filesystem` — read/list/stat confined to project root, size caps
+- `xiron:core:filesystem` — read/list/stat confined to project root, size caps
   (`nore/internal/builtins/filesystem/filesystem.go`).
 
 ## Example-ready flows
 
 1. start runtime -> `GET /health` -> `POST /v1/run?assembly=...` -> read result.
 2. detached: `POST .../executions {"mode":"detach"}` -> poll state/result.
-3. signals only if a capability runtime can actually suspend; SDK has no authoring API, so do
+3. signals only if a Executor can actually suspend; SDK has no authoring API, so do
    not invent it. Verify runtime protocol support before documenting a signal demo.
 
 ## Stability notes

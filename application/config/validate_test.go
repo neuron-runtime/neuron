@@ -33,30 +33,30 @@ func TestUnknownKeysRejected(t *testing.T) {
 		{
 			name:    "project top-level typo",
 			scope:   "project",
-			file:    "neuron.config.json",
+			file:    "xiron.config.json",
 			content: `{"typoKey": true}`,
 			want:    "typoKey",
 		},
 		{
 			name:    "project nested runtime typo",
 			scope:   "project",
-			file:    "neuron.config.yaml",
+			file:    "xiron.config.yaml",
 			content: "runtime:\n  portt: auto\n",
 			want:    "runtime.portt",
 		},
 		{
 			name:    "project deep runtime typo",
 			scope:   "project",
-			file:    "neuron.config.yaml",
+			file:    "xiron.config.yaml",
 			content: "runtime:\n  execution:\n    typoKey: 1\n",
 			want:    "runtime.execution.typoKey",
 		},
 		{
-			name:    "project capabilityRuntimes typo",
+			name:    "project executors typo",
 			scope:   "project",
-			file:    "neuron.config.yaml",
-			content: "capabilityRuntimes:\n  registreez: []\n",
-			want:    "capabilityRuntimes.registreez",
+			file:    "xiron.config.yaml",
+			content: "executors:\n  registreez: []\n",
+			want:    "executors.registreez",
 		},
 		{
 			name:    "global top-level typo",
@@ -96,7 +96,7 @@ func TestUnknownKeysRejected(t *testing.T) {
 }
 
 func TestVariablesRemainFreeForm(t *testing.T) {
-	cfg, err := loadProjectConfig(t, "neuron.config.yaml", `
+	cfg, err := loadProjectConfig(t, "xiron.config.yaml", `
 variables:
   anything:
     nested: [1, 2]
@@ -130,8 +130,8 @@ func TestTypedRecordListsValidated(t *testing.T) {
 	}{
 		{
 			name:    "registry item typo",
-			content: "capabilityRuntimes:\n  registries:\n    - name: x\n      url: y\n      mirror: z\n",
-			want:    "capabilityRuntimes.registries[0].mirror",
+			content: "executors:\n  registries:\n    - name: x\n      url: y\n      mirror: z\n",
+			want:    "executors.registries[0].mirror",
 		},
 		{
 			name:    "assembly item typo",
@@ -142,7 +142,7 @@ func TestTypedRecordListsValidated(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := loadProjectConfig(t, "neuron.config.yaml", tt.content)
+			_, err := loadProjectConfig(t, "xiron.config.yaml", tt.content)
 			if err == nil {
 				t.Fatalf("Load succeeded, want unknown key %q rejected", tt.want)
 			}
@@ -162,13 +162,13 @@ func TestProjectFileDeniesDaemon(t *testing.T) {
 		content string
 	}{
 		{"whole subtree", "daemon:\n  socket: /tmp/x.sock\n  pidFile: /tmp/x.pid\n"},
-		{"endpoint only", "daemon:\n  endpoint: unix:///tmp/nore.sock\n"},
-		{"single leaf", "daemon:\n  norePath: /usr/local/bin/neuron\n"},
+		{"endpoint only", "daemon:\n  endpoint: unix:///tmp/xiron-engine.sock\n"},
+		{"single leaf", "daemon:\n  enginePath: /usr/local/bin/xiron\n"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := loadProjectConfig(t, "neuron.config.yaml", tt.content)
+			_, err := loadProjectConfig(t, "xiron.config.yaml", tt.content)
 			if err == nil {
 				t.Fatal("Load succeeded, want `daemon` denied in project config")
 			}
@@ -182,12 +182,12 @@ func TestProjectFileDeniesDaemon(t *testing.T) {
 func TestGlobalFileAllowsDaemon(t *testing.T) {
 	// The machine-level global file still carries engine plumbing during the
 	// transition to the project runtime; daemon must remain accepted there.
-	cfg, err := loadGlobalConfig(t, "daemon:\n  endpoint: unix:///tmp/nore.sock\n")
+	cfg, err := loadGlobalConfig(t, "daemon:\n  endpoint: unix:///tmp/xiron-engine.sock\n")
 	if err != nil {
 		t.Fatalf("Load failed: %v (daemon belongs to the global file during the transition)", err)
 	}
-	if cfg.Daemon.Endpoint != "unix:///tmp/nore.sock" {
-		t.Errorf("daemon.endpoint = %q, want unix:///tmp/nore.sock", cfg.Daemon.Endpoint)
+	if cfg.Daemon.Endpoint != "unix:///tmp/xiron-engine.sock" {
+		t.Errorf("daemon.endpoint = %q, want unix:///tmp/xiron-engine.sock", cfg.Daemon.Endpoint)
 	}
 }
 
@@ -218,12 +218,12 @@ func TestGlobalFileDeniesProjectIdentity(t *testing.T) {
 }
 
 func TestGlobalFileDeniesStoreDir(t *testing.T) {
-	_, err := loadGlobalConfig(t, "capabilityRuntimes:\n  storeDir: /somewhere\n")
+	_, err := loadGlobalConfig(t, "executors:\n  storeDir: /somewhere\n")
 	if err == nil {
-		t.Fatal("Load succeeded, want `capabilityRuntimes.storeDir` denied in global config")
+		t.Fatal("Load succeeded, want `executors.storeDir` denied in global config")
 	}
-	if !strings.Contains(err.Error(), "capabilityRuntimes.storeDir") {
-		t.Errorf("error = %v, want it to mention `capabilityRuntimes.storeDir`", err)
+	if !strings.Contains(err.Error(), "executors.storeDir") {
+		t.Errorf("error = %v, want it to mention `executors.storeDir`", err)
 	}
 }
 

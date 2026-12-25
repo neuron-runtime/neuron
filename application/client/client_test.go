@@ -11,13 +11,13 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/neuron-runtime/neuron/application/connection"
-	shared "github.com/neuron-runtime/neuron/shared/protocol/websocket"
-	"github.com/neuron-runtime/neuron/shared/types/core"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/application/connection"
+	shared "github.com/xiron-runtime/xiron/shared/protocol/websocket"
+	"github.com/xiron-runtime/xiron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
-// newTestWSServer spins up an httptest server that speaks the neuron.v1
+// newTestWSServer spins up an httptest server that speaks the xiron.v1
 // WebSocket protocol.  The handler echoes a subscribe acknowledgement,
 // then pushes one or more event messages, then blocks until the client
 // sends an unsubscribe.
@@ -25,7 +25,7 @@ func newTestWSServer(t *testing.T, events []shared.Message) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-			Subprotocols:       []string{"neuron.v1"},
+			Subprotocols:       []string{"xiron.v1"},
 			InsecureSkipVerify: true,
 		})
 		if err != nil {
@@ -163,7 +163,7 @@ func TestStreamExecutionEventsWSTimeout(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Accept but never send any messages.
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-			Subprotocols:       []string{"neuron.v1"},
+			Subprotocols:       []string{"xiron.v1"},
 			InsecureSkipVerify: true,
 		})
 		if err != nil {

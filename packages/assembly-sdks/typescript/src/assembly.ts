@@ -306,7 +306,7 @@ export class AssemblyDefinition<
     const bindings = collectBindings(this._nodes, capabilityDefs);
 
     const manifest: AssemblyManifest = {
-      apiVersion: "neuron/v1",
+      apiVersion: "xiron/v1",
       kind: "Assembly",
       capabilities,
       bindings,
@@ -382,7 +382,7 @@ export class AssemblyDefinition<
         const ports = source.kind === "capabilityResult" ? def.toManifest().results : def.toManifest().params;
         const root = camelToSnake(source.path[0]!);
         // An empty port list means the capability uses a type-only/untyped
-        // contract (for example a built-in whose result shape is owned by N.O.R.E.).
+        // contract (for example a built-in whose result shape is owned by Xiron Engine).
         // There is no runtime port metadata to validate against; TypeScript's
         // declared result type remains the authoring-time check.
         if (ports.length > 0 && !ports.some((p) => camelToSnake(p.name) === root)) {

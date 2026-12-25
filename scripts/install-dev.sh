@@ -1,31 +1,29 @@
 #!/usr/bin/env bash
 #
-# install-dev.sh — make the current Neuron checkout feel installed.
+# install-dev.sh — make the current Xiron checkout feel installed.
 #
-# Builds the neuron CLI and the N.O.R.E. daemon from the current checkout into
+# Builds the xiron CLI and the Xiron Engine daemon from the current checkout into
 # a repo-owned, gitignored directory:
 #
-#     .neuron/dev/
-#     └── neuron         (application CLI binary)
-#     └── nore           (N.O.R.E. daemon binary)
-#     └── nore-daemon    (alias of the daemon binary)
-#     └── echo-executor  (reference capability runtime, when built)
+#     .xiron/dev/
+#     ├── xiron          (application CLI binary)
+#     ├── xiron-engine   (Xiron Engine daemon binary)
+#     └── echo-executor  (reference executor, when built)
 #
 # then exposes them from ~/.local/bin via symlinks so the commands are usable
 # from any directory without copying binaries into the system and without
 # touching /usr/bin:
 #
 #     ~/.local/bin/
-#     ├── neuron       -> <repo>/.neuron/dev/neuron
-#     ├── nore         -> <repo>/.neuron/dev/nore
-#     └── nore-daemon  -> <repo>/.neuron/dev/nore
+#     ├── xiron         -> <repo>/.xiron/dev/xiron
+#     └── xiron-engine  -> <repo>/.xiron/dev/xiron-engine
 #
 # Symlinks, not copies: rebuilding the checkout (go build, then re-running this
 # script) updates the installed commands in place)Skip stale copies.
 #
 # The installation is intentionally NON-destructive to user state: it never
-# touches ~/.neuron/ (future capability runtime store / execution state). Use
-# clean-dev.sh for a full reset of user-owned Neuron state.
+# touches ~/.xiron/ (future executor store / execution state). Use
+# clean-dev.sh for a full reset of user-owned Xiron state.
 #
 # Prerequisites: Go 1.26.5+, git. ~/.local/bin must be on PATH (a hint is
 # printed if it is missing).
@@ -33,8 +31,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-USER_BIN_DIR="${NEURON_USER_BIN_DIR:-$HOME/.local/bin}"
-DEV_DIR="$ROOT/.neuron/dev"
+USER_BIN_DIR="${XIRON_USER_BIN_DIR:-$HOME/.local/bin}"
+DEV_DIR="$ROOT/.xiron/dev"
 
 # ---------------------------------------------------------------------------
 # Preflight
@@ -42,7 +40,7 @@ DEV_DIR="$ROOT/.neuron/dev"
 for tool in go git; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "error: required tool not found: $tool" >&2
-    echo "  neuron requires Go 1.26.5+ and git for development installs." >&2
+    echo "  xiron requires Go 1.26.5+ and git for development installs." >&2
     exit 1
   fi
 done
@@ -66,28 +64,25 @@ fi
 # ---------------------------------------------------------------------------
 # Build binaries into the repo-owned dev directory
 # ---------------------------------------------------------------------------
-echo "==> Building neuron CLI"
+echo "==> Building xiron CLI"
 mkdir -p "$DEV_DIR"
 (
   cd "$ROOT" || exit 1
-  go build -o "$DEV_DIR/neuron" ./application/cmd/neuron
+  go build -o "$DEV_DIR/xiron" ./application/cmd/xiron
 )
 
-echo "==> Building N.O.R.E. daemon"
+echo "==> Building Xiron Engine daemon"
 (
   cd "$ROOT" || exit 1
-  go build -o "$DEV_DIR/nore" ./nore/cmd/nore
+  go build -o "$DEV_DIR/xiron-engine" ./runtime/cmd/xiron-engine
 )
-# `nore-daemon` is an accepted alias for the daemon binary (the CLI also looks
-# it up when locating the runtime). Both names point at the same dev binary.
-ln -sfn "nore" "$DEV_DIR/nore-daemon"
 
-# The reference echo capability runtime is optional; build it when it compiles
-# so the first e2e smoke test has a real capability runtime to install.
-if (cd "$ROOT/examples/capability-runtimes/echo" && GOWORK=off go build -o "$DEV_DIR/echo-executor" .) 2>/dev/null; then
-  echo "==> Built reference echo capability runtime (examples/capability-runtimes/echo)"
+# The reference echo executor is optional; build it when it compiles
+# so the first e2e smoke test has a real executor to install.
+if (cd "$ROOT/examples/executors/echo" && GOWORK=off go build -o "$DEV_DIR/echo-executor" .) 2>/dev/null; then
+  echo "==> Built reference echo executor (examples/executors/echo)"
 else
-  echo "==> Skipped reference echo capability runtime (does not compile; not required)"
+  echo "==> Skipped reference echo executor (does not compile; not required)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -102,24 +97,20 @@ install_link() {
   echo "  $USER_BIN_DIR/$name -> $target"
 }
 
-for name in neuron nore nore-daemon; do
-  case "$name" in
-    neuron)      install_link "$name" "$DEV_DIR/neuron" ;;
-    nore)        install_link "$name" "$DEV_DIR/nore" ;;
-    nore-daemon) install_link "$name" "$DEV_DIR/nore" ;;
-  esac
+for name in xiron xiron-engine; do
+  install_link "$name" "$DEV_DIR/$name"
 done
 
-# A stale `neuron`/`nore` file left in the checkout (e.g. from an old
-# `go build -o neuron`) shadows the installed command whenever the current
-# directory is on PATH — the shell prefers ./neuron over ~/.local/bin/neuron.
-# Warn rather than delete: files outside .neuron/dev are not owned by this
+# A stale `xiron`/`xiron-engine` file left in the checkout (e.g. from an old
+# `go build -o xiron`) shadows the installed command whenever the current
+# directory is on PATH — the shell prefers ./xiron over ~/.local/bin/xiron.
+# Warn rather than delete: files outside .xiron/dev are not owned by this
 # script.
-for name in neuron nore; do
+for name in xiron xiron-engine; do
   if [ -f "$ROOT/$name" ] && [ -x "$ROOT/$name" ]; then
     echo
     echo "warning: $ROOT/$name exists and will shadow the installed command"
-    echo "  whenever you run 'neuron'/'$name' from a directory on PATH containing it"
+    echo "  whenever you run 'xiron'/'$name' from a directory on PATH containing it"
     echo "  (commonly the repo root when '.' is on PATH). Remove it:"
     echo
     echo "    rm $ROOT/$name"
@@ -135,8 +126,8 @@ case ":$PATH:" in
     echo "Development installation complete."
     echo
     echo "Verify from anywhere:"
-    echo "  neuron version"
-    echo "  nore version"
+    echo "  xiron version"
+    echo "  xiron-engine version"
     ;;
   *)
     echo
@@ -147,7 +138,7 @@ case ":$PATH:" in
     echo "  echo 'export PATH=\"$USER_BIN_DIR:\$PATH\"' >> ~/.bashrc   # or ~/.zshrc"
     echo
     echo "Then verify from anywhere:"
-    echo "  neuron version"
-    echo "  nore version"
+    echo "  xiron version"
+    echo "  xiron-engine version"
     ;;
 esac

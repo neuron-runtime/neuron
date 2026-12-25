@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 // compileWithPortRules compiles a canonical manifest whose named port location
@@ -122,7 +122,7 @@ func TestCompileRejectsUnsupportedRulesInPersistedManifest(t *testing.T) {
 	// TypeScript, or a future one) hands to the compiler. Validation must not
 	// depend on which surface produced the file.
 	raw := `{
-		"apiVersion": "neuron/v1",
+		"apiVersion": "xiron/v1",
 		"kind": "Assembly",
 		"metadata": {"name": "order-processing", "version": "1.0.0"},
 		"params": [{"name": "input", "type": "object", "required": true, "rules": {"format": "email", "minProperties": 1}}]

@@ -1,0 +1,235 @@
+syntax = "proto3";
+
+package xiron.executor.v1;
+
+option go_package = "github.com/xiron-runtime/xiron/shared/protocol/executor/v1;executorv1";
+// Pins the generated C# namespace so the .NET executor SDK and generated code
+// agree. Without it protoc derives one from the proto package, which produced
+// names the SDK does not reference.
+option csharp_namespace = "Xiron.Executor.Protocol.V1";
+
+// ExecutorService is the gRPC contract that executor
+// processes implement. Xiron Engine acts as the client; the executor
+// process acts as the server. This protocol is language-independent:
+// executor authors can implement it in Go, C#, Java, Rust, Python,
+// C++, or any language with gRPC support.
+//
+// The lifecycle is:
+//   1. Xiron Engine starts the executor process (or connects to one).
+//   2. Xiron Engine calls Initialize to negotiate protocol version and exchange identity.
+//   3. Xiron Engine calls Execute for each execution request.
+//   4. Xiron Engine periodically calls Health to verify the runtime is alive.
+//   5. Xiron Engine calls Shutdown for graceful termination.
+service ExecutorService {
+  // Initialize negotiates the protocol version and exchanges capability
+  // runtime identity.
+  // Called once per executor process lifetime, before any Execute calls.
+  rpc Initialize(InitializeRequest) returns (InitializeResponse);
+
+  // Execute runs one capability execution and returns the result.
+  // The runtime must process exactly one request per Execute call.
+  rpc Execute(ExecuteRequest) returns (ExecuteResponse);
+
+  // Health reports whether the executor is ready to accept requests.
+  // Called periodically by the runtime backend to detect unresponsive workers.
+  rpc Health(HealthRequest) returns (HealthResponse);
+
+  // Shutdown requests graceful termination. The executor should
+  // complete any in-flight work and close. The runtime backend will
+  // forcefully terminate the process if Shutdown does not complete within a deadline.
+  rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
+}
+
+// InitializeRequest is sent by Xiron Engine to negotiate the protocol and
+// exchange executor identity.
+message InitializeRequest {
+  // protocol_version is the version of the executor protocol the
+  // runtime backend supports (e.g. "xiron/executor-v1"). The
+  // runtime must reject incompatible versions.
+  string protocol_version = 1;
+
+  // metadata carries executor identity and configuration.
+  map<string, string> metadata = 2;
+}
+
+// InitializeResponse is returned by the executor after successful
+// initialization.
+message InitializeResponse {
+  // protocol_version is the version the executor supports. The
+  // runtime backend must verify this matches or is compatible with the
+  // requested version.
+  string protocol_version = 1;
+
+  // features declares what this executor supports.
+  // Known values: "concurrent", "streaming", "cancellation", "suspend".
+  //
+  // "suspend" opts this runtime into the additive suspend/resume extension.
+  // A runtime MUST advertise "suspend" here before it may return
+  // ExecuteResponse.suspend. A client that has not received this feature
+  // rejects a suspend outcome instead of treating it as an empty success.
+  repeated string features = 2;
+
+  // metadata carries executor specific identity information.
+  map<string, string> metadata = 3;
+}
+
+// ExecuteRequest carries one execution request to the executor.
+message ExecuteRequest {
+  // execution_id is a unique identifier for this execution. The capability
+  // runtime may use it for logging and correlation.
+  string execution_id = 1;
+
+  // params carries the resolved execution params for the capability. Keys
+  // map to the capability's declared params.
+  map<string, Value> params = 2;
+
+  // timeout_ms is the maximum time the executor should spend on
+  // this execution. It should respect this deadline and return a timeout
+  // error if exceeded. A value of 0 means no timeout.
+  int64 timeout_ms = 3;
+
+  // correlation_id links this execution to a parent execution or request chain.
+  string correlation_id = 4;
+
+  // attempt_id is the per-invocation attempt identifier. It enables
+  // idempotency handling in the executor. Existing runtimes
+  // receive an empty string; this field is optional.
+  string attempt_id = 5;
+
+  // logical_operation_id is a stable identifier for the logical operation
+  // being performed. It enables idempotency and diagnostics across
+  // execution restarts. Existing runtimes receive an empty string; this
+  // field is optional.
+  string logical_operation_id = 6;
+
+  // resume carries the input that resumes a suspended execution. It is an
+  // additive v1 extension: runtimes that predate it ignore the unknown field.
+  //
+  // A resumed invocation is a fresh Execute with the same logical_operation_id
+  // as the suspended invocation and a new attempt_id. Suspend is not a
+  // stackful continuation, so the capability must reconstruct its state from
+  // params and this resume input.
+  ResumeInput resume = 7;
+}
+
+// ExecuteResponse carries the result of one execution.
+message ExecuteResponse {
+  // result carries the results of the execution. Keys map to the capability's
+  // declared result fields.
+  map<string, Value> result = 1;
+
+  // error, when non-empty, records a controlled failure. The capability
+  // runtime may still return this with a successful gRPC status; the runtime
+  // treats a non-empty error as an execution failure.
+  string error = 2;
+
+  // metadata carries execution-specific metadata (e.g. timing, trace IDs).
+  map<string, string> metadata = 3;
+
+  // suspend, when set, asks the client to suspend this capability until a
+  // signal or timer fires. It is an additive v1 extension: a client that does
+  // not understand this field ignores the unknown field, so only a runtime
+  // that advertised the "suspend" feature may set it. A client that did not
+  // negotiate "suspend" rejects the outcome explicitly rather than treating
+  // the response as an empty success.
+  SuspendOutcome suspend = 4;
+}
+
+// SuspendOutcome describes why a capability suspended and what resumes it.
+//
+// Suspend is not a stackful continuation: the invocation ends, and a later
+// fresh Execute carries ResumeInput with the same logical operation ID.
+message SuspendOutcome {
+  // correlation_key identifies this wait. It is required when more than one
+  // concurrent wait on the same signal name can exist in one execution.
+  string correlation_key = 1;
+
+  // wait_type is "signal" or "timer".
+  string wait_type = 2;
+
+  // expected_signal names the signal that resumes a "signal" wait. It is
+  // empty for a "timer" wait.
+  string expected_signal = 3;
+
+  // deadline_unix_ms is the wait deadline in Unix milliseconds. A value of 0
+  // means the wait has no deadline. A "timer" wait requires a positive value.
+  int64 deadline_unix_ms = 4;
+
+  // payload_schema optionally names the schema the resume payload must match.
+  string payload_schema = 5;
+}
+
+// ResumeInput carries the reason a suspended capability is being resumed.
+message ResumeInput {
+  // cause is "signal", "timer", or "deadline".
+  string cause = 1;
+
+  // signal_name names the signal that resumed a "signal" wait.
+  string signal_name = 2;
+
+  // delivery_id is the client-supplied idempotency key for the delivery. The
+  // same delivery may be presented more than once; capabilities must dedupe
+  // on it.
+  string delivery_id = 3;
+
+  // payload carries the signal payload. It is empty for timer and deadline
+  // resumes.
+  map<string, Value> payload = 4;
+}
+
+// HealthRequest is sent periodically by the runtime backend.
+message HealthRequest {}
+
+// HealthResponse reports executor health status.
+message HealthResponse {
+  // ready indicates the executor can accept new requests.
+  bool ready = 1;
+
+  // message provides optional human-readable health information.
+  string message = 2;
+
+  // active_executions is the number of currently in-flight executions.
+  int32 active_executions = 3;
+
+  // max_executions is the maximum concurrent executions this capability
+  // runtime supports.
+  int32 max_executions = 4;
+}
+
+// ShutdownRequest requests graceful termination.
+message ShutdownRequest {
+  // timeout_ms is the maximum time the runtime backend will wait for graceful
+  // shutdown before forcefully terminating the process.
+  int64 timeout_ms = 1;
+}
+
+// ShutdownResponse confirms the executor is shutting down.
+message ShutdownResponse {}
+
+// Value is a dynamic value that can represent any JSON-compatible type.
+// It mirrors google.protobuf.Value for JSON interop.
+message Value {
+  oneof kind {
+    NullValue null_value = 1;
+    double number_value = 2;
+    string string_value = 3;
+    bool bool_value = 4;
+    ListValue list_value = 5;
+    Struct struct_value = 6;
+  }
+}
+
+// NullValue represents a JSON null.
+enum NullValue {
+  NULL_VALUE = 0;
+}
+
+// ListValue is a repeated Value.
+message ListValue {
+  repeated Value values = 1;
+}
+
+// Struct is a map of string to Value.
+message Struct {
+  map<string, Value> fields = 1;
+}

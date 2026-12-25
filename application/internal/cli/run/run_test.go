@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/shared/types/apitoken"
-	"github.com/neuron-runtime/neuron/shared/types/projectruntime"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/projectruntime"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 // TestRunUsesDiscoveredProjectRuntimeToken keeps the assembly execution path on
@@ -70,7 +70,6 @@ func TestRunUsesDiscoveredProjectRuntimeToken(t *testing.T) {
 		t.Errorf("output = %q, want the discovered runtime's result", out.String())
 	}
 }
-
 
 func TestOutputDetachedResultJSONIncludesExecutionHandle(t *testing.T) {
 	cmd := New()

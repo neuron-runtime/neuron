@@ -17,19 +17,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neuron-runtime/neuron/shared/types/apitoken"
-	"github.com/neuron-runtime/neuron/shared/types/projectruntime"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/projectruntime"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 const (
-	neuronSourceDir = "../../cmd/neuron"
-	noreSourceDir   = "../../../nore/cmd/nore"
+	xironSourceDir  = "../../cmd/xiron"
+	engineSourceDir = "../../../runtime/cmd/xiron-engine"
 )
 
 var harness struct {
-	neuronBin string
-	noreBin   string
+	xironBin  string
+	engineBin string
 	home      string
 }
 
@@ -40,17 +40,17 @@ var projectSeq atomic.Int64
 // build command may start — therefore reads and writes only throwaway state, and
 // is shut down before the process exits.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "neuron-acceptance-")
+	dir, err := os.MkdirTemp("", "xiron-acceptance-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 
-	harness.neuronBin = filepath.Join(dir, "neuron")
-	harness.noreBin = filepath.Join(dir, "nore")
+	harness.xironBin = filepath.Join(dir, "xiron")
+	harness.engineBin = filepath.Join(dir, "xiron-engine")
 	harness.home = filepath.Join(dir, "home")
 
-	// Fixture capability runtimes are built from their source directory, where
+	// Fixture executors are built from their source directory, where
 	// local module replacements resolve. Processes spawned by the tests inherit
 	// this path, so copied runtime directories need no machine-specific paths.
 	acceptanceDir, err := os.Getwd()
@@ -64,8 +64,8 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	for _, build := range []struct{ src, out string }{
-		{neuronSourceDir, harness.neuronBin},
-		{noreSourceDir, harness.noreBin},
+		{xironSourceDir, harness.xironBin},
+		{engineSourceDir, harness.engineBin},
 	} {
 		if err := goBuild(build.src, build.out); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -74,13 +74,13 @@ func TestMain(m *testing.M) {
 	}
 
 	// The fake HOME isolates every default path: the daemon socket, data
-	// directory, PID file, capability runtime store, and provider store.
+	// directory, PID file, executor store, and provider store.
 	env := map[string]string{
-		"HOME":                       harness.home,
-		"NEURON_SOCKET":              filepath.Join(harness.home, "nore.sock"),
-		"NEURON_DATA_DIR":            filepath.Join(harness.home, "data"),
-		"NEURON_DAEMON_PIDFILE":      filepath.Join(harness.home, "nore.pid"),
-		"NEURON_ACCEPTANCE_TESTDATA": filepath.Join(acceptanceDir, "testdata", "suspendruntime"),
+		"HOME":                      harness.home,
+		"XIRON_SOCKET":              filepath.Join(harness.home, "xiron-engine.sock"),
+		"XIRON_DATA_DIR":            filepath.Join(harness.home, "data"),
+		"XIRON_DAEMON_PIDFILE":      filepath.Join(harness.home, "xiron-engine.pid"),
+		"XIRON_ACCEPTANCE_TESTDATA": filepath.Join(acceptanceDir, "testdata", "suspendruntime"),
 	}
 	for key, value := range env {
 		if err := os.Setenv(key, value); err != nil {
@@ -110,7 +110,7 @@ func goBuild(src, out string) error {
 // still running. The PID file lives under the fake HOME, so only that daemon is
 // ever touched.
 func stopDaemon() {
-	pidPath := filepath.Join(harness.home, "nore.pid")
+	pidPath := filepath.Join(harness.home, "xiron-engine.pid")
 	data, err := os.ReadFile(pidPath)
 	if err != nil {
 		return
@@ -157,7 +157,7 @@ func writeProject(t *testing.T) project {
 	name := fmt.Sprintf("acc-%s-%d", strings.ToLower(suffix), projectSeq.Add(1))
 
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, "neuron.config.yaml"), fmt.Sprintf(`name: %s
+	writeFile(t, filepath.Join(root, "xiron.config.yaml"), fmt.Sprintf(`name: %s
 version: 0.1.0
 lang: yaml
 assemblies:
@@ -195,7 +195,7 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
-const greetCapability = `apiVersion: neuron/v1
+const greetCapability = `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -203,8 +203,8 @@ metadata:
   version: 0.1.0
 
 spec:
-  capability runtime:
-    type: neuron:core:set
+  executor:
+    type: xiron:core:set
 
   config:
     greeting: hello
@@ -215,7 +215,7 @@ spec:
       target: greeting
 `
 
-const punctuateCapability = `apiVersion: neuron/v1
+const punctuateCapability = `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -223,8 +223,8 @@ metadata:
   version: 0.1.0
 
 spec:
-  capability runtime:
-    type: neuron:core:set
+  executor:
+    type: xiron:core:set
 
   config:
     punctuation: "!"
@@ -245,7 +245,7 @@ const validBinding = `source.result.greeting != ''`
 const failingBinding = `source.result.greeting == 'impossible'`
 
 func assemblyYAML(validation string) string {
-	return fmt.Sprintf(`apiVersion: neuron/v1
+	return fmt.Sprintf(`apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -300,7 +300,7 @@ result:
 // altAssemblyYAML is a second valid Assembly in the same project. It reuses the
 // same capabilities but declares a different result contract, so a test can
 // prove one project runtime serves each Assembly with its own result shape.
-const altAssemblyYAML = `apiVersion: neuron/v1
+const altAssemblyYAML = `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -325,17 +325,17 @@ result:
         path: [name]
 `
 
-// execResult is one completed `neuron` invocation.
+// execResult is one completed `xiron` invocation.
 type execResult struct {
 	stdout string
 	stderr string
 	code   int
 }
 
-func runNeuron(t *testing.T, dir string, env []string, args ...string) execResult {
+func runXiron(t *testing.T, dir string, env []string, args ...string) execResult {
 	t.Helper()
 
-	cmd := exec.Command(harness.neuronBin, append([]string{"--nore-path", harness.noreBin}, args...)...)
+	cmd := exec.Command(harness.xironBin, append([]string{"--engine-path", harness.engineBin}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 
@@ -351,13 +351,13 @@ func runNeuron(t *testing.T, dir string, env []string, args ...string) execResul
 // succeed.
 func buildProject(t *testing.T, root string) {
 	t.Helper()
-	res := runNeuron(t, root, nil, "build")
+	res := runXiron(t, root, nil, "build")
 	if res.code != 0 {
-		t.Fatalf("neuron build exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
+		t.Fatalf("xiron build exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
 }
 
-// runtimeSession is one foreground `neuron` process serving a project.
+// runtimeSession is one foreground `xiron` process serving a project.
 type runtimeSession struct {
 	record  projectruntime.Record
 	logPath string
@@ -372,7 +372,7 @@ type runtimeSession struct {
 	stopOnce sync.Once
 }
 
-// startRuntime launches bare `neuron` in the project and waits until its
+// startRuntime launches bare `xiron` in the project and waits until its
 // discovery record exists and its published endpoint answers a health probe.
 func startRuntime(t *testing.T, dir string, args ...string) *runtimeSession {
 	t.Helper()
@@ -395,7 +395,7 @@ func startRuntime(t *testing.T, dir string, args ...string) *runtimeSession {
 		previous[record.SessionID] = true
 	}
 
-	cmd := exec.Command(harness.neuronBin, append([]string{"--nore-path", harness.noreBin}, args...)...)
+	cmd := exec.Command(harness.xironBin, append([]string{"--engine-path", harness.engineBin}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = os.Environ()
 	cmd.Stdout = logFile

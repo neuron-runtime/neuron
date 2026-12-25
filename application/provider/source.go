@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/internal/sourceregistry"
+	"github.com/xiron-runtime/xiron/application/internal/sourceregistry"
 )
 
 // Source is the provider registry source the Resolver consumes. Concrete
 // sources (source/github, source/local) implement it. The name is deliberate:
 // "source" keeps artifact registries distinct from provider runtimes, the
-// same way the capability runtime package names its registry providers.
+// same way the executor package names its registry providers.
 //
 // Keeping the interface here (consumer-side) avoids an import cycle between
 // the provider package and its source implementations.

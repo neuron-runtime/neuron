@@ -1,0 +1,442 @@
+{
+  "apiVersion": "xiron/v1",
+  "kind": "Assembly",
+  "metadata": {
+    "name": "release-publish",
+    "version": "1.0.0"
+  },
+  "capabilities": [
+    {
+      "name": "release:project-config",
+      "executor": {
+        "name": "release:project-config",
+        "version": "1.0.0",
+        "registry": "local"
+      },
+      "params": [],
+      "results": [
+        {
+          "name": "descriptor",
+          "type": "object",
+          "required": true,
+          "rules": {
+            "properties": {
+              "format": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "upstream",
+          "type": "object",
+          "required": true,
+          "rules": {
+            "properties": {
+              "format": {
+                "type": "string"
+              },
+              "headers": {
+                "type": "object"
+              },
+              "method": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        }
+      ]
+    },
+    {
+      "name": "release:read-descriptor",
+      "executor": {
+        "name": "xiron:core:filesystem",
+        "version": "",
+        "registry": ""
+      },
+      "params": [
+        {
+          "name": "path",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "operation",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "format",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "content",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "name": "release:artifacts",
+      "executor": {
+        "name": "release:artifacts",
+        "version": "1.0.0",
+        "registry": "local"
+      },
+      "params": [
+        {
+          "name": "document",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "release_id",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "manifest_digest",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "artifacts",
+          "type": "array",
+          "required": true,
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ]
+    },
+    {
+      "name": "release:deploy",
+      "executor": {
+        "name": "release:deploy",
+        "version": "1.0.0",
+        "registry": "local",
+        "runtimeConfig": {
+          "execution": {
+            "mode": "detach",
+            "timeout": "60s"
+          },
+          "retry": {
+            "policy": "exponential",
+            "maxAttempts": 3,
+            "initialBackoff": "250ms",
+            "maxBackoff": "5s"
+          }
+        }
+      },
+      "params": [
+        {
+          "name": "release_id",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "artifact_digest",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "target",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "deployment_id",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "release_id",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "target",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "steps",
+          "type": "array",
+          "required": true,
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "simulation",
+          "type": "boolean",
+          "required": true,
+          "rules": {
+            "type": "boolean"
+          }
+        }
+      ]
+    }
+  ],
+  "bindings": [
+    {
+      "from": "release:project-config",
+      "to": "release:read-descriptor",
+      "mappings": [
+        {
+          "target": "path",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "descriptor",
+              "path"
+            ]
+          }
+        },
+        {
+          "target": "operation",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "descriptor",
+              "operation"
+            ]
+          }
+        },
+        {
+          "target": "format",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "descriptor",
+              "format"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "release:read-descriptor",
+      "to": "release:artifacts",
+      "mappings": [
+        {
+          "target": "document",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:read-descriptor",
+            "path": [
+              "content"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "release:artifacts",
+      "to": "release:deploy",
+      "mappings": [
+        {
+          "target": "release_id",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:artifacts",
+            "path": [
+              "release_id"
+            ]
+          }
+        },
+        {
+          "target": "artifact_digest",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:artifacts",
+            "path": [
+              "manifest_digest"
+            ]
+          }
+        },
+        {
+          "target": "target",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "target"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    }
+  ],
+  "params": [
+    {
+      "name": "target",
+      "type": "string",
+      "required": true,
+      "rules": {
+        "type": "string"
+      }
+    }
+  ],
+  "result": {
+    "schema": [
+      {
+        "name": "release_id",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "version",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "target",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "name": "release_id",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "release:artifacts",
+          "path": [
+            "release_id"
+          ]
+        }
+      },
+      {
+        "name": "version",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "release:artifacts",
+          "path": [
+            "version"
+          ]
+        }
+      },
+      {
+        "name": "status",
+        "source": {
+          "kind": "literal",
+          "value": "deployment_dispatched"
+        }
+      },
+      {
+        "name": "target",
+        "source": {
+          "kind": "assemblyParams",
+          "path": [
+            "target"
+          ]
+        }
+      }
+    ]
+  }
+}

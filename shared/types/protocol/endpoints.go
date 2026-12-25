@@ -5,7 +5,7 @@ import (
 	"regexp"
 )
 
-// The route table for the N.O.R.E. local API.
+// The route table for the Xiron Engine local API.
 //
 // These templates are the single description of every endpoint in this file, and
 // they are written in the named-wildcard form Go's ServeMux registers, because

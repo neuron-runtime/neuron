@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/build"
-	"github.com/neuron-runtime/neuron/application/compiler"
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/application/language"
+	"github.com/xiron-runtime/xiron/application/build"
+	"github.com/xiron-runtime/xiron/application/compiler"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/application/language"
 )
 
 func TestScaffoldYAMLCompiles(t *testing.T) {
@@ -18,7 +18,7 @@ func TestScaffoldYAMLCompiles(t *testing.T) {
 	if err := scaffoldYAML(root, "hello-scaffold"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureImplicitCapabilityRuntimeRoot(root); err != nil {
+	if err := ensureImplicitExecutorRoot(root); err != nil {
 		t.Fatal(err)
 	}
 
@@ -61,11 +61,11 @@ func TestScaffoldTypeScriptLayout(t *testing.T) {
 	if err := scaffoldTypeScript(root, "hello-ts"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureImplicitCapabilityRuntimeRoot(root); err != nil {
+	if err := ensureImplicitExecutorRoot(root); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, want := range []string{"neuron.config.json", "package.json", "tsconfig.json", "assembly.ts", "neuron/capabilityRuntimes/.gitkeep"} {
+	for _, want := range []string{"xiron.config.json", "package.json", "tsconfig.json", "assembly.ts", "xiron/executors/.gitkeep"} {
 		if _, err := os.Stat(filepath.Join(root, want)); err != nil {
 			t.Errorf("missing scaffold file %s: %v", want, err)
 		}
@@ -81,14 +81,14 @@ func TestScaffoldTypeScriptLayout(t *testing.T) {
 	if !strings.Contains(string(assembly), ".runtime(") {
 		t.Errorf("scaffolded assembly must declare its runtime with .runtime():\n%s", assembly)
 	}
-	for _, removed := range []string{".capabilityRuntime(", ".runtimeConfig("} {
+	for _, removed := range []string{".executor(", ".runtimeConfig("} {
 		if strings.Contains(string(assembly), removed) {
 			t.Errorf("scaffolded assembly uses removed builder %q:\n%s", removed, assembly)
 		}
 	}
 
 	// The scaffold config must be JSON-decodable and declare the language.
-	cfgPath := filepath.Join(root, "neuron.config.json")
+	cfgPath := filepath.Join(root, "xiron.config.json")
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +96,6 @@ func TestScaffoldTypeScriptLayout(t *testing.T) {
 	// The YAML capability file names and config keys stay strict-by-construction;
 	// spot-checking entry keeps the test from over-fitting to config internals.
 	if string(data) == "" {
-		t.Fatal("neuron.config.json is empty")
+		t.Fatal("xiron.config.json is empty")
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/client"
+	"github.com/xiron-runtime/xiron/application/client"
 )
 
 func main() {
@@ -23,5 +23,5 @@ func main() {
 		log.Fatal(err)
 	}
 
-	fmt.Println("Remote N.O.R.E. is healthy")
+	fmt.Println("Remote Xiron Engine is healthy")
 }

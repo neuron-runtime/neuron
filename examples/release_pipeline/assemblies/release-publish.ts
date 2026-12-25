@@ -1,8 +1,8 @@
-import { Assembly, Capability, string, list, boolean, connect } from "@neuronruntime/sdk";
+import { Assembly, Capability, string, list, boolean, connect } from "@xiron/sdk";
 import { loadProjectConfig } from "../capabilities/project-config.js";
 
 const readDescriptor = Capability("release:read-descriptor")
-  .runtime({ name: "neuron:core:filesystem" })
+  .runtime({ name: "xiron:core:filesystem" })
   .paramsSchema({ path: string(), operation: string(), format: string() })
   .resultSchema({ content: string() });
 

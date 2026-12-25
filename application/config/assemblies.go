@@ -19,13 +19,13 @@ type AssemblyDeclaration struct {
 	// be declared explicitly for a project that lists Assemblies.
 	Entry string `yaml:"entry,omitempty" mapstructure:"entry"`
 
-	// Default marks the Assembly `neuron run` selects when no name is given.
+	// Default marks the Assembly `xiron run` selects when no name is given.
 	// At most one declaration may be the default.
 	Default bool `yaml:"default,omitempty" mapstructure:"default"`
 }
 
 // assemblyNamePattern constrains Assembly names to a single, safe path segment.
-// The name is used verbatim as a directory under .neuron/assemblies, so it must
+// The name is used verbatim as a directory under .xiron/assemblies, so it must
 // never introduce a path separator or traversal.
 var assemblyNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
@@ -49,7 +49,7 @@ func (c Config) EffectiveAssemblies() []AssemblyDeclaration {
 	}}
 }
 
-// DefaultAssembly returns the declaration `neuron run` selects when no Assembly
+// DefaultAssembly returns the declaration `xiron run` selects when no Assembly
 // name is given. A project with a single Assembly defaults to it; a project with
 // several defaults only to one marked `default: true`.
 func (c Config) DefaultAssembly() (AssemblyDeclaration, bool) {

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIMES="$ROOT/runtimes"
 CATALOG="$ROOT/catalog"
-command -v go >/dev/null 2>&1 || { echo "Go is required to build local capability runtimes" >&2; exit 1; }
+command -v go >/dev/null 2>&1 || { echo "Go is required to build local Executors" >&2; exit 1; }
 VERSION="${RUNTIME_VERSION:-1.0.0}"
 if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-([0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*))?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
   echo "RUNTIME_VERSION must be a SemVer version" >&2
@@ -37,8 +37,8 @@ build_one() {
   fi
   cat > "$package_dir/runtime.json" <<MANIFEST
 {
-  "apiVersion": "neuron/v1",
-  "kind": "CapabilityRuntime",
+  "apiVersion": "xiron/v1",
+  "kind": "Executor",
   "metadata": {
     "name": "$owner:$capability",
     "version": "$VERSION",
@@ -47,7 +47,7 @@ build_one() {
   "runtime": {
     "type": "process",
     "entrypoint": "$artifact_name",
-    "protocol": "neuron/capability-runtime-v1-json"
+    "protocol": "xiron/executor-v1-json"
   },
   "capabilities": ["$owner:$capability"],
   "features": [],
@@ -59,7 +59,7 @@ build_one() {
   }
 }
 MANIFEST
-  tar -C "$package_dir" -czf "$package_dir/$owner-$capability-$VERSION-capability-runtime.neuron.tar.gz" runtime.json "$artifact_name"
+  tar -C "$package_dir" -czf "$package_dir/$owner-$capability-$VERSION-executor.xiron.tar.gz" runtime.json "$artifact_name"
   echo "packaged $owner:$capability@$VERSION ($PLATFORM)"
 }
 
@@ -68,4 +68,4 @@ build_one checks release validate validate "Validates release descriptors and ar
 build_one artifacts release artifacts "Calculates a canonical aggregate digest from supplied artifact SHA-256 values"
 build_one deploy release deploy "Returns an idempotent deployment simulation receipt"
 build_one upstream release project-config "Provides fixed descriptor and public read-only REST request configuration"
-echo "local capability runtime catalog: $CATALOG"
+echo "local Executor catalog: $CATALOG"

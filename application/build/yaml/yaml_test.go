@@ -6,15 +6,15 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/build/builder"
-	yamlpkg "github.com/neuron-runtime/neuron/application/build/yaml"
+	"github.com/xiron-runtime/xiron/application/build/builder"
+	yamlpkg "github.com/xiron-runtime/xiron/application/build/yaml"
 )
 
-// writeProject lays out a minimal YAML Neuron project in dir.
+// writeProject lays out a minimal YAML Xiron project in dir.
 func writeProject(t *testing.T, dir string) {
 	t.Helper()
 
-	writeFile(t, filepath.Join(dir, "assemblies/hello/assembly.yaml"), `apiVersion: neuron/v1
+	writeFile(t, filepath.Join(dir, "assemblies/hello/assembly.yaml"), `apiVersion: xiron/v1
 kind: Assembly
 
 metadata:
@@ -26,7 +26,7 @@ capabilities:
     entry: ../../capabilities/greet.yaml
 `)
 
-	writeFile(t, filepath.Join(dir, "capabilities/greet.yaml"), `apiVersion: neuron/v1
+	writeFile(t, filepath.Join(dir, "capabilities/greet.yaml"), `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -34,7 +34,7 @@ metadata:
   version: 0.1.0
 
 spec:
-  capability runtime:
+  executor:
     type: set
 
   mappings:

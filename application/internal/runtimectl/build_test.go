@@ -12,13 +12,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/capabilityruntime"
-	"github.com/neuron-runtime/neuron/application/capabilityruntime/source/local"
-	"github.com/neuron-runtime/neuron/application/capabilityruntime/store"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	"github.com/xiron-runtime/xiron/application/executor"
+	"github.com/xiron-runtime/xiron/application/executor/source/local"
+	"github.com/xiron-runtime/xiron/application/executor/store"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
-// writePoweredLocalCapabilityRuntime lays out a version directory whose payload does
+// writePoweredLocalExecutor lays out a version directory whose payload does
 // not exist yet and whose runtime.json declares how to produce it:
 //
 //	<root>/example/echo/1.0.0/
@@ -26,9 +26,9 @@ import (
 //
 // buildScript, when non-empty, is written as build.sh in the version dir (so a
 // simple build.command can `sh build.sh` to emit the artifact).
-func writePoweredLocalCapabilityRuntime(t *testing.T, root, typ, version, buildCmd, buildScript, artifactPath string) {
+func writePoweredLocalExecutor(t *testing.T, root, typ, version, buildCmd, buildScript, artifactPath string) {
 	t.Helper()
-	typePath, err := capabilityrt.TypePath(typ)
+	typePath, err := executorrt.TypePath(typ)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,42 +41,42 @@ func writePoweredLocalCapabilityRuntime(t *testing.T, root, typ, version, buildC
 			t.Fatal(err)
 		}
 	}
-	m := &capabilityrt.Manifest{
-		APIVersion: capabilityrt.APIVersion,
-		Kind:       capabilityrt.Kind,
-		Metadata:   capabilityrt.ManifestMetadata{Name: typ, Version: version, Description: "powered capability runtime"},
-		Runtime: capabilityrt.ManifestRuntime{
-			Type:       capabilityrt.RuntimeKindProcess,
+	m := &executorrt.Manifest{
+		APIVersion: executorrt.APIVersion,
+		Kind:       executorrt.Kind,
+		Metadata:   executorrt.ManifestMetadata{Name: typ, Version: version, Description: "powered executor"},
+		Runtime: executorrt.ManifestRuntime{
+			Type:       executorrt.RuntimeKindProcess,
 			Entrypoint: "run.sh",
-			Protocol:   capabilityrt.ProtocolJSONV1,
+			Protocol:   executorrt.ProtocolJSONV1,
 		},
 		Capabilities: []string{"echo"},
-		Platforms: map[string]capabilityrt.Platform{
-			capabilityruntime.HostPlatform(): {Artifact: "run.sh"},
+		Platforms: map[string]executorrt.Platform{
+			executor.HostPlatform(): {Artifact: "run.sh"},
 		},
-		Build:    &capabilityrt.ManifestBuild{Command: buildCmd},
-		Artifact: &capabilityrt.ManifestArtifact{Path: artifactPath},
+		Build:    &executorrt.ManifestBuild{Command: buildCmd},
+		Artifact: &executorrt.ManifestArtifact{Path: artifactPath},
 	}
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(base, capabilityrt.ManifestFile), data, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(base, executorrt.ManifestFile), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // writeCachedBuildFixture lays out a buildable runtime whose script appends one
-// byte to counterPath on every execution. The counter lives under .neuron so it
+// byte to counterPath on every execution. The counter lives under .xiron so it
 // is metadata, not a cache input.
 func writeCachedBuildFixture(t *testing.T, root, typ, version, artifactPath, counterPath string) string {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(root, ".neuron"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".xiron"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	script := fmt.Sprintf("printf x >> %q\nmkdir -p dist && printf '#!/bin/sh\\n' > dist/run.sh && chmod +x dist/run.sh\n", counterPath)
-	writePoweredLocalCapabilityRuntime(t, root, typ, version, "sh build.sh", script, artifactPath)
-	typePath, err := capabilityrt.TypePath(typ)
+	writePoweredLocalExecutor(t, root, typ, version, "sh build.sh", script, artifactPath)
+	typePath, err := executorrt.TypePath(typ)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func testCatalog(t *testing.T, root string) *Catalog {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reg := capabilityruntime.NewRegistry()
+	reg := executor.NewRegistry()
 	if err := reg.Add(loc); err != nil {
 		t.Fatal(err)
 	}
@@ -113,9 +113,9 @@ func testCatalog(t *testing.T, root string) *Catalog {
 		roots:      []string{root},
 		Registry:   reg,
 		Store:      fsStore,
-		Installer:  &capabilityruntime.Installer{Store: fsStore, Downloader: capabilityruntime.NewHTTPDownloader()},
-		Downloader: capabilityruntime.NewHTTPDownloader(),
-		Resolver:   capabilityruntime.NewResolver(reg, fsStore, &capabilityruntime.Installer{Store: fsStore, Downloader: capabilityruntime.NewHTTPDownloader()}),
+		Installer:  &executor.Installer{Store: fsStore, Downloader: executor.NewHTTPDownloader()},
+		Downloader: executor.NewHTTPDownloader(),
+		Resolver:   executor.NewResolver(reg, fsStore, &executor.Installer{Store: fsStore, Downloader: executor.NewHTTPDownloader()}),
 	}
 }
 
@@ -123,7 +123,7 @@ func TestBuildLocalRunsBuildAndStages(t *testing.T) {
 	root := t.TempDir()
 	// The artifact (a directory payload producing run.sh+run.sh) is emitted by
 	// the build command; runtime.json declares artifact.path = ./dist.
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0",
 		"sh build.sh", "mkdir -p dist && printf '#!/bin/sh\\n' > dist/run.sh && chmod +x dist/run.sh", "./dist")
 
 	catalog := testCatalog(t, root)
@@ -138,13 +138,13 @@ func TestBuildLocalRunsBuildAndStages(t *testing.T) {
 
 	installed, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0")
 	if err != nil {
-		t.Fatalf("capability runtime not installed: %v", err)
+		t.Fatalf("executor not installed: %v", err)
 	}
 	if installed.Runtime.Entrypoint != "run.sh" {
 		t.Errorf("installed entrypoint = %q, want run.sh", installed.Runtime.Entrypoint)
 	}
 	// Installed manifest must not carry authoring-time hints.
-	mm, err := capabilityruntime.ReadManifest(installed.ManifestPath)
+	mm, err := executor.ReadManifest(installed.ManifestPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestBuildLocalRunsBuildAndStages(t *testing.T) {
 // artifact to exist.
 func TestBuildLocalRebuildsMissingPayloadDespiteCachedVersion(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0",
 		"sh build.sh", "mkdir -p dist && printf '#!/bin/sh\\n' > dist/run.sh && chmod +x dist/run.sh", "./dist")
 
 	catalog := testCatalog(t, root)
@@ -195,22 +195,22 @@ func TestBuildLocalRebuildsMissingPayloadDespiteCachedVersion(t *testing.T) {
 
 func TestBuildLocalMissingPayloadNoBuildIsFatal(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:broken", "1.0.0", "", "", "./dist")
+	writePoweredLocalExecutor(t, root, "example:broken", "1.0.0", "", "", "./dist")
 
 	catalog := testCatalog(t, root)
 	_, err := catalog.BuildLocal(context.Background(), BuildOptions{MaxWorkers: 1})
 	if err == nil {
-		t.Fatal("expected BuildLocal to fail for an capability runtime with no artifact and no build.command")
+		t.Fatal("expected BuildLocal to fail for an executor with no artifact and no build.command")
 	}
 	if !strings.Contains(err.Error(), "example:broken") {
-		t.Errorf("error must name the failing capability runtime, got: %v", err)
+		t.Errorf("error must name the failing executor, got: %v", err)
 	}
 }
 
 func assertBuildAction(t *testing.T, report *BuildReport, want RuntimeBuildAction) {
 	t.Helper()
 	if report == nil || len(report.Runtimes) != 1 {
-		t.Fatalf("BuildReport = %#v, want one capability runtime result", report)
+		t.Fatalf("BuildReport = %#v, want one executor result", report)
 	}
 	if got := report.Runtimes[0].Action; got != want {
 		t.Fatalf("build action = %q, want %q", got, want)
@@ -223,7 +223,7 @@ func assertBuildAction(t *testing.T, report *BuildReport, want RuntimeBuildActio
 // invalidate the cache.
 func TestBuildLocalCacheHitStaleSourceAndManifestRebuild(t *testing.T) {
 	root := t.TempDir()
-	counter := filepath.Join(root, ".neuron", "build-count")
+	counter := filepath.Join(root, ".xiron", "build-count")
 	buildScript := writeCachedBuildFixture(t, root, "example:echo", "1.0.0", "./dist", counter)
 
 	catalog := testCatalog(t, root)
@@ -277,12 +277,12 @@ func TestBuildLocalCacheHitStaleSourceAndManifestRebuild(t *testing.T) {
 		t.Fatalf("stale source did not force one rebuild: build command ran %d times", n)
 	}
 
-	manifestPath := filepath.Join(versionDir, capabilityrt.ManifestFile)
+	manifestPath := filepath.Join(versionDir, executorrt.ManifestFile)
 	data, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var m capabilityrt.Manifest
+	var m executorrt.Manifest
 	if err := json.Unmarshal(data, &m); err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestBuildLocalCacheHitStaleSourceAndManifestRebuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(cachePath); err != nil {
-		t.Fatalf("cache metadata not written under the project-local .neuron directory: %v", err)
+		t.Fatalf("cache metadata not written under the project-local .xiron directory: %v", err)
 	}
 }
 
@@ -316,7 +316,7 @@ func TestBuildLocalCacheHitStaleSourceAndManifestRebuild(t *testing.T) {
 // reinstalls even when every cached input is unchanged.
 func TestBuildLocalForceBypassesCache(t *testing.T) {
 	root := t.TempDir()
-	counter := filepath.Join(root, ".neuron", "build-count")
+	counter := filepath.Join(root, ".xiron", "build-count")
 	writeCachedBuildFixture(t, root, "example:echo", "1.0.0", "./dist", counter)
 
 	catalog := testCatalog(t, root)
@@ -337,7 +337,7 @@ func TestBuildLocalForceBypassesCache(t *testing.T) {
 		t.Fatalf("--force did not rerun the build command exactly once: ran %d times", n)
 	}
 	if _, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0"); err != nil {
-		t.Fatalf("capability runtime gone after force rebuild: %v", err)
+		t.Fatalf("executor gone after force rebuild: %v", err)
 	}
 }
 
@@ -345,7 +345,7 @@ func TestBuildLocalForceBypassesCache(t *testing.T) {
 // is a miss rather than a silent reuse of a possibly stale payload.
 func TestBuildLocalCacheMetadataRebuildsWhenMissing(t *testing.T) {
 	root := t.TempDir()
-	counter := filepath.Join(root, ".neuron", "build-count")
+	counter := filepath.Join(root, ".xiron", "build-count")
 	writeCachedBuildFixture(t, root, "example:echo", "1.0.0", "./dist", counter)
 
 	catalog := testCatalog(t, root)
@@ -375,7 +375,7 @@ func TestBuildLocalCacheMetadataRebuildsWhenMissing(t *testing.T) {
 // replace the previously installed copy.
 func TestBuildLocalStalePrebuiltArtifactForcesReinstall(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
 	versionDir := filepath.Join(root, "example", "echo", "1.0.0")
 	artifact := filepath.Join(versionDir, "run.sh")
 	if err := os.WriteFile(artifact, []byte("#!/bin/sh\n"), 0o755); err != nil {
@@ -405,7 +405,7 @@ func TestBuildLocalStalePrebuiltArtifactForcesReinstall(t *testing.T) {
 	}
 	assertBuildAction(t, report, RuntimeBuildActionInstalled)
 	if _, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0"); err != nil {
-		t.Fatalf("capability runtime not installed after artifact change: %v", err)
+		t.Fatalf("executor not installed after artifact change: %v", err)
 	}
 }
 
@@ -413,7 +413,7 @@ func TestBuildLocalStalePrebuiltArtifactForcesReinstall(t *testing.T) {
 // a failed candidate validation leaves the active generation unchanged.
 func TestBuildLocalFailedReplacementPreservesLastKnownGoodRuntime(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
 	versionDir := filepath.Join(root, "example", "echo", "1.0.0")
 	artifact := filepath.Join(versionDir, "run.sh")
 	originalPayload := []byte("#!/bin/sh\necho original\n")
@@ -459,22 +459,22 @@ func TestBuildLocalFailedReplacementPreservesLastKnownGoodRuntime(t *testing.T) 
 
 // TestBuildEnvironmentAllowlist proves build commands and fingerprints see only
 // the explicit allowlist. Token-bearing variables must never be forwarded or
-// hashed into a record persisted under .neuron.
+// hashed into a record persisted under .xiron.
 func TestBuildEnvironmentAllowlist(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0",
 		"sh build.sh", "exit 0", "./dist")
 	spec, err := local.DiscoverVersion(root, "example:echo", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	t.Setenv("NEURON_TEST_TOKEN", "first-secret")
+	t.Setenv("XIRON_TEST_TOKEN", "first-secret")
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("CGO_ENABLED", "0")
 
 	env := buildEnvironment(root, spec.Root)
-	for _, forbidden := range []string{"NEURON_TEST_TOKEN=", "GOFLAGS="} {
+	for _, forbidden := range []string{"XIRON_TEST_TOKEN=", "GOFLAGS="} {
 		for _, entry := range env {
 			if strings.HasPrefix(entry, forbidden) {
 				t.Errorf("build environment leaked %s: %v", forbidden, env)
@@ -483,9 +483,9 @@ func TestBuildEnvironmentAllowlist(t *testing.T) {
 	}
 	for _, want := range []string{
 		"CGO_ENABLED=0",
-		"NEURON_PROJECT_ROOT=" + root,
-		"NEURON_CAPABILITY_RUNTIME_DIR=" + spec.Root,
-		"NEURON_EXECUTOR_DIR=" + spec.Root,
+		"XIRON_PROJECT_ROOT=" + root,
+		"XIRON_EXECUTOR_DIR=" + spec.Root,
+		"XIRON_EXECUTOR_DIR=" + spec.Root,
 	} {
 		found := false
 		for _, entry := range env {
@@ -503,7 +503,7 @@ func TestBuildEnvironmentAllowlist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("NEURON_TEST_TOKEN", "another-secret")
+	t.Setenv("XIRON_TEST_TOKEN", "another-secret")
 	same, err := computeBuildFingerprint(spec, root)
 	if err != nil {
 		t.Fatal(err)
@@ -527,7 +527,7 @@ func TestBuildEnvironmentAllowlist(t *testing.T) {
 // which makes generated-runtime builds hostage to network latency.
 func TestBuildEnvironmentForwardsGoCachePaths(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0", "", "", "./run.sh")
 	spec, err := local.DiscoverVersion(root, "example:echo", "1.0.0")
 	if err != nil {
 		t.Fatal(err)
@@ -535,12 +535,12 @@ func TestBuildEnvironmentForwardsGoCachePaths(t *testing.T) {
 
 	t.Setenv("GOCACHE", t.TempDir())
 	t.Setenv("GOMODCACHE", t.TempDir())
-	t.Setenv("NEURON_TEST_TOKEN", "secret")
+	t.Setenv("XIRON_TEST_TOKEN", "secret")
 
 	env := buildEnvironment(root, spec.Root)
 	forwarded := map[string]bool{}
 	for _, entry := range env {
-		if strings.HasPrefix(entry, "NEURON_TEST_TOKEN=") {
+		if strings.HasPrefix(entry, "XIRON_TEST_TOKEN=") {
 			t.Errorf("build environment leaked a secret: %v", env)
 		}
 		for _, name := range []string{"GOCACHE", "GOMODCACHE"} {
@@ -573,7 +573,7 @@ func TestBuildEnvironmentForwardsGoCachePaths(t *testing.T) {
 // a canceled context must stop the build before the shell command runs.
 func TestBuildCommandRespectsCanceledContext(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0",
 		"sh build.sh", "exit 0", "./dist")
 	spec, err := local.DiscoverVersion(root, "example:echo", "1.0.0")
 	if err != nil {
@@ -581,14 +581,14 @@ func TestBuildCommandRespectsCanceledContext(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := runCapabilityRuntimeBuild(ctx, spec, root); err == nil {
+	if err := runExecutorBuild(ctx, spec, root); err == nil {
 		t.Fatal("build command succeeded with an already-canceled context")
 	}
 }
 
 func TestBuildLocalBuildFailingCommandIsFatal(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0",
 		"sh build.sh", "exit 1", "./dist")
 
 	catalog := testCatalog(t, root)
@@ -597,13 +597,13 @@ func TestBuildLocalBuildFailingCommandIsFatal(t *testing.T) {
 		t.Fatal("expected BuildLocal to fail when the build command exits non-zero")
 	}
 	if !strings.Contains(err.Error(), "example:echo") {
-		t.Errorf("error must name the capability runtime, got: %v", err)
+		t.Errorf("error must name the executor, got: %v", err)
 	}
 }
 
 func TestBuildLocalFailedRebuildPreservesLastKnownGood(t *testing.T) {
 	root := t.TempDir()
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0",
 		"sh build.sh", "printf '#!/bin/sh\\n' > run.sh && chmod +x run.sh", "./run.sh")
 
 	catalog := testCatalog(t, root)
@@ -643,7 +643,7 @@ func TestBuildLocalFailedRebuildPreservesLastKnownGood(t *testing.T) {
 func TestBuildLocalBareArtifactFile(t *testing.T) {
 	root := t.TempDir()
 	// A build that emits a single file payload (artifact.path = ./run.sh).
-	writePoweredLocalCapabilityRuntime(t, root, "example:echo", "1.0.0",
+	writePoweredLocalExecutor(t, root, "example:echo", "1.0.0",
 		"sh build.sh", "printf '#!/bin/sh\\n' > run.sh && chmod +x run.sh", "./run.sh")
 
 	catalog := testCatalog(t, root)
@@ -651,7 +651,7 @@ func TestBuildLocalBareArtifactFile(t *testing.T) {
 		t.Fatalf("BuildLocal: %v", err)
 	}
 	if _, err := catalog.Store.Get(context.Background(), "example:echo", "1.0.0"); err != nil {
-		t.Fatalf("capability runtime not installed: %v", err)
+		t.Fatalf("executor not installed: %v", err)
 	}
 }
 
@@ -701,7 +701,7 @@ func TestFindLocalArchiveDirsSkipsInvalidParentAndDiscoversNestedVersion(t *test
 	if err := os.MkdirAll(parentDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(parentDir, "unrelated"+capabilityrt.PackageArchiveSuffix), []byte("not a runtime"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(parentDir, "unrelated"+executorrt.PackageArchiveSuffix), []byte("not a runtime"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -709,7 +709,7 @@ func TestFindLocalArchiveDirsSkipsInvalidParentAndDiscoversNestedVersion(t *test
 	if err := os.MkdirAll(nestedDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	nestedArchive := filepath.Join(nestedDir, capabilityrt.PackageArchiveName("owner:pkg:sub", "1.0.0"))
+	nestedArchive := filepath.Join(nestedDir, executorrt.PackageArchiveName("owner:pkg:sub", "1.0.0"))
 	if err := os.WriteFile(nestedArchive, []byte("archive placeholder"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -721,7 +721,7 @@ func TestFindLocalArchiveDirsSkipsInvalidParentAndDiscoversNestedVersion(t *test
 }
 
 // TestBuildLocalDiscoversArchiveOnlyVersion verifies that BuildLocal can discover
-// and install a capability runtime that ships only a canonical package archive
+// and install a executor that ships only a canonical package archive
 // (no runtime.json in the version directory). The archive contains a runtime.json
 // at its root and a run.sh entrypoint file, which the installer extracts and uses.
 func TestBuildLocalDiscoversArchiveOnlyVersion(t *testing.T) {
@@ -729,7 +729,7 @@ func TestBuildLocalDiscoversArchiveOnlyVersion(t *testing.T) {
 	root := t.TempDir()
 
 	// Create the version directory layout: github/read/1.0.0/
-	typePath, err := capabilityrt.TypePath("github:read")
+	typePath, err := executorrt.TypePath("github:read")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -739,7 +739,7 @@ func TestBuildLocalDiscoversArchiveOnlyVersion(t *testing.T) {
 	}
 
 	// Create a real gzip tar archive that contains runtime.json and run.sh.
-	archivePath := filepath.Join(versionDir, capabilityrt.PackageArchiveName("github:read", "1.0.0"))
+	archivePath := filepath.Join(versionDir, executorrt.PackageArchiveName("github:read", "1.0.0"))
 	gz, err := os.Create(archivePath)
 	if err != nil {
 		t.Fatal(err)
@@ -749,7 +749,7 @@ func TestBuildLocalDiscoversArchiveOnlyVersion(t *testing.T) {
 	tarWriter := tar.NewWriter(gzGz)
 
 	// Add runtime.json inside the archive.
-	runtimeJSON := `{"apiVersion":"neuron/v1","kind":"CapabilityRuntime","metadata":{"name":"github:read","version":"1.0.0","description":"test"},"runtime":{"type":"process","entrypoint":"run.sh","protocol":"neuron/capability-runtime-v1"},"capabilities":["echo"],"platforms":{"linux-amd64":{"artifact":"run.sh"}}}`
+	runtimeJSON := `{"apiVersion":"xiron/v1","kind":"Executor","metadata":{"name":"github:read","version":"1.0.0","description":"test"},"runtime":{"type":"process","entrypoint":"run.sh","protocol":"xiron/executor-v1"},"capabilities":["echo"],"platforms":{"linux-amd64":{"artifact":"run.sh"}}}`
 	if err := tarWriter.WriteHeader(&tar.Header{
 		Name: "runtime.json",
 		Mode: 0o644,
@@ -807,13 +807,13 @@ func TestBuildLocalPrefersManifestOverArchiveInSameDir(t *testing.T) {
 
 	// Create the version directory layout: github/read/1.0.0/
 	// Use the existing helper to write runtime.json + build.sh.
-	writePoweredLocalCapabilityRuntime(t, root, "github:read", "1.0.0",
+	writePoweredLocalExecutor(t, root, "github:read", "1.0.0",
 		"sh build.sh", "printf '#!/bin/sh\\n' > run.sh && chmod +x run.sh", "./run.sh")
 
 	// Also create a canonical archive in the same version directory.
-	typePath, _ := capabilityrt.TypePath("github:read")
+	typePath, _ := executorrt.TypePath("github:read")
 	versionDir := filepath.Join(root, typePath, "1.0.0")
-	archivePath := filepath.Join(versionDir, capabilityrt.PackageArchiveName("github:read", "1.0.0"))
+	archivePath := filepath.Join(versionDir, executorrt.PackageArchiveName("github:read", "1.0.0"))
 	gz, err := os.Create(archivePath)
 	if err != nil {
 		t.Fatal(err)
@@ -821,7 +821,7 @@ func TestBuildLocalPrefersManifestOverArchiveInSameDir(t *testing.T) {
 	gzGz := gzip.NewWriter(gz)
 	tarWriter := tar.NewWriter(gzGz)
 
-	runtimeJSON := `{"apiVersion":"neuron/v1","kind":"CapabilityRuntime","metadata":{"name":"github:read","version":"1.0.0"}}`
+	runtimeJSON := `{"apiVersion":"xiron/v1","kind":"Executor","metadata":{"name":"github:read","version":"1.0.0"}}`
 	runtimeJSONSize := int64(len(runtimeJSON))
 	if err := tarWriter.WriteHeader(&tar.Header{
 		Name: "runtime.json",
@@ -881,7 +881,7 @@ func TestBuildLocalFailsOnCorruptArchiveOnlyVersion(t *testing.T) {
 	root := t.TempDir()
 
 	// Create the version directory layout: github/read/1.0.0/
-	typePath, err := capabilityrt.TypePath("github:read")
+	typePath, err := executorrt.TypePath("github:read")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -894,7 +894,7 @@ func TestBuildLocalFailsOnCorruptArchiveOnlyVersion(t *testing.T) {
 	// archivePayload would select. Discovery will succeed (artifacts are
 	// chosen by filename only), but Installer.Install will fail when trying
 	// to extract/verify it.
-	corruptArchiveName := capabilityrt.PackageArchiveName("github:read", "1.0.0")
+	corruptArchiveName := executorrt.PackageArchiveName("github:read", "1.0.0")
 	corruptPath := filepath.Join(versionDir, corruptArchiveName)
 	if err := os.WriteFile(corruptPath, []byte("this is not a gzip file at all"), 0o644); err != nil {
 		t.Fatal(err)

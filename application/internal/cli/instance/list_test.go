@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 func TestListCommandStatusWaitingShowsWaitDetails(t *testing.T) {

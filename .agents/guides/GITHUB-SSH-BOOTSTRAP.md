@@ -81,8 +81,8 @@ GitHub's SSH greeting normally exits with status 1 because it does not provide s
 Set commit identity per repository or agent, for example:
 
 ```bash
-git config user.name "Neuron Agent"
-git config user.email "neuron-agent@users.noreply.github.com"
+git config user.name "Xiron Agent"
+git config user.email "xiron-agent@users.noreply.github.com"
 ```
 
 Do not configure a single global human identity for every agent. Keep protected branches protected; agents should push feature branches and open pull requests.

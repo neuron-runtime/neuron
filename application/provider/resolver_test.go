@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/provider"
+	"github.com/xiron-runtime/xiron/application/provider"
 )
 
 // fakeSource is a scriptable provider.Source for resolver tests.
@@ -149,7 +149,7 @@ func TestResolveNotFoundIsActionable(t *testing.T) {
 	if !errors.Is(err, provider.ErrNotFound) {
 		t.Fatalf("Resolve = %v, want ErrNotFound", err)
 	}
-	if !strings.Contains(err.Error(), "neuron install --provider") {
+	if !strings.Contains(err.Error(), "xiron install --provider") {
 		t.Fatalf("Resolve error %q must name the install command", err)
 	}
 }

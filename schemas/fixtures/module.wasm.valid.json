@@ -1,5 +1,5 @@
 {
-  "apiVersion": "neuron/module/v1",
+  "apiVersion": "xiron/module/v1",
   "kind": "module",
   "metadata": {
     "name": "@acme/release-automation",
@@ -54,7 +54,7 @@
       },
       "runtime": {
         "kind": "wasm",
-        "protocol": "neuron/executor/v1",
+        "protocol": "xiron/executor/v1",
         "transport": "stdio-json",
         "entrypoint": "artifacts/wasi-preview1/release-core.wasm"
       }

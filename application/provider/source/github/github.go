@@ -1,11 +1,11 @@
 // Package github implements a GitHub Releases-backed provider registry
-// source. Like the capability runtime GitHub registry it is catalog-driven,
+// source. Like the executor GitHub registry it is catalog-driven,
 // not convention-driven: a provider name must be listed in the configured
 // catalog, because guessing at repositories that may not exist is
 // surprising.
 //
 // Distribution contract: releases are tagged v<version> and ship the
-// canonical <name>-<version>-provider.neuron.tar.gz package archive as a
+// canonical <name>-<version>-provider.xiron.tar.gz package archive as a
 // release asset. When the archive asset is absent the source falls back to
 // the provider.runtime.json release asset (then the raw repository file) and
 // downloads every declared platform payload alongside it.
@@ -17,9 +17,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/neuron-runtime/neuron/application/internal/githubrepo"
-	"github.com/neuron-runtime/neuron/application/provider"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/internal/githubrepo"
+	"github.com/xiron-runtime/xiron/application/provider"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // manifestAssetName is the preferred provider.runtime.json location inside a
@@ -37,7 +37,7 @@ func WithClient(c *githubrepo.Client) Option {
 	return func(r *Registry) { r.client = c }
 }
 
-// WithToken sets the API token (NEURON_GITHUB_TOKEN is honored by callers;
+// WithToken sets the API token (XIRON_GITHUB_TOKEN is honored by callers;
 // this is the explicit path).
 func WithToken(token string) Option {
 	return func(r *Registry) {
@@ -172,7 +172,7 @@ func (r *Registry) buildPackage(
 	// Materialize the package as a local directory: the manifest plus the
 	// downloaded platform payloads, so the installer treats it like any
 	// other local tree.
-	dir, err := os.MkdirTemp("", "neuron-provider-src-*")
+	dir, err := os.MkdirTemp("", "xiron-provider-src-*")
 	if err != nil {
 		return nil, err
 	}

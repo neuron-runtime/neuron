@@ -1,30 +1,30 @@
-# Built-in Capability Runtimes
+# Built-in Executors
 
-Neuron ships four built-in capability runtimes. They run **in-process** inside the N.O.R.E. runtime engine and require no resolution, installation, or external dependency. Referencing one in a Capability is a plain module reference — the runtime dispatches it directly to the in-process implementation.
+Xiron ships four built-in Executors. They run **in-process** inside the Xiron Engine runtime engine and require no resolution, installation, or external dependency. Referencing one in a Capability is a plain module reference — the runtime dispatches it directly to the in-process implementation.
 
 | Built-in | Purpose |
 | --- | --- |
-| `neuron:core:set` | Materializes a capability's value set: the capability's configuration with its params overlaid |
-| `neuron:core:http` | Performs an HTTP request with SSRF protection, host allowlist, and optional retry policy |
-| `neuron:core:command` | Runs a local program with working-directory confinement, environment allowlist, and process-group termination |
-| `neuron:core:filesystem` | Reads files and lists directories, confined to the project root and any extra roots the project declares |
+| `xiron:core:set` | Materializes a capability's value set: the capability's configuration with its params overlaid |
+| `xiron:core:http` | Performs an HTTP request with SSRF protection, host allowlist, and optional retry policy |
+| `xiron:core:command` | Runs a local program with working-directory confinement, environment allowlist, and process-group termination |
+| `xiron:core:filesystem` | Reads files and lists directories, confined to the project root and any extra roots the project declares |
 
-The `neuron builtins` command reports the contract of every built-in, or the contract of one built-in when named:
+The `xiron builtins` command reports the contract of every built-in, or the contract of one built-in when named:
 
 ```bash
-neuron builtins            # every built-in
-neuron builtins http       # one built-in
-neuron builtins http -v    # with the full descriptions
+xiron builtins            # every built-in
+xiron builtins http       # one built-in
+xiron builtins http -v    # with the full descriptions
 ```
 
 ---
 
-## `neuron:core:set`
+## `xiron:core:set`
 
 **Summary:** Materializes a capability's value set.
 
 **Description:**
-`set` combines the capability's own configuration with the params bound to the invocation and returns the combination, with params overriding configuration. It is the default runtime for a capability that declares none, which makes it the way an assembly supplies a value set to a downstream capability without writing a capability runtime.
+`set` combines the capability's own configuration with the params bound to the invocation and returns the combination, with params overriding configuration. It is the default runtime for a capability that declares none, which makes it the way an assembly supplies a value set to a downstream capability without writing a Executor.
 
 **Parameters:**
 
@@ -45,12 +45,12 @@ neuron builtins http -v    # with the full descriptions
 
 ---
 
-## `neuron:core:http`
+## `xiron:core:http`
 
 **Summary:** Makes an HTTP request.
 
 **Description:**
-`http` performs a single HTTP request and returns the status, the response headers, and the body. It is the general-purpose integration boundary: an author who needs to talk to an HTTP API should not have to write a capability runtime for it.
+`http` performs a single HTTP request and returns the status, the response headers, and the body. It is the general-purpose integration boundary: an author who needs to talk to an HTTP API should not have to write a Executor for it.
 
 **Parameters:**
 
@@ -87,7 +87,7 @@ neuron builtins http -v    # with the full descriptions
 
 ---
 
-## `neuron:core:command`
+## `xiron:core:command`
 
 **Summary:** Runs a local program.
 
@@ -132,7 +132,7 @@ neuron builtins http -v    # with the full descriptions
 
 ---
 
-## `neuron:core:filesystem`
+## `xiron:core:filesystem`
 
 **Summary:** Reads files and directories.
 
@@ -171,7 +171,7 @@ neuron builtins http -v    # with the full descriptions
 ## Using built-ins in TypeScript
 
 ```ts
-import { set, http, command, filesystem } from "@neuronruntime/sdk/core";
+import { set, http, command, filesystem } from "@xiron/sdk/core";
 
 const fetchUser = http("users.get");
 const listFiles = filesystem("files.list");
@@ -187,12 +187,12 @@ Each export is a factory that takes the capability's name and returns a definiti
 
 | Built-in | Removed because | Replacement |
 | --- | --- | --- |
-| `neuron:core:ai` | Mock/placeholder; not a real capability | — |
-| `neuron:core:log` | Logging is an observability concern, not a capability | — |
-| `neuron:core:delay` | Waiting is a sequencing concern, not a capability | Explicit dependency between the capabilities that must run in order |
+| `xiron:core:ai` | Mock/placeholder; not a real capability | — |
+| `xiron:core:log` | Logging is an observability concern, not a capability | — |
+| `xiron:core:delay` | Waiting is a sequencing concern, not a capability | Explicit dependency between the capabilities that must run in order |
 
 A reference to a removed built-in is reported as an actionable error:
 
 ```
-capability runtime "neuron:core:delay" does not exist: it was removed because it only waited, which is a sequencing concern rather than a capability; use an explicit dependency between the capabilities that must run in order instead. available built-in capability runtimes are: neuron:core:command, neuron:core:filesystem, neuron:core:http, neuron:core:set
+Executor "xiron:core:delay" does not exist: it was removed because it only waited, which is a sequencing concern rather than a capability; use an explicit dependency between the capabilities that must run in order instead. available built-in Executors are: xiron:core:command, xiron:core:filesystem, xiron:core:http, xiron:core:set
 ```

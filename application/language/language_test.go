@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/language"
+	"github.com/xiron-runtime/xiron/application/language"
 )
 
 func TestNormalize(t *testing.T) {
@@ -90,7 +90,7 @@ func TestResolveFlagOverridesDetection(t *testing.T) {
 
 func TestResolveDetectsYAMLAssemblyFile(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "assembly.yaml"), []byte("apiVersion: neuron/v1\nkind: Assembly\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "assembly.yaml"), []byte("apiVersion: xiron/v1\nkind: Assembly\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

@@ -1,8 +1,8 @@
-import { Assembly, Capability, number, string, record, connect } from "@neuronruntime/sdk";
+import { Assembly, Capability, number, string, record, connect } from "@xiron/sdk";
 import { loadProjectConfig } from "../capabilities/project-config.js";
 
-const fetchPublicRepository = Capability("neuron:core:http:public-repository")
-  .runtime({ name: "neuron:core:http" })
+const fetchPublicRepository = Capability("xiron:core:http:public-repository")
+  .runtime({ name: "xiron:core:http" })
   .paramsSchema({
     url: string(),
     method: string(),

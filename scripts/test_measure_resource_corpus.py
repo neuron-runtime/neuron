@@ -96,26 +96,26 @@ class ResourceCorpusMeasurementTests(unittest.TestCase):
         self.assertFalse(outside.exists(), "measurement must never extract archive entries")
 
     def test_zip_measurement_counts_windows_package_contents(self) -> None:
-        zip_path = self.root / "neuron-windows.zip"
+        zip_path = self.root / "xiron-windows.zip"
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            cli = zipfile.ZipInfo("neuron/neuron.exe")
+            cli = zipfile.ZipInfo("xiron/xiron.exe")
             cli.external_attr = (stat.S_IFREG | 0o755) << 16
             archive.writestr(cli, b"cli-binary")
 
-            nore = zipfile.ZipInfo("neuron/nore.exe")
-            nore.external_attr = (stat.S_IFREG | 0o755) << 16
-            archive.writestr(nore, b"nore-binary")
+            engine = zipfile.ZipInfo("xiron/xiron-engine.exe")
+            engine.external_attr = (stat.S_IFREG | 0o755) << 16
+            archive.writestr(engine, b"engine-binary")
 
-            directory = zipfile.ZipInfo("neuron/share/")
+            directory = zipfile.ZipInfo("xiron/share/")
             directory.external_attr = (stat.S_IFDIR | 0o755) << 16
             archive.writestr(directory, b"")
 
-            symbolic = zipfile.ZipInfo("neuron/runtime-link")
+            symbolic = zipfile.ZipInfo("xiron/runtime-link")
             symbolic.create_system = 3
             symbolic.external_attr = (stat.S_IFLNK | 0o777) << 16
-            archive.writestr(symbolic, "neuron.exe")
+            archive.writestr(symbolic, "xiron.exe")
 
-            fifo = zipfile.ZipInfo("neuron/pipe")
+            fifo = zipfile.ZipInfo("xiron/pipe")
             fifo.create_system = 3
             fifo.external_attr = (stat.S_IFIFO | 0o644) << 16
             archive.writestr(fifo, b"")
@@ -135,7 +135,7 @@ class ResourceCorpusMeasurementTests(unittest.TestCase):
         self.assertEqual(sample["special_entry_count"], 1)
         self.assertEqual(
             sample["expanded_file_bytes"],
-            len(b"cli-binary") + len(b"nore-binary") + len(b"path-escape"),
+            len(b"cli-binary") + len(b"engine-binary") + len(b"path-escape"),
         )
         self.assertGreater(sample["compressed_entry_bytes"], 0)
         self.assertEqual(sample["traversal_path_entry_count"], 1)

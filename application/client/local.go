@@ -6,14 +6,14 @@ import (
 )
 
 func DefaultSocketPath() string {
-	if value := os.Getenv("NEURON_SOCKET"); value != "" {
+	if value := os.Getenv("XIRON_SOCKET"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "/tmp/neuron/nore.sock"
+		return "/tmp/xiron/xiron-engine.sock"
 	}
-	return filepath.Join(home, ".neuron", "nore.sock")
+	return filepath.Join(home, ".xiron", "xiron-engine.sock")
 }
 
 func NewDefaultLocal() *Client {

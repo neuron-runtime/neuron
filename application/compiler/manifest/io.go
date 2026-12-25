@@ -36,7 +36,7 @@ func SaveAssembly(projectRoot, name string, m *Assembly) error {
 	return Save(AssemblyManifestPath(projectRoot, name), m)
 }
 
-// LoadSDKManifest loads the transient manifest the TypeScript neuron-sdk CLI
+// LoadSDKManifest loads the transient manifest the TypeScript xiron-sdk CLI
 // writes for a project (see SDKManifestPath).
 func LoadSDKManifest(projectRoot string) (*Assembly, error) {
 	return Load(SDKManifestPath(projectRoot))

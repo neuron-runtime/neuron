@@ -3,13 +3,13 @@ package compiler
 import (
 	"fmt"
 
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/shared/types/core"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 // Compiler transforms a canonical Assembly manifest into the runtime
-// core.Assembly representation consumed by N.O.R.E. It is source-language
+// core.Assembly representation consumed by Xiron Engine It is source-language
 // agnostic: YAML, TypeScript, JSON, or any future frontend all converge
 // on manifest.Assembly before reaching this stage.
 type Compiler struct{}
@@ -168,7 +168,7 @@ func canonicalizeValueRef(expr string, fromCapability string) (core.ValueRef, er
 // validated structured source, and a capability-scoped source must name an
 // existing capability and one of its declared ports. Validation lives here,
 // in the compiler, so a bad result mapping fails the build for every
-// authoring language — not at the CLI, and not inside N.O.R.E.
+// authoring language — not at the CLI, and not inside Xiron Engine
 func compileAssemblyResult(m *manifest.Assembly, capabilityMap map[string]core.Capability) (*core.AssemblyResult, error) {
 	if m.Result == nil {
 		return nil, nil
@@ -253,11 +253,11 @@ func convertCapability(s manifest.Capability) (core.Capability, error) {
 		return core.Capability{}, fmt.Errorf("capability %s results: %w", s.Name, err)
 	}
 
-	// The runtime configuration is authored per capability runtime
+	// The runtime configuration is authored per executor
 	// invocation. The compiler validates what was declared and carries it
 	// through unchanged; it never substitutes a default, because deciding what
 	// an omission means belongs to the runtime engine, not to compilation.
-	if err := s.CapabilityRuntime.RuntimeConfig.Validate(); err != nil {
+	if err := s.Executor.RuntimeConfig.Validate(); err != nil {
 		return core.Capability{}, fmt.Errorf("capability %s: %w", s.Name, err)
 	}
 
@@ -268,9 +268,9 @@ func convertCapability(s manifest.Capability) (core.Capability, error) {
 			Description: s.Description,
 			Version:     s.Version,
 		},
-		Type:                     core.CapabilityRuntimeType(s.CapabilityRuntime.Name),
+		Type:                     core.ExecutorType(s.Executor.Name),
 		CapabilityConfigurations: s.Config,
-		RuntimeConfig:            s.CapabilityRuntime.RuntimeConfig.Clone(),
+		RuntimeConfig:            s.Executor.RuntimeConfig.Clone(),
 		Params:                   params,
 		Results:                  results,
 	}, nil

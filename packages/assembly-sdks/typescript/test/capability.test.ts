@@ -4,24 +4,24 @@ import { string, number, boolean, list, record } from "../src/schema.js";
 import { createExecutionContext, createSourceContext } from "../src/expression.js";
 
 describe("Capability", () => {
-  it("defaults the capability runtime to the built-in neuron:core:set", () => {
+  it("defaults the Executor to the built-in xiron:core:set", () => {
     const svc = Capability("validate-order");
     expect(svc.ref).toBe("validate-order");
     expect(svc.toManifest()).toEqual({
       name: "validate-order",
-      capabilityRuntime: { name: "neuron:core:set" },
+      executor: { name: "xiron:core:set" },
       params: [],
       results: [],
     });
   });
 
   it("gives the built-in runtime no version and no registry", () => {
-    // A built-in capability runtime runs in-process. It is never resolved
+    // A built-in Executor runs in-process. It is never resolved
     // against a registry, so a version and a registry would state that a
     // package that does not exist has a version.
     const svc = Capability("my-capability");
-    expect(svc.toManifest().capabilityRuntime).toEqual({
-      name: "neuron:core:set",
+    expect(svc.toManifest().executor).toEqual({
+      name: "xiron:core:set",
     });
   });
 });
@@ -34,7 +34,7 @@ describe("Capability.runtime()", () => {
       registry: "github",
     });
 
-    expect(svc.toManifest().capabilityRuntime).toEqual({
+    expect(svc.toManifest().executor).toEqual({
       name: "http.get",
       version: "2.0.0",
       registry: "github",
@@ -43,7 +43,7 @@ describe("Capability.runtime()", () => {
 
   it("defaults missing runtime version to latest and registry to local", () => {
     const svc = Capability("http-call").runtime({ name: "http.get" });
-    expect(svc.toManifest().capabilityRuntime).toEqual({
+    expect(svc.toManifest().executor).toEqual({
       name: "http.get",
       version: "latest",
       registry: "local",
@@ -51,9 +51,9 @@ describe("Capability.runtime()", () => {
   });
 
   it("gives a built-in runtime no version and no registry", () => {
-    const svc = Capability("set-values").runtime({ name: "neuron:core:set" });
-    expect(svc.toManifest().capabilityRuntime).toEqual({
-      name: "neuron:core:set",
+    const svc = Capability("set-values").runtime({ name: "xiron:core:set" });
+    expect(svc.toManifest().executor).toEqual({
+      name: "xiron:core:set",
     });
   });
 
@@ -61,21 +61,21 @@ describe("Capability.runtime()", () => {
     // A built-in is never resolved and never installed, so the version and
     // the registry are not part of its identity and are not carried.
     const svc = Capability("set-values").runtime({
-      name: "neuron:core:set",
+      name: "xiron:core:set",
       version: "1.0.0",
       registry: "github",
     });
-    expect(svc.toManifest().capabilityRuntime).toEqual({
-      name: "neuron:core:set",
+    expect(svc.toManifest().executor).toEqual({
+      name: "xiron:core:set",
     });
   });
 
   it("emits no runtimeConfig key when none is declared", () => {
-    // An author who declares nothing must produce no key at all, so N.O.R.E.
+    // An author who declares nothing must produce no key at all, so Xiron Engine
     // supplies every default rather than the SDK manufacturing an empty one.
     const svc = Capability("http-call").runtime({ name: "http.get" });
-    expect("runtimeConfig" in svc.toManifest().capabilityRuntime).toBe(false);
-    expect(Object.keys(svc.toManifest().capabilityRuntime)).toEqual([
+    expect("runtimeConfig" in svc.toManifest().executor).toBe(false);
+    expect(Object.keys(svc.toManifest().executor)).toEqual([
       "name",
       "version",
       "registry",
@@ -91,7 +91,7 @@ describe("Capability.runtime()", () => {
       },
     });
 
-    expect(svc.toManifest().capabilityRuntime).toEqual({
+    expect(svc.toManifest().executor).toEqual({
       name: "http.get",
       version: "latest",
       registry: "local",
@@ -103,7 +103,7 @@ describe("Capability.runtime()", () => {
   });
 
   it("keeps runtimeConfig out of the capability's params and results", () => {
-    // runtimeConfig instructs N.O.R.E.; it is never capability input.
+    // runtimeConfig instructs Xiron Engine; it is never capability input.
     const svc = Capability("http-call")
       .runtime({
         name: "http.get",
@@ -115,7 +115,7 @@ describe("Capability.runtime()", () => {
     const manifest = svc.toManifest();
     expect(manifest.params.map((p) => p.name)).toEqual(["url"]);
     expect(manifest.results.map((p) => p.name)).toEqual(["status"]);
-    expect(manifest.capabilityRuntime.runtimeConfig).toBeDefined();
+    expect(manifest.executor.runtimeConfig).toBeDefined();
     expect(JSON.stringify(manifest.params)).not.toContain("runtimeConfig");
     expect(JSON.stringify(manifest.results)).not.toContain("runtimeConfig");
   });
@@ -131,10 +131,10 @@ describe("Capability.runtime()", () => {
       runtimeConfig: { execution: { mode: "detach" } },
     });
 
-    expect(wait.toManifest().capabilityRuntime.runtimeConfig).toEqual({
+    expect(wait.toManifest().executor.runtimeConfig).toEqual({
       execution: { mode: "wait" },
     });
-    expect(detach.toManifest().capabilityRuntime.runtimeConfig).toEqual({
+    expect(detach.toManifest().executor.runtimeConfig).toEqual({
       execution: { mode: "detach" },
     });
   });
@@ -144,7 +144,7 @@ describe("Capability.runtime()", () => {
     const svc = Capability("a").runtime({ name: "http.get", runtimeConfig });
     runtimeConfig.execution.timeout = "99s";
 
-    expect(svc.toManifest().capabilityRuntime.runtimeConfig).toEqual({
+    expect(svc.toManifest().executor.runtimeConfig).toEqual({
       execution: { mode: "wait", timeout: "5s" },
     });
   });
@@ -253,15 +253,15 @@ describe("Capability.withParams()", () => {
       });
 
     const node = svc.withParams({
-      owner: "neuron-runtime",
-      repository: "neuron",
+      owner: "xiron-runtime",
+      repository: "xiron",
     });
 
     expect(node).toBeInstanceOf(Object);
     expect(node.capabilityRef).toBe("github.read");
     expect(node.bindings).toEqual({
-      owner: { kind: "literal", value: "neuron-runtime" },
-      repository: { kind: "literal", value: "neuron" },
+      owner: { kind: "literal", value: "xiron-runtime" },
+      repository: { kind: "literal", value: "xiron" },
     });
   });
 
@@ -371,6 +371,6 @@ describe("installable capability package pattern", () => {
     expect(githubRead.ref).toBe("github.read");
     expect(githubRead.toManifest().params).toHaveLength(3);
     expect(githubRead.toManifest().results).toHaveLength(2);
-    expect(githubRead.toManifest().capabilityRuntime.name).toBe("github.read");
+    expect(githubRead.toManifest().executor.name).toBe("github.read");
   });
 });
