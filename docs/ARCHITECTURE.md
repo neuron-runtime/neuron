@@ -130,7 +130,7 @@ The repository is a monorepo organized into strictly separated Go modules:
 | Path | Responsibility |
 | --- | --- |
 | `application/` | The `xiron` CLI — authoring, building, module resolution, client, daemon bootstrap |
-| `runtime/` | Xiron Engine — the Xiron Operational Runtime Engine |
+| `runtime/` | Xiron Engine — execution, process management, and durable orchestration |
 | `shared/` | Canonical types, Executor contract, version — agreed on by both Go modules |
 | `packages/assembly-sdks/typescript/` | `@xiron/sdk` — TypeScript assembly-definition language |
 | `packages/executor-sdks/golang/` | Go SDK for authoring Xiron modules (Executors) |
