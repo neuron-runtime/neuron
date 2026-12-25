@@ -36,4 +36,4 @@ jobs:
         run: dotnet test packages/executor-sdks/dotnet/Xiron.Executor.slnx -c Release --no-build
 
       - name: Pack
-        run: dotnet pack packages/executor-sdks/dotnet/src/Neuron.Executor/Xiron.Executor.csproj -c Release --no-build -o "${{ runner.temp }}/pack"
+        run: dotnet pack packages/executor-sdks/dotnet/src/Xiron.Executor/Xiron.Executor.csproj -c Release --no-build -o "${{ runner.temp }}/pack"

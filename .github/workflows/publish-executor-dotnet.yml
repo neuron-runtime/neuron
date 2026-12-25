@@ -67,7 +67,7 @@ jobs:
 
       - name: Pack
         run: >-
-          dotnet pack packages/executor-sdks/dotnet/src/Neuron.Executor/Xiron.Executor.csproj
+          dotnet pack packages/executor-sdks/dotnet/src/Xiron.Executor/Xiron.Executor.csproj
           -c Release --no-build -p:Version=${{ steps.version.outputs.value }}
           -o "${{ runner.temp }}/pack"
 
