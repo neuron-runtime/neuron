@@ -1078,9 +1078,15 @@ func closeWorkerContainmentRecoveryBatchWithOwner(parent context.Context, pendin
 	if !ok {
 		failures := make(map[uint64]error)
 		for _, item := range pending {
-			if item.incidentID != 0 {
-				failures[item.incidentID] = errors.Join(failures[item.incidentID], errors.New("containment recovery batch contains an invalid or aliased native handle"))
-			}
+			// Incident zero is valid for synchronous rollback cleanup even
+			// though it cannot be transferred to asynchronous recovery. Keep
+			// batch-validation failures observable for those uncorrelated
+			// handles too; otherwise shutdown could mistake a rejected batch
+			// for a clean close and release the generation pin.
+			failures[item.incidentID] = errors.Join(
+				failures[item.incidentID],
+				errors.New("containment recovery batch contains an invalid or aliased native handle"),
+			)
 		}
 		return append([]retainedWorkerContainment(nil), pending...), failures
 	}
