@@ -9,7 +9,7 @@ assemblies:
     entry: assemblies/release-publish.ts
   - name: upstream-status
     entry: assemblies/upstream-status.ts
-capabilityRuntimes:
+executors:
   localRoots: ["catalog"]
   defaultRegistries: ["local"]
 runtime:

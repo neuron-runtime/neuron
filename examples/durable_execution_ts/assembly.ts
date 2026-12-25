@@ -1,9 +1,9 @@
-import { Assembly, Capability, string, boolean, number } from "@neuronruntime/sdk";
+import { Assembly, Capability, string, boolean, number } from "@xiron/sdk";
 
 // The metadata capability demonstrates the required-default schema contract.
 // optionalNote may be omitted; nullableLabel must be present but may be null.
 const describeJob = Capability("durable.describe")
-  .runtime({ name: "neuron:core:set" })
+  .runtime({ name: "xiron:core:set" })
   .paramsSchema({
     jobId: string(),
     optionalNote: string().optional(),
@@ -18,7 +18,7 @@ const describeJob = Capability("durable.describe")
 // If the runtime is killed while this command is running, durable recovery
 // re-dispatches it from the beginning (at-least-once semantics).
 const holdWork = Capability("durable.hold")
-  .runtime({ name: "neuron:core:command" })
+  .runtime({ name: "xiron:core:command" })
   .paramsSchema<{
     command: string;
     args: string[];

@@ -1,6 +1,6 @@
-# Local release capability runtimes
+# Local release Executors
 
-All four binaries are built from the shared `runtimes` Go module and speak the one-shot `neuron/capability-runtime-v1-json` protocol. Each reads one `{"params": ...}` request from stdin and writes one `{"result": ...}` or `{"error": ...}` response to stdout.
+All four binaries are built from the shared `runtimes` Go module and speak the one-shot `xiron/executor-v1-json` protocol. Each reads one `{"params": ...}` request from stdin and writes one `{"result": ...}` or `{"error": ...}` response to stdout.
 
 | Command | Capability | Input | Output |
 | --- | --- | --- | --- |

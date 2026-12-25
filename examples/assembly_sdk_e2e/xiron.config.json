@@ -17,8 +17,8 @@
       "entry": "assemblies/durable-work.ts"
     }
   ],
-  "capabilityRuntimes": {
-    "localRoots": ["../capability-runtimes/catalog"],
+  "executors": {
+    "localRoots": ["../executors/catalog"],
     "defaultRegistries": ["local"]
   },
   "runtime": {

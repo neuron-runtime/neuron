@@ -1,0 +1,234 @@
+{
+  "apiVersion": "xiron/v1",
+  "kind": "Assembly",
+  "metadata": {
+    "name": "sdk-core-pipeline",
+    "version": "1.0.0"
+  },
+  "capabilities": [
+    {
+      "name": "order.validate",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": ""
+      },
+      "params": [
+        {
+          "name": "orderId",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "totalCents",
+          "type": "number",
+          "required": true,
+          "rules": {
+            "minimum": 1,
+            "type": "number"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "orderId",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "totalCents",
+          "type": "number",
+          "required": true,
+          "rules": {
+            "minimum": 1,
+            "type": "number"
+          }
+        }
+      ]
+    },
+    {
+      "name": "order.record",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": ""
+      },
+      "params": [
+        {
+          "name": "orderId",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "amountCents",
+          "type": "number",
+          "required": true,
+          "rules": {
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "orderId",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "amountCents",
+          "type": "number",
+          "required": true,
+          "rules": {
+            "minimum": 1,
+            "type": "number"
+          }
+        },
+        {
+          "name": "state",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "bindings": [
+    {
+      "from": "order.validate",
+      "to": "order.record",
+      "mappings": [
+        {
+          "target": "order_id",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "order.validate",
+            "path": [
+              "order_id"
+            ]
+          }
+        },
+        {
+          "target": "amount_cents",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "order.validate",
+            "path": [
+              "total_cents"
+            ]
+          }
+        },
+        {
+          "target": "state",
+          "source": {
+            "kind": "literal",
+            "value": "recorded"
+          }
+        }
+      ],
+      "validations": []
+    }
+  ],
+  "params": [
+    {
+      "name": "orderId",
+      "type": "string",
+      "required": true,
+      "rules": {
+        "type": "string"
+      }
+    },
+    {
+      "name": "totalCents",
+      "type": "number",
+      "required": true,
+      "rules": {
+        "minimum": 1,
+        "type": "number"
+      }
+    }
+  ],
+  "result": {
+    "schema": [
+      {
+        "name": "orderId",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "state",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "amountCents",
+        "type": "number",
+        "required": true,
+        "rules": {
+          "minimum": 1,
+          "type": "number"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "name": "orderId",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "order.record",
+          "path": [
+            "order_id"
+          ]
+        }
+      },
+      {
+        "name": "state",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "order.record",
+          "path": [
+            "state"
+          ]
+        }
+      },
+      {
+        "name": "amountCents",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "order.record",
+          "path": [
+            "amount_cents"
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,11 +1,11 @@
-// Command echo is an example Neuron capability runtime. It is compiled twice
+// Command echo is an example Xiron Executor. It is compiled twice
 // from this single source:
 //
 //   - a native binary (runtime type "process")
 //   - a WebAssembly module (GOOS=wasip1 GOARCH=wasm, runtime type "wasm")
 //
 // Both speak the exact same wire protocol: one JSON Request on stdin, one JSON
-// Response on stdout, NEURON_CAPABILITY_RUNTIME_* environment variables
+// Response on stdout, XIRON_EXECUTOR_* environment variables
 // describing the execution. It deliberately imports nothing but the standard
 // library so it builds offline and cross-compiles to wasip1 without any
 // toolchain besides Go.
@@ -48,9 +48,9 @@ func main() {
 
 	out := map[string]any{
 		"params":   req.Params,
-		"protocol": os.Getenv("NEURON_CAPABILITY_RUNTIME_PROTOCOL"),
-		"type":     os.Getenv("NEURON_CAPABILITY_RUNTIME_TYPE"),
-		"version":  os.Getenv("NEURON_CAPABILITY_RUNTIME_VERSION"),
+		"protocol": os.Getenv("XIRON_EXECUTOR_PROTOCOL"),
+		"type":     os.Getenv("XIRON_EXECUTOR_TYPE"),
+		"version":  os.Getenv("XIRON_EXECUTOR_VERSION"),
 	}
 	if value, ok := req.Params["value"]; ok {
 		out["value"] = value

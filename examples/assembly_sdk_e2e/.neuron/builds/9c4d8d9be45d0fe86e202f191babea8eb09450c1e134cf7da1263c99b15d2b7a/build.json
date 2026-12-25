@@ -1,0 +1,67 @@
+{
+  "fingerprint": "9c4d8d9be45d0fe86e202f191babea8eb09450c1e134cf7da1263c99b15d2b7a",
+  "builtAt": "2026-12-14T17:30:37.649660753Z",
+  "assemblies": [
+    {
+      "name": "sdk-local-echo",
+      "manifestPath": ".xiron/assemblies/sdk-local-echo/manifest.json",
+      "fingerprint": "0ae4fb6da645b4474a5d916d392fe62c76e985c55c7e96784e6b11089b0d7566",
+      "key": {
+        "assembly_id": "sdk-local-echo",
+        "version": "1.0.0",
+        "hash": "2425d0562f339e263b5ba1a91764ec1903a35cc29fa3a3c6a19b9d8c1b2ae8b4",
+        "env": "wait"
+      },
+      "executors": [
+        {
+          "type": "example:echo",
+          "requestedVersion": "1.0.0",
+          "resolvedVersion": "1.0.0",
+          "registry": "local",
+          "digest": "sha256:d5dbdfd8af6efd597c5dc59f179cff3e68f7224aee88bb00ff2eca156cf7f7bb",
+          "runtime": {
+            "type": "process",
+            "protocol": "xiron/executor-v1-json",
+            "entrypoint": "echo"
+          },
+          "capabilities": [
+            "example:echo"
+          ]
+        }
+      ],
+      "providers": [
+        {
+          "name": "process",
+          "resolvedVersion": "0.1.0",
+          "protocolVersion": "xiron/provider-v1",
+          "digest": "sha256:b84ff98fe2e852d7ba1eeceb57476f196405503be07975b649d4558f79218f7b",
+          "runtimeKinds": [
+            "process"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "sdk-core-pipeline",
+      "manifestPath": ".xiron/assemblies/sdk-core-pipeline/manifest.json",
+      "fingerprint": "8700ebdcd6c58e07cab97d2f43e46b52f2a3766560728b6318dd9a2648e952ff",
+      "key": {
+        "assembly_id": "sdk-core-pipeline",
+        "version": "1.0.0",
+        "hash": "fca7421900e8c12f904a8d6bc0c3ddd5d0685de48be97d7f2b2ffa6cdbd6997e",
+        "env": "wait"
+      }
+    },
+    {
+      "name": "sdk-durable-work",
+      "manifestPath": ".xiron/assemblies/sdk-durable-work/manifest.json",
+      "fingerprint": "90b6d3607c327a7a36a6331f6c6ed0051ccd62ea31c823a1326ce4eb228f7bf3",
+      "key": {
+        "assembly_id": "sdk-durable-work",
+        "version": "1.0.0",
+        "hash": "7ccf881fa57454b36a46de85ec90a772fc0ec51c30b3782e049158f55e8cca62",
+        "env": "wait"
+      }
+    }
+  ]
+}

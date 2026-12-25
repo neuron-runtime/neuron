@@ -1,0 +1,441 @@
+{
+  "apiVersion": "xiron/v1",
+  "kind": "Assembly",
+  "capabilities": [
+    {
+      "name": "validate-order",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "latest",
+        "registry": "local"
+      },
+      "params": [],
+      "results": []
+    },
+    {
+      "name": "parse-order",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "latest",
+        "registry": "local"
+      },
+      "params": [],
+      "results": []
+    },
+    {
+      "name": "enrich-customer",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "latest",
+        "registry": "local"
+      },
+      "params": [],
+      "results": []
+    },
+    {
+      "name": "calculate-totals",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "latest",
+        "registry": "local"
+      },
+      "params": [],
+      "results": []
+    },
+    {
+      "name": "authorize-payment",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "latest",
+        "registry": "local"
+      },
+      "params": [],
+      "results": []
+    },
+    {
+      "name": "capture-payment",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "latest",
+        "registry": "local"
+      },
+      "params": [],
+      "results": []
+    },
+    {
+      "name": "create-shipment",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "latest",
+        "registry": "local"
+      },
+      "params": [],
+      "results": []
+    },
+    {
+      "name": "send-confirmation",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "latest",
+        "registry": "local"
+      },
+      "params": [],
+      "results": [
+        {
+          "name": "order",
+          "type": "object",
+          "required": false,
+          "rules": {
+            "type": "object"
+          }
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "required": false,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "grandTotal",
+          "type": "number",
+          "required": false,
+          "rules": {
+            "type": "number"
+          }
+        }
+      ]
+    }
+  ],
+  "bindings": [
+    {
+      "from": "validate-order",
+      "to": "parse-order",
+      "mappings": [
+        {
+          "target": "order",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "validate-order",
+            "path": [
+              "order"
+            ]
+          }
+        },
+        {
+          "target": "validationData",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "validate-order",
+            "path": []
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "parse-order",
+      "to": "enrich-customer",
+      "mappings": [
+        {
+          "target": "order",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "order"
+            ]
+          }
+        },
+        {
+          "target": "customerId",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "order",
+              "customerId"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "parse-order",
+      "to": "calculate-totals",
+      "mappings": [
+        {
+          "target": "order",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "order"
+            ]
+          }
+        },
+        {
+          "target": "items",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "order",
+              "items"
+            ]
+          }
+        },
+        {
+          "target": "email",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "order",
+              "customerEmail"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "parse-order",
+      "to": "authorize-payment",
+      "mappings": [
+        {
+          "target": "order",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "order"
+            ]
+          }
+        },
+        {
+          "target": "amountCents",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "order",
+              "total"
+            ]
+          }
+        },
+        {
+          "target": "currency",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "order",
+              "currency"
+            ]
+          }
+        },
+        {
+          "target": "email",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "order",
+              "customerEmail"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "authorize-payment",
+      "to": "capture-payment",
+      "mappings": [
+        {
+          "target": "order",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "authorize-payment",
+            "path": [
+              "order"
+            ]
+          }
+        },
+        {
+          "target": "amountCents",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "authorize-payment",
+            "path": [
+              "amountCents"
+            ]
+          }
+        }
+      ],
+      "validations": [
+        {
+          "expression": "source.result.amountCents >= 1000",
+          "message": "Payment not authorized"
+        }
+      ]
+    },
+    {
+      "from": "capture-payment",
+      "to": "create-shipment",
+      "mappings": [
+        {
+          "target": "order",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order"
+            ]
+          }
+        },
+        {
+          "target": "shippingAddress",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order",
+              "shippingAddress"
+            ]
+          }
+        },
+        {
+          "target": "email",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order",
+              "customerEmail"
+            ]
+          }
+        }
+      ],
+      "validations": [
+        {
+          "expression": "source.result.amountCents >= 1000",
+          "message": "Payment capture failed"
+        }
+      ]
+    },
+    {
+      "from": "create-shipment",
+      "to": "send-confirmation",
+      "mappings": [
+        {
+          "target": "order",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "create-shipment",
+            "path": [
+              "order"
+            ]
+          }
+        },
+        {
+          "target": "email",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "create-shipment",
+            "path": [
+              "email"
+            ]
+          }
+        },
+        {
+          "target": "grandTotal",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "create-shipment",
+            "path": [
+              "order",
+              "total"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    }
+  ],
+  "result": {
+    "schema": [
+      {
+        "name": "orderId",
+        "type": "string",
+        "required": false,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": false,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "grandTotal",
+        "type": "number",
+        "required": false,
+        "rules": {
+          "type": "number"
+        }
+      },
+      {
+        "name": "email",
+        "type": "string",
+        "required": false,
+        "rules": {
+          "type": "string"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "name": "orderId",
+        "source": {
+          "kind": "assemblyParams",
+          "path": [
+            "order",
+            "id"
+          ]
+        }
+      },
+      {
+        "name": "status",
+        "source": {
+          "kind": "literal",
+          "value": "confirmed"
+        }
+      },
+      {
+        "name": "grandTotal",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "send-confirmation",
+          "path": [
+            "grandTotal"
+          ]
+        }
+      },
+      {
+        "name": "email",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "send-confirmation",
+          "path": [
+            "email"
+          ]
+        }
+      }
+    ]
+  }
+}

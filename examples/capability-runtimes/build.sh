@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds the example echo capability runtimes into the local registry catalog
-# layout consumed by `neuron add` and `neuron build`:
+# Builds the example echo Executors into the local registry catalog
+# layout consumed by `xiron add` and `xiron build`:
 #
-#   catalog/example/echo/1.0.0/         process-runtime capability runtime
-#   catalog/example/echo-wasm/1.0.0/    wasm-runtime capability runtime
+#   catalog/example/echo/1.0.0/         process-runtime Executor
+#   catalog/example/echo-wasm/1.0.0/    wasm-runtime Executor
 #
-# Each version directory also receives its canonical capability runtime package
-# archive (<name>-<version>-capability-runtime.neuron.tar.gz): a single
+# Each version directory also receives its canonical Executor package
+# archive (<name>-<version>-executor.xiron.tar.gz): a single
 # immutable artifact that registries prefer over per-platform assets because it
 # carries runtime.json plus every platform binary referenced by it.
 #
@@ -42,18 +42,18 @@ wasm_sha256="sha256:$(sha256sum "$wasm_dir/echo.wasm" | awk '{print $1}')"
 
 # The echo example speaks the stdin/stdout JSON protocol (one JSON request on
 # stdin, one JSON response on stdout). Under the canonical
-# neuron/capability-runtime-v1 (gRPC) meaning, stdout is transport not payload,
+# xiron/executor-v1 (gRPC) meaning, stdout is transport not payload,
 # so the manifest must declare the JSON transport explicitly.
-JSON_PROTOCOL="neuron/capability-runtime-v1-json"
+JSON_PROTOCOL="xiron/executor-v1-json"
 
 cat > "$echo_dir/runtime.json" <<EOF
 {
-  "apiVersion": "neuron/v1",
-  "kind": "CapabilityRuntime",
+  "apiVersion": "xiron/v1",
+  "kind": "Executor",
   "metadata": {
     "name": "example:echo",
     "version": "$VERSION",
-    "description": "Echoes the execution params and captures NEURON_CAPABILITY_RUNTIME_* env vars."
+    "description": "Echoes the execution params and captures XIRON_EXECUTOR_* env vars."
   },
   "runtime": { "type": "process", "entrypoint": "echo", "protocol": "$JSON_PROTOCOL" },
   "capabilities": ["example:echo"],
@@ -64,12 +64,12 @@ EOF
 
 cat > "$wasm_dir/runtime.json" <<EOF
 {
-  "apiVersion": "neuron/v1",
-  "kind": "CapabilityRuntime",
+  "apiVersion": "xiron/v1",
+  "kind": "Executor",
   "metadata": {
     "name": "example:echo-wasm",
     "version": "$VERSION",
-    "description": "Echoes the execution params as a WASI module and captures NEURON_CAPABILITY_RUNTIME_* env vars."
+    "description": "Echoes the execution params as a WASI module and captures XIRON_EXECUTOR_* env vars."
   },
   "runtime": { "type": "wasm", "entrypoint": "echo.wasm", "protocol": "$JSON_PROTOCOL" },
   "capabilities": ["example:echo-wasm"],
@@ -78,19 +78,19 @@ cat > "$wasm_dir/runtime.json" <<EOF
 }
 EOF
 
-# Canonical capability runtime package archives: runtime.json plus the platform
+# Canonical Executor package archives: runtime.json plus the platform
 # binary, with the files at the archive root (no wrapping directory). Registries
 # resolve these as the preferred single-asset distribution. The archive is
 # staged outside the scanned directory so tar never reads a dir it mutates.
 stage="$(mktemp -d)"
 # Never include a previous package archive inside the next archive.
-rm -f "$echo_dir/example-echo-1.0.0-capability-runtime.neuron.tar.gz" \
-      "$wasm_dir/example-echo-wasm-1.0.0-capability-runtime.neuron.tar.gz"
+rm -f "$echo_dir/example-echo-1.0.0-executor.xiron.tar.gz" \
+      "$wasm_dir/example-echo-wasm-1.0.0-executor.xiron.tar.gz"
 trap 'rm -rf "$stage"' EXIT
 
-tar -C "$echo_dir" -czf "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" runtime.json echo
-mv "$stage/example-echo-1.0.0-capability-runtime.neuron.tar.gz" "$echo_dir/"
-tar -C "$wasm_dir" -czf "$stage/example-echo-wasm-1.0.0-capability-runtime.neuron.tar.gz" runtime.json echo.wasm
-mv "$stage/example-echo-wasm-1.0.0-capability-runtime.neuron.tar.gz" "$wasm_dir/"
+tar -C "$echo_dir" -czf "$stage/example-echo-1.0.0-executor.xiron.tar.gz" runtime.json echo
+mv "$stage/example-echo-1.0.0-executor.xiron.tar.gz" "$echo_dir/"
+tar -C "$wasm_dir" -czf "$stage/example-echo-wasm-1.0.0-executor.xiron.tar.gz" runtime.json echo.wasm
+mv "$stage/example-echo-wasm-1.0.0-executor.xiron.tar.gz" "$wasm_dir/"
 
-echo "Built example capability runtimes into $CATALOG"
+echo "Built example Executors into $CATALOG"

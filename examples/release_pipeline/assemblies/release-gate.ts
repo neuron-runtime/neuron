@@ -1,8 +1,8 @@
-import { Assembly, Capability, string, number, boolean, list, connect } from "@neuronruntime/sdk";
+import { Assembly, Capability, string, number, boolean, list, connect } from "@xiron/sdk";
 import { loadProjectConfig } from "../capabilities/project-config.js";
 
 const readReleaseDescriptor = Capability("release:read-descriptor")
-  .runtime({ name: "neuron:core:filesystem" })
+  .runtime({ name: "xiron:core:filesystem" })
   .paramsSchema({ path: string(), operation: string(), format: string() })
   .resultSchema({ content: string() });
 
@@ -28,8 +28,8 @@ const aggregateArtifacts = Capability("release:artifacts")
     artifacts: list(string()),
   });
 
-const inspectWorkspace = Capability("neuron:core:command:inspect")
-  .runtime({ name: "neuron:core:command" })
+const inspectWorkspace = Capability("xiron:core:command:inspect")
+  .runtime({ name: "xiron:core:command" })
   .paramsSchema({
     command: string(),
     args: list(string()),
@@ -39,8 +39,8 @@ const inspectWorkspace = Capability("neuron:core:command:inspect")
   })
   .resultSchema({ exit_code: number(), stdout: string(), stderr: string() });
 
-const recordApproval = Capability("neuron:core:set:approval")
-  .runtime({ name: "neuron:core:set" })
+const recordApproval = Capability("xiron:core:set:approval")
+  .runtime({ name: "xiron:core:set" })
   .paramsSchema({
     release_id: string(),
     version: string(),

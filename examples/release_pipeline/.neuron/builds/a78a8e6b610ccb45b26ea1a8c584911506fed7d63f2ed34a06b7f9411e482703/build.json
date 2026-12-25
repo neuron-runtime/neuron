@@ -1,0 +1,183 @@
+{
+  "fingerprint": "a78a8e6b610ccb45b26ea1a8c584911506fed7d63f2ed34a06b7f9411e482703",
+  "builtAt": "2026-12-09T15:51:56.984003248Z",
+  "assemblies": [
+    {
+      "name": "release-gate",
+      "manifestPath": ".xiron/assemblies/release-gate/manifest.json",
+      "fingerprint": "073de916524b7172f20aa0f890e4498862a9b1ed018a773eb865af62b0d48555",
+      "key": {
+        "assembly_id": "release-gate",
+        "version": "1.0.0",
+        "hash": "b1539d6ffbb39f22502e725e6e0a6665e77ca3a2e12df6090abd28c83df9b283",
+        "env": "wait"
+      },
+      "executors": [
+        {
+          "type": "release:project-config",
+          "requestedVersion": "1.0.0",
+          "resolvedVersion": "1.0.0",
+          "registry": "local",
+          "digest": "sha256:ed4883a93c8bd8fdb58578e912da6f80e48abcb3e2a716a3851dee5254e3bf15",
+          "runtime": {
+            "type": "process",
+            "protocol": "xiron/executor-v1-json",
+            "entrypoint": "release-project-config"
+          },
+          "capabilities": [
+            "release:project-config"
+          ]
+        },
+        {
+          "type": "release:validate",
+          "requestedVersion": "1.0.0",
+          "resolvedVersion": "1.0.0",
+          "registry": "local",
+          "digest": "sha256:9b5fc61addfec3d9b7c3a5717d7313c8c44c1d83810e88789c7bf2b1ff55d9ab",
+          "runtime": {
+            "type": "process",
+            "protocol": "xiron/executor-v1-json",
+            "entrypoint": "release-validate"
+          },
+          "capabilities": [
+            "release:validate"
+          ]
+        },
+        {
+          "type": "release:artifacts",
+          "requestedVersion": "1.0.0",
+          "resolvedVersion": "1.0.0",
+          "registry": "local",
+          "digest": "sha256:a3d985902a62c146413a2e670c38bff70dfcd02f0ee8d707ca8afe20d9549fb4",
+          "runtime": {
+            "type": "process",
+            "protocol": "xiron/executor-v1-json",
+            "entrypoint": "release-artifacts"
+          },
+          "capabilities": [
+            "release:artifacts"
+          ]
+        }
+      ],
+      "providers": [
+        {
+          "name": "process",
+          "resolvedVersion": "0.1.0",
+          "protocolVersion": "xiron/provider-v1",
+          "digest": "sha256:b84ff98fe2e852d7ba1eeceb57476f196405503be07975b649d4558f79218f7b",
+          "runtimeKinds": [
+            "process"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "release-publish",
+      "manifestPath": ".xiron/assemblies/release-publish/manifest.json",
+      "fingerprint": "1f6d5cb650297d4bfe290f29d423070d529efb02bc02060566670b65579d4483",
+      "key": {
+        "assembly_id": "release-publish",
+        "version": "1.0.0",
+        "hash": "1d009b86102cf00990e66eac687e38d95b301adc829875ad843a62c8296e61a6",
+        "env": "wait"
+      },
+      "executors": [
+        {
+          "type": "release:project-config",
+          "requestedVersion": "1.0.0",
+          "resolvedVersion": "1.0.0",
+          "registry": "local",
+          "digest": "sha256:ed4883a93c8bd8fdb58578e912da6f80e48abcb3e2a716a3851dee5254e3bf15",
+          "runtime": {
+            "type": "process",
+            "protocol": "xiron/executor-v1-json",
+            "entrypoint": "release-project-config"
+          },
+          "capabilities": [
+            "release:project-config"
+          ]
+        },
+        {
+          "type": "release:artifacts",
+          "requestedVersion": "1.0.0",
+          "resolvedVersion": "1.0.0",
+          "registry": "local",
+          "digest": "sha256:a3d985902a62c146413a2e670c38bff70dfcd02f0ee8d707ca8afe20d9549fb4",
+          "runtime": {
+            "type": "process",
+            "protocol": "xiron/executor-v1-json",
+            "entrypoint": "release-artifacts"
+          },
+          "capabilities": [
+            "release:artifacts"
+          ]
+        },
+        {
+          "type": "release:deploy",
+          "requestedVersion": "1.0.0",
+          "resolvedVersion": "1.0.0",
+          "registry": "local",
+          "digest": "sha256:0062a45acbc565127e338669f2e333f520cdeb3f4b9193d8453a1801b8ffde64",
+          "runtime": {
+            "type": "process",
+            "protocol": "xiron/executor-v1-json",
+            "entrypoint": "release-deploy"
+          },
+          "capabilities": [
+            "release:deploy"
+          ]
+        }
+      ],
+      "providers": [
+        {
+          "name": "process",
+          "resolvedVersion": "0.1.0",
+          "protocolVersion": "xiron/provider-v1",
+          "digest": "sha256:b84ff98fe2e852d7ba1eeceb57476f196405503be07975b649d4558f79218f7b",
+          "runtimeKinds": [
+            "process"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "upstream-status",
+      "manifestPath": ".xiron/assemblies/upstream-status/manifest.json",
+      "fingerprint": "0de1216d40bfd8688ac635e33a51577a6e686c45fe134c052c182f1544c4a039",
+      "key": {
+        "assembly_id": "upstream-status",
+        "version": "1.0.0",
+        "hash": "11f9979703961c12d4ec8160bba99b5bc4fb9e32de2e764c6053a60262dd31aa",
+        "env": "wait"
+      },
+      "executors": [
+        {
+          "type": "release:project-config",
+          "requestedVersion": "1.0.0",
+          "resolvedVersion": "1.0.0",
+          "registry": "local",
+          "digest": "sha256:ed4883a93c8bd8fdb58578e912da6f80e48abcb3e2a716a3851dee5254e3bf15",
+          "runtime": {
+            "type": "process",
+            "protocol": "xiron/executor-v1-json",
+            "entrypoint": "release-project-config"
+          },
+          "capabilities": [
+            "release:project-config"
+          ]
+        }
+      ],
+      "providers": [
+        {
+          "name": "process",
+          "resolvedVersion": "0.1.0",
+          "protocolVersion": "xiron/provider-v1",
+          "digest": "sha256:b84ff98fe2e852d7ba1eeceb57476f196405503be07975b649d4558f79218f7b",
+          "runtimeKinds": [
+            "process"
+          ]
+        }
+      ]
+    }
+  ]
+}

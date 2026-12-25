@@ -1,4 +1,4 @@
-import { Assembly, Capability, string } from "@neuronruntime/sdk";
+import { Assembly, Capability, string } from "@xiron/sdk";
 
 // Resolves example:echo@1.0.0 from the project's local catalog. No GitHub
 // registry is configured or required for this Assembly.

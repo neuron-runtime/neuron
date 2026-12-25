@@ -1,0 +1,17 @@
+{
+  "fingerprint": "863abec3ebdcfd263e096e00f5b996f0e89ab841b34a37c558ff38b9ea6a7033",
+  "builtAt": "2026-11-23T15:47:57.882588154Z",
+  "assemblies": [
+    {
+      "name": "hello",
+      "manifestPath": ".xiron/assemblies/hello/manifest.json",
+      "fingerprint": "863abec3ebdcfd263e096e00f5b996f0e89ab841b34a37c558ff38b9ea6a7033",
+      "key": {
+        "assembly_id": "hello",
+        "version": "1.0.0",
+        "hash": "4e1aef30d105c5c15f2f4039b2e13bba21c58a9e42128bac38b0330df77cbaeb",
+        "env": "wait"
+      }
+    }
+  ]
+}

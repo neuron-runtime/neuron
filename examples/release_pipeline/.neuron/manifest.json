@@ -1,0 +1,374 @@
+{
+  "apiVersion": "xiron/v1",
+  "kind": "Assembly",
+  "capabilities": [
+    {
+      "name": "release:project-config",
+      "executor": {
+        "name": "release:project-config",
+        "version": "1.0.0",
+        "registry": "local"
+      },
+      "params": [],
+      "results": [
+        {
+          "name": "descriptor",
+          "type": "object",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "upstream",
+          "type": "object",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "headers": {
+                "type": "object"
+              },
+              "format": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "xiron:core:http:public-repository",
+      "executor": {
+        "name": "xiron:core:http"
+      },
+      "params": [
+        {
+          "name": "url",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "method",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "headers",
+          "type": "object",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "object"
+          }
+        },
+        {
+          "name": "format",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "timeout",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "status_code",
+          "type": "number",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "body",
+          "type": "object",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "object",
+            "properties": {
+              "full_name": {
+                "type": "string"
+              },
+              "html_url": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "stargazers_count": {
+                "type": "number"
+              },
+              "open_issues_count": {
+                "type": "number"
+              },
+              "archived": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "name": "content_type",
+          "type": "string",
+          "required": true,
+          "nullable": false,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "bindings": [
+    {
+      "from": "release:project-config",
+      "to": "xiron:core:http:public-repository",
+      "mappings": [
+        {
+          "target": "url",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "upstream",
+              "url"
+            ]
+          }
+        },
+        {
+          "target": "method",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "upstream",
+              "method"
+            ]
+          }
+        },
+        {
+          "target": "headers",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "upstream",
+              "headers"
+            ]
+          }
+        },
+        {
+          "target": "format",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "upstream",
+              "format"
+            ]
+          }
+        },
+        {
+          "target": "timeout",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "upstream",
+              "timeout"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    }
+  ],
+  "result": {
+    "schema": [
+      {
+        "name": "http_status",
+        "type": "number",
+        "required": true,
+        "nullable": false,
+        "rules": {
+          "type": "number"
+        }
+      },
+      {
+        "name": "repository",
+        "type": "string",
+        "required": true,
+        "nullable": false,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "repository_url",
+        "type": "string",
+        "required": true,
+        "nullable": false,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "description",
+        "type": "string",
+        "required": true,
+        "nullable": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "stars",
+        "type": "number",
+        "required": true,
+        "nullable": false,
+        "rules": {
+          "type": "number"
+        }
+      },
+      {
+        "name": "open_issues",
+        "type": "number",
+        "required": true,
+        "nullable": false,
+        "rules": {
+          "type": "number"
+        }
+      },
+      {
+        "name": "archived",
+        "type": "boolean",
+        "required": true,
+        "nullable": false,
+        "rules": {
+          "type": "boolean"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "name": "http_status",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "xiron:core:http:public-repository",
+          "path": [
+            "status_code"
+          ]
+        }
+      },
+      {
+        "name": "repository",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "xiron:core:http:public-repository",
+          "path": [
+            "body",
+            "full_name"
+          ]
+        }
+      },
+      {
+        "name": "repository_url",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "xiron:core:http:public-repository",
+          "path": [
+            "body",
+            "html_url"
+          ]
+        }
+      },
+      {
+        "name": "description",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "xiron:core:http:public-repository",
+          "path": [
+            "body",
+            "description"
+          ]
+        }
+      },
+      {
+        "name": "stars",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "xiron:core:http:public-repository",
+          "path": [
+            "body",
+            "stargazers_count"
+          ]
+        }
+      },
+      {
+        "name": "open_issues",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "xiron:core:http:public-repository",
+          "path": [
+            "body",
+            "open_issues_count"
+          ]
+        }
+      },
+      {
+        "name": "archived",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "xiron:core:http:public-repository",
+          "path": [
+            "body",
+            "archived"
+          ]
+        }
+      }
+    ]
+  }
+}

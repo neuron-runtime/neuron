@@ -1,0 +1,634 @@
+{
+  "apiVersion": "xiron/v1",
+  "kind": "Assembly",
+  "metadata": {
+    "name": "order-processing",
+    "version": "1.0.0"
+  },
+  "capabilities": [
+    {
+      "name": "validate-order",
+      "version": "1.0.0",
+      "description": "Validate incoming order request",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": "",
+        "runtimeConfig": {
+          "execution": {
+            "mode": "wait",
+            "timeout": "5s"
+          }
+        }
+      },
+      "params": [
+        {
+          "name": "order",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "results": null,
+      "config": {
+        "status": "validated",
+        "valid": true
+      }
+    },
+    {
+      "name": "parse-order",
+      "version": "1.0.0",
+      "description": "Parse and normalize order data",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": "",
+        "runtimeConfig": {
+          "execution": {
+            "mode": "wait",
+            "timeout": "5s"
+          }
+        }
+      },
+      "params": [
+        {
+          "name": "validation_data",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "results": null,
+      "config": {
+        "currency": "USD"
+      }
+    },
+    {
+      "name": "enrich-customer",
+      "version": "1.0.0",
+      "description": "Enrich with customer data",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": "",
+        "runtimeConfig": {
+          "execution": {
+            "mode": "wait",
+            "timeout": "5s"
+          }
+        }
+      },
+      "params": [
+        {
+          "name": "customer_id",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "results": null,
+      "config": {
+        "customer_data": {
+          "email": "customer@example.com",
+          "shipping_address": {
+            "city": "San Francisco",
+            "state": "CA",
+            "zip": 94102
+          },
+          "tier": "gold"
+        }
+      }
+    },
+    {
+      "name": "calculate-totals",
+      "version": "1.0.0",
+      "description": "Calculate totals",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": "",
+        "runtimeConfig": {
+          "execution": {
+            "mode": "wait",
+            "timeout": "5s"
+          }
+        }
+      },
+      "params": [
+        {
+          "name": "items",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "customer_tier",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "shipping_state",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "results": null,
+      "config": {
+        "discount_rate": 0.1,
+        "tax_rate": 0.0825
+      }
+    },
+    {
+      "name": "authorize-payment",
+      "version": "1.0.0",
+      "description": "Authorize payment",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": "",
+        "runtimeConfig": {
+          "execution": {
+            "mode": "wait",
+            "timeout": "5s"
+          }
+        }
+      },
+      "params": [
+        {
+          "name": "amount_cents",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "currency",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "results": null,
+      "config": {
+        "payment_intent": {
+          "id": "pi_abc123",
+          "status": "requires_capture"
+        }
+      }
+    },
+    {
+      "name": "capture-payment",
+      "version": "1.0.0",
+      "description": "Capture payment",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": "",
+        "runtimeConfig": {
+          "execution": {
+            "mode": "wait",
+            "timeout": "5s"
+          }
+        }
+      },
+      "params": [
+        {
+          "name": "payment_intent_id",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "results": null,
+      "config": {
+        "capture_result": {
+          "amount_received": 7997,
+          "status": "succeeded"
+        }
+      }
+    },
+    {
+      "name": "create-shipment",
+      "version": "1.0.0",
+      "description": "Create shipment",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": "",
+        "runtimeConfig": {
+          "execution": {
+            "mode": "wait",
+            "timeout": "5s"
+          }
+        }
+      },
+      "params": [
+        {
+          "name": "order",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "shipping_address",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "results": null,
+      "config": {
+        "shipment": {
+          "carrier": "UPS",
+          "label_url": "https://shipping.example.com/label/1Z999AA10123456784",
+          "tracking_number": "1Z999AA10123456784"
+        }
+      }
+    },
+    {
+      "name": "send-confirmation",
+      "version": "1.0.0",
+      "description": "Send confirmation email",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": "",
+        "runtimeConfig": {
+          "execution": {
+            "mode": "wait",
+            "timeout": "5s"
+          }
+        }
+      },
+      "params": [
+        {
+          "name": "tracking_number",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "carrier",
+          "type": "any",
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "results": [
+        {
+          "name": "tracking_number",
+          "type": "any",
+          "required": false
+        },
+        {
+          "name": "carrier",
+          "type": "any",
+          "required": false
+        },
+        {
+          "name": "email",
+          "type": "any",
+          "required": false
+        },
+        {
+          "name": "grand_total",
+          "type": "any",
+          "required": false
+        },
+        {
+          "name": "confirmation_sent",
+          "type": "any",
+          "required": false
+        },
+        {
+          "name": "message_id",
+          "type": "any",
+          "required": false
+        }
+      ],
+      "config": {
+        "confirmation_sent": true,
+        "message_id": "msg_xyz789"
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "from": "validate-order",
+      "to": "parse-order",
+      "mappings": [
+        {
+          "target": "validation_data",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "validate-order"
+          }
+        }
+      ],
+      "validations": [
+        {
+          "expression": "source.result.valid == true",
+          "message": "Order validation failed"
+        }
+      ]
+    },
+    {
+      "from": "parse-order",
+      "to": "enrich-customer",
+      "mappings": [
+        {
+          "target": "customer_id",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "parse-order",
+            "path": [
+              "validation_data",
+              "order",
+              "customer_id"
+            ]
+          }
+        }
+      ],
+      "validations": null
+    },
+    {
+      "from": "enrich-customer",
+      "to": "calculate-totals",
+      "mappings": [
+        {
+          "target": "items",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order",
+              "items"
+            ]
+          }
+        },
+        {
+          "target": "customer_tier",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "enrich-customer",
+            "path": [
+              "customer_data",
+              "tier"
+            ]
+          }
+        },
+        {
+          "target": "shipping_state",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "enrich-customer",
+            "path": [
+              "customer_data",
+              "shipping_address",
+              "state"
+            ]
+          }
+        },
+        {
+          "target": "email",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "enrich-customer",
+            "path": [
+              "customer_data",
+              "email"
+            ]
+          }
+        }
+      ],
+      "validations": null
+    },
+    {
+      "from": "calculate-totals",
+      "to": "authorize-payment",
+      "mappings": [
+        {
+          "target": "amount_cents",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order",
+              "total"
+            ]
+          }
+        },
+        {
+          "target": "currency",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order",
+              "currency"
+            ]
+          }
+        },
+        {
+          "target": "email",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "calculate-totals",
+            "path": [
+              "email"
+            ]
+          }
+        }
+      ],
+      "validations": null
+    },
+    {
+      "from": "authorize-payment",
+      "to": "capture-payment",
+      "mappings": [
+        {
+          "target": "payment_intent_id",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "authorize-payment",
+            "path": [
+              "payment_intent",
+              "id"
+            ]
+          }
+        }
+      ],
+      "validations": [
+        {
+          "expression": "source.result.payment_intent.status == 'requires_capture'",
+          "message": "Payment not authorized"
+        }
+      ]
+    },
+    {
+      "from": "capture-payment",
+      "to": "create-shipment",
+      "mappings": [
+        {
+          "target": "order",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order"
+            ]
+          }
+        },
+        {
+          "target": "shipping_address",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order",
+              "shipping_address"
+            ]
+          }
+        },
+        {
+          "target": "email",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order",
+              "customer_email"
+            ]
+          }
+        }
+      ],
+      "validations": [
+        {
+          "expression": "source.result.capture_result.status == 'succeeded'",
+          "message": "Payment capture failed"
+        }
+      ]
+    },
+    {
+      "from": "create-shipment",
+      "to": "send-confirmation",
+      "mappings": [
+        {
+          "target": "tracking_number",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "create-shipment",
+            "path": [
+              "shipment",
+              "tracking_number"
+            ]
+          }
+        },
+        {
+          "target": "carrier",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "create-shipment",
+            "path": [
+              "shipment",
+              "carrier"
+            ]
+          }
+        },
+        {
+          "target": "email",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "create-shipment",
+            "path": [
+              "email"
+            ]
+          }
+        },
+        {
+          "target": "grand_total",
+          "source": {
+            "kind": "assemblyParams",
+            "path": [
+              "order",
+              "total"
+            ]
+          }
+        }
+      ],
+      "validations": null
+    }
+  ],
+  "result": {
+    "schema": [
+      {
+        "name": "order_id",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": false
+      },
+      {
+        "name": "grand_total",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "email",
+        "type": "string",
+        "required": false
+      }
+    ],
+    "fields": [
+      {
+        "name": "order_id",
+        "source": {
+          "kind": "assemblyParams",
+          "path": [
+            "order",
+            "id"
+          ]
+        }
+      },
+      {
+        "name": "status",
+        "source": {
+          "kind": "literal",
+          "value": "confirmed"
+        }
+      },
+      {
+        "name": "grand_total",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "send-confirmation",
+          "path": [
+            "grand_total"
+          ]
+        }
+      },
+      {
+        "name": "email",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "send-confirmation",
+          "path": [
+            "email"
+          ]
+        }
+      }
+    ]
+  },
+  "variables": {
+    "api": {
+      "base_url": "https://api.example.com",
+      "timeout": "10s"
+    },
+    "environment": "development"
+  }
+}
