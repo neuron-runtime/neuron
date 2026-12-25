@@ -654,16 +654,16 @@ type generationPinCloseFailure struct {
 	err          error
 	closeStarted chan struct{}
 	closeRelease chan struct{}
+	startedOnce  sync.Once
 }
 
 func (p *generationPinCloseFailure) Close() error {
 	p.mu.Lock()
 	p.calls++
 	started, release, err := p.closeStarted, p.closeRelease, p.err
-	p.closeStarted = nil
 	p.mu.Unlock()
 	if started != nil {
-		close(started)
+		p.startedOnce.Do(func() { close(started) })
 		<-release
 	}
 	return err
@@ -696,8 +696,8 @@ func TestWorkerPoolShutdownUsesProcessWideGenerationPinCloseGate(t *testing.T) {
 	if got := pin.closeCalls(); got != 1 {
 		t.Fatalf("worker pool shutdown Close calls = %d, want exactly one", got)
 	}
-	if err := closeWorkerGenerationPinOnce(pin, nil); err != nil {
-		t.Fatalf("stale recovery owner close result = %v, want already-closed success", err)
+	if err := closeWorkerGenerationPinOnce(pin, nil); !errors.Is(err, errWorkerGenerationPinCloseAlreadyAttempted) {
+		t.Fatalf("stale recovery owner close result = %v, want terminal ownership error", err)
 	}
 	if got := pin.closeCalls(); got != 1 {
 		t.Fatalf("stale recovery owner increased Close calls to %d", got)
@@ -796,10 +796,17 @@ func TestGenerationPinCloseHasOneConcurrentOwner(t *testing.T) {
 		t.Fatalf("post-success Close calls = %d, want exactly one", got)
 	}
 	releaseWorkerGenerationPinQuarantine(pin)
-	for _, item := range ProcessCleanupQuarantine().GenerationPinQuarantines {
-		if item.Reason == "cleanup ownership could not be safely released" {
-			t.Fatal("successfully closed pin was re-added to quarantine by a stale owner")
+	retainedWorkerGenerationPins.Lock()
+	stillRetained := false
+	for _, item := range retainedWorkerGenerationPins.pins {
+		if sameWorkerCloser(item.closer, pin) {
+			stillRetained = true
+			break
 		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+	if stillRetained {
+		t.Fatal("successfully closed pin was re-added to quarantine by a stale owner")
 	}
 }
 
