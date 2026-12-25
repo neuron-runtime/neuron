@@ -63,12 +63,16 @@ func DigestTree(rootPath string) (string, error) {
 func DigestTreeExcluding(rootPath string, excluded ...string) (string, error) {
 	exclusions := make(map[string]struct{}, len(excluded))
 	for _, name := range excluded {
-		if name == "" || filepath.IsAbs(name) { return "", invalidTreePath(name, "excluded tree path must be relative") }
+		if name == "" || filepath.IsAbs(name) {
+			return "", invalidTreePath(name, "excluded tree path must be relative")
+		}
 		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))
 		if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean != name {
 			return "", invalidTreePath(name, "excluded tree path is not normalized")
 		}
-		if _, exists := exclusions[clean]; exists { return "", invalidTreePath(name, "duplicate excluded tree path") }
+		if _, exists := exclusions[clean]; exists {
+			return "", invalidTreePath(name, "duplicate excluded tree path")
+		}
 		exclusions[clean] = struct{}{}
 	}
 	root, err := openTreeRoot(rootPath)
@@ -78,11 +82,15 @@ func DigestTreeExcluding(rootPath string, excluded ...string) (string, error) {
 	defer root.Close()
 
 	var files []treeFile
-	if err := collectTreeFiles(root, ".", &files); err != nil { return "", err }
+	if err := collectTreeFiles(root, ".", &files); err != nil {
+		return "", err
+	}
 	if len(exclusions) > 0 {
 		filtered := files[:0]
 		for _, entry := range files {
-			if _, skip := exclusions[entry.path]; !skip { filtered = append(filtered, entry) }
+			if _, skip := exclusions[entry.path]; !skip {
+				filtered = append(filtered, entry)
+			}
 		}
 		files = filtered
 	}
