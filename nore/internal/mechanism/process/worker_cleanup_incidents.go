@@ -97,6 +97,12 @@ func updateProcessCleanupIncidentReapResult(id uint64, processReaped, descendant
 	if !ok {
 		return
 	}
+	// Wait has a single owner. Once that owner has published an authoritative
+	// reap result, a delayed/stale failure notification cannot alter its proof
+	// or terminal diagnostics.
+	if incident.ProcessReaped && !processReaped {
+		return
+	}
 	if processReaped {
 		incident.ProcessReaped = true
 		incident.GenerationPinDescriptorClosed = true
