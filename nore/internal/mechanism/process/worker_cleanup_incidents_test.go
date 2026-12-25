@@ -1,3 +1,14 @@
+package process
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
 type nonComparableWorkerCloser struct {
 	state    []byte
 	attempts *atomic.Int32
@@ -27,16 +38,6 @@ func TestNormalizeWorkerContainmentsRejectsNonComparableCloserIdentity(t *testin
 	}
 }
 
-package process
-
-import (
-	"context"
-	"errors"
-	"sync"
-	"sync/atomic"
-	"testing"
-	"time"
-)
 
 func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
 	before := ProcessCleanupIncidentsStats()
