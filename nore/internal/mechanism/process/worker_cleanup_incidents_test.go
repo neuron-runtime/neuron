@@ -568,3 +568,39 @@ func TestProcessCleanupIncidentContainmentProofCannotBeRevoked(t *testing.T) {
 	}
 	t.Fatal("cleanup incident was not retained")
 }
+
+func TestProcessCleanupIncidentReapProofCannotBeRevoked(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424260, RuntimeType: "example:monotonic-reap-proof",
+		State: ProcessCleanupIncidentRecovered,
+		ProcessReaped: true, DescendantsConfirmed: true,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+		ContainmentClosed: true,
+	})
+	var recovered ProcessCleanupIncident
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			recovered = incident
+			break
+		}
+	}
+	if recovered.ID == 0 || !processCleanupIncidentResolved(recovered) {
+		t.Fatalf("incident did not start with complete reap proof: %+v", recovered)
+	}
+
+	updateProcessCleanupIncidentReapResult(id, false, false, errors.New("stale wait failure"))
+
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID != id {
+			continue
+		}
+		if !processCleanupIncidentResolved(incident) || incident.State != ProcessCleanupIncidentRecovered {
+			t.Fatalf("stale wait failure revoked confirmed reap proof: %+v", incident)
+		}
+		if incident.ReapError != "" || !incident.CompletedAt.Equal(recovered.CompletedAt) {
+			t.Fatalf("stale wait failure changed terminal diagnostics: before=%+v after=%+v", recovered, incident)
+		}
+		return
+	}
+	t.Fatal("cleanup incident was not retained")
+}
