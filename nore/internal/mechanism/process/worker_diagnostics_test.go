@@ -661,12 +661,12 @@ func (p *generationPinCloseFailure) closeCalls() int {
 func TestWorkerPoolShutdownUsesProcessWideGenerationPinCloseGate(t *testing.T) {
 	pin := &generationPinCloseFailure{}
 	p := &workerPool{
-		type_: "shutdown-close-gate",
-		closedCh: make(chan struct{}),
-		cancelStarts: func() {},
+		type_:          "shutdown-close-gate",
+		closedCh:       make(chan struct{}),
+		cancelStarts:   func() {},
 		cancelLifetime: func() {},
-		shutdownDone: make(chan struct{}),
-		generationPin: pin,
+		shutdownDone:   make(chan struct{}),
+		generationPin:  pin,
 	}
 
 	p.shutdownWorkers(context.Background())
