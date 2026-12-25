@@ -6,7 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../src/Xiron.Executor/Xiron.Executor.csproj" />
+    <ProjectReference Include="../../src/Neuron.Executor/Xiron.Executor.csproj" />
   </ItemGroup>
 
   <ItemGroup>
