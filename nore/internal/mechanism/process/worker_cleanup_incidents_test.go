@@ -38,7 +38,6 @@ func TestNormalizeWorkerContainmentsRejectsNonComparableCloserIdentity(t *testin
 	}
 }
 
-
 func TestProcessCleanupIncidentRecoversOnlyAfterContainmentProof(t *testing.T) {
 	before := ProcessCleanupIncidentsStats()
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
