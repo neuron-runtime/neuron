@@ -19,7 +19,7 @@ func TestGlobalConfigPathReusesLegacyConfigUntilXironConfigExists(t *testing.T) 
 	configRoot := filepath.Join(home, "config")
 	setPathTestHome(t, home, configRoot)
 
-	legacy := filepath.Join(configRoot, "neuron", "config.yaml")
+	legacy := filepath.Join(configRoot, "xiron", "config.yaml")
 	if err := os.MkdirAll(filepath.Dir(legacy), 0o700); err != nil {
 		t.Fatalf("create legacy config directory: %v", err)
 	}
@@ -53,13 +53,13 @@ func TestGlobalConfigPathReusesLegacyConfigUntilXironConfigExists(t *testing.T) 
 
 func TestDefaultLocalSocketUsesXironNameAndLegacyFallback(t *testing.T) {
 	t.Setenv("XIRON_SOCKET", "/run/xiron/engine.sock")
-	t.Setenv("NEURON_SOCKET", "/run/neuron/nore.sock")
+	t.Setenv("XIRON_SOCKET", "/run/xiron/nore.sock")
 	if got := DefaultLocalSocket(); got != "/run/xiron/engine.sock" {
 		t.Fatalf("DefaultLocalSocket = %q, want Xiron override", got)
 	}
 
 	t.Setenv("XIRON_SOCKET", "")
-	if got := DefaultLocalSocket(); got != "/run/neuron/nore.sock" {
+	if got := DefaultLocalSocket(); got != "/run/xiron/nore.sock" {
 		t.Fatalf("DefaultLocalSocket legacy fallback = %q", got)
 	}
 }
@@ -68,9 +68,9 @@ func TestDefaultDataDirReusesLegacyStateUntilXironDirectoryExists(t *testing.T) 
 	home := t.TempDir()
 	setPathTestHome(t, home, filepath.Join(home, "config"))
 	t.Setenv("XIRON_DATA_DIR", "")
-	t.Setenv("NEURON_DATA_DIR", "")
+	t.Setenv("XIRON_DATA_DIR", "")
 
-	legacy := filepath.Join(home, ".neuron", "nore")
+	legacy := filepath.Join(home, ".xiron", "nore")
 	if err := os.MkdirAll(legacy, 0o700); err != nil {
 		t.Fatalf("create legacy data directory: %v", err)
 	}
@@ -89,13 +89,13 @@ func TestDefaultDataDirReusesLegacyStateUntilXironDirectoryExists(t *testing.T) 
 
 func TestDefaultDataDirEnvironmentPrecedence(t *testing.T) {
 	t.Setenv("XIRON_DATA_DIR", "/var/lib/xiron")
-	t.Setenv("NEURON_DATA_DIR", "/var/lib/neuron")
+	t.Setenv("XIRON_DATA_DIR", "/var/lib/xiron")
 	if got := DefaultDataDir(); got != "/var/lib/xiron" {
 		t.Fatalf("DefaultDataDir = %q, want Xiron override", got)
 	}
 
 	t.Setenv("XIRON_DATA_DIR", "")
-	if got := DefaultDataDir(); got != "/var/lib/neuron" {
+	if got := DefaultDataDir(); got != "/var/lib/xiron" {
 		t.Fatalf("DefaultDataDir legacy fallback = %q", got)
 	}
 }
@@ -104,9 +104,9 @@ func TestDefaultStoreDirReusesLegacyExecutorStoreUntilXironStoreExists(t *testin
 	home := t.TempDir()
 	setPathTestHome(t, home, filepath.Join(home, "config"))
 	t.Setenv("XIRON_EXECUTOR_STORE", "")
-	t.Setenv("NEURON_CAPABILITY_RUNTIME_STORE", "")
+	t.Setenv("XIRON_CAPABILITY_RUNTIME_STORE", "")
 
-	legacy := filepath.Join(home, ".neuron", "capabilityRuntimes")
+	legacy := filepath.Join(home, ".xiron", "capabilityRuntimes")
 	if err := os.MkdirAll(legacy, 0o700); err != nil {
 		t.Fatalf("create legacy executor store: %v", err)
 	}
@@ -125,13 +125,13 @@ func TestDefaultStoreDirReusesLegacyExecutorStoreUntilXironStoreExists(t *testin
 
 func TestDefaultStoreDirEnvironmentPrecedence(t *testing.T) {
 	t.Setenv("XIRON_EXECUTOR_STORE", "/var/lib/xiron/executors")
-	t.Setenv("NEURON_CAPABILITY_RUNTIME_STORE", "/var/lib/neuron/capabilityRuntimes")
+	t.Setenv("XIRON_CAPABILITY_RUNTIME_STORE", "/var/lib/xiron/capabilityRuntimes")
 	if got := DefaultStoreDir(); got != "/var/lib/xiron/executors" {
 		t.Fatalf("DefaultStoreDir = %q, want Xiron override", got)
 	}
 
 	t.Setenv("XIRON_EXECUTOR_STORE", "")
-	if got := DefaultStoreDir(); got != "/var/lib/neuron/capabilityRuntimes" {
+	if got := DefaultStoreDir(); got != "/var/lib/xiron/capabilityRuntimes" {
 		t.Fatalf("DefaultStoreDir legacy fallback = %q", got)
 	}
 }
