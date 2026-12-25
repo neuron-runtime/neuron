@@ -883,7 +883,7 @@ func TestLateReapRecoveryCoordinatesPendingContainment(t *testing.T) {
 	for _, incident := range ProcessCleanupIncidents() {
 		if incident.ID == id {
 			recovered = incident.State == ProcessCleanupIncidentRecovered &&
-				processCleanupIncidentResolved(incident) && incident.ContainmentAttempts == 2
+				processCleanupIncidentResolved(incident) && incident.ContainmentAttempts == 3
 		}
 	}
 	if !recovered {
@@ -1004,10 +1004,13 @@ func TestRecoveryContainmentNormalizationRejectsAliasedOwnership(t *testing.T) {
 	}); ok {
 		t.Fatal("one native closer was accepted as independently owned by two incidents")
 	}
-	if _, ok := normalizeWorkerContainments([]retainedWorkerContainment{
+	if normalized, ok := normalizeWorkerContainments([]retainedWorkerContainment{
 		{closer: handle, incidentID: 0},
-	}); ok {
-		t.Fatal("zero incident ID was accepted for recovery ownership")
+	}); !ok || len(normalized) != 1 {
+		t.Fatal("uncorrelated containment handle was rejected before synchronous cleanup")
+	}
+	if processCleanupIncidentCanRecoverContainment(0) {
+		t.Fatal("zero incident ID unexpectedly qualified for asynchronous recovery")
 	}
 }
 
@@ -1345,6 +1348,9 @@ func TestPoolShutdownRecoversPublishedWorkerContainmentAfterReaping(t *testing.T
 	pool.workers = append(pool.workers, &worker{
 		containment: containment,
 		socketDir:   socketDir,
+		type_:       "example:published-containment-recovery",
+		version:     "1.0.0",
+		digest:      "sha256:published-containment-recovery",
 		logger:      slog.New(slog.DiscardHandler),
 	})
 	pool.mu.Unlock()
