@@ -23,7 +23,7 @@ mkdir -p bin
 (cd application && go build -o ../bin/xiron ./cmd/xiron)
 ```
 
-The SDK build provides the `xiron-sdk` authoring CLI through the workspace package's `node_modules/.bin` entry. The Go commands build the Xiron CLI and Xiron Engine runtime from this checkout.
+The SDK build provides the `xiron-sdk` authoring CLI through the workspace package's `node_modules/.bin` entry. The Go commands build the Xiron CLI and Xiron Engine from this checkout.
 
 ## 2. Validate and package the flagship project
 
