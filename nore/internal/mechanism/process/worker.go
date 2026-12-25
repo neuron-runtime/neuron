@@ -174,17 +174,22 @@ func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
 	}
 	retainWorkerGenerationPinForIncidents(pin, incidentIDs)
 	retainedWorkerGenerationPins.Lock()
-	if retainedWorkerGenerationPins.closed != nil {
-		if _, attempted := retainedWorkerGenerationPins.closed[pin]; attempted {
-			retainedWorkerGenerationPins.Unlock()
-			return errWorkerGenerationPinCloseAlreadyAttempted
-		}
-	}
 	var entry *retainedWorkerGenerationPinEntry
 	for i := range retainedWorkerGenerationPins.pins {
 		if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
 			entry = &retainedWorkerGenerationPins.pins[i]
 			break
+		}
+	}
+	if retainedWorkerGenerationPins.closed != nil {
+		if _, attempted := retainedWorkerGenerationPins.closed[pin]; attempted {
+			retainedWorkerGenerationPins.Unlock()
+			if entry == nil {
+				// A successful close removes its quarantine entry but keeps the
+				// tombstone. Stale owners can safely observe that terminal success.
+				return nil
+			}
+			return errWorkerGenerationPinCloseAlreadyAttempted
 		}
 	}
 	if entry == nil || entry.closeAttempted {
