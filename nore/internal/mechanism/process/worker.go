@@ -191,7 +191,19 @@ func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
 			retainedWorkerGenerationPins.Unlock()
 			if closeDone != nil {
 				<-closeDone
-				return closeWorkerGenerationPinOnce(pin, incidentIDs)
+				retainedWorkerGenerationPins.Lock()
+				stillRetained := false
+				for i := range retainedWorkerGenerationPins.pins {
+					if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
+						stillRetained = true
+						break
+					}
+				}
+				retainedWorkerGenerationPins.Unlock()
+				if !stillRetained {
+					return nil
+				}
+				return errWorkerGenerationPinCloseAlreadyAttempted
 			}
 			if entry == nil {
 				// A successful close removes its quarantine entry but keeps the
@@ -228,12 +240,13 @@ func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
 				}
 			}
 			retainedWorkerGenerationPins.Unlock()
+			return
 		}
+		releaseWorkerGenerationPinQuarantine(pin)
 	}()
 	if closeErr != nil {
 		return closeErr
 	}
-	releaseWorkerGenerationPinQuarantine(pin)
 	return nil
 }
 
