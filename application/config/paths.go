@@ -85,4 +85,3 @@ func Expand(path, baseDir string) string {
 
 	return filepath.Clean(path)
 }
-
