@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates the canonical capability-runtime gRPC contract from its .proto
+# Regenerates the canonical executor gRPC contract from its .proto
 # source into the Go module and every language SDK that references it.
 #
 # Requirements (see AGENTS.md "Do not hand edit generated code"):
@@ -8,7 +8,7 @@
 #   - protoc-gen-go-grpc (go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2)
 #
 # The Go files are generated on top of the .proto. The .NET SDK references the
-# same .proto through Grpc.Tools at build time (see Neuron.Executor.csproj), so
+# same .proto through Grpc.Tools at build time (see Xiron.Executor.csproj), so
 # it needs no regeneration here.
 #
 # Never hand-edit the generated .pb.go files: a plain-text change inside the
@@ -18,8 +18,8 @@
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-proto_dir="shared/protocol/capabilityruntime/v1"
-proto_rel="$proto_dir/capability_runtime.proto"
+proto_dir="shared/protocol/executor/v1"
+proto_rel="$proto_dir/executor.proto"
 
 # Preflight every tool before touching the output directory so a missing
 # binary never leaves the checked-in generated files deleted.
@@ -46,4 +46,4 @@ protoc \
 # files (generated code uses tabs, but -s also simplifies any struct literals).
 gofmt -w -s "$proto_dir"
 
-echo "regenerated: $proto_rel (shared/protocol/capabilityruntime/v1)"
+echo "regenerated: $proto_rel (shared/protocol/executor/v1)"

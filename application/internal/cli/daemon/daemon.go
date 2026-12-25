@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	noredaemon "github.com/neuron-runtime/neuron/application/daemon"
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	"github.com/neuron-runtime/neuron/application/internal/cli/ui"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/config"
+	enginedaemon "github.com/xiron-runtime/xiron/application/daemon"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
+	"github.com/xiron-runtime/xiron/application/internal/cli/ui"
 )
 
 func New() *cobra.Command {
@@ -40,7 +40,7 @@ func newStopCmd() *cobra.Command {
 				return fmt.Errorf("configuration not loaded")
 			}
 
-			manager := noredaemon.NewManager(noredaemon.ConfigFromEffective(cfg), nil)
+			manager := enginedaemon.NewManager(enginedaemon.ConfigFromEffective(cfg), nil)
 
 			// Daemon lifecycle is progress, not a machine-readable record:
 			// render it on stderr through the step runner.
@@ -50,7 +50,7 @@ func newStopCmd() *cobra.Command {
 			rep.Info("Stopping background runtime process...")
 
 			if err := manager.Stop(ctx); err != nil {
-				if errors.Is(err, noredaemon.ErrNotRunning) {
+				if errors.Is(err, enginedaemon.ErrNotRunning) {
 					rep.Info("Daemon is not currently running.")
 					return nil
 				}

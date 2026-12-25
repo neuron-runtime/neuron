@@ -1,9 +1,9 @@
 // Package builtins defines the security policy that bounds the built-in
-// capability runtimes N.O.R.E. provides.
+// executors Xiron Engine provides.
 //
 // The built-ins reach outside the runtime: they open sockets, run programs,
-// and touch the filesystem. A capability runtime that can do that without
-// limits is a capability runtime whose limits are whatever the author of the
+// and touch the filesystem. A executor that can do that without
+// limits is a executor whose limits are whatever the author of the
 // assembly decides, so the limits live here, in one place, and are enforced
 // by the runtime rather than by convention.
 //
@@ -26,7 +26,7 @@ import (
 	"time"
 )
 
-// Policy bounds what the built-in capability runtimes are allowed to do.
+// Policy bounds what the built-in executors are allowed to do.
 //
 // A zero field means "not configured", which is why the numeric limits have
 // no meaningful zero value: a limit of zero bytes would disable a built-in

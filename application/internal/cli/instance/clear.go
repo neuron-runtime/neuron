@@ -3,8 +3,8 @@ package instance
 import (
 	"fmt"
 
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
 )
 
 func newClearCmd() *cobra.Command {

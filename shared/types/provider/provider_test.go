@@ -4,30 +4,30 @@ import (
 	"errors"
 	"testing"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 func TestDescriptorSupportsRuntimeKind(t *testing.T) {
-	d := Descriptor{RuntimeKinds: []string{capabilityrt.RuntimeKindProcess}}
-	if !d.SupportsRuntimeKind(capabilityrt.RuntimeKindProcess) {
+	d := Descriptor{RuntimeKinds: []string{executorrt.RuntimeKindProcess}}
+	if !d.SupportsRuntimeKind(executorrt.RuntimeKindProcess) {
 		t.Error("process should be supported")
 	}
-	if d.SupportsRuntimeKind(capabilityrt.RuntimeKindWasm) {
+	if d.SupportsRuntimeKind(executorrt.RuntimeKindWasm) {
 		t.Error("wasm should not be supported")
 	}
 }
 
 func TestDescriptorProtocolSupport(t *testing.T) {
 	unconstrained := Descriptor{}
-	if !unconstrained.SupportsCapabilityRuntimeProtocol(capabilityrt.ProtocolV1) {
+	if !unconstrained.SupportsExecutorProtocol(executorrt.ProtocolV1) {
 		t.Error("a provider that declares no protocols should constrain nothing")
 	}
 
-	jsonOnly := Descriptor{CapabilityRuntimeProtocols: []string{capabilityrt.ProtocolJSONV1}}
-	if !jsonOnly.SupportsCapabilityRuntimeProtocol(capabilityrt.ProtocolJSONV1) {
+	jsonOnly := Descriptor{ExecutorProtocols: []string{executorrt.ProtocolJSONV1}}
+	if !jsonOnly.SupportsExecutorProtocol(executorrt.ProtocolJSONV1) {
 		t.Error("json protocol should be supported")
 	}
-	if jsonOnly.SupportsCapabilityRuntimeProtocol(capabilityrt.ProtocolV1) {
+	if jsonOnly.SupportsExecutorProtocol(executorrt.ProtocolV1) {
 		t.Error("gRPC protocol should not be supported")
 	}
 }
@@ -38,8 +38,8 @@ func TestDescriptorPlatformSupport(t *testing.T) {
 		t.Error("a provider that declares no platforms should run everywhere")
 	}
 
-	wasm := Descriptor{Platforms: []string{capabilityrt.PlatformWasm}}
-	if !wasm.SupportsPlatform(capabilityrt.PlatformWasm) {
+	wasm := Descriptor{Platforms: []string{executorrt.PlatformWasm}}
+	if !wasm.SupportsPlatform(executorrt.PlatformWasm) {
 		t.Error("wasm32-wasi should be supported")
 	}
 	if wasm.SupportsPlatform("linux-amd64") {
@@ -52,22 +52,22 @@ func TestDescriptorPlatformSupport(t *testing.T) {
 // than the host's.
 func TestMatchDerivesPlatformFromRuntimeKind(t *testing.T) {
 	wasm := Descriptor{
-		Name:                       capabilityrt.RuntimeKindWasm,
-		RuntimeKinds:               []string{capabilityrt.RuntimeKindWasm},
-		CapabilityRuntimeProtocols: []string{capabilityrt.ProtocolJSONV1},
-		Platforms:                  []string{capabilityrt.PlatformWasm},
+		Name:              executorrt.RuntimeKindWasm,
+		RuntimeKinds:      []string{executorrt.RuntimeKindWasm},
+		ExecutorProtocols: []string{executorrt.ProtocolJSONV1},
+		Platforms:         []string{executorrt.PlatformWasm},
 	}
-	if err := wasm.Match(capabilityrt.RuntimeKindWasm, capabilityrt.ProtocolJSONV1, ""); err != nil {
+	if err := wasm.Match(executorrt.RuntimeKindWasm, executorrt.ProtocolJSONV1, ""); err != nil {
 		t.Fatalf("Match = %v, want nil", err)
 	}
 }
 
 func TestMatchReportsTheRequirementNotMet(t *testing.T) {
 	d := Descriptor{
-		Name:                       "p",
-		RuntimeKinds:               []string{capabilityrt.RuntimeKindProcess},
-		CapabilityRuntimeProtocols: []string{capabilityrt.ProtocolJSONV1},
-		Platforms:                  []string{capabilityrt.PlatformWasm},
+		Name:              "p",
+		RuntimeKinds:      []string{executorrt.RuntimeKindProcess},
+		ExecutorProtocols: []string{executorrt.ProtocolJSONV1},
+		Platforms:         []string{executorrt.PlatformWasm},
 	}
 
 	tests := []struct {
@@ -76,8 +76,8 @@ func TestMatchReportsTheRequirementNotMet(t *testing.T) {
 		protocol string
 		want     ErrorKind
 	}{
-		{"wrong kind", capabilityrt.RuntimeKindWasm, "", ErrUnsupportedRuntimeKind},
-		{"wrong protocol", capabilityrt.RuntimeKindProcess, capabilityrt.ProtocolV1, ErrUnsupportedProtocol},
+		{"wrong kind", executorrt.RuntimeKindWasm, "", ErrUnsupportedRuntimeKind},
+		{"wrong protocol", executorrt.RuntimeKindProcess, executorrt.ProtocolV1, ErrUnsupportedProtocol},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -98,8 +98,8 @@ func validManifest() *Manifest {
 		APIVersion:   APIVersion,
 		Kind:         Kind,
 		Metadata:     ManifestMetadata{Name: "process", Version: "1.0.0"},
-		RuntimeKinds: []string{capabilityrt.RuntimeKindProcess},
-		Protocols:    []string{capabilityrt.ProtocolV1},
+		RuntimeKinds: []string{executorrt.RuntimeKindProcess},
+		Protocols:    []string{executorrt.ProtocolV1},
 		Platforms: map[string]Platform{
 			"linux-amd64": {Artifact: "bin/process"},
 		},
@@ -122,10 +122,10 @@ func TestManifestValidate(t *testing.T) {
 		{"missing version", func(m *Manifest) { m.Metadata.Version = "" }},
 		{"no runtime kinds", func(m *Manifest) { m.RuntimeKinds = nil }},
 		{"unknown runtime kind", func(m *Manifest) { m.RuntimeKinds = []string{"quantum"} }},
-		{"unknown protocol", func(m *Manifest) { m.Protocols = []string{"neuron/capability-runtime-v99"} }},
+		{"unknown protocol", func(m *Manifest) { m.Protocols = []string{"xiron/executor-v99"} }},
 		{"no platforms", func(m *Manifest) { m.Platforms = nil }},
 		{"empty platform key", func(m *Manifest) { m.Platforms = map[string]Platform{" ": {}} }},
-		{"incompatible provider protocol", func(m *Manifest) { m.Provider.ProtocolVersion = "neuron/provider-v99" }},
+		{"incompatible provider protocol", func(m *Manifest) { m.Provider.ProtocolVersion = "xiron/provider-v99" }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -174,7 +174,7 @@ func TestCheckProviderProtocol(t *testing.T) {
 		}
 	}
 
-	d := Descriptor{Name: "p", ProtocolVersion: "neuron/provider-v99"}
+	d := Descriptor{Name: "p", ProtocolVersion: "xiron/provider-v99"}
 	err := d.CheckProviderProtocol()
 	var perr *Error
 	if !errors.As(err, &perr) || perr.Kind != ErrIncompatibleProviderProtocol {

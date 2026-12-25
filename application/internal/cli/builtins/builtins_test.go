@@ -29,7 +29,7 @@ func TestListNamesEveryBuiltin(t *testing.T) {
 		t.Fatalf("Execute: %v", err)
 	}
 
-	for _, name := range []string{"neuron:core:set", "neuron:core:http", "neuron:core:command", "neuron:core:filesystem"} {
+	for _, name := range []string{"xiron:core:set", "xiron:core:http", "xiron:core:command", "xiron:core:filesystem"} {
 		if !strings.Contains(out, name) {
 			t.Errorf("the listing does not name %q:\n%s", name, out)
 		}
@@ -43,7 +43,7 @@ func TestDetailStatesTheContract(t *testing.T) {
 		t.Fatalf("Execute: %v", err)
 	}
 
-	for _, expected := range []string{"neuron:core:http", "Parameters:", "url (string, required)", "Results:", "status_code (number, required)", "Constraints:"} {
+	for _, expected := range []string{"xiron:core:http", "Parameters:", "url (string, required)", "Results:", "status_code (number, required)", "Constraints:"} {
 		if !strings.Contains(out, expected) {
 			t.Errorf("the detail does not state %q:\n%s", expected, out)
 		}
@@ -83,18 +83,18 @@ func TestUnknownBuiltinIsReported(t *testing.T) {
 	if err == nil {
 		t.Fatal("Execute accepted a name that names no built-in")
 	}
-	if !strings.Contains(err.Error(), "neuron:core:http") {
+	if !strings.Contains(err.Error(), "xiron:core:http") {
 		t.Errorf("error = %v, want it to list the built-ins", err)
 	}
 }
 
 // The canonical name of a built-in is accepted as well as the bare one.
 func TestCanonicalNameIsAccepted(t *testing.T) {
-	out, err := execute(t, "neuron:core:filesystem")
+	out, err := execute(t, "xiron:core:filesystem")
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	if !strings.Contains(out, "neuron:core:filesystem") {
+	if !strings.Contains(out, "xiron:core:filesystem") {
 		t.Errorf("the detail does not name the built-in:\n%s", out)
 	}
 }

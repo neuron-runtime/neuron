@@ -87,7 +87,7 @@ func TestLoadRuntimePortCoercion(t *testing.T) {
 			if tt.port != "" {
 				content += "  port: " + tt.port + "\n"
 			}
-			cfg, err := loadProjectConfig(t, "neuron.config.yaml", content)
+			cfg, err := loadProjectConfig(t, "xiron.config.yaml", content)
 			if tt.wantErr != "" {
 				if err == nil {
 					t.Fatalf("Load succeeded with port %s, want error", tt.port)
@@ -118,7 +118,7 @@ func TestRuntimePortDefaultIsAuto(t *testing.T) {
 }
 
 func TestRuntimePortEnvOverride(t *testing.T) {
-	t.Setenv("NEURON_RUNTIME_PORT", "6001")
+	t.Setenv("XIRON_RUNTIME_PORT", "6001")
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
@@ -136,11 +136,11 @@ func TestRuntimePortEnvOverride(t *testing.T) {
 
 func TestRuntimePortCLIWinsOverFile(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", "runtime:\n  port: auto\n")
+	write(t, dir, "xiron.config.yaml", "runtime:\n  port: auto\n")
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 		CLI:         map[string]any{"runtime.port": 8002},
 	})
 	if err != nil {

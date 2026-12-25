@@ -10,7 +10,7 @@ importers:
 
   examples/assembly_sdk_e2e:
     dependencies:
-      '@neuronruntime/sdk':
+      '@xiron/sdk':
         specifier: workspace:*
         version: link:../../packages/assembly-sdks/typescript
     devDependencies:
@@ -20,7 +20,7 @@ importers:
 
   examples/durable_execution_ts:
     dependencies:
-      '@neuronruntime/sdk':
+      '@xiron/sdk':
         specifier: file:../../packages/assembly-sdks/typescript
         version: link:../../packages/assembly-sdks/typescript
     devDependencies:
@@ -30,7 +30,7 @@ importers:
 
   examples/release_pipeline:
     dependencies:
-      '@neuronruntime/sdk':
+      '@xiron/sdk':
         specifier: workspace:*
         version: link:../../packages/assembly-sdks/typescript
     devDependencies:

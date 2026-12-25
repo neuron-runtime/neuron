@@ -63,7 +63,7 @@ export type {
   AssemblyResultManifest,
   AssemblyResultFieldManifest,
   CapabilityManifest,
-  CapabilityRuntimeManifest,
+  ExecutorManifest,
   BindingManifest,
   BindingMappingManifest,
   BindingValidationManifest,

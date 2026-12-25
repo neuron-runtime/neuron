@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // InstallRecord is written into an installed provider directory after a

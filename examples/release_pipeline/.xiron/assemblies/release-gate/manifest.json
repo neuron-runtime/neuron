@@ -1,0 +1,683 @@
+{
+  "apiVersion": "xiron/v1",
+  "kind": "Assembly",
+  "metadata": {
+    "name": "release-gate",
+    "version": "1.0.0"
+  },
+  "capabilities": [
+    {
+      "name": "release:project-config",
+      "executor": {
+        "name": "release:project-config",
+        "version": "1.0.0",
+        "registry": "local"
+      },
+      "params": [],
+      "results": [
+        {
+          "name": "descriptor",
+          "type": "object",
+          "required": true,
+          "rules": {
+            "properties": {
+              "format": {
+                "type": "string"
+              },
+              "operation": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        {
+          "name": "upstream",
+          "type": "object",
+          "required": true,
+          "rules": {
+            "properties": {
+              "format": {
+                "type": "string"
+              },
+              "headers": {
+                "type": "object"
+              },
+              "method": {
+                "type": "string"
+              },
+              "timeout": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        }
+      ]
+    },
+    {
+      "name": "release:read-descriptor",
+      "executor": {
+        "name": "xiron:core:filesystem",
+        "version": "",
+        "registry": ""
+      },
+      "params": [
+        {
+          "name": "path",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "operation",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "format",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "content",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "name": "release:validate",
+      "executor": {
+        "name": "release:validate",
+        "version": "1.0.0",
+        "registry": "local"
+      },
+      "params": [
+        {
+          "name": "document",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "release_id",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "passed",
+          "type": "boolean",
+          "required": true,
+          "rules": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "check_count",
+          "type": "number",
+          "required": true,
+          "rules": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "checks",
+          "type": "array",
+          "required": true,
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "failures",
+          "type": "array",
+          "required": true,
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ]
+    },
+    {
+      "name": "release:artifacts",
+      "executor": {
+        "name": "release:artifacts",
+        "version": "1.0.0",
+        "registry": "local"
+      },
+      "params": [
+        {
+          "name": "document",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "release_id",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "manifest_digest",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "artifacts",
+          "type": "array",
+          "required": true,
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ]
+    },
+    {
+      "name": "xiron:core:command:inspect",
+      "executor": {
+        "name": "xiron:core:command",
+        "version": "",
+        "registry": ""
+      },
+      "params": [
+        {
+          "name": "command",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "args",
+          "type": "array",
+          "required": true,
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "name": "failOnNonZeroExit",
+          "type": "boolean",
+          "required": true,
+          "rules": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "timeout",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "maxOutputBytes",
+          "type": "number",
+          "required": true,
+          "rules": {
+            "type": "number"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "exit_code",
+          "type": "number",
+          "required": true,
+          "rules": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "stdout",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "stderr",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "name": "xiron:core:set:approval",
+      "executor": {
+        "name": "xiron:core:set",
+        "version": "",
+        "registry": ""
+      },
+      "params": [
+        {
+          "name": "release_id",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "check_count",
+          "type": "number",
+          "required": true,
+          "rules": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "approved",
+          "type": "boolean",
+          "required": true,
+          "rules": {
+            "type": "boolean"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "approved",
+          "type": "boolean",
+          "required": true,
+          "rules": {
+            "type": "boolean"
+          }
+        }
+      ]
+    }
+  ],
+  "bindings": [
+    {
+      "from": "release:project-config",
+      "to": "release:read-descriptor",
+      "mappings": [
+        {
+          "target": "path",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "descriptor",
+              "path"
+            ]
+          }
+        },
+        {
+          "target": "operation",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "descriptor",
+              "operation"
+            ]
+          }
+        },
+        {
+          "target": "format",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:project-config",
+            "path": [
+              "descriptor",
+              "format"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "release:read-descriptor",
+      "to": "release:validate",
+      "mappings": [
+        {
+          "target": "document",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:read-descriptor",
+            "path": [
+              "content"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "release:read-descriptor",
+      "to": "release:artifacts",
+      "mappings": [
+        {
+          "target": "document",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:read-descriptor",
+            "path": [
+              "content"
+            ]
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "release:read-descriptor",
+      "to": "xiron:core:command:inspect",
+      "mappings": [
+        {
+          "target": "command",
+          "source": {
+            "kind": "literal",
+            "value": "/usr/bin/env"
+          }
+        },
+        {
+          "target": "args",
+          "source": {
+            "kind": "array",
+            "items": [
+              {
+                "kind": "literal",
+                "value": "printf"
+              },
+              {
+                "kind": "literal",
+                "value": "release gate evaluated"
+              }
+            ]
+          }
+        },
+        {
+          "target": "fail_on_non_zero_exit",
+          "source": {
+            "kind": "literal",
+            "value": true
+          }
+        },
+        {
+          "target": "timeout",
+          "source": {
+            "kind": "literal",
+            "value": "5s"
+          }
+        },
+        {
+          "target": "max_output_bytes",
+          "source": {
+            "kind": "literal",
+            "value": 4096
+          }
+        }
+      ],
+      "validations": []
+    },
+    {
+      "from": "release:validate",
+      "to": "xiron:core:set:approval",
+      "mappings": [
+        {
+          "target": "release_id",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:validate",
+            "path": [
+              "release_id"
+            ]
+          }
+        },
+        {
+          "target": "version",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:validate",
+            "path": [
+              "version"
+            ]
+          }
+        },
+        {
+          "target": "check_count",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:validate",
+            "path": [
+              "check_count"
+            ]
+          }
+        },
+        {
+          "target": "approved",
+          "source": {
+            "kind": "capabilityResult",
+            "capability": "release:validate",
+            "path": [
+              "passed"
+            ]
+          }
+        }
+      ],
+      "validations": [
+        {
+          "expression": "source.result.passed",
+          "message": "release descriptor validation failed"
+        }
+      ]
+    }
+  ],
+  "result": {
+    "schema": [
+      {
+        "name": "release_id",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "version",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "approved",
+        "type": "boolean",
+        "required": true,
+        "rules": {
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "artifact_digest",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "check_count",
+        "type": "number",
+        "required": true,
+        "rules": {
+          "type": "number"
+        }
+      },
+      {
+        "name": "validation_checks",
+        "type": "array",
+        "required": true,
+        "rules": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      {
+        "name": "workspace_exit_code",
+        "type": "number",
+        "required": true,
+        "rules": {
+          "type": "number"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "name": "release_id",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "release:validate",
+          "path": [
+            "release_id"
+          ]
+        }
+      },
+      {
+        "name": "version",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "release:validate",
+          "path": [
+            "version"
+          ]
+        }
+      },
+      {
+        "name": "approved",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "xiron:core:set:approval",
+          "path": [
+            "approved"
+          ]
+        }
+      },
+      {
+        "name": "artifact_digest",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "release:artifacts",
+          "path": [
+            "manifest_digest"
+          ]
+        }
+      },
+      {
+        "name": "check_count",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "release:validate",
+          "path": [
+            "check_count"
+          ]
+        }
+      },
+      {
+        "name": "validation_checks",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "release:validate",
+          "path": [
+            "checks"
+          ]
+        }
+      },
+      {
+        "name": "workspace_exit_code",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "xiron:core:command:inspect",
+          "path": [
+            "exit_code"
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -9,9 +9,9 @@ unverified.
 `examples/ecommerce_order` is the only complete YAML project in the repo and is scheduled for
 deletion. This report preserves its schema.
 
-## Project config — `neuron.config.yaml`
+## Project config — `xiron.config.yaml`
 
-Verified by reading `examples/ecommerce_order/neuron.config.yaml` in full:
+Verified by reading `examples/ecommerce_order/xiron.config.yaml` in full:
 
 ```yaml
 name: order-processing
@@ -51,7 +51,7 @@ inspector:
 Verified structure (`examples/ecommerce_order/assemblies/order-processing/assembly.yaml`):
 
 ```yaml
-apiVersion: neuron/v1
+apiVersion: xiron/v1
 kind: Assembly
 
 metadata:
@@ -111,7 +111,7 @@ result:
 Verified structure:
 
 ```yaml
-apiVersion: neuron/v1
+apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -120,8 +120,8 @@ metadata:
   description: Validate incoming order request
 
 spec:
-  capability runtime:
-    type: neuron:core:set
+  Executor:
+    type: xiron:core:set
     runtimeConfig:
       execution:
         mode: wait
@@ -140,19 +140,19 @@ spec:
       target: grand_total
 ```
 
-**Important quirk:** the YAML key is literally `capability runtime:` with a space
-(`application/project/types.go:166`, tag `yaml:"capability runtime"`). It is intentional in the
+**Important quirk:** the YAML key is literally `Executor:` with a space
+(`application/project/types.go:166`, tag `yaml:"Executor"`). It is intentional in the
 current schema and `application/compiler/manifest/yaml.go:113` refers to
-`capability runtime: runtimeConfig:`. A flagship YAML capability must use this exact key; do not
-"fix" it to `capabilityRuntime`.
+`Executor: runtimeConfig:`. A flagship YAML capability must use this exact key; do not
+"fix" it to `executor`.
 
-- `spec.capabilityRuntime.type` selects the runtime: `neuron:core:set|http|command|filesystem`
+- `spec.executor.type` selects the runtime: `xiron:core:set|http|command|filesystem`
   for built-ins, or a logical type such as `release:checks` resolved through the project's
   registries.
-- `spec.capabilityRuntime.runtimeConfig` is the canonical per-capability execution/retry block
+- `spec.executor.runtimeConfig` is the canonical per-capability execution/retry block
   (`core.RuntimeConfig`). The legacy `spec.execution` block is deprecated and folded into it;
   `concurrency` and `continueOnFail` are rejected.
-- `spec.config` is capability configuration data. For `neuron:core:set` it becomes part of the
+- `spec.config` is capability configuration data. For `xiron:core:set` it becomes part of the
   returned value set; it is not generic runtime input for other built-ins.
 - `spec.mappings[]` is `{name?, direction?, source, target, expression?}` where `source` is a
   plain string (`execution.params.<path>`, upstream result field, or literal name). Input
@@ -163,7 +163,7 @@ current schema and `application/compiler/manifest/yaml.go:113` refers to
 ## Built-in runtime references from YAML
 
 Built-ins need no registry/installation. External local runtimes are referenced by type name
-and resolved during `neuron build` from `capabilityRuntimes.localRoots` +
+and resolved during `xiron build` from `executors.localRoots` +
 `defaultRegistries: ["local"]` (R-103/R-111), then installed into the store.
 
 ## Supported vs unsupported in YAML (evidence-based)
@@ -175,7 +175,7 @@ all three result source kinds; nested paths; typed result schema; per-capability
 
 Not expressible / rejected in this format:
 - `spec.execution.concurrency` and `spec.execution.continueOnFail` — rejected by validation.
-- `spec.capabilityRuntime` (camelCase) — the tag is `capability runtime` with a space.
+- `spec.executor` (camelCase) — the tag is `Executor` with a space.
 - Signals/timers/waits — protocol/runtime features, not YAML authoring constructs.
 - `runtime.execution.mode`/`timeout` as behavioural controls — inert (R-102).
 - Computed predicates as mapping values — predicates are validations only.
@@ -186,7 +186,7 @@ Not expressible / rejected in this format:
 Use the YAML assembly for the **network-dependent** HTTP demonstration, so the main testable
 assemblies stay offline:
 
-- `upstream-status`: one `neuron:core:http` capability (`GET`) plus `neuron:core:set` for the
+- `upstream-status`: one `xiron:core:http` capability (`GET`) plus `xiron:core:set` for the
   result contract.
 - Map `url`, `method`, `headers` from `execution.params.*` so the projection is explicit.
 - Confine the URL with `builtins.http.allowedHosts: ["api.github.com"]` in the project config
@@ -205,4 +205,4 @@ assemblies stay offline:
 - `"${timestamp}"` literal in a result field — YAML literals are JSON scalars, not templates.
 - A `release-pipeline` YAML assembly that duplicates the TypeScript pipeline — it would not add
   coverage and would compete with the primary example.
-- `spec.capabilityRuntime` camelCase — wrong key for this schema.
+- `spec.executor` camelCase — wrong key for this schema.

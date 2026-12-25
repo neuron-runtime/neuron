@@ -25,7 +25,7 @@ export type SetResultType = Record<string, unknown>;
  */
 export function set(name: string): CapabilityDefinition<SetParamsType, SetResultType, "typed", "typed"> {
   return Capability(name)
-    .runtime({ name: "neuron:core:set" })
+    .runtime({ name: "xiron:core:set" })
     .paramsSchema<SetParamsType>()
     .resultSchema<SetResultType>();
 }

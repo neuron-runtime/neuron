@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
-const blockingCapability = `apiVersion: neuron/v1
+const blockingCapability = `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -20,7 +20,7 @@ metadata:
   version: 1.0.0
 
 spec:
-  capability runtime:
+  executor:
     type: acctest:blocking
 
   mappings:
@@ -47,7 +47,7 @@ spec:
       target: stage
 `
 
-const blockingAssembly = `apiVersion: neuron/v1
+const blockingAssembly = `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -67,12 +67,12 @@ result:
 `
 
 // installBlockingRuntime lays the stdio JSON fixture into the project's local
-// capability runtime root, the same layout `neuron new` generates.
+// executor root, the same layout `xiron new` generates.
 func installBlockingRuntime(t *testing.T, p project) {
 	t.Helper()
 
 	src := filepath.Join("testdata", "blockingruntime")
-	dst := filepath.Join(p.root, "neuron", "capabilityRuntimes", "acctest", "blocking", "1.0.0")
+	dst := filepath.Join(p.root, "xiron", "executors", "acctest", "blocking", "1.0.0")
 	for _, name := range []string{"main.go", "go.mod", "build.sh"} {
 		data, err := os.ReadFile(filepath.Join(src, name))
 		if err != nil {
@@ -86,8 +86,8 @@ func installBlockingRuntime(t *testing.T, p project) {
 	}
 
 	manifest := map[string]any{
-		"apiVersion": "neuron/v1",
-		"kind":       "CapabilityRuntime",
+		"apiVersion": "xiron/v1",
+		"kind":       "Executor",
 		"metadata": map[string]any{
 			"name":    "acctest:blocking",
 			"version": "1.0.0",
@@ -95,13 +95,13 @@ func installBlockingRuntime(t *testing.T, p project) {
 		"runtime": map[string]any{
 			"type":       "process",
 			"entrypoint": "blocking",
-			"protocol":   capabilityrt.ProtocolJSONV1,
+			"protocol":   executorrt.ProtocolJSONV1,
 		},
 		"capabilities": []string{"acctest:blocking"},
 		"build":        map[string]any{"command": "./build.sh"},
 		"artifact":     map[string]any{"path": "blocking"},
 		"platforms": map[string]any{
-			capabilityrt.HostPlatform(): map[string]any{"artifact": "blocking"},
+			executorrt.HostPlatform(): map[string]any{"artifact": "blocking"},
 		},
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
@@ -125,7 +125,7 @@ func writeWithMode(t *testing.T, path string, data []byte, mode os.FileMode) {
 // status, and the project runtime survives to serve later executions.
 func TestCancelledExecutionExitsNonZero(t *testing.T) {
 	p := writeProject(t)
-	if res := runNeuron(t, p.root, nil, "provider", "build"); res.code != 0 {
+	if res := runXiron(t, p.root, nil, "provider", "build"); res.code != 0 {
 		t.Fatalf("provider build exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
 	installBlockingRuntime(t, p)
@@ -142,7 +142,7 @@ func TestCancelledExecutionExitsNonZero(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command(harness.neuronBin, "--nore-path", harness.noreBin, "run", "--params", string(params))
+	cmd := exec.Command(harness.xironBin, "--engine-path", harness.engineBin, "run", "--params", string(params))
 	cmd.Dir = p.root
 	cmd.Env = os.Environ()
 	var stdout, stderr bytes.Buffer
@@ -195,7 +195,7 @@ func TestCancelledExecutionExitsNonZero(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := runNeuron(t, p.root, nil, "run", "--params", string(quick))
+	res := runXiron(t, p.root, nil, "run", "--params", string(quick))
 	if res.code != 0 {
 		t.Fatalf("execution after cancellation exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}

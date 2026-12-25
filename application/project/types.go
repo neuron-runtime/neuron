@@ -1,10 +1,10 @@
 package project
 
-import "github.com/neuron-runtime/neuron/shared/types/core"
+import "github.com/xiron-runtime/xiron/shared/types/core"
 
 // This file contains the representation of user-authored YAML files.
 //
-// These types intentionally do not depend on N.O.R.E.'s runtime internals: this
+// These types intentionally do not depend on Xiron Engine's runtime internals: this
 // package is responsible only for understanding the developer's project
 // definition, and knows nothing about planning, scheduling, or execution.
 //
@@ -22,7 +22,7 @@ import "github.com/neuron-runtime/neuron/shared/types/core"
 // AssemblyFile represents a Assembly definition.
 //
 // A Assembly is deliberately declarative. It does not contain a
-// runtime execution graph. N.O.R.E.'s planner/parser layer can
+// runtime execution graph. Xiron Engine's planner/parser layer can
 // later interpret the resolved capabilities and their relationships.
 type AssemblyFile struct {
 	APIVersion string `yaml:"apiVersion"`
@@ -64,7 +64,7 @@ type AssemblyFile struct {
 	// Arbitrary assemblies-level configuration.
 	//
 	// This intentionally remains generic because the project
-	// resolver should not dictate N.O.R.E.'s internal model.
+	// resolver should not dictate Xiron Engine's internal model.
 	Config map[string]any `yaml:"config,omitempty"`
 }
 
@@ -108,7 +108,7 @@ type BindingMetadata struct {
 }
 
 // AssemblyMetadata identifies a Assembly. Name and Version are optional at
-// this boundary: neuron.config.* owns the Assembly identity, and
+// this boundary: xiron.config.* owns the Assembly identity, and
 // manifest.ApplyIdentity injects or validates them at the shared build seam.
 // Description is not part of the Assembly model.
 type AssemblyMetadata struct {
@@ -158,12 +158,12 @@ type CapabilityMetadata struct {
 // This is the important distinction:
 //
 // Capability
-// ├── capability runtime (including how N.O.R.E. executes it)
+// ├── executor (including how Xiron Engine executes it)
 // ├── config
 // ├── mappings
 // └── validation
 type CapabilitySpec struct {
-	CapabilityRuntime CapabilityRuntimeSpec `yaml:"capability runtime"`
+	Executor ExecutorSpec `yaml:"executor"`
 
 	Config map[string]any `yaml:"config,omitempty"`
 
@@ -172,16 +172,16 @@ type CapabilitySpec struct {
 	// Execution is the legacy capability-level execution block.
 	//
 	// Deprecated: declare runtime configuration under
-	// `capability runtime: runtimeConfig:` instead. This block is folded into
+	// `executor: runtimeConfig:` instead. This block is folded into
 	// that single canonical location when the YAML project is converted to a
 	// manifest, and never survives as its own field. See the runtime declaration
-	// on CapabilityRuntimeSpec for the supported schema.
+	// on ExecutorSpec for the supported schema.
 	Execution *ExecutionConfig `yaml:"execution,omitempty"`
 }
 
-// CapabilityRuntimeSpec describes the capability runtime required by a capability.
-type CapabilityRuntimeSpec struct {
-	// CapabilityRuntime type.
+// ExecutorSpec describes the executor required by a capability.
+type ExecutorSpec struct {
+	// Executor type.
 	//
 	// Examples:
 	//   http
@@ -191,20 +191,20 @@ type CapabilityRuntimeSpec struct {
 	//   custom
 	Type string `yaml:"type"`
 
-	// Optional capability runtime version.
+	// Optional executor version.
 	Version string `yaml:"version,omitempty"`
 
 	// Optional registry/source identifier.
 	Source string `yaml:"source,omitempty"`
 
-	// Optional capability runtime-specific configuration.
+	// Optional executor-specific configuration.
 	Config map[string]any `yaml:"config,omitempty"`
 
-	// RuntimeConfig declares how N.O.R.E. should execute this capability
+	// RuntimeConfig declares how Xiron Engine should execute this capability
 	// through this runtime: execution mode and timeout, retry behavior, and
 	// resource constraints.
 	//
-	// Every field is optional. Anything left unset is supplied by N.O.R.E.'s
+	// Every field is optional. Anything left unset is supplied by Xiron Engine's
 	// own defaults, so an author never has to declare a runtimeConfig at all.
 	// This is not capability input and is never passed to the capability
 	// runtime as params.
@@ -214,7 +214,7 @@ type CapabilityRuntimeSpec struct {
 // MappingDefinition describes how data is mapped into or out of
 // a Capability.
 //
-// The actual mapping semantics belong to the N.O.R.E. parser/planner.
+// The actual mapping semantics belong to the Xiron Engine parser/planner.
 // The project package simply resolves and preserves the declaration.
 type MappingDefinition struct {
 	Name string `yaml:"name"`
@@ -235,7 +235,7 @@ type MappingDefinition struct {
 // ExecutionConfig is the legacy capability-level execution block.
 //
 // Deprecated: it is folded into the canonical runtime configuration declared
-// under `capability runtime: runtimeConfig:`. Concurrency and ContinueOnFail
+// under `executor: runtimeConfig:`. Concurrency and ContinueOnFail
 // have no equivalent there and are rejected by validation rather than silently
 // ignored.
 type ExecutionConfig struct {

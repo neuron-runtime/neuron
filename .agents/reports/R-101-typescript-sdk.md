@@ -22,10 +22,10 @@ Agent: explore (read-only). Scope: `packages/assembly-sdks/typescript/**`.
   `latest`, registry `local` (`capability.ts:624-639`).
 - Runtime config per capability: `execution.mode` `wait|detach`, `execution.timeout`,
   `retry.policy` `none|fixed|exponential`, `maxAttempts`, backoffs (`capability.ts:39-76`).
-- Built-ins via `@neuronruntime/sdk/core`: `set`, `http`, `command`, `filesystem`
+- Built-ins via `@xiron/sdk/core`: `set`, `http`, `command`, `filesystem`
   (`core.ts:2-5`; `core/capabilities/*`).
 - Result contract: `.resultSchema(...)` + `.result({...})` (`assembly.ts:133-242`).
-- CLI: `neuron-sdk build` validates and writes `.neuron/manifest.json` (`src/cli/*`).
+- CLI: `xiron-sdk build` validates and writes `.xiron/manifest.json` (`src/cli/*`).
 
 ## Limits / gaps
 

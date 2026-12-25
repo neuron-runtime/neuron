@@ -40,8 +40,8 @@ func TestGenerationLeaseForkForTransferSurvivesHostLeaseClose(t *testing.T) {
 
 	cmd := exec.Command(os.Args[0], "-test.run=^TestRuntimePinTransferredDescriptorHelper$")
 	cmd.Env = append(os.Environ(),
-		"NEURON_RUNTIMEPIN_TRANSFER_HELPER=1",
-		"NEURON_RUNTIMEPIN_TRANSFER_READY="+readyPath,
+		"XIRON_RUNTIMEPIN_TRANSFER_HELPER=1",
+		"XIRON_RUNTIMEPIN_TRANSFER_READY="+readyPath,
 	)
 	cmd.ExtraFiles = []*os.File{transferred}
 	if err := cmd.Start(); err != nil {
@@ -178,10 +178,10 @@ func TestTransferDescriptorCloseReleasesPinWhenChildStartFails(t *testing.T) {
 }
 
 func TestRuntimePinTransferredDescriptorHelper(t *testing.T) {
-	if os.Getenv("NEURON_RUNTIMEPIN_TRANSFER_HELPER") != "1" {
+	if os.Getenv("XIRON_RUNTIMEPIN_TRANSFER_HELPER") != "1" {
 		return
 	}
-	readyPath := os.Getenv("NEURON_RUNTIMEPIN_TRANSFER_READY")
+	readyPath := os.Getenv("XIRON_RUNTIMEPIN_TRANSFER_READY")
 	if readyPath == "" {
 		t.Fatal("transferred-pin readiness path is required")
 	}

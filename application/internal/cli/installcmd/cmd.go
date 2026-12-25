@@ -1,7 +1,7 @@
-// Package installcmd implements `neuron install`, the explicit command that
+// Package installcmd implements `xiron install`, the explicit command that
 // resolves and installs a provider artifact into the machine-global provider
-// store. It is deliberately separate from `neuron add`: `add` pins a
-// capability runtime into the project, while `install --provider` installs a
+// store. It is deliberately separate from `xiron add`: `add` pins a
+// executor into the project, while `install --provider` installs a
 // host-level provider artifact that Assemblies resolve against at build time.
 package installcmd
 
@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/internal/providerctl"
-	"github.com/neuron-runtime/neuron/application/internal/ref"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/internal/providerctl"
+	"github.com/xiron-runtime/xiron/application/internal/ref"
 )
 
 // splitRef parses "name@version" into (name, version). Version is optional
@@ -25,7 +25,7 @@ func splitRef(s string) (name, version string, err error) {
 	return name, version, nil
 }
 
-// New returns the top-level `neuron install` command.
+// New returns the top-level `xiron install` command.
 func New() *cobra.Command {
 	var providerRef string
 	var registries []string
@@ -34,11 +34,11 @@ func New() *cobra.Command {
 		Use:   "install",
 		Short: "Install a provider artifact",
 		Long: `Resolve, verify, and install a provider artifact into the machine-global provider
-store (~/.neuron/providers).
+store (~/.xiron/providers).
 
 Providers are host-level execution artifacts (process, wasm, ...). They are
-distinct from capability runtime packages, which are installed with
-'neuron add' and pinned into the project.
+distinct from executor packages, which are installed with
+'xiron add' and pinned into the project.
 
  name selects the best available version; name@version pins an exact
  version; name@constraint (e.g. ^1.0.0) selects the best matching one.
@@ -49,7 +49,7 @@ distinct from capability runtime packages, which are installed with
 			ctx := cmd.Context()
 
 			if strings.TrimSpace(providerRef) == "" {
-				return fmt.Errorf("specify a provider with --provider (e.g. --provider process@1.0.0); capability runtimes are installed with `neuron add`")
+				return fmt.Errorf("specify a provider with --provider (e.g. --provider process@1.0.0); executors are installed with `xiron add`")
 			}
 
 			cfg, ok := config.FromContext(ctx)

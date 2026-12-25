@@ -1,7 +1,7 @@
 // Package acceptance holds process-level acceptance tests for the documented
-// Neuron workflows.
+// Xiron workflows.
 //
-// The tests in this package exec freshly built `neuron` and `nore` binaries
+// The tests in this package exec freshly built `xiron` and `xiron-engine` binaries
 // against temporary projects and a temporary HOME, so they exercise the real
 // CLI, configuration loading, build pipeline, project-runtime discovery, and
 // HTTP execution boundary rather than calling internals in-process. They are

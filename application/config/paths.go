@@ -6,56 +6,69 @@ import (
 	"strings"
 )
 
-// GlobalDir returns the machine/user-level Neuron configuration directory.
+// GlobalDir returns the machine/user-level Xiron configuration directory.
 func GlobalDir() (string, error) {
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(configDir, "neuron"), nil
+	return filepath.Join(configDir, "xiron"), nil
 }
 
 // GlobalConfigPath returns the path of the global configuration file.
 func GlobalConfigPath() (string, error) {
-	dir, err := GlobalDir()
+	configDir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "config.yaml"), nil
+	current := filepath.Join(configDir, "xiron", "config.yaml")
+	legacy := filepath.Join(configDir, "neuron", "config.yaml")
+	if fileExists(legacy) && !fileExists(current) {
+		return legacy, nil
+	}
+	return current, nil
 }
 
-// ProjectStateDir returns the project-local Neuron state directory.
+// ProjectStateDir returns the project-local Xiron state directory.
 func ProjectStateDir(projectRoot string) string {
-	return filepath.Join(projectRoot, ".neuron")
+	return filepath.Join(projectRoot, ".xiron")
 }
 
 // DefaultLocalSocket returns the default Unix socket for local clients.
 func DefaultLocalSocket() string {
+	if value := os.Getenv("XIRON_SOCKET"); value != "" {
+		return value
+	}
 	if value := os.Getenv("NEURON_SOCKET"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "/tmp/neuron/nore.sock"
+		return "/tmp/xiron/xiron-engine.sock"
 	}
-	return filepath.Join(home, ".neuron", "nore.sock")
+	return filepath.Join(home, ".xiron", "xiron-engine.sock")
 }
 
 // DefaultDataDir returns the default persistent data directory.
 func DefaultDataDir() string {
+	if value := os.Getenv("XIRON_DATA_DIR"); value != "" {
+		return value
+	}
 	if value := os.Getenv("NEURON_DATA_DIR"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "/tmp/neuron/data"
+		return "/tmp/xiron/data"
 	}
-	return filepath.Join(home, ".local", "share", "neuron")
+	current := filepath.Join(home, ".local", "share", "xiron")
+	legacy := filepath.Join(home, ".neuron", "nore")
+	return preferExistingDirectory(current, legacy)
 }
 
 // DefaultPIDFile returns the default daemon PID file location.
 func DefaultPIDFile() string {
-	return filepath.Join(os.TempDir(), "nore.pid")
+	return filepath.Join(os.TempDir(), "xiron-engine.pid")
 }
 
 // Expand resolves a possibly-user-relative path into an absolute path.
@@ -84,4 +97,23 @@ func Expand(path, baseDir string) string {
 	}
 
 	return filepath.Clean(path)
+}
+
+// preferExistingDirectory keeps an existing legacy data store when the new
+// Xiron location has not been initialized yet. Once the new location exists,
+// it becomes authoritative. This prevents a product rename from silently
+// abandoning durable executions or installed immutable artifacts.
+func preferExistingDirectory(current, legacy string) string {
+	if directoryExists(current) {
+		return current
+	}
+	if directoryExists(legacy) {
+		return legacy
+	}
+	return current
+}
+
+func directoryExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }

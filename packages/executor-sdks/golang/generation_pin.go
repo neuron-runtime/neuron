@@ -1,4 +1,4 @@
-package capabilityruntime
+package executor
 
 import (
 	"context"
@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/neuron-runtime/neuron/shared/runtimepin"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	"github.com/xiron-runtime/xiron/shared/runtimepin"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // inheritedGenerationPin keeps the worker's descriptor-backed generation pin
@@ -27,7 +27,7 @@ var (
 	inheritedGenerationPinPath string
 )
 
-// RetainGenerationPin retains the installed generation pin passed by Neuron or
+// RetainGenerationPin retains the installed generation pin passed by Xiron or
 // propagated by StartCommandWithGenerationPin. Call it before a subprocess
 // accesses files from the installed generation. Serve calls it automatically.
 // It is safe to call more than once in a process.
@@ -151,7 +151,7 @@ func retainInheritedGenerationPin() error {
 	if err != nil || fd < 3 {
 		return fmt.Errorf("invalid generation pin descriptor %q", rawFD)
 	}
-	pin := os.NewFile(uintptr(fd), "neuron-generation-pin")
+	pin := os.NewFile(uintptr(fd), "xiron-generation-pin")
 	if pin == nil {
 		return fmt.Errorf("generation pin descriptor %d is unavailable", fd)
 	}

@@ -1,4 +1,4 @@
-// Package result implements the `neuron result` command. It retrieves the
+// Package result implements the `xiron result` command. It retrieves the
 // resolved Assembly result for an execution scoped to its owning instance.
 package result
 
@@ -8,14 +8,14 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/internal/cli/bootstrap"
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/internal/cli/bootstrap"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
-// New returns the `neuron result` command, which retrieves a result using both
+// New returns the `xiron result` command, which retrieves a result using both
 // the owning instance ID and the execution ID.
 func New() *cobra.Command {
 	cmd := &cobra.Command{

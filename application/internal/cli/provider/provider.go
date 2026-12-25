@@ -1,6 +1,6 @@
-// Package provider implements `neuron provider`, the development and
+// Package provider implements `xiron provider`, the development and
 // bootstrap surface for first-party provider artifacts. Providers obtained
-// from a registry use `neuron install --provider`; this command exists so a
+// from a registry use `xiron install --provider`; this command exists so a
 // development environment can obtain the built-in provider identities
 // without any registry, network, or fabricated executable payload.
 package provider
@@ -8,13 +8,13 @@ package provider
 import (
 	"fmt"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/internal/providerctl"
-	providerpkg "github.com/neuron-runtime/neuron/application/provider"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/internal/providerctl"
+	providerpkg "github.com/xiron-runtime/xiron/application/provider"
 )
 
-// New returns the top-level `neuron provider` command.
+// New returns the top-level `xiron provider` command.
 func New() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "provider",
@@ -22,7 +22,7 @@ func New() *cobra.Command {
 		Long: `Manage first-party provider artifacts for local development.
 
 Providers resolved from a registry are installed with
-'neuron install --provider'. The 'provider build' subcommand is a local
+'xiron install --provider'. The 'provider build' subcommand is a local
 bootstrap mechanism that performs no registry resolution.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()

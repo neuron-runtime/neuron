@@ -1,5 +1,5 @@
 // Package sourceregistry is a small, domain-neutral catalog of named registry
-// sources. Capability runtime resolution and provider resolution both keep a
+// sources. Executor resolution and provider resolution both keep a
 // catalog of pluggable sources (github, local, ...); this package owns that
 // mechanics once so the two domains do not grow parallel implementations.
 package sourceregistry

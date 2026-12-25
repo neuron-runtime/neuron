@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 // workerDeadlineCapability is the capability contract for the local
 // workerdeadline fixture. deadline_ms is test data that lets a signal wait carry
 // an explicit deadline; the deployment policy applied at expiry is never chosen
 // by the capability.
-const workerDeadlineCapability = `apiVersion: neuron/v1
+const workerDeadlineCapability = `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -25,7 +25,7 @@ metadata:
   version: 1.0.0
 
 spec:
-  capability runtime:
+  executor:
     type: acctest:workerdeadline
 
   mappings:
@@ -64,7 +64,7 @@ spec:
       target: payload
 `
 
-const workerDeadlineAssembly = `apiVersion: neuron/v1
+const workerDeadlineAssembly = `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -112,14 +112,14 @@ result:
 `
 
 // installWorkerDeadlineRuntime installs the self-contained stdio JSON fixture
-// as a local process capability runtime. It mirrors the suspend fixture's
+// as a local process executor. It mirrors the suspend fixture's
 // installation path but owns a distinct runtime type so the two fixtures cannot
 // shadow each other in the shared local store.
 func installWorkerDeadlineRuntime(t *testing.T, p project) {
 	t.Helper()
 
 	src := filepath.Join("testdata", "workerdeadline")
-	dst := filepath.Join(p.root, "neuron", "capabilityRuntimes", "acctest", "workerdeadline", "1.0.0")
+	dst := filepath.Join(p.root, "xiron", "executors", "acctest", "workerdeadline", "1.0.0")
 	for _, name := range []string{"main.go", "go.mod", "build.sh"} {
 		data, err := os.ReadFile(filepath.Join(src, name))
 		if err != nil {
@@ -133,8 +133,8 @@ func installWorkerDeadlineRuntime(t *testing.T, p project) {
 	}
 
 	manifest := map[string]any{
-		"apiVersion": "neuron/v1",
-		"kind":       "CapabilityRuntime",
+		"apiVersion": "xiron/v1",
+		"kind":       "Executor",
 		"metadata": map[string]any{
 			"name":    "acctest:workerdeadline",
 			"version": "1.0.0",
@@ -142,13 +142,13 @@ func installWorkerDeadlineRuntime(t *testing.T, p project) {
 		"runtime": map[string]any{
 			"type":       "process",
 			"entrypoint": "workerdeadline",
-			"protocol":   capabilityrt.ProtocolJSONV1,
+			"protocol":   executorrt.ProtocolJSONV1,
 		},
 		"capabilities": []string{"acctest:workerdeadline"},
 		"build":        map[string]any{"command": "./build.sh"},
 		"artifact":     map[string]any{"path": "workerdeadline"},
 		"platforms": map[string]any{
-			capabilityrt.HostPlatform(): map[string]any{"artifact": "workerdeadline"},
+			executorrt.HostPlatform(): map[string]any{"artifact": "workerdeadline"},
 		},
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
@@ -162,7 +162,7 @@ func setupWorkerDeadlineProject(t *testing.T) project {
 	t.Helper()
 
 	p := writeProject(t)
-	if res := runNeuron(t, p.root, nil, "provider", "build"); res.code != 0 {
+	if res := runXiron(t, p.root, nil, "provider", "build"); res.code != 0 {
 		t.Fatalf("provider build exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
 	installWorkerDeadlineRuntime(t, p)
@@ -189,7 +189,7 @@ func workerDeadlineParams(resumeMarker, correlationKey string, deadlineMS int) m
 // signal waits can only both be reported as waiting if neither one holds the
 // slot while suspended; both must then resume and complete after delivery.
 func TestR5_26_WaitingExecutionsDoNotOccupyWorkers(t *testing.T) {
-	t.Setenv("NEURON_RUNTIME_WORKERS_MAX", "1")
+	t.Setenv("XIRON_RUNTIME_WORKERS_MAX", "1")
 
 	p := setupWorkerDeadlineProject(t)
 	session := startDurableRuntime(t, p)
@@ -290,7 +290,7 @@ func executionStatuses(items []protocol.ExecutionItem) map[string]string {
 // TestR5_27_DeadlinePoliciesFailCancelContinue proves that the deployment
 // deadline policy is what decides an expired signal wait. The same fixture
 // wait must fail, cancel, or resume to completion solely by changing
-// NEURON_WAIT_DEADLINE_POLICY.
+// XIRON_WAIT_DEADLINE_POLICY.
 func TestR5_27_DeadlinePoliciesFailCancelContinue(t *testing.T) {
 	const deadlineMS = 2500
 
@@ -307,7 +307,7 @@ func TestR5_27_DeadlinePoliciesFailCancelContinue(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("NEURON_WAIT_DEADLINE_POLICY", tc.policy)
+			t.Setenv("XIRON_WAIT_DEADLINE_POLICY", tc.policy)
 
 			p := setupWorkerDeadlineProject(t)
 			session := startDurableRuntime(t, p)

@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/neuron-runtime/neuron/examples/release_pipeline/runtimes/internal/release"
+	"github.com/xiron-runtime/xiron/examples/release_pipeline/runtimes/internal/release"
 )
 
 type requestEnvelope struct {

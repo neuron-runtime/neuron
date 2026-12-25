@@ -3,10 +3,10 @@ package core
 import "testing"
 
 func TestCoreName(t *testing.T) {
-	cases := map[string]CapabilityRuntimeType{
-		"set":        "neuron:core:set",
-		"command":    "neuron:core:command",
-		"filesystem": "neuron:core:filesystem",
+	cases := map[string]ExecutorType{
+		"set":        "xiron:core:set",
+		"command":    "xiron:core:command",
+		"filesystem": "xiron:core:filesystem",
 	}
 	for in, want := range cases {
 		if got := CoreName(in); got != want {
@@ -16,11 +16,11 @@ func TestCoreName(t *testing.T) {
 }
 
 func TestIsCoreRuntimeType(t *testing.T) {
-	core := []CapabilityRuntimeType{
-		"neuron:core:set",
-		"neuron:core:http",
-		"neuron:core:command",
-		"neuron:core:anything-new",
+	core := []ExecutorType{
+		"xiron:core:set",
+		"xiron:core:http",
+		"xiron:core:command",
+		"xiron:core:anything-new",
 		"set",
 		"command",
 		"http",
@@ -31,16 +31,16 @@ func TestIsCoreRuntimeType(t *testing.T) {
 		}
 	}
 
-	notCore := []CapabilityRuntimeType{
-		"neuron:set",
-		"neuron:http",
+	notCore := []ExecutorType{
+		"xiron:set",
+		"xiron:http",
 		"github:read",
-		"neuron-runtime:github:read",
+		"xiron-runtime:github:read",
 		"example:echo",
 		"",
 		"setx",
 		"core",
-		"neuron:core",
+		"xiron:core",
 	}
 	for _, tt := range notCore {
 		if IsCoreRuntimeType(tt) {
@@ -53,7 +53,7 @@ func TestIsCoreRuntimeType(t *testing.T) {
 // was never an external package either, so a reference to it is reported as
 // a mistake in the assembly rather than sent to the package resolver.
 func TestIsCoreRuntimeTypeRejectsRetiredBareNames(t *testing.T) {
-	for _, name := range []CapabilityRuntimeType{"ai", "delay", "log"} {
+	for _, name := range []ExecutorType{"ai", "delay", "log"} {
 		if IsCoreRuntimeType(name) {
 			t.Errorf("IsCoreRuntimeType(%q) = true, want false", name)
 		}
@@ -61,10 +61,10 @@ func TestIsCoreRuntimeTypeRejectsRetiredBareNames(t *testing.T) {
 }
 
 func TestCanonicalCoreType(t *testing.T) {
-	cases := map[CapabilityRuntimeType]CapabilityRuntimeType{
-		"set":             "neuron:core:set",
-		"command":         "neuron:core:command",
-		"neuron:core:set": "neuron:core:set",
+	cases := map[ExecutorType]ExecutorType{
+		"set":            "xiron:core:set",
+		"command":        "xiron:core:command",
+		"xiron:core:set": "xiron:core:set",
 	}
 	for in, want := range cases {
 		got := CanonicalCoreType(in)

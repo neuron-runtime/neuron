@@ -1,0 +1,11 @@
+{
+  "fingerprint": "a662595ba561ac6833c3021e448cc6c70d107f099d28404e9b9d51d609cc28a4",
+  "key": {
+    "assembly_id": "order-processing-ts",
+    "version": "2.0.0",
+    "hash": "eae38fd404fed89593b71c70d046e28ae8d64d54729daa8193a203efc34b14df",
+    "env": "wait"
+  },
+  "builtAt": "2026-10-14T01:40:25.660165422Z",
+  "executors": []
+}

@@ -7,13 +7,13 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/config"
+	"github.com/xiron-runtime/xiron/application/config"
 )
 
 var (
-	ErrAlreadyRunning = errors.New("nore daemon is already running")
-	ErrNotRunning     = errors.New("nore daemon is not running")
-	ErrStartTimeout   = errors.New("timed out waiting for nore daemon to become healthy")
+	ErrAlreadyRunning = errors.New("xiron-engine daemon is already running")
+	ErrNotRunning     = errors.New("xiron-engine daemon is not running")
+	ErrStartTimeout   = errors.New("timed out waiting for xiron-engine daemon to become healthy")
 	ErrInvalidConfig  = errors.New("invalid daemon configuration")
 )
 
@@ -30,25 +30,25 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		BinaryPath:     "nore-daemon",
+		BinaryPath:     "xiron-engine",
 		StartTimeout:   10 * time.Second,
 		HealthInterval: 100 * time.Millisecond,
 		AttachOutput:   true,
-		PIDFile:        filepath.Join(os.TempDir(), "nore.pid"),
+		PIDFile:        filepath.Join(os.TempDir(), "xiron-engine.pid"),
 	}
 }
 
-// ConfigFromEffective builds a daemon Config from the effective Neuron
+// ConfigFromEffective builds a daemon Config from the effective Xiron
 // configuration. It translates the config's daemon/storage/runtime settings
-// into the `nore` flags the daemon process accepts.
+// into the `xiron-engine` flags the daemon process accepts.
 //
-// Cross-module note: `nore` is a separate binary, so the effective config must
+// Cross-module note: `xiron-engine` is a separate binary, so the effective config must
 // reach it through process flags rather than shared types.
 func ConfigFromEffective(cfg config.Config) Config {
 	c := DefaultConfig()
 
-	if cfg.Daemon.NorePath != "" {
-		c.BinaryPath = cfg.Daemon.NorePath
+	if cfg.Daemon.EnginePath != "" {
+		c.BinaryPath = cfg.Daemon.EnginePath
 	}
 
 	if cfg.Daemon.Socket != "" {

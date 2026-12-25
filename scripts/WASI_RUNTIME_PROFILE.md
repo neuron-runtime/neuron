@@ -1,16 +1,16 @@
-# Neuron V1 WASI runtime profile
+# Xiron V1 WASI runtime profile
 
 The CI profile job executes checked-in WASI fixtures through the same internal
 execution path used by the WASI provider and uploads a machine-readable JSON
-report as `neuron-ci-wasi-resource-profiles`.
+report as `xiron-ci-wasi-resource-profiles`.
 
 ## Run locally
 
 From the repository root:
 
 ```bash
-cd nore
-NEURON_WASI_PROFILE_OUTPUT=/tmp/neuron-wasi-profile.json \
+cd runtime
+XIRON_WASI_PROFILE_OUTPUT=/tmp/xiron-wasi-profile.json \
   go test ./internal/mechanism/wasm \
   -run '^TestEmitRuntimeResourceProfile$' -count=1 -v
 ```
@@ -65,5 +65,5 @@ are platform- and machine-specific. The data do not establish:
 - A worst-case WASI memory bound or compiled-cache eviction policy.
 - Approved defaults, hard ceilings or a security boundary.
 
-No resource limits are inferred or enforced by this profiler. Neuron remains V1;
+No resource limits are inferred or enforced by this profiler. Xiron remains V1;
 the V1 contract and resource-policy approvals remain gated by issue #20.

@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/config"
+	"github.com/xiron-runtime/xiron/application/config"
 )
 
 func TestRequireUsesDefaultRegistriesWhenRegistryEmpty(t *testing.T) {
 	catalog := &Catalog{
-		cfg: config.CapabilityRuntimesConfig{
+		cfg: config.ExecutorsConfig{
 			DefaultRegistries: []string{"github", "local"},
 		},
 	}
@@ -28,7 +28,7 @@ func TestRequireUsesDefaultRegistriesWhenRegistryEmpty(t *testing.T) {
 
 func TestRequireUsesExplicitRegistry(t *testing.T) {
 	catalog := &Catalog{
-		cfg: config.CapabilityRuntimesConfig{
+		cfg: config.ExecutorsConfig{
 			DefaultRegistries: []string{"github", "local"},
 		},
 	}
@@ -41,11 +41,11 @@ func TestRequireUsesExplicitRegistry(t *testing.T) {
 
 func TestBuildCatalogImplicitRootAndLocalRoots(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "neuron", "capabilityRuntimes", "example", "echo", "1.0.0"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "xiron", "executors", "example", "echo", "1.0.0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	manifest := `{"apiVersion":"neuron/v1","kind":"CapabilityRuntime","metadata":{"name":"example:echo","version":"1.0.0"},"runtime":{"type":"process","entrypoint":"./echo"},"capabilities":["example:echo"]}`
-	if err := os.WriteFile(filepath.Join(root, "neuron", "capabilityRuntimes", "example", "echo", "1.0.0", "runtime.json"), []byte(manifest), 0o644); err != nil {
+	manifest := `{"apiVersion":"xiron/v1","kind":"Executor","metadata":{"name":"example:echo","version":"1.0.0"},"runtime":{"type":"process","entrypoint":"./echo"},"capabilities":["example:echo"]}`
+	if err := os.WriteFile(filepath.Join(root, "xiron", "executors", "example", "echo", "1.0.0", "runtime.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -58,7 +58,7 @@ func TestBuildCatalogImplicitRootAndLocalRoots(t *testing.T) {
 	}
 
 	catalog, err := BuildCatalog(CatalogConfig{
-		CapabilityRuntimesConfig: config.CapabilityRuntimesConfig{
+		ExecutorsConfig: config.ExecutorsConfig{
 			StoreDir:          filepath.Join(root, "store"),
 			DefaultRegistries: []string{"local"},
 			LocalRoots:        []string{custom},
@@ -84,7 +84,7 @@ func TestBuildCatalogImplicitRootAndLocalRoots(t *testing.T) {
 	}
 	joined := strings.Join(allTypes, ",")
 	if !strings.Contains(joined, "example:echo") {
-		t.Errorf("types = %v, want example:echo from the implicit neuron/capabilityRuntimes root", allTypes)
+		t.Errorf("types = %v, want example:echo from the implicit xiron/executors root", allTypes)
 	}
 	if !strings.Contains(joined, "other:tool") {
 		t.Errorf("types = %v, want other:tool from the configured localRoot", allTypes)
@@ -94,8 +94,8 @@ func TestBuildCatalogImplicitRootAndLocalRoots(t *testing.T) {
 func TestBuildCatalogImplicitRootMissingIsOK(t *testing.T) {
 	root := t.TempDir()
 	catalog, err := BuildCatalog(CatalogConfig{
-		CapabilityRuntimesConfig: config.CapabilityRuntimesConfig{StoreDir: filepath.Join(root, "store")},
-		ProjectRoot:              root,
+		ExecutorsConfig: config.ExecutorsConfig{StoreDir: filepath.Join(root, "store")},
+		ProjectRoot:     root,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestBuildCatalogImplicitRootMissingIsOK(t *testing.T) {
 func TestBuildCatalogConfiguredRootMissingErrors(t *testing.T) {
 	root := t.TempDir()
 	_, err := BuildCatalog(CatalogConfig{
-		CapabilityRuntimesConfig: config.CapabilityRuntimesConfig{
+		ExecutorsConfig: config.ExecutorsConfig{
 			StoreDir:   filepath.Join(root, "store"),
 			LocalRoots: []string{filepath.Join(root, "does-not-exist")},
 		},
@@ -122,9 +122,9 @@ func TestBuildCatalogConfiguredRootMissingErrors(t *testing.T) {
 func TestBuildCatalogUnknownRegistryErrors(t *testing.T) {
 	root := t.TempDir()
 	_, err := BuildCatalog(CatalogConfig{
-		CapabilityRuntimesConfig: config.CapabilityRuntimesConfig{
+		ExecutorsConfig: config.ExecutorsConfig{
 			StoreDir: filepath.Join(root, "store"),
-			Registries: []config.CapabilityRuntimeRegistry{
+			Registries: []config.ExecutorRegistry{
 				{Name: "megacorp", URL: "https://registry.megacorp.dev"},
 			},
 		},

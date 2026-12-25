@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/provider"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/provider"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // installWithManifest installs a provider whose manifest declares the given
@@ -54,10 +54,10 @@ func mustJSON(t *testing.T, v any) string {
 
 func TestFreezeForKindsExactNameWins(t *testing.T) {
 	installer, store := newInstaller(t)
-	installWithManifest(t, installer, "aaa", "1.0.0", "local", capabilityrt.RuntimeKindProcess)
-	installWithManifest(t, installer, "process", "0.9.0", "local", capabilityrt.RuntimeKindProcess)
+	installWithManifest(t, installer, "aaa", "1.0.0", "local", executorrt.RuntimeKindProcess)
+	installWithManifest(t, installer, "process", "0.9.0", "local", executorrt.RuntimeKindProcess)
 
-	frozen, err := provider.FreezeForKinds(context.Background(), store, []string{capabilityrt.RuntimeKindProcess})
+	frozen, err := provider.FreezeForKinds(context.Background(), store, []string{executorrt.RuntimeKindProcess})
 	if err != nil {
 		t.Fatalf("FreezeForKinds: %v", err)
 	}
@@ -73,18 +73,18 @@ func TestFreezeForKindsExactNameWins(t *testing.T) {
 	if frozen[0].ProtocolVersion != providertypes.ProtocolVersion {
 		t.Fatalf("protocol = %q, want %q", frozen[0].ProtocolVersion, providertypes.ProtocolVersion)
 	}
-	if len(frozen[0].RuntimeKinds) != 1 || frozen[0].RuntimeKinds[0] != capabilityrt.RuntimeKindProcess {
+	if len(frozen[0].RuntimeKinds) != 1 || frozen[0].RuntimeKinds[0] != executorrt.RuntimeKindProcess {
 		t.Fatalf("runtimeKinds = %v", frozen[0].RuntimeKinds)
 	}
 }
 
 func TestFreezeForKindsPicksHighestVersionAndLexicographicName(t *testing.T) {
 	installer, store := newInstaller(t)
-	installWithManifest(t, installer, "zeta", "2.0.0", "local", capabilityrt.RuntimeKindWasm)
-	installWithManifest(t, installer, "zeta", "1.0.0", "local", capabilityrt.RuntimeKindWasm)
-	installWithManifest(t, installer, "alpha", "1.0.0", "local", capabilityrt.RuntimeKindWasm)
+	installWithManifest(t, installer, "zeta", "2.0.0", "local", executorrt.RuntimeKindWasm)
+	installWithManifest(t, installer, "zeta", "1.0.0", "local", executorrt.RuntimeKindWasm)
+	installWithManifest(t, installer, "alpha", "1.0.0", "local", executorrt.RuntimeKindWasm)
 
-	frozen, err := provider.FreezeForKinds(context.Background(), store, []string{capabilityrt.RuntimeKindWasm})
+	frozen, err := provider.FreezeForKinds(context.Background(), store, []string{executorrt.RuntimeKindWasm})
 	if err != nil {
 		t.Fatalf("FreezeForKinds: %v", err)
 	}
@@ -96,11 +96,11 @@ func TestFreezeForKindsPicksHighestVersionAndLexicographicName(t *testing.T) {
 func TestFreezeForKindsMissingKindIsActionable(t *testing.T) {
 	_, store := newInstaller(t)
 
-	_, err := provider.FreezeForKinds(context.Background(), store, []string{capabilityrt.RuntimeKindProcess})
+	_, err := provider.FreezeForKinds(context.Background(), store, []string{executorrt.RuntimeKindProcess})
 	if !errors.Is(err, provider.ErrNotFound) {
 		t.Fatalf("FreezeForKinds = %v, want ErrNotFound", err)
 	}
-	for _, want := range []string{"neuron provider build", "neuron install --provider"} {
+	for _, want := range []string{"xiron provider build", "xiron install --provider"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q must name %q", err, want)
 		}
@@ -110,11 +110,11 @@ func TestFreezeForKindsMissingKindIsActionable(t *testing.T) {
 func TestFreezeForKindsDeduplicatesProviderAcrossKinds(t *testing.T) {
 	installer, store := newInstaller(t)
 	installWithManifest(t, installer, "multi", "1.0.0", "bootstrap",
-		capabilityrt.RuntimeKindProcess, capabilityrt.RuntimeKindWasm)
+		executorrt.RuntimeKindProcess, executorrt.RuntimeKindWasm)
 
 	frozen, err := provider.FreezeForKinds(context.Background(), store, []string{
-		capabilityrt.RuntimeKindProcess,
-		capabilityrt.RuntimeKindWasm,
+		executorrt.RuntimeKindProcess,
+		executorrt.RuntimeKindWasm,
 	})
 	if err != nil {
 		t.Fatalf("FreezeForKinds: %v", err)
@@ -140,11 +140,11 @@ func TestFreezeForKindsEmptyInput(t *testing.T) {
 
 func TestFreezeForKindsIsDeterministic(t *testing.T) {
 	installer, store := newInstaller(t)
-	installWithManifest(t, installer, "b", "1.0.0", "local", capabilityrt.RuntimeKindProcess)
-	installWithManifest(t, installer, "a", "1.0.0", "local", capabilityrt.RuntimeKindProcess)
-	installWithManifest(t, installer, "wasm", "1.0.0", "local", capabilityrt.RuntimeKindWasm)
+	installWithManifest(t, installer, "b", "1.0.0", "local", executorrt.RuntimeKindProcess)
+	installWithManifest(t, installer, "a", "1.0.0", "local", executorrt.RuntimeKindProcess)
+	installWithManifest(t, installer, "wasm", "1.0.0", "local", executorrt.RuntimeKindWasm)
 
-	kinds := []string{capabilityrt.RuntimeKindWasm, capabilityrt.RuntimeKindProcess}
+	kinds := []string{executorrt.RuntimeKindWasm, executorrt.RuntimeKindProcess}
 	first, err := provider.FreezeForKinds(context.Background(), store, kinds)
 	if err != nil {
 		t.Fatalf("FreezeForKinds: %v", err)
@@ -185,8 +185,8 @@ func equalResolved(a, b providertypes.ResolvedProvider) bool {
 
 func TestFreezeForKindsSurvivesVersionCoexistence(t *testing.T) {
 	installer, store := newInstaller(t)
-	installWithManifest(t, installer, "process", "1.0.0", "local", capabilityrt.RuntimeKindProcess)
-	installWithManifest(t, installer, "process", "0.9.0", "local", capabilityrt.RuntimeKindProcess)
+	installWithManifest(t, installer, "process", "1.0.0", "local", executorrt.RuntimeKindProcess)
+	installWithManifest(t, installer, "process", "0.9.0", "local", executorrt.RuntimeKindProcess)
 
 	// A build frozen against 0.9.0 keeps resolving that exact identity even
 	// after a newer version is installed beside it.
@@ -195,7 +195,7 @@ func TestFreezeForKindsSurvivesVersionCoexistence(t *testing.T) {
 		t.Fatalf("store.Get(old): %v", err)
 	}
 
-	frozen, err := provider.FreezeForKinds(context.Background(), store, []string{capabilityrt.RuntimeKindProcess})
+	frozen, err := provider.FreezeForKinds(context.Background(), store, []string{executorrt.RuntimeKindProcess})
 	if err != nil {
 		t.Fatalf("FreezeForKinds: %v", err)
 	}
@@ -222,8 +222,8 @@ func TestFreezeForKindsResolvesBootstrappedProviders(t *testing.T) {
 	}
 
 	frozen, err := provider.FreezeForKinds(context.Background(), store, []string{
-		capabilityrt.RuntimeKindProcess,
-		capabilityrt.RuntimeKindWasm,
+		executorrt.RuntimeKindProcess,
+		executorrt.RuntimeKindWasm,
 	})
 	if err != nil {
 		t.Fatalf("FreezeForKinds: %v", err)

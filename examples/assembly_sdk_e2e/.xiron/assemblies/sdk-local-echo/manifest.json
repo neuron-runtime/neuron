@@ -1,0 +1,151 @@
+{
+  "apiVersion": "xiron/v1",
+  "kind": "Assembly",
+  "metadata": {
+    "name": "sdk-local-echo",
+    "version": "1.0.0"
+  },
+  "capabilities": [
+    {
+      "name": "example:echo",
+      "executor": {
+        "name": "example:echo",
+        "version": "1.0.0",
+        "registry": "local"
+      },
+      "params": [
+        {
+          "name": "value",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ],
+      "results": [
+        {
+          "name": "value",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "protocol",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "type",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "version",
+          "type": "string",
+          "required": true,
+          "rules": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "bindings": [],
+  "params": [
+    {
+      "name": "value",
+      "type": "string",
+      "required": true,
+      "rules": {
+        "type": "string"
+      }
+    }
+  ],
+  "result": {
+    "schema": [
+      {
+        "name": "echoed",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "protocol",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "runtimeType",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "runtimeVersion",
+        "type": "string",
+        "required": true,
+        "rules": {
+          "type": "string"
+        }
+      }
+    ],
+    "fields": [
+      {
+        "name": "echoed",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "example:echo",
+          "path": [
+            "value"
+          ]
+        }
+      },
+      {
+        "name": "protocol",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "example:echo",
+          "path": [
+            "protocol"
+          ]
+        }
+      },
+      {
+        "name": "runtimeType",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "example:echo",
+          "path": [
+            "type"
+          ]
+        }
+      },
+      {
+        "name": "runtimeVersion",
+        "source": {
+          "kind": "capabilityResult",
+          "capability": "example:echo",
+          "path": [
+            "version"
+          ]
+        }
+      }
+    ]
+  }
+}

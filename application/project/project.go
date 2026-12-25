@@ -10,7 +10,7 @@ import (
 // Options controls project resolution.
 //
 // These options are intentionally project-level options.
-// Runtime/N.O.R.E. options belong elsewhere.
+// Runtime/Xiron Engine options belong elsewhere.
 type Options struct {
 	// ProjectRoot is the project directory.
 	//
@@ -41,10 +41,10 @@ type Result struct {
 
 // Resolve reads and resolves the project source.
 //
-// It does not load .neuron/resolved.
+// It does not load .xiron/resolved.
 // It does not parse into core.Assembly.
-// It does not start N.O.R.E.
-// It does not install capability runtimes.
+// It does not start Xiron Engine
+// It does not install executors.
 func Resolve(
 	ctx context.Context,
 	opts Options,

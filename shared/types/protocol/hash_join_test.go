@@ -3,7 +3,7 @@ package protocol
 import (
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 func bindingAssembly(bindings ...core.Binding) core.Assembly {

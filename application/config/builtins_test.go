@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/types/builtins"
+	"github.com/xiron-runtime/xiron/shared/types/builtins"
 )
 
 func TestBuiltinPolicyDefaultsToTheCeilings(t *testing.T) {
@@ -49,7 +49,7 @@ func TestBuiltinPolicyDefaultsToTheCeilings(t *testing.T) {
 
 func TestBuiltinPolicyReadsTheProjectConfiguration(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 builtins:
   filesystem:
     roots:
@@ -70,7 +70,7 @@ builtins:
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ builtins:
 
 func TestBuiltinPolicyRefusesToExceedTheCeilings(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 builtins:
   limits:
     maxCommandOutputBytes: 67108864
@@ -123,7 +123,7 @@ builtins:
 
 	_, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err == nil {
 		t.Fatal("expected the configuration to be refused")
@@ -135,7 +135,7 @@ builtins:
 
 func TestBuiltinPolicyRefusesAnUnusableTimeout(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 builtins:
   limits:
     defaultTimeout: never
@@ -143,7 +143,7 @@ builtins:
 
 	if _, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	}); err == nil {
 		t.Fatal("expected the configuration to be refused")
 	}
@@ -151,7 +151,7 @@ builtins:
 
 func TestBuiltinPolicyRejectsAnUnknownKey(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 builtins:
   http:
     allowedHosts:
@@ -161,7 +161,7 @@ builtins:
 
 	_, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err == nil {
 		t.Fatal("expected the configuration to be refused")
@@ -191,7 +191,7 @@ func TestBuiltinPolicyJSONRoundTrips(t *testing.T) {
 
 func TestBuiltinRootsResolveAgainstTheProjectRoot(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "neuron.config.yaml", `
+	write(t, dir, "xiron.config.yaml", `
 builtins:
   filesystem:
     roots:
@@ -201,7 +201,7 @@ builtins:
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
-		ProjectPath: filepath.Join(dir, "neuron.config.yaml"),
+		ProjectPath: filepath.Join(dir, "xiron.config.yaml"),
 	})
 	if err != nil {
 		t.Fatal(err)

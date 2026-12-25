@@ -10,7 +10,7 @@ import (
 // against any values the authoring surface already declared, then writes
 // them into the manifest metadata.
 //
-// Project configuration (neuron.config.*) is authoritative for name and
+// Project configuration (xiron.config.*) is authoritative for name and
 // version. An authored metadata value that disagrees with the configured
 // one is a conflict, not an override: the build fails with a message
 // naming both values and both sources so the author aligns or removes the
@@ -26,20 +26,20 @@ func ApplyIdentity(m *Assembly, name, version string) error {
 		return fmt.Errorf("assembly manifest is nil")
 	}
 	if strings.TrimSpace(name) == "" {
-		return fmt.Errorf(`assembly name is required: add "name" to neuron.config.* (project configuration)`)
+		return fmt.Errorf(`assembly name is required: add "name" to xiron.config.* (project configuration)`)
 	}
 	if strings.TrimSpace(version) == "" {
-		return fmt.Errorf(`assembly version is required: add "version" to neuron.config.* (project configuration)`)
+		return fmt.Errorf(`assembly version is required: add "version" to xiron.config.* (project configuration)`)
 	}
 	if authored := m.Metadata.Name; authored != "" && authored != name {
 		return fmt.Errorf(
-			"assembly name conflict: neuron.config.* declares %q but the authored assembly declares %q; project configuration is authoritative — remove or align the authored value",
+			"assembly name conflict: xiron.config.* declares %q but the authored assembly declares %q; project configuration is authoritative — remove or align the authored value",
 			name, authored,
 		)
 	}
 	if authored := m.Metadata.Version; authored != "" && authored != version {
 		return fmt.Errorf(
-			"assembly version conflict: neuron.config.* declares %q but the authored assembly declares %q; project configuration is authoritative — remove or align the authored value",
+			"assembly version conflict: xiron.config.* declares %q but the authored assembly declares %q; project configuration is authoritative — remove or align the authored value",
 			version, authored,
 		)
 	}

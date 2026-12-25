@@ -1,4 +1,4 @@
-# Neuron Implementation Priorities — Durable Execution and Composition Roadmap
+# Xiron Implementation Priorities — Durable Execution and Composition Roadmap
 
 > This document replaces the previous project-runtime roadmap. The work tracked here is the
 > foundation needed for durable, long-running, real-world compositions: correctness of
@@ -28,7 +28,7 @@ Rules that apply to every change:
 ## Relationship to the previous roadmap
 
 The previous roadmap (project-scoped runtime, immutable builds, multi-assembly projects,
-providers, direct invocation, and built-in capability runtimes) is **substantially complete**
+providers, direct invocation, and built-in Executors) is **substantially complete**
 through its Phase 16. Its history remains in git. This document does not re-open that work.
 
 The one unfinished area from the previous roadmap — the production built-in capability
@@ -47,7 +47,7 @@ Investigated with subagents against the repository at the time of writing.
 
 | Claim from feedback | Verdict | Evidence |
 | --- | --- | --- |
-| Storage provider is configured as `"file"` but SQLite is constructed directly | Confirmed | `application/config/defaults.go:39-42`; `application/config/config.go:176-187`; `nore/cmd/nore/main.go:131` and `:410` |
+| Storage provider is configured as `"file"` but SQLite is constructed directly | Confirmed | `application/config/defaults.go:39-42`; `application/config/config.go:176-187`; `runtime/cmd/xiron-engine/main.go:131` and `:410` |
 | Storage cannot be selected through configuration | Confirmed | `storage` is rejected in every config file: `application/config/validate.go:33-47` |
 | Generic runtime code imports a SQLite package | Confirmed | `nore/internal/execution/store.go:9`; `nore/internal/event/store.go:11`; `nore/internal/instance/store.go:10` all import `storage/sqlite` for `SanitizeKey` |
 | `ExecutionStore.Add`/`Save` mutate memory before persisting | Confirmed | `nore/internal/execution/store.go:27` then `:36`; `:53` then `:62` |
@@ -62,7 +62,7 @@ Investigated with subagents against the repository at the time of writing.
 | Re-registering an assembly version prunes old content-hash artifacts | Confirmed, same version only | `nore/internal/assembly/repository.go:32-36`, `:62-66`, `:248-265` |
 | Retries are in-memory only and have no failure classification | Confirmed | `nore/internal/execution/engine/invocation.go:104-158`, `:232-244`; `shared/types/core/runtimeconfig.go:78-112` |
 | No durable suspension/signal/timer exists | Confirmed by the state model and scheduler | Statuses in `nore/internal/execution/execution.go:15-46`; no waiting state; no timer persistence anywhere |
-| `neuron dev` does not exist; `neuron run` does not start a runtime | Confirmed | `application/internal/cli/cli.go:77-92`; `application/internal/cli/run/run.go:117-132` |
+| `xiron dev` does not exist; `xiron run` does not start a runtime | Confirmed | `application/internal/cli/cli.go:77-92`; `application/internal/cli/run/run.go:117-132` |
 | There is no `config validate/show/explain` command | Confirmed | no such command is registered; validation is implicit in `config.Load` |
 | Config contains a legacy singular `entry` alongside `assemblies` | Confirmed | `application/config/config.go:43`, `:48`; `application/config/assemblies.go:32-50` |
 | HTTP built-in has its own retry logic separate from the runtime policy | Confirmed | `nore/internal/builtins/http/http.go:244-290`, `:364-392` |
@@ -88,7 +88,7 @@ Investigated with subagents against the repository at the time of writing.
 These decisions constrain every phase. If implementation reveals a conflict, stop and resolve
 the decision before coding.
 
-1. **Composition stays the central abstraction.** Neuron composes capabilities; it does not
+1. **Composition stays the central abstraction.** Xiron composes capabilities; it does not
    become a database, broker, cloud platform, or integration catalog.
 2. **Observability, persistence, and durable execution are distinct guarantees.** History is
    persisted by default; resumability is an explicit execution mode with defined recovery
@@ -123,7 +123,7 @@ Phase 3   graph correctness and fan-in                        R3
 Phase 4   durable execution and recovery                      R4
 Phase 5   signals, timers, and long-running execution         R5
 Phase 6   developer experience and integration ecosystem      R6
-Phase 7   production built-in capability runtimes (deferred)  R7
+Phase 7   production built-in Executors (deferred)  R7
 ```
 
 Why this order:
@@ -162,7 +162,7 @@ Exit criteria:
 ### 1.1 One storage initialization path
 
 - [x] **R1-1** Remove the misleading provider default. `application/config/defaults.go:39-42`
-      sets `Storage.Provider: "file"`, while `nore/cmd/nore/main.go:131` and `:410` hardcode
+      sets `Storage.Provider: "file"`, while `runtime/cmd/xiron-engine/main.go:131` and `:410` hardcode
       `sqlite.New(...)` and ignore it. Either delete the field until Phase 2 selects a backend,
       or make the default truthful (`sqlite`) and route initialization through a factory.
 - [x] **R1-2** Add a backend-neutral factory, for example
@@ -170,7 +170,7 @@ Exit criteria:
       It must validate the configured provider/driver and return an actionable error for an
       unknown one instead of falling back silently.
 - [x] **R1-3** Route both daemon mode and project mode through the same factory so there is one
-      construction path (`nore/cmd/nore/main.go:131`, `:410`). Delete the direct `sqlite.New`
+      construction path (`runtime/cmd/xiron-engine/main.go:131`, `:410`). Delete the direct `sqlite.New`
       calls from the command.
 - [x] **R1-4** Define store lifecycle explicitly: open, ping/health, migrate, close. A failed
       open must not leave a half-initialized store that later reports missing records.
@@ -314,7 +314,7 @@ the fix.
   used a looser type than production. Fix: make `MemoryStore` implement the full repository
   interface and migrate scheduler/engine tests to it.
 
-- [x] **Finding: the effective storage provider never reached the N.O.R.E. process.**
+- [x] **Finding: the effective storage provider never reached the Xiron Engine process.**
   Evidence: `application/config/defaults.go` defaulted to `file`, and neither
   `application/internal/cli/cli.go` nor `application/daemon/config.go` passed the selected
   provider to `nore`. Fix: default to `sqlite` and forward `--storage-driver` from both launch
@@ -351,7 +351,7 @@ Exit criteria:
       ```yaml
       storage:
         driver: sqlite | postgres
-        path: ./.neuron/neuron.db          # sqlite
+        path: ./.xiron/xiron.db          # sqlite
         dsn: ""                            # postgres; never committed
       ```
 
@@ -359,7 +359,7 @@ Exit criteria:
       configuration files (`application/config/validate.go:33-47`) so an assembly never selects
       or embeds a database.
 - [x] **R2-2** Provide environment and CLI overrides consistent with the existing precedence
-      model: `NEURON_STORAGE_DRIVER`, `NEURON_DATABASE_URL`, and explicit runtime flags. Precedence
+      model: `XIRON_STORAGE_DRIVER`, `XIRON_DATABASE_URL`, and explicit runtime flags. Precedence
       remains defaults < global < project < env < CLI, with storage only reachable from the
       machine/deployment layers.
 - [x] **R2-3** Reject an unsupported driver during configuration load with a message naming the
@@ -646,8 +646,8 @@ Exit criteria:
 ### 4.5 Attempt identity and idempotency
 
 - [x] **R4-18** Define stable execution ID, logical operation ID, and per-invocation attempt ID.
-      Expose an idempotency key to the capability runtime so a downstream service can deduplicate.
-- [x] **R4-19** Extend the capability runtime protocol only if needed to carry the attempt/
+      Expose an idempotency key to the Executor so a downstream service can deduplicate.
+- [x] **R4-19** Extend the Executor protocol only if needed to carry the attempt/
       idempotency identity. Any protocol change is versioned and documented for every SDK
       (Go, .NET, TypeScript). Do not require a specific implementation language.
 - [x] **R4-20** Document at-least-once dispatch as the runtime guarantee. Exactly-once external
@@ -688,11 +688,11 @@ Append new findings here as checklist items.
 
 - [x] **F4-1** Durability modes were not actually distinct in the runtime. Defect: `none` still persisted execution and event history, and `history`/`durable` selected no storage behavior beyond reconcile. Evidence: `Instance.New` always built `execution.NewExecutionStore(persistentStore)` and `event.NewStore(persistentStore)`. Intended fix: normalize the three modes, swap a process-local store in for `none`, and prove `none` vs `history` persistence with tests.
 - [x] **F4-2** `Manager.GetOrCreate` never passed the manager's durability mode to the live instance. Defect: an instance always fell back to the default mode, so manager and instance could disagree. Evidence: `GetOrCreate` called `New` without `WithDurability`, while `Instance.durability` was otherwise unread. Intended fix: pass `WithDurability(m.durability)` and test the live instance mode.
-- [x] **F4-3** The documented durability environment variable did not reach `config.Load`. Defect: Viper would derive `NEURON_RUNTIME_EXECUTION_DURABILITY` from the config path, while the documented name is `NEURON_EXECUTION_DURABILITY`. Evidence: `registerDefaults` registered `runtime.execution.mode` but not durability, and no explicit environment binding existed. Intended fix: register the default and bind the short and long environment names explicitly.
+- [x] **F4-3** The documented durability environment variable did not reach `config.Load`. Defect: Viper would derive `XIRON_RUNTIME_EXECUTION_DURABILITY` from the config path, while the documented name is `XIRON_EXECUTION_DURABILITY`. Evidence: `registerDefaults` registered `runtime.execution.mode` but not durability, and no explicit environment binding existed. Intended fix: register the default and bind the short and long environment names explicitly.
 - [x] **F4-4** The project configuration denied durability at the wrong path. Defect: `deniedInProjectFile` checked `execution.durability`, so `runtime.execution.durability` was not rejected as deployment-level configuration. Evidence: `application/config/validate.go`. Intended fix: deny `runtime.execution.durability`.
 - [x] **F4-5** Unknown durability values silently degraded to `history`. Defect: a typo such as `durabel` loaded without error and changed the guarantee. Evidence: `Instance.New` only replaced the empty string. Intended fix: validate and normalize in configuration, instance construction, manager construction, and the runtime process boundary, with an error naming `none`, `history`, and `durable`.
-- [x] **F4-6** The `nore` process overwrote explicitly parsed flags with environment variables. Defect: `--storage-driver`, `--storage-dsn`, and `--durability` could be silently replaced by `NEURON_*` values. Evidence: unconditional environment assignments in `nore/cmd/nore/main.go`. Intended fix: use `flag.Visit` to distinguish explicit flags and apply environment only when the flag was not set.
-- [x] **F4-7** Durable-mode backend verification ran only in daemon mode. Defect: project mode opened storage without proving it supports transactions, so `durable` could start on an unsuitable backend. Evidence: the `WithTx` probe lived only in the daemon branch of `nore/cmd/nore/main.go`. Intended fix: share `openRuntimeStore`/`verifyDurableBackend` between both launch paths.
+- [x] **F4-6** The `nore` process overwrote explicitly parsed flags with environment variables. Defect: `--storage-driver`, `--storage-dsn`, and `--durability` could be silently replaced by `XIRON_*` values. Evidence: unconditional environment assignments in `runtime/cmd/xiron-engine/main.go`. Intended fix: use `flag.Visit` to distinguish explicit flags and apply environment only when the flag was not set.
+- [x] **F4-7** Durable-mode backend verification ran only in daemon mode. Defect: project mode opened storage without proving it supports transactions, so `durable` could start on an unsuitable backend. Evidence: the `WithTx` probe lived only in the daemon branch of `runtime/cmd/xiron-engine/main.go`. Intended fix: share `openRuntimeStore`/`verifyDurableBackend` between both launch paths.
 - [x] **F4-8** Durability was not forwarded through every launch path. Defect: `daemon.ConfigFromEffective` omitted `--durability`, and the CLI exposed no `--durability` flag even though the validation error told operators to use one. Evidence: `application/daemon/config.go` and `application/internal/cli/cli.go`. Intended fix: add one persistent CLI flag, map it to `runtime.execution.durability`, and forward it from `ConfigFromEffective`.
 - [x] **F4-9** `storage.Config.Durability` was dead and referenced a nonexistent package. Defect: the field was only assigned, never read, and its comment pointed at `nore-config`. Evidence: `nore/internal/storage/provider.go` and the two `storage.Open` call sites. Intended fix: remove the field; durability belongs to the instance/runtime layer, not the storage backend contract.
 - [x] **F4-10** A stray tracked file named `nore/internal/storage/postgres/postgres.go | head -80` existed in the tree. Defect: accidental shell output was committed as a source file. Evidence: `git status` showed it as a tracked path containing a pipe and a shell command. Intended fix: delete it and verify the postgres package still builds.
@@ -880,8 +880,8 @@ Append new findings here as checklist items.
 - [x] **F5-4: Recovery mishandles nil `WaitUntil` and miscounts in-flight waiting work.** Defect: recovery resumes `CapabilityWaiting` when `WaitUntil == nil || elapsed` and counts waiting in `inFlight` on the elapsed path. Evidence: `nore/internal/execution/execution.go:443-499`. Impact: indefinite waits can be resumed prematurely, and waiting work can occupy in-flight/worker accounting, violating R5-1, R5-2, and recovery expectations. Intended fix: treat nil deadlines as still waiting, keep waits out of in-flight accounting, and only resume when a concrete wait condition is satisfied. Closed by `059cae7` (nil-`WaitUntil` polling and in-flight handling, with `e7ab02e` for StatusWaiting recovery); `scripts/script.sh` passed in full at `cf3e6a6`.
 - [x] **F5-5: Retry backoff still blocks workers with in-memory sleeps.** Defect: retry handling still sleeps in the worker path instead of scheduling durable wake times for durable executions. Evidence: `nore/internal/execution/engine/invocation.go:132-139,232-244`. Impact: restarts lose pending retries, workers are occupied during backoff, and durable retry scheduling required by R5-10 is not achieved. Intended fix: persist retry wake times and let a durable timer/scheduler resume attempts without sleeping workers. Closed by T-025 (`30ccbd0`, with T-024 domain support): durable retries call `BeginRetryWait` and release the worker instead of sleeping (`TestEngineDefersDurableRetryWithoutInlineSleep`); non-durable mode keeps inline backoff by design. Full `scripts/script.sh` gate passed after T-025. Bounded dispatch reconciliation is wired by T-074 (`c33a8dc`); the final Phase 5 validation gate (T-032) passed after T-081 (result recorded under R5-28).
 - [x] **F5-6: Wait deadline and maximum lifetime expiry are now proven end to end.** Defect: the domain wait-deadline policy is applied transactionally (`WaitDeadlinePolicy` fail/cancel/continue in `nore/internal/execution/wait.go:79-107,329-365`; R5-16 checked) and deployment-level `runtime.execution.maxLifetime`/`waitDeadlinePolicy` configuration exists (T-028 `c1b5f41`, T-056 `373d671`; R5-14/R5-15 checked), but no end-to-end test exercised fail/cancel/continue expiry. Closed by T-030 (`2d9fda5`): `TestR5_27_DeadlinePoliciesFailCancelContinue` exercises the configured policies through a durable runtime, and the full acceptance suite passed after all T-030 additions (`e0a4aa5`, `2d9fda5`). The final Phase 5 validation gate (T-032) passed after T-081 (result recorded under R5-28). PostgreSQL parity is not claimed without a test DSN.
-- [x] **F5-7: Capability runtime protocol lacks a suspension outcome.** Defect: the capability runtime protocol defines no suspend/wait outcome for a capability to request durable suspension. Evidence: `shared/protocol/capabilityruntime/v1/capability_runtime.proto` (no capability suspend outcome). Impact: capabilities cannot request waits through a general, language-independent protocol primitive, blocking R5-19/R5-20. Intended fix: version and extend the protocol with a suspension outcome carrying wait/correlation metadata and update all SDKs and conformance tests. Closed by `157ac66` (additive suspend outcome, with `18dc6a6` and `100d9dd` for SDK conformance); `scripts/script.sh` passed in full at `cf3e6a6`.
-- [x] **F5-8: Pre-existing baseline failures block clean Phase 5 validation.** Defect: the baseline has unrelated build/format/acceptance failures that obscure Phase 5 verification. Evidence: four test packages do not compile because fakes lack `WithTimer`/`ClaimTimer` (`nore/internal/storage/fake_test.go`, `nore/internal/execution/store_failure_test.go`, `nore/internal/instance/metadata_store_test.go`, `nore/cmd/nore/main_test.go`); acceptance `TestR4_24SigKill*` hangs due to non-idempotent stop; `gofmt -l` reports drift in `nore/internal/storage/memory.go` and `nore/internal/storage/postgres/postgres.go`. Impact: full validation cannot be treated as green, and regressions introduced by Phase 5 work are harder to isolate. Intended fix: repair the fake/store timer contract, make stop idempotent for the acceptance harness, and normalize formatting as separate, bounded fixes with recorded validation. Closed by `0a4b42d` (fake/timer contract and gofmt repairs, with `3d2e6d5` for the acceptance harness); `scripts/script.sh` passed in full at `cf3e6a6`.
+- [x] **F5-7: Capability runtime protocol lacks a suspension outcome.** Defect: the Executor protocol defines no suspend/wait outcome for a capability to request durable suspension. Evidence: `shared/protocol/capabilityruntime/v1/executor.proto` (no capability suspend outcome). Impact: capabilities cannot request waits through a general, language-independent protocol primitive, blocking R5-19/R5-20. Intended fix: version and extend the protocol with a suspension outcome carrying wait/correlation metadata and update all SDKs and conformance tests. Closed by `157ac66` (additive suspend outcome, with `18dc6a6` and `100d9dd` for SDK conformance); `scripts/script.sh` passed in full at `cf3e6a6`.
+- [x] **F5-8: Pre-existing baseline failures block clean Phase 5 validation.** Defect: the baseline has unrelated build/format/acceptance failures that obscure Phase 5 verification. Evidence: four test packages do not compile because fakes lack `WithTimer`/`ClaimTimer` (`nore/internal/storage/fake_test.go`, `nore/internal/execution/store_failure_test.go`, `nore/internal/instance/metadata_store_test.go`, `runtime/cmd/xiron-engine/main_test.go`); acceptance `TestR4_24SigKill*` hangs due to non-idempotent stop; `gofmt -l` reports drift in `nore/internal/storage/memory.go` and `nore/internal/storage/postgres/postgres.go`. Impact: full validation cannot be treated as green, and regressions introduced by Phase 5 work are harder to isolate. Intended fix: repair the fake/store timer contract, make stop idempotent for the acceptance harness, and normalize formatting as separate, bounded fixes with recorded validation. Closed by `0a4b42d` (fake/timer contract and gofmt repairs, with `3d2e6d5` for the acceptance harness); `scripts/script.sh` passed in full at `cf3e6a6`.
 - [x] **F5-9: Concurrent shared wait transitions can duplicate commit/publish.** Defect: ExecutionStore.Get returns a shared mutable *Execution; ResolveSignal and PollDueTimers mutate outside saveMu, while revision CAS validates against the same shared object. Two transitions can both pass a waiting precheck, commit, and publish CapabilityReady or inconsistent terminal events. Evidence: reviewer T-024c1b1-review (nore/internal/execution/store.go:99-108, :464-482, :993-994; scheduler/wait.go:251-253; scheduler/timer_poller.go:106-190). Impact: latent duplicate publish/inconsistent state before T-025/T-027 wiring. Intended fix: T-041 serialization or durable re-read with loser rejection before publication. Closed by `aa24624` (T-041 serialized shared wait transitions through `Execution.RunTransition` across signal, timer, and recovery drivers; concurrent regression tests prove exactly one commit and no duplicate `CapabilityReady` publish); `scripts/script.sh` passed in full at `aa24624`.
 - [ ] **F5-10: Scheduler/acceptance tests were observed flaky under full validation.** Defect: TestStoppedCapabilityPublishesCancellationNotFailure timed out and TestConcurrentClaimDispatchIntentWinnerLoserAndRecovery reported more than one concurrent claim winner during review; both passed five times in isolation. Evidence: reviewer T-024c1b1-review. Impact: full validation signal is noisy. Intended fix: T-042 source-level synchronization repair, not retries or skips.
 
@@ -893,7 +893,7 @@ Branch: `feature/dx-and-integrations`
 
 Goal: the common path is simple and predictable, advanced controls are available but not
 required, configuration is inspectable, and external integrations have a clear boundary without
-Neuron becoming an integration catalog.
+Xiron becoming an integration catalog.
 
 Exit criteria:
 
@@ -907,15 +907,15 @@ Exit criteria:
 ### 6.1 CLI coherence
 
 - [ ] **R6-1** Define one obvious development path. The proposed surface is
-      `neuron init`, `neuron dev`, `neuron build`, `neuron run`. `neuron dev` does not exist
-      today; `neuron run` requires a separately started `neuron` runtime
+      `xiron init`, `xiron dev`, `xiron build`, `xiron run`. `xiron dev` does not exist
+      today; `xiron run` requires a separately started `xiron` runtime
       (`application/internal/cli/run/run.go:117-132`). Decide whether `dev` runs the runtime and
       the assembly, or whether `run` gains an explicit auto-start mode.
 - [ ] **R6-2** Group commands by the concept the developer manages: project, execution, modules,
       runtime providers, storage, configuration. Preserve existing commands as aliases during
       migration and emit deprecation notices rather than breaking silently.
-- [ ] **R6-3** Resolve the capability-runtime versus provider terminology in command names and
-      help. Today `add`/`remove`/`capability runtime` manage capability runtimes while
+- [ ] **R6-3** Resolve the executor versus provider terminology in command names and
+      help. Today `add`/`remove`/`Executor` manage Executors while
       `install --provider`/`provider build` manage providers
       (`application/internal/cli/cli.go:77-92`); the distinction should be obvious from the help.
 - [ ] **R6-4** Remove hidden or dead command surfaces that no longer map to a real operation
@@ -939,14 +939,14 @@ Exit criteria:
 - [ ] **R6-8** Remove `application/internal/cli/config/config.go`. It is orphaned dead code
       (not registered or imported) and emits a divergent template; the live scaffold is
       `application/internal/cli/initcmd/init.go`. This violates the no-dead-code rule.
-- [ ] **R6-9** Add `neuron config validate`, `neuron config show`, and `neuron config explain`.
+- [ ] **R6-9** Add `xiron config validate`, `xiron config show`, and `xiron config explain`.
       `validate` reports the first invalid setting with its path and constraint; `show` renders
       the effective merged configuration with secrets redacted; `explain` reports which layer
       supplied each value.
 - [ ] **R6-10** Redact secrets in every diagnostic, log, and config rendering path (database
       DSNs, tokens, credentials). A secret must never appear in output because a configuration
       command printed the effective config.
-- [ ] **R6-11** Publish a JSON Schema for `neuron.config.*` for editor validation and completion.
+- [ ] **R6-11** Publish a JSON Schema for `xiron.config.*` for editor validation and completion.
 - [ ] **R6-12** Preserve the legacy singular `entry` migration for compatibility
       (`application/config/assemblies.go:32-50`) and document its removal at a major boundary.
       Do not remove it in this phase.
@@ -974,7 +974,7 @@ Exit criteria:
 ### 6.4 Integration model
 
 - [ ] **R6-18** Document how to author, package, validate, test, version, and install an
-      external capability runtime. Treat integrations as versioned capability runtimes, not core
+      external Executor. Treat integrations as versioned Executors, not core
       built-ins. Do not build a provider-specific catalog.
 - [ ] **R6-19** Define the secrets contract: the runtime decides which secrets a capability can
       access, how they are passed, and how they are redacted from logs and results. Service
@@ -1004,7 +1004,7 @@ Append new findings here as checklist items.
 
 ---
 
-## Phase 7 — Production Built-in Capability Runtimes (Deferred)
+## Phase 7 — Production Built-in Executors (Deferred)
 
 Branch: `feature/production-builtin-runtimes`
 
@@ -1032,7 +1032,7 @@ dropped. Each keeps its original identifier.
 - [ ] **P17-11** Convey the effective policy across the module boundary (`--builtin-policy`).
 - [ ] **P17-12** A built-in never reads its limits from the assembly.
 
-### 7.3 `neuron:core:http`
+### 7.3 `xiron:core:http`
 
 - [ ] **P17-13** Replace the demo-grade HTTP runtime (hard-coded 30s timeout, simulated latency,
       per-request client).
@@ -1046,7 +1046,7 @@ dropped. Each keeps its original identifier.
 - [ ] **P17-19** Return `status_code`, `headers`, `body`, `content_type`, `duration_ms` with
       structured JSON parsing.
 
-### 7.4 `neuron:core:command`
+### 7.4 `xiron:core:command`
 
 - [ ] **P17-20** Fix start-failure reporting (`exit_code: 0, success: true`) and cancellation
       returning nil.
@@ -1058,9 +1058,9 @@ dropped. Each keeps its original identifier.
 - [ ] **P17-25** Non-zero exit fails by default (`failOnNonZeroExit`).
 - [ ] **P17-26** Cancellation and deadlines terminate the whole process group.
 
-### 7.5 `neuron:core:filesystem`
+### 7.5 `xiron:core:filesystem`
 
-- [ ] **P17-27** Add a filesystem capability runtime.
+- [ ] **P17-27** Add a filesystem Executor.
 - [ ] **P17-28** Version 1 is read-only (`read`, `list`, `stat`).
 - [ ] **P17-29** Recursive `list` bounded by a maximum entry count.
 - [ ] **P17-30** JSON output by default; `format: text` as plain string.
@@ -1069,13 +1069,13 @@ dropped. Each keeps its original identifier.
 - [ ] **P17-33** Bound reads and listings; report truncation.
 - [ ] **P17-34** Default root is the project root; fall back to working directory when absent.
 
-### 7.6 `neuron:core:set` and built-in removal
+### 7.6 `xiron:core:set` and built-in removal
 
 - [ ] **P17-35** Align `set` input contract with other built-ins (params override configuration).
 - [ ] **P17-36** `set` returns a structured object; no output-format option.
-- [ ] **P17-37** Remove `neuron:core:ai`.
-- [ ] **P17-38** Remove `neuron:core:delay`.
-- [ ] **P17-39** Remove `neuron:core:log`.
+- [ ] **P17-37** Remove `xiron:core:ai`.
+- [ ] **P17-38** Remove `xiron:core:delay`.
+- [ ] **P17-39** Remove `xiron:core:log`.
 - [ ] **P17-40** Hard removal with an actionable error naming existing built-ins.
 - [ ] **P17-41** Separate "is a core namespace" from "is an existing built-in".
 - [ ] **P17-42** One authoritative built-in name list (currently duplicated between
@@ -1083,10 +1083,10 @@ dropped. Each keeps its original identifier.
 
 ### 7.7 Built-in CLI and SDK surface
 
-- [ ] **P17-43** Add `neuron builtins` and `neuron builtins <name>`.
+- [ ] **P17-43** Add `xiron builtins` and `xiron builtins <name>`.
 - [ ] **P17-44** No running runtime required; the contract is shared data.
 - [ ] **P17-45** `--verbose` adds full descriptions.
-- [ ] **P17-46** SDK default runtime becomes `{ name: "neuron:core:set" }` (versionless, no
+- [ ] **P17-46** SDK default runtime becomes `{ name: "xiron:core:set" }` (versionless, no
       registry).
 - [ ] **P17-47** `./core` exports wrappers for `set`, `http`, `command`, `filesystem`; drops
       `delay`; migration entry, README update, type tests.

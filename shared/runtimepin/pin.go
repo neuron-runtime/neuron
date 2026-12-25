@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // Mode controls compatibility between locks on the same persistent lock file.
@@ -348,13 +348,13 @@ func AcquireGeneration(ctx context.Context, storeRoot, typ, version, digest stri
 		return nil, fmt.Errorf("runtime pin: resolve store root: %w", err)
 	}
 	root = filepath.Clean(root)
-	typePath, err := capabilityrt.TypePath(typ)
+	typePath, err := executorrt.TypePath(typ)
 	if err != nil {
-		return nil, fmt.Errorf("runtime pin: invalid capability runtime type: %w", err)
+		return nil, fmt.Errorf("runtime pin: invalid executor type: %w", err)
 	}
 	versionForLock := version
 	version = strings.TrimSpace(version)
-	if err := capabilityrt.ValidatePathSegment(version); err != nil {
+	if err := executorrt.ValidatePathSegment(version); err != nil {
 		return nil, fmt.Errorf("runtime pin: invalid version: %w", err)
 	}
 	value, ok := strings.CutPrefix(strings.TrimSpace(digest), "sha256:")
@@ -398,7 +398,7 @@ func AcquireGeneration(ctx context.Context, storeRoot, typ, version, digest stri
 	if err := ensureDirectoryPath(root, generationDir); err != nil {
 		return nil, err
 	}
-	recordPath := filepath.Join(generationDir, capabilityrt.InstallFile)
+	recordPath := filepath.Join(generationDir, executorrt.InstallFile)
 	recordInfo, err := os.Lstat(recordPath)
 	if err != nil {
 		return nil, fmt.Errorf("runtime pin: inspect install record: %w", err)

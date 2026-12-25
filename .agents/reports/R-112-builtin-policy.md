@@ -48,7 +48,7 @@ builtins:
 - An empty `allowedHosts` or `allowedExecutables` means "not restricted by that list". For the
   example we set both explicitly rather than relying on the default reach.
 
-## `neuron:core:http` — verified parameters and result
+## `xiron:core:http` — verified parameters and result
 
 Read from `nore/internal/builtins/http/http.go`:
 
@@ -85,12 +85,12 @@ builtins:
 ```
 
 Capability params: `url` mapped from an assembly param (so the projection is visible),
-`method: GET`, `headers: {User-Agent: neuron-release-pipeline/1.0}`, `format: json`,
+`method: GET`, `headers: {User-Agent: xiron-release-pipeline/1.0}`, `format: json`,
 `timeout: 15s`. Under this policy a request to any host other than `api.github.com` is refused
 by the host guard before any connection is made. Document that the assembly is
 network-dependent and expected to fail offline.
 
-## `neuron:core:command` — verified parameters
+## `xiron:core:command` — verified parameters
 
 Read from `nore/internal/builtins/command/command.go`:
 
@@ -122,7 +122,7 @@ builtins:
 Prefer a committed, deterministic shell/Node script executed through an allowlisted
 interpreter, never a user-supplied program name. `cwd` stays the project root.
 
-## `neuron:core:filesystem` — verified parameters
+## `xiron:core:filesystem` — verified parameters
 
 `operation` (required) and `path` (required), `recursive` optional; paths are confined to the
 project root plus `builtins.filesystem.roots` (`nore/internal/builtins/filesystem/filesystem.go:63-145`).

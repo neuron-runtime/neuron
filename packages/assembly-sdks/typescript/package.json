@@ -1,19 +1,19 @@
 {
-  "name": "@neuronruntime/sdk",
+  "name": "@xiron/sdk",
   "version": "0.1.0",
-  "description": "TypeScript SDK for defining Neuron systems",
+  "description": "TypeScript SDK for defining Xiron systems",
   "license": "MIT",
   "author": "Muhammad Jay",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/neuron-runtime/neuron.git",
+    "url": "git+https://github.com/xiron-runtime/xiron.git",
     "directory": "packages/assembly-sdks/typescript"
   },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "neuron-sdk": "dist/cli/command.js"
+    "xiron-sdk": "dist/cli/command.js"
   },
   "publishConfig": {
     "access": "public"

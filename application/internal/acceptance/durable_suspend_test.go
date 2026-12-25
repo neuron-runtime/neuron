@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/client"
-	"github.com/neuron-runtime/neuron/application/connection"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	"github.com/neuron-runtime/neuron/shared/types/projectruntime"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/application/client"
+	"github.com/xiron-runtime/xiron/application/connection"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	"github.com/xiron-runtime/xiron/shared/types/projectruntime"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
-const suspendCapability = `apiVersion: neuron/v1
+const suspendCapability = `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -25,7 +25,7 @@ metadata:
   version: 1.0.0
 
 spec:
-  capability runtime:
+  executor:
     type: acctest:suspend
 
   mappings:
@@ -67,7 +67,7 @@ spec:
       target: payload
 `
 
-const suspendAssembly = `apiVersion: neuron/v1
+const suspendAssembly = `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -118,8 +118,8 @@ func installSuspendRuntime(t *testing.T, p project) {
 	t.Helper()
 
 	src := filepath.Join("testdata", "suspendruntime")
-	dst := filepath.Join(p.root, "neuron", "capabilityRuntimes", "acctest", "suspend", "1.0.0")
-	// build.sh compiles from NEURON_ACCEPTANCE_TESTDATA so the SDK/shared module
+	dst := filepath.Join(p.root, "xiron", "executors", "acctest", "suspend", "1.0.0")
+	// build.sh compiles from XIRON_ACCEPTANCE_TESTDATA so the SDK/shared module
 	// replacements stay relative to the repository, not the throwaway project.
 	for _, name := range []string{"main.go", "build.sh"} {
 		data, err := os.ReadFile(filepath.Join(src, name))
@@ -134,8 +134,8 @@ func installSuspendRuntime(t *testing.T, p project) {
 	}
 
 	manifest := map[string]any{
-		"apiVersion": "neuron/v1",
-		"kind":       "CapabilityRuntime",
+		"apiVersion": "xiron/v1",
+		"kind":       "Executor",
 		"metadata": map[string]any{
 			"name":    "acctest:suspend",
 			"version": "1.0.0",
@@ -143,13 +143,13 @@ func installSuspendRuntime(t *testing.T, p project) {
 		"runtime": map[string]any{
 			"type":       "process",
 			"entrypoint": "suspendruntime",
-			"protocol":   capabilityrt.ProtocolV1,
+			"protocol":   executorrt.ProtocolV1,
 		},
 		"capabilities": []string{"acctest:suspend"},
 		"build":        map[string]any{"command": "./build.sh"},
 		"artifact":     map[string]any{"path": "suspendruntime"},
 		"platforms": map[string]any{
-			capabilityrt.HostPlatform(): map[string]any{"artifact": "suspendruntime"},
+			executorrt.HostPlatform(): map[string]any{"artifact": "suspendruntime"},
 		},
 	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
@@ -167,7 +167,7 @@ func TestSuspendRuntimeFixtureBuildsWithWorkspaceEnabled(t *testing.T) {
 	p := writeProject(t)
 	installSuspendRuntime(t, p)
 
-	dst := filepath.Join(p.root, "neuron", "capabilityRuntimes", "acctest", "suspend", "1.0.0")
+	dst := filepath.Join(p.root, "xiron", "executors", "acctest", "suspend", "1.0.0")
 	workspace, err := filepath.Abs(filepath.Join("..", "..", "..", "go.work"))
 	if err != nil {
 		t.Fatal(err)
@@ -180,14 +180,14 @@ func TestSuspendRuntimeFixtureBuildsWithWorkspaceEnabled(t *testing.T) {
 		t.Fatalf("build.sh with workspace enabled: %v\n%s", err, out)
 	}
 	if _, err := os.Stat(filepath.Join(dst, "suspendruntime")); err != nil {
-		t.Fatalf("built capability runtime missing: %v", err)
+		t.Fatalf("built executor missing: %v", err)
 	}
 }
 
 func setupSuspendProject(t *testing.T) project {
 	t.Helper()
 	p := writeProject(t)
-	if res := runNeuron(t, p.root, nil, "provider", "build"); res.code != 0 {
+	if res := runXiron(t, p.root, nil, "provider", "build"); res.code != 0 {
 		t.Fatalf("provider build exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
 	installSuspendRuntime(t, p)
@@ -200,9 +200,9 @@ func setupSuspendProject(t *testing.T) project {
 
 func startDurableRuntime(t *testing.T, p project) *runtimeSession {
 	t.Helper()
-	t.Setenv("NEURON_EXECUTION_DURABILITY", "durable")
-	t.Setenv("NEURON_TIMER_POLL_INTERVAL", "100ms")
-	t.Setenv("NEURON_TIMER_POLL_BATCH_SIZE", "32")
+	t.Setenv("XIRON_EXECUTION_DURABILITY", "durable")
+	t.Setenv("XIRON_TIMER_POLL_INTERVAL", "100ms")
+	t.Setenv("XIRON_TIMER_POLL_BATCH_SIZE", "32")
 	return startRuntime(t, p.root)
 }
 
@@ -346,8 +346,8 @@ func TestR5_22_SuspendRestartDeliverSignalResumesWithPayload(t *testing.T) {
 	// execution ID survived the restart; the CLI table truncates wide cells,
 	// so assert only the stable status and wait details it can display.
 	items := listExecutions(t, restarted.record, p.assembly)
-	allAfterRestart := runNeuron(t, p.root, nil, "instance", "list", "--target", p.assembly)
-	waitingAfterRestart := runNeuron(t, p.root, nil, "instance", "list", "--target", p.assembly, "--status", "waiting")
+	allAfterRestart := runXiron(t, p.root, nil, "instance", "list", "--target", p.assembly)
+	waitingAfterRestart := runXiron(t, p.root, nil, "instance", "list", "--target", p.assembly, "--status", "waiting")
 	if waitingAfterRestart.code != 0 {
 		t.Fatalf("restarted instance list exit = %d\nitems=%#v\nall=%s\nwaiting=%s\nstderr=%s\nlog=%s", waitingAfterRestart.code, items, allAfterRestart.stdout, waitingAfterRestart.stdout, waitingAfterRestart.stderr, restarted.log())
 	}

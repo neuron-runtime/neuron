@@ -3,8 +3,8 @@ package provider_test
 import (
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/provider"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/provider"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // The store path segment and the canonical archive name apply the same

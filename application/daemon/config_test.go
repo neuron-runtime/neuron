@@ -4,17 +4,17 @@ import (
 	"flag"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/config"
+	"github.com/xiron-runtime/xiron/application/config"
 )
 
-// noreArgs parses the argument list the exact way the nore daemon binary does.
-// It mirrors the flag definitions in nore/cmd/nore/main.go so that any argument
+// engineArgs parses the argument list the exact way the xiron-engine daemon binary does.
+// It mirrors the flag definitions in runtime/cmd/xiron-engine/main.go so that any argument
 // the CLI passes to the daemon is proven parseable, and it asserts that args is
 // a pure flag invocation with no stray positional subcommand ("serve").
-func noreArgs(t *testing.T, args []string) []string {
+func engineArgs(t *testing.T, args []string) []string {
 	t.Helper()
 
-	fs := flag.NewFlagSet("nore", flag.ContinueOnError)
+	fs := flag.NewFlagSet("xiron-engine", flag.ContinueOnError)
 	_ = fs.String("port", "", "")
 	_ = fs.String("socket", "", "")
 	_ = fs.Int("workers", 8, "")
@@ -30,7 +30,7 @@ func noreArgs(t *testing.T, args []string) []string {
 	_ = fs.Int("timer-poll-batch-size", 256, "")
 
 	if err := fs.Parse(args); err != nil {
-		t.Fatalf("nore flag set rejected daemon args %q: %v", args, err)
+		t.Fatalf("xiron-engine flag set rejected daemon args %q: %v", args, err)
 	}
 
 	// The real binary stops flag parsing at the first non-flag argument and
@@ -41,23 +41,23 @@ func noreArgs(t *testing.T, args []string) []string {
 
 func TestConfigFromEffective(t *testing.T) {
 	cfg := config.Config{}
-	cfg.Daemon.Socket = "/run/user/1000/neuron/nore.sock"
-	cfg.Storage.Directory = "/tmp/neuron-data"
+	cfg.Daemon.Socket = "/run/user/1000/xiron/xiron-engine.sock"
+	cfg.Storage.Directory = "/tmp/xiron-data"
 	cfg.Runtime.Workers.Max = 4
-	cfg.Daemon.PIDFile = "/tmp/neuron.pid"
+	cfg.Daemon.PIDFile = "/tmp/xiron.pid"
 
 	c := ConfigFromEffective(cfg)
 
-	if pos := noreArgs(t, c.Args); len(pos) > 0 {
-		t.Fatalf("daemon args contain positional arguments (%q); multi-subcommand invocations are silently ignored by the nore flag parser: %v", pos, c.Args)
+	if pos := engineArgs(t, c.Args); len(pos) > 0 {
+		t.Fatalf("daemon args contain positional arguments (%q); multi-subcommand invocations are silently ignored by the xiron-engine flag parser: %v", pos, c.Args)
 	}
 	if len(c.Args) == 0 {
 		t.Fatal("expected daemon args to carry the effective configuration")
 	}
-	if c.BinaryPath != "nore-daemon" {
+	if c.BinaryPath != "xiron-engine" {
 		t.Fatalf("expected default binary path, got %q", c.BinaryPath)
 	}
-	if c.PIDFile != "/tmp/neuron.pid" {
+	if c.PIDFile != "/tmp/xiron.pid" {
 		t.Fatalf("expected configured PID file, got %q", c.PIDFile)
 	}
 }
@@ -66,9 +66,9 @@ func TestConfigFromEffectiveDefaults(t *testing.T) {
 	c := ConfigFromEffective(config.Config{})
 
 	if c.BinaryPath == "" {
-		t.Fatal("expected a default nore binary path")
+		t.Fatal("expected a default xiron-engine binary path")
 	}
-	if pos := noreArgs(t, c.Args); len(pos) > 0 {
+	if pos := engineArgs(t, c.Args); len(pos) > 0 {
 		t.Fatalf("default daemon args contain positional arguments: %v", c.Args)
 	}
 }
@@ -79,7 +79,7 @@ func TestConfigFromEffectiveCarriesDetachedDrainTimeout(t *testing.T) {
 
 	c := ConfigFromEffective(cfg)
 
-	if pos := noreArgs(t, c.Args); len(pos) > 0 {
+	if pos := engineArgs(t, c.Args); len(pos) > 0 {
 		t.Fatalf("daemon args contain positional arguments: %v", pos)
 	}
 	if !hasArgPair(c.Args, "--detached-drain-timeout", "45s") {
@@ -101,7 +101,7 @@ func TestConfigFromEffectiveCarriesDurability(t *testing.T) {
 
 	c := ConfigFromEffective(cfg)
 
-	if pos := noreArgs(t, c.Args); len(pos) > 0 {
+	if pos := engineArgs(t, c.Args); len(pos) > 0 {
 		t.Fatalf("daemon args contain positional arguments: %v", pos)
 	}
 	if !hasArgPair(c.Args, "--durability", config.DurabilityDurable) {
@@ -124,7 +124,7 @@ func TestConfigFromEffectiveCarriesOperationalPolicy(t *testing.T) {
 
 	c := ConfigFromEffective(cfg)
 
-	if pos := noreArgs(t, c.Args); len(pos) > 0 {
+	if pos := engineArgs(t, c.Args); len(pos) > 0 {
 		t.Fatalf("daemon args contain positional arguments: %v", pos)
 	}
 	for _, want := range [][2]string{

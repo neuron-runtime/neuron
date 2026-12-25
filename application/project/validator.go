@@ -26,7 +26,7 @@ func validateAssemblyBasic(
 	}
 
 	// Assembly identity (metadata.name / metadata.version) is deliberately
-	// not required here. neuron.config.* owns it, and manifest.ApplyIdentity
+	// not required here. xiron.config.* owns it, and manifest.ApplyIdentity
 	// injects it at the shared build seam — failing there with an error that
 	// names the configuration when it is absent, or when an authored value
 	// conflicts with it. Requiring it here would make config able to only
@@ -163,17 +163,17 @@ func validateCapabilityBasic(
 		errors = append(errors, "metadata.version is required")
 	}
 
-	if strings.TrimSpace(capability.Spec.CapabilityRuntime.Type) == "" {
+	if strings.TrimSpace(capability.Spec.Executor.Type) == "" {
 		errors = append(
 			errors,
-			"spec.capabilityruntime.type is required",
+			"spec.executor.type is required",
 		)
 	}
 
 	// The runtime configuration must be well-formed before it is folded into
 	// the manifest, so an author learns about a bad mode or duration at build
 	// time rather than at execution time.
-	if err := capability.Spec.CapabilityRuntime.RuntimeConfig.Validate(); err != nil {
+	if err := capability.Spec.Executor.RuntimeConfig.Validate(); err != nil {
 		errors = append(errors, err.Error())
 	}
 

@@ -47,7 +47,7 @@ jobs:
         run: |
           # These three unformatted files are unchanged baseline files. Keep
           # them out of this feature's gate rather than editing unrelated code.
-          files="$(gofmt -l nore application shared packages/executor-sdks/golang examples/release_pipeline/runtimes | grep -v -E '^(nore/internal/execution/scheduler/validation_test.go|application/capabilityruntime/source/local/registry_test.go|application/internal/cli/run/run_test.go)$' || true)"
+          files="$(gofmt -l runtime application shared packages/executor-sdks/golang examples/release_pipeline/runtimes | grep -v -E '^(runtime/internal/execution/scheduler/validation_test.go|application/executor/source/local/registry_test.go|application/internal/cli/run/run_test.go)$' || true)"
           if [ -n "$files" ]; then
             echo "gofmt required on:"
             echo "$files"
@@ -58,26 +58,26 @@ jobs:
           fi
 
       - name: Vet
-        run: go vet ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
+        run: go vet ./runtime/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
 
       # -race is not optional here. The runtime owns long-lived gRPC worker
       # pools with shared maps and a process-wide WASM compiled-module cache,
       # which is exactly the shape the race detector exists to catch.
       - name: Test
-        run: go test -race ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
+        run: go test -race ./runtime/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
 
       - name: Build
-        run: go build ./nore/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
+        run: go build ./runtime/... ./application/... ./shared/... ./packages/executor-sdks/golang/...
 
-      - name: Test flagship capability runtimes (standalone)
+      - name: Test flagship executors (standalone)
         run: |
           cd examples/release_pipeline/runtimes
           GOWORK=off go vet ./...
           GOWORK=off go test -race ./...
           GOWORK=off go build ./...
 
-  windows-capability-runtime-store:
-    name: Windows capability runtime store
+  windows-executor-store:
+    name: Windows executor store
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -91,16 +91,16 @@ jobs:
         working-directory: shared
         run: go test ./runtimepin
 
-      - name: Test portable capability runtime store paths and activation
+      - name: Test portable executor store paths and activation
         working-directory: application
-        run: go test ./capabilityruntime/store
+        run: go test ./executor/store
 
-      - name: Test N.O.R.E. portable runtime lookup
-        working-directory: nore
+      - name: Test Xiron Engine portable runtime lookup
+        working-directory: runtime
         run: go test ./internal/plugin
 
       - name: Test Windows worker Job Object descendant containment
-        working-directory: nore
+        working-directory: runtime
         run: go test ./internal/mechanism/process -run 'TestWindows(Job|Failed|Worker)' -count=1
 
       - name: Test Windows SDK generation pin lifecycle
@@ -126,7 +126,7 @@ jobs:
       - name: Build each module standalone
         run: |
           set -euo pipefail
-          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+          for module in shared application runtime packages/executor-sdks/golang examples/release_pipeline/runtimes; do
             echo "::group::GOWORK=off go build ./... ($module)"
             (cd "$module" && GOWORK=off go build ./...)
             echo "::endgroup::"
@@ -135,7 +135,7 @@ jobs:
       - name: Verify module files are tidy
         run: |
           set -euo pipefail
-          for module in shared application nore packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+          for module in shared application runtime packages/executor-sdks/golang examples/release_pipeline/runtimes; do
             echo "::group::go mod tidy is a no-op ($module)"
             (cd "$module" && GOWORK=off go mod tidy && git diff --exit-code -- go.mod go.sum)
             echo "::endgroup::"
@@ -166,13 +166,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build SDK
-        run: pnpm --filter @neuronruntime/sdk build
+        run: pnpm --filter @xiron/sdk build
 
       - name: Test SDK
-        run: pnpm --filter @neuronruntime/sdk test
+        run: pnpm --filter @xiron/sdk test
 
       - name: Typecheck SDK
-        run: pnpm --filter @neuronruntime/sdk typecheck
+        run: pnpm --filter @xiron/sdk typecheck
 
       - name: Typecheck flagship example
         run: pnpm --dir examples/release_pipeline typecheck
@@ -183,41 +183,41 @@ jobs:
       - name: Build flagship local runtime catalog
         run: pnpm --dir examples/release_pipeline build
 
-      - name: Build Neuron and N.O.R.E. binaries
+      - name: Build Xiron and Xiron Engine binaries
         run: |
-          cd nore
-          go build -o "$RUNNER_TEMP/nore" ./cmd/nore
+          cd runtime
+          go build -o "$RUNNER_TEMP/xiron-engine" ./cmd/xiron-engine
           cd ../application
           go mod download
-          go build -o "$RUNNER_TEMP/neuron" ./cmd/neuron
+          go build -o "$RUNNER_TEMP/xiron" ./cmd/xiron
 
       - name: Register flagship assemblies using local registry only
         run: |
-          cat > "$RUNNER_TEMP/neuron-sdk" <<'EOF'
+          cat > "$RUNNER_TEMP/xiron-sdk" <<'EOF'
           #!/usr/bin/env bash
           exec node "$GITHUB_WORKSPACE/packages/assembly-sdks/typescript/dist/cli/command.js" "$@"
           EOF
-          chmod +x "$RUNNER_TEMP/neuron-sdk"
+          chmod +x "$RUNNER_TEMP/xiron-sdk"
           cd examples/release_pipeline
-          "$RUNNER_TEMP/neuron" provider build
-          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
+          "$RUNNER_TEMP/xiron" provider build
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" build
 
       - name: Execute offline flagship release gate
         run: |
           set -euo pipefail
           cd examples/release_pipeline
-          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-runtime.log" 2>&1 &
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" > "$RUNNER_TEMP/flagship-runtime.log" 2>&1 &
           runtime_pid=$!
           cleanup() {
-            local nore_pid
-            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
-            if [[ -n "$nore_pid" ]]; then
-              kill "$nore_pid" 2>/dev/null || true
+            local engine_pid
+            engine_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$engine_pid" ]]; then
+              kill "$engine_pid" 2>/dev/null || true
               for attempt in $(seq 1 10); do
-                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                if ! kill -0 "$engine_pid" 2>/dev/null; then break; fi
                 sleep 0.2
               done
-              kill -9 "$nore_pid" 2>/dev/null || true
+              kill -9 "$engine_pid" 2>/dev/null || true
             fi
             kill "$runtime_pid" 2>/dev/null || true
             wait "$runtime_pid" 2>/dev/null || true
@@ -226,13 +226,13 @@ jobs:
           for attempt in $(seq 1 30); do
             if ! kill -0 "$runtime_pid" 2>/dev/null; then
               cat "$RUNNER_TEMP/flagship-runtime.log"
-              echo "Neuron runtime exited before the Assembly smoke test" >&2
+              echo "Xiron runtime exited before the Assembly smoke test" >&2
               exit 1
             fi
-            if "$RUNNER_TEMP/neuron" run release-gate --format json > "$RUNNER_TEMP/release-gate-result.json" 2> "$RUNNER_TEMP/release-gate-error.log"; then
+            if "$RUNNER_TEMP/xiron" run release-gate --format json > "$RUNNER_TEMP/release-gate-result.json" 2> "$RUNNER_TEMP/release-gate-error.log"; then
               cat "$RUNNER_TEMP/release-gate-result.json"
               grep -q '"approved":[[:space:]]*true' "$RUNNER_TEMP/release-gate-result.json"
-              grep -q '"release_id":[[:space:]]*"neuron-2026.12.07"' "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"release_id":[[:space:]]*"xiron-2026.12.07"' "$RUNNER_TEMP/release-gate-result.json"
               exit 0
             fi
             sleep 2
@@ -246,18 +246,18 @@ jobs:
         run: |
           set -euo pipefail
           cd examples/release_pipeline
-          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-publish-runtime.log" 2>&1 &
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" > "$RUNNER_TEMP/flagship-publish-runtime.log" 2>&1 &
           runtime_pid=$!
           cleanup() {
-            local nore_pid
-            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
-            if [[ -n "$nore_pid" ]]; then
-              kill "$nore_pid" 2>/dev/null || true
+            local engine_pid
+            engine_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$engine_pid" ]]; then
+              kill "$engine_pid" 2>/dev/null || true
               for attempt in $(seq 1 10); do
-                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                if ! kill -0 "$engine_pid" 2>/dev/null; then break; fi
                 sleep 0.2
               done
-              kill -9 "$nore_pid" 2>/dev/null || true
+              kill -9 "$engine_pid" 2>/dev/null || true
             fi
             kill "$runtime_pid" 2>/dev/null || true
             wait "$runtime_pid" 2>/dev/null || true
@@ -268,7 +268,7 @@ jobs:
               cat "$RUNNER_TEMP/flagship-publish-runtime.log"
               exit 1
             fi
-            if "$RUNNER_TEMP/neuron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json" 2> "$RUNNER_TEMP/release-publish-error.log"; then
+            if "$RUNNER_TEMP/xiron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json" 2> "$RUNNER_TEMP/release-publish-error.log"; then
               cat "$RUNNER_TEMP/release-publish-result.json"
               grep -q 'deployment_dispatched' "$RUNNER_TEMP/release-publish-result.json"
               exit 0
@@ -283,18 +283,18 @@ jobs:
         run: |
           set -euo pipefail
           cd examples/release_pipeline
-          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" > "$RUNNER_TEMP/flagship-rest-runtime.log" 2>&1 &
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" > "$RUNNER_TEMP/flagship-rest-runtime.log" 2>&1 &
           runtime_pid=$!
           cleanup() {
-            local nore_pid
-            nore_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
-            if [[ -n "$nore_pid" ]]; then
-              kill "$nore_pid" 2>/dev/null || true
+            local engine_pid
+            engine_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$engine_pid" ]]; then
+              kill "$engine_pid" 2>/dev/null || true
               for attempt in $(seq 1 10); do
-                if ! kill -0 "$nore_pid" 2>/dev/null; then break; fi
+                if ! kill -0 "$engine_pid" 2>/dev/null; then break; fi
                 sleep 0.2
               done
-              kill -9 "$nore_pid" 2>/dev/null || true
+              kill -9 "$engine_pid" 2>/dev/null || true
             fi
             kill "$runtime_pid" 2>/dev/null || true
             wait "$runtime_pid" 2>/dev/null || true
@@ -305,14 +305,14 @@ jobs:
               cat "$RUNNER_TEMP/flagship-rest-runtime.log"
               exit 1
             fi
-            if grep -q "Neuron project runtime started" "$RUNNER_TEMP/flagship-rest-runtime.log"; then
+            if grep -q "Xiron project runtime started" "$RUNNER_TEMP/flagship-rest-runtime.log"; then
               break
             fi
             sleep 1
           done
-          timeout 45s "$RUNNER_TEMP/neuron" run upstream-status --format json > "$RUNNER_TEMP/upstream-status-result.json"
+          timeout 45s "$RUNNER_TEMP/xiron" run upstream-status --format json > "$RUNNER_TEMP/upstream-status-result.json"
           cat "$RUNNER_TEMP/upstream-status-result.json"
-          jq -e '(.http_status == 200 and .body.full_name == "neuron-runtime/neuron") or (.http_status == 403 and (.body.message // "" | test("rate limit"; "i")))' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
+          jq -e '(.http_status == 200 and .body.full_name == "xiron-runtime/xiron") or (.http_status == 403 and (.body.message // "" | test("rate limit"; "i")))' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
 
       - name: Verify durable execution recovery after forced restart
         run: |
@@ -321,9 +321,9 @@ jobs:
           pnpm --dir examples/assembly_sdk_e2e build:local-runtime
           cd examples/assembly_sdk_e2e
           export PATH="$RUNNER_TEMP:$PATH"
-          "$RUNNER_TEMP/neuron" --nore-path "$RUNNER_TEMP/nore" build
-          "$RUNNER_TEMP/neuron" daemon stop
-          bash test/durable-restart.sh "$RUNNER_TEMP/neuron" "$RUNNER_TEMP/nore"
+          "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" build
+          "$RUNNER_TEMP/xiron" daemon stop
+          bash test/durable-restart.sh "$RUNNER_TEMP/xiron" "$RUNNER_TEMP/xiron-engine"
 
       - name: Typecheck durable execution example
         run: pnpm --filter durable_execution_ts typecheck
@@ -371,14 +371,14 @@ jobs:
       - name: Upload resource measurement report
         uses: actions/upload-artifact@v4
         with:
-          name: neuron-ci-resource-measurements
+          name: xiron-ci-resource-measurements
           path: ${{ runner.temp }}/resource-corpus-report.json
           if-no-files-found: error
 
       - name: Upload packaged artifacts (CI preview)
         uses: actions/upload-artifact@v4
         with:
-          name: neuron-ci-preview
+          name: xiron-ci-preview
           path: ${{ runner.temp }}/dist/v0.0.0-ci
           if-no-files-found: error
 

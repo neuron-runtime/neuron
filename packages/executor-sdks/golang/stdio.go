@@ -1,4 +1,4 @@
-package capabilityruntime
+package executor
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // readRequestFromStdin reads a single JSON Request document from stdin.

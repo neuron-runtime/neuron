@@ -1,5 +1,5 @@
 // Package release contains deterministic domain logic for the release-pipeline
-// capability runtimes. It performs no filesystem or network I/O.
+// Executors. It performs no filesystem or network I/O.
 package release
 
 import (

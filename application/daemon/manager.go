@@ -24,17 +24,17 @@ func NewManager(config Config, health HealthChecker) *Manager {
 }
 
 func (m *Manager) Start(ctx context.Context) error {
-	// 1. Check if N.O.R.E. is already healthy
+	// 1. Check if Xiron Engine is already healthy
 	if m.health != nil && m.health.Healthy(ctx) == nil {
 		return nil
 	}
 
 	// 2. Start the local process
 	if err := m.process.Start(m.config); err != nil {
-		return fmt.Errorf("start nore daemon: %w", err)
+		return fmt.Errorf("start xiron-engine daemon: %w", err)
 	}
 
-	// 3. Wait until N.O.R.E. is healthy or timeout occurs
+	// 3. Wait until Xiron Engine is healthy or timeout occurs
 	if err := m.waitForHealth(ctx); err != nil {
 		// If it fails to become healthy, shut down the misbehaving process
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

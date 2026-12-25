@@ -8,17 +8,17 @@ import (
 	"strings"
 	"testing"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
-func TestGenerateCapabilityRuntimeNestedName(t *testing.T) {
+func TestGenerateExecutorNestedName(t *testing.T) {
 	dir := t.TempDir()
 	description := "nested \"runtime\" with a tab\tand unicode ✓"
-	if err := generateCapabilityRuntime(context.Background(), "team:svc:echo", dir, description, "echo.call"); err != nil {
+	if err := generateExecutor(context.Background(), "team:svc:echo", dir, description, "echo.call"); err != nil {
 		t.Fatal(err)
 	}
 
-	target := filepath.Join(dir, "neuron", "capabilityRuntimes", "team", "svc", "echo", "1.0.0")
+	target := filepath.Join(dir, "xiron", "executors", "team", "svc", "echo", "1.0.0")
 	wantFiles := []string{"build.sh", "echo.go", "go.mod", "go.sum", "runtime.json"}
 	entries, err := os.ReadDir(target)
 	if err != nil {
@@ -34,24 +34,24 @@ func TestGenerateCapabilityRuntimeNestedName(t *testing.T) {
 
 	mainSource := readGenerated(t, target, "echo.go")
 	for _, want := range []string{
-		`executor "github.com/neuron-runtime/neuron/packages/executor-sdks/golang"`,
-		`capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"`,
-		`log.Printf("Initializing %s capability runtime", "team:svc:echo")`,
-		"capabilityrt.ProtocolV1",
+		`executor "github.com/xiron-runtime/xiron/packages/executor-sdks/golang"`,
+		`executorrt "github.com/xiron-runtime/xiron/shared/types/executor"`,
+		`log.Printf("Initializing %s executor", "team:svc:echo")`,
+		"executorrt.ProtocolV1",
 		`"capability": "echo.call"`,
 	} {
 		if !strings.Contains(mainSource, want) {
 			t.Errorf("generated Go source does not contain %q:\n%s", want, mainSource)
 		}
 	}
-	for _, legacy := range []string{"bufio.NewScanner", "neuron/capability-runtime-v1-json", "type Request struct"} {
+	for _, legacy := range []string{"bufio.NewScanner", "xiron/executor-v1-json", "type Request struct"} {
 		if strings.Contains(mainSource, legacy) {
 			t.Errorf("generated Go source still contains legacy protocol code %q", legacy)
 		}
 	}
 
 	rawManifest := readGenerated(t, target, "runtime.json")
-	var manifest capabilityrt.Manifest
+	var manifest executorrt.Manifest
 	if err := json.Unmarshal([]byte(rawManifest), &manifest); err != nil {
 		t.Fatalf("decode generated manifest: %v", err)
 	}
@@ -61,8 +61,8 @@ func TestGenerateCapabilityRuntimeNestedName(t *testing.T) {
 	if manifest.Metadata.Name != "team:svc:echo" || manifest.Metadata.Version != "1.0.0" || manifest.Metadata.Description != description {
 		t.Errorf("metadata = %#v, want nested name, version and escaped description", manifest.Metadata)
 	}
-	if manifest.Runtime.Protocol != capabilityrt.ProtocolV1 {
-		t.Errorf("protocol = %q, want %q", manifest.Runtime.Protocol, capabilityrt.ProtocolV1)
+	if manifest.Runtime.Protocol != executorrt.ProtocolV1 {
+		t.Errorf("protocol = %q, want %q", manifest.Runtime.Protocol, executorrt.ProtocolV1)
 	}
 	if manifest.Runtime.Type != "process" || manifest.Runtime.Entrypoint != "echo" {
 		t.Errorf("runtime = %#v, want a process runtime with the last path segment as entrypoint", manifest.Runtime)
@@ -76,7 +76,7 @@ func TestGenerateCapabilityRuntimeNestedName(t *testing.T) {
 	if manifest.Build == nil || manifest.Build.Command != "./build.sh" {
 		t.Errorf("build = %#v, want ./build.sh", manifest.Build)
 	}
-	platform := capabilityrt.HostPlatform()
+	platform := executorrt.HostPlatform()
 	if len(manifest.Platforms) != 1 || manifest.Platforms[platform].Artifact != "echo" {
 		t.Errorf("platforms = %#v, want exactly %q -> echo", manifest.Platforms, platform)
 	}
@@ -112,7 +112,7 @@ func TestGenerateCapabilityRuntimeNestedName(t *testing.T) {
 	}
 }
 
-func TestGenerateCapabilityRuntimeRejectsUnsafeNames(t *testing.T) {
+func TestGenerateExecutorRejectsUnsafeNames(t *testing.T) {
 	cases := []struct {
 		name string
 		want string
@@ -131,7 +131,7 @@ func TestGenerateCapabilityRuntimeRejectsUnsafeNames(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			err := generateCapabilityRuntime(context.Background(), tc.name, dir, "", "")
+			err := generateExecutor(context.Background(), tc.name, dir, "", "")
 			if tc.want == "" {
 				if err != nil {
 					t.Fatalf("valid nested name rejected: %v", err)
@@ -141,25 +141,25 @@ func TestGenerateCapabilityRuntimeRejectsUnsafeNames(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want substring %q", err, tc.want)
 			}
-			if _, err := os.Stat(filepath.Join(dir, "neuron")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(dir, "xiron")); !os.IsNotExist(err) {
 				t.Errorf("generation created files before rejecting name: stat error %v", err)
 			}
 		})
 	}
 }
 
-func TestGenerateCapabilityRuntimeRejectsUnsafeCapabilityName(t *testing.T) {
+func TestGenerateExecutorRejectsUnsafeCapabilityName(t *testing.T) {
 	dir := t.TempDir()
-	err := generateCapabilityRuntime(context.Background(), "owner:echo", dir, "", `bad"capability`)
+	err := generateExecutor(context.Background(), "owner:echo", dir, "", `bad"capability`)
 	if err == nil || !strings.Contains(err.Error(), "invalid capability name") {
 		t.Fatalf("error = %v, want invalid capability name", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "neuron")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "xiron")); !os.IsNotExist(err) {
 		t.Errorf("generation created files before rejecting capability name: stat error %v", err)
 	}
 }
 
-func TestGenerateCapabilityRuntimePreflightsConflicts(t *testing.T) {
+func TestGenerateExecutorPreflightsConflicts(t *testing.T) {
 	cases := []struct {
 		name    string
 		prepare func(t *testing.T, target string)
@@ -190,10 +190,10 @@ func TestGenerateCapabilityRuntimePreflightsConflicts(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			target := filepath.Join(dir, "neuron", "capabilityRuntimes", "owner", "echo", "1.0.0")
+			target := filepath.Join(dir, "xiron", "executors", "owner", "echo", "1.0.0")
 			tc.prepare(t, target)
 
-			err := generateCapabilityRuntime(context.Background(), "owner:echo", dir, "", "")
+			err := generateExecutor(context.Background(), "owner:echo", dir, "", "")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("error = %v, want substring %q", err, tc.want)
 			}
@@ -204,12 +204,12 @@ func TestGenerateCapabilityRuntimePreflightsConflicts(t *testing.T) {
 	}
 }
 
-func TestCapabilityRuntimeHelpDescribesCanonicalProtocol(t *testing.T) {
-	cmd, _, err := New().Find([]string{"capability-runtime"})
+func TestExecutorHelpDescribesCanonicalProtocol(t *testing.T) {
+	cmd, _, err := New().Find([]string{"executor"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{capabilityrt.ProtocolV1, "not portable"} {
+	for _, want := range []string{executorrt.ProtocolV1, "not portable"} {
 		if !strings.Contains(cmd.Long, want) {
 			t.Errorf("command help does not mention %q: %s", want, cmd.Long)
 		}

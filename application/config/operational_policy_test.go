@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 func TestOperationalPolicyDefaults(t *testing.T) {
@@ -78,10 +78,10 @@ runtime:
 }
 
 func TestOperationalPolicyEnvironmentOverrides(t *testing.T) {
-	t.Setenv("NEURON_WAIT_DEADLINE_POLICY", core.WaitDeadlinePolicyCancel)
-	t.Setenv("NEURON_EXECUTION_MAX_LIFETIME", "24h")
-	t.Setenv("NEURON_TIMER_POLL_INTERVAL", "2s")
-	t.Setenv("NEURON_TIMER_POLL_BATCH_SIZE", "32")
+	t.Setenv("XIRON_WAIT_DEADLINE_POLICY", core.WaitDeadlinePolicyCancel)
+	t.Setenv("XIRON_EXECUTION_MAX_LIFETIME", "24h")
+	t.Setenv("XIRON_TIMER_POLL_INTERVAL", "2s")
+	t.Setenv("XIRON_TIMER_POLL_BATCH_SIZE", "32")
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
@@ -164,8 +164,8 @@ func TestOperationalPolicyInvalidValuesFailWithActionableMessages(t *testing.T) 
 
 func TestProjectFileRejectsOperationalPolicy(t *testing.T) {
 	// A denial message is part of the public configuration contract: it must
-	// name only authoring surfaces that actually reach the runtime. The `neuron`
-	// CLI has no operational-policy flags — only `nore` does — so advertising
+	// name only authoring surfaces that actually reach the runtime. The `xiron`
+	// CLI has no operational-policy flags — only `xiron-engine` does — so advertising
 	// `--flag` forms here would send users to a nonexistent surface.
 	cases := map[string]struct {
 		content string
@@ -176,25 +176,25 @@ func TestProjectFileRejectsOperationalPolicy(t *testing.T) {
 		"wait deadline policy": {
 			content: "runtime:\n  execution:\n    waitDeadlinePolicy: continue\n",
 			path:    "runtime.execution.waitDeadlinePolicy",
-			env:     "NEURON_WAIT_DEADLINE_POLICY",
+			env:     "XIRON_WAIT_DEADLINE_POLICY",
 			bogus:   "--wait-deadline-policy",
 		},
 		"max lifetime": {
 			content: "runtime:\n  execution:\n    maxLifetime: 24h\n",
 			path:    "runtime.execution.maxLifetime",
-			env:     "NEURON_EXECUTION_MAX_LIFETIME",
+			env:     "XIRON_EXECUTION_MAX_LIFETIME",
 			bogus:   "--execution-max-lifetime",
 		},
 		"timer poll": {
 			content: "runtime:\n  execution:\n    timerPoll:\n      interval: 5s\n",
 			path:    "runtime.execution.timerPoll",
-			env:     "NEURON_TIMER_POLL_INTERVAL",
+			env:     "XIRON_TIMER_POLL_INTERVAL",
 			bogus:   "--timer-poll-interval",
 		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			path := write(t, t.TempDir(), "neuron.config.yaml", tc.content)
+			path := write(t, t.TempDir(), "xiron.config.yaml", tc.content)
 			_, err := Load(Options{
 				GlobalPath:  "/nonexistent/global.yaml",
 				ProjectPath: path,
@@ -208,7 +208,7 @@ func TestProjectFileRejectsOperationalPolicy(t *testing.T) {
 				}
 			}
 			if strings.Contains(err.Error(), tc.bogus) {
-				t.Errorf("error %q advertises the nonexistent neuron flag %q", err, tc.bogus)
+				t.Errorf("error %q advertises the nonexistent xiron flag %q", err, tc.bogus)
 			}
 		})
 	}

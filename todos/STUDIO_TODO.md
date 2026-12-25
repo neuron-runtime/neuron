@@ -1,14 +1,14 @@
-# Neuron Studio — Implementation Roadmap
+# Xiron Studio — Implementation Roadmap
 
-> This document tracks the implementation of Neuron Studio as a local-first graphical
-> workspace for creating, configuring, authoring, building, running, and inspecting Neuron
-> projects. It assumes the existing Neuron application, CLI, authoring pipeline, runtime
-> protocol, and N.O.R.E. execution model have reached the completed state described by the
+> This document tracks the implementation of Xiron Studio as a local-first graphical
+> workspace for creating, configuring, authoring, building, running, and inspecting Xiron
+> projects. It assumes the existing Xiron application, CLI, authoring pipeline, runtime
+> protocol, and Xiron Engine execution model have reached the completed state described by the
 > main implementation roadmap.
 
 ## How this document is used
 
-This file is the **single source of truth** for Neuron Studio implementation work.
+This file is the **single source of truth** for Xiron Studio implementation work.
 
 Rules that apply to every change:
 
@@ -31,7 +31,7 @@ Rules that apply to every change:
 - Do not introduce a second implementation of project semantics, configuration parsing,
   compilation, runtime scheduling, persistence, or execution protocol to make a screen easier
   to build.
-- If an existing Neuron application service is not reusable, extract or repair that service at
+- If an existing Xiron application service is not reusable, extract or repair that service at
   its proper application boundary before adding Studio-specific orchestration. Do not invoke
   CLI commands as subprocesses as a substitute for application services.
 - Validate actual behavior in both web and desktop presentation modes. A frontend-only test is
@@ -49,11 +49,11 @@ application services, CLI behavior, configuration contracts, authoring pipeline,
 protocol, and durable execution semantics.
 
 Do not copy the main roadmap's runtime implementation tasks into this file. If Studio exposes
-a runtime behavior that does not yet have a stable application service or public N.O.R.E.
+a runtime behavior that does not yet have a stable application service or public Xiron Engine
 protocol contract, record that as a blocking integration dependency and resolve it in the
-owning Neuron layer before implementing a Studio-specific substitute.
+owning Xiron layer before implementing a Studio-specific substitute.
 
-Studio is an additional interface to Neuron. It does not change the ownership of the existing
+Studio is an additional interface to Xiron. It does not change the ownership of the existing
 project, build, provider, runtime, or execution domains.
 
 ---
@@ -64,14 +64,14 @@ These decisions constrain every phase. If implementation reveals a conflict, sto
 the decision before coding.
 
 1. **Studio is an application client and local management environment.** It is not a second
-   Neuron runtime, compiler, scheduler, persistence layer, or execution protocol.
-2. **Neuron remains the authority for project semantics and operations.** Studio delegates
+   Xiron runtime, compiler, scheduler, persistence layer, or execution protocol.
+2. **Xiron remains the authority for project semantics and operations.** Studio delegates
    project creation, configuration interpretation, authoring compilation, validation, build,
    dependency resolution, provider operations, and runtime requests to existing application
    services and contracts.
-3. **N.O.R.E. remains the authority for execution.** Execution state, event history, scheduling,
+3. **Xiron Engine remains the authority for execution.** Execution state, event history, scheduling,
    cancellation, recovery, waits, signals, and timers are read or changed through the existing
-   N.O.R.E. API and its typed client/protocol boundary.
+   Xiron Engine API and its typed client/protocol boundary.
 4. **The filesystem is the project source of truth.** A Studio database must not become
    authoritative for project configuration, Assembly source, build records, runtime state,
    execution history, or events.
@@ -79,9 +79,9 @@ the decision before coding.
    Tauri is a thin desktop shell, not a second frontend or backend.
 6. **One local Go server serves both modes.** Web and desktop use the same Studio API, session
    model, application services, runtime client, and frontend build.
-7. **The public launch surface is explicit.** `neuron --studio` launches desktop Studio;
-   `neuron --studio --web` launches browser Studio. `--web` without `--studio` is invalid.
-   Bare `neuron` and all existing subcommands retain their established behavior.
+7. **The public launch surface is explicit.** `xiron --studio` launches desktop Studio;
+   `xiron --studio --web` launches browser Studio. `--web` without `--studio` is invalid.
+   Bare `xiron` and all existing subcommands retain their established behavior.
 8. **Local-first is the initial deployment model.** Bind to loopback, use an ephemeral port,
    require no account or hosted control plane, and do not expose the server to the LAN by
    default. Remote runtime support is deferred.
@@ -90,7 +90,7 @@ the decision before coding.
    explicitly selected target. Never silently switch between a project runtime and global
    daemon.
 10. **Credentials stay in the Go process.** The frontend receives only a short-lived Studio
-    session credential. N.O.R.E. tokens, provider secrets, database credentials, and other
+    session credential. Xiron Engine tokens, provider secrets, database credentials, and other
     machine credentials must never be returned to browser code.
 11. **Filesystem access is workspace-scoped.** The backend derives canonical roots from
     server-side workspace state, rejects traversal and symlink escapes, and never treats a
@@ -106,14 +106,14 @@ the decision before coding.
 15. **Editor metadata is non-semantic.** Node positions, viewport state, and other visual
     preferences live in Studio-only metadata and never affect manifests, hashes, builds, or
     execution.
-16. **Generated contracts have one authority.** N.O.R.E. runtime DTOs and routes originate in
+16. **Generated contracts have one authority.** Xiron Engine runtime DTOs and routes originate in
     the shared Go protocol. Studio API contracts originate in the Studio server. TypeScript
     contracts must be generated or checked against those authorities rather than manually
     drifting copies.
 17. **No arbitrary shell execution from the UI.** Frontend actions map to named backend
     operations. Any required process launch uses fixed executables, validated arguments,
     controlled environment, explicit working directory, cancellation, and bounded output.
-18. **Closing Studio is not stopping N.O.R.E.** Studio may stop only processes it started and
+18. **Closing Studio is not stopping Xiron Engine** Studio may stop only processes it started and
     owns, and only under an explicit lifecycle policy. Closing a window must not stop an
     unrelated daemon or attached runtime.
 19. **Guided and developer workflows share the same data and operations.** They are views over
@@ -155,17 +155,17 @@ Branch: `feat/studio-application-services`
 
 Goal: every operation required by Studio is available through reusable application services or
 existing typed runtime clients. The CLI and Studio invoke the same operations; no Studio handler
-depends on CLI command internals or reimplements Neuron behavior.
+depends on CLI command internals or reimplements Xiron behavior.
 
 Exit criteria:
 
-- Studio packages do not import `application/internal/cli` or execute Neuron CLI subprocesses
+- Studio packages do not import `application/internal/cli` or execute Xiron CLI subprocesses
   for project, config, build, provider, dependency, or runtime operations.
 - Every Studio operation has an explicit application-service owner and a typed request/result
   contract.
 - The CLI continues to use the same application operations for any behavior extracted or
   refactored by this phase.
-- Runtime operations use the existing N.O.R.E. client and shared protocol; no parallel runtime
+- Runtime operations use the existing Xiron Engine client and shared protocol; no parallel runtime
   route or DTO set is introduced.
 - Unit and integration tests prove the extracted operations preserve existing CLI behavior.
 
@@ -250,7 +250,7 @@ Exit criteria:
 - [ ] **S1-18** Verify that the existing runtime API exposes every field required by the initial
       Studio inspector. If a required field is absent, add it through the shared protocol and
       runtime client/server implementation in the owning runtime layer. Do not serialize private
-      N.O.R.E. structs directly or add a Studio-only runtime endpoint.
+      Xiron Engine structs directly or add a Studio-only runtime endpoint.
 
 ### 1.5 Validation
 
@@ -282,7 +282,7 @@ and shutdown behavior.
 
 Exit criteria:
 
-- `neuron --studio --web` starts the Studio server on loopback with an ephemeral port and
+- `xiron --studio --web` starts the Studio server on loopback with an ephemeral port and
   authenticated session; `--web` alone is rejected.
 - Every API request is authenticated and protected against cross-origin state changes.
 - Filesystem operations cannot escape the selected workspace through traversal or symlinks.
@@ -317,7 +317,7 @@ Exit criteria:
 ### 2.2 Studio API contract
 
 - [ ] **S2-7** Define the versioned Studio management namespace `/api/studio/v1/`. Keep it
-      distinct from N.O.R.E. runtime routes. Group endpoints by session, workspace, projects,
+      distinct from Xiron Engine runtime routes. Group endpoints by session, workspace, projects,
       files/configuration, authoring/build operations, and runtime-target selection.
 - [ ] **S2-8** Publish a machine-readable Studio API schema from the Go server. Generate the
       TypeScript client contracts from this schema or add automated compatibility checks.
@@ -356,7 +356,7 @@ Exit criteria:
       Policy compatible with the bundled frontend. Avoid `unsafe-eval` and broad remote
       script/connect sources. Document any development-only relaxation and prove it is not
       enabled in production builds.
-- [ ] **S2-18** Redact session tokens, N.O.R.E. credentials, provider secrets, DSNs, authorization
+- [ ] **S2-18** Redact session tokens, Xiron Engine credentials, provider secrets, DSNs, authorization
       headers, and secret-bearing configuration fields from request logs, panic reports, and
       error serialization. Add automated redaction tests using sentinel secret values.
 
@@ -393,7 +393,7 @@ Exit criteria:
       status; it must not silently lose the final result.
 - [ ] **S2-27** Bound retained operation output and event buffers. Define what is retained in
       memory, what is persisted (if anything), and how old operation state expires. Do not
-      create a second durable event store for N.O.R.E. execution history.
+      create a second durable event store for Xiron Engine execution history.
 
 ### 2.6 Validation
 
@@ -416,7 +416,7 @@ Append new findings here as checklist items.
 Branch: `feat/studio-frontend-foundation`
 
 Goal: a production-structured React/TypeScript/Vite application is served by the Studio server
-and can create, open, discover, and switch between normal Neuron projects in both browser and
+and can create, open, discover, and switch between normal Xiron projects in both browser and
 desktop presentation modes.
 
 Exit criteria:
@@ -497,7 +497,7 @@ Exit criteria:
 
 - [ ] **S3-19** Implement the welcome screen with Create project, Open existing project, and
       Recent projects. The screen must work when Studio launches from an empty directory or a
-      directory that is not a Neuron project.
+      directory that is not a Xiron project.
 - [ ] **S3-20** Implement create-project form using the authoritative scaffold service. Collect
       only required values: project name, destination, authoring language, and optional
       supported starter template. Validate names and destination before submission; show the
@@ -550,7 +550,7 @@ IDE, CLI, or another process.
 
 Exit criteria:
 
-- Effective configuration and provenance match the authoritative Neuron loader.
+- Effective configuration and provenance match the authoritative Xiron loader.
 - Guided and raw editing operate on the same underlying project files.
 - Invalid configuration cannot be applied.
 - Stale writes and external edits are detected; no edit is silently lost.
@@ -591,7 +591,7 @@ Exit criteria:
       user to resolve them.
 - [ ] **S4-9** Validate proposed content through the authoritative configuration service before
       apply. Return structured field paths, error codes, and actionable messages. Do not create
-      a frontend-only validator that can disagree with Neuron.
+      a frontend-only validator that can disagree with Xiron.
 - [ ] **S4-10** Implement diff preview, Apply, Revert, and Export. Apply must re-check the
       expected revision immediately before the atomic write. Revert must restore only the
       selected file/document revision, not reset unrelated project changes.
@@ -613,7 +613,7 @@ Exit criteria:
       they were authoritative source.
 - [ ] **S4-15** Define file operation permissions by category. Source/config edits may be
       supported; generated runtime state and build artifacts must be read-only unless an existing
-      Neuron operation explicitly owns their mutation.
+      Xiron operation explicitly owns their mutation.
 - [ ] **S4-16** Add external file watcher behavior with debounce, rename/delete handling, watcher
       overflow recovery, and full refresh fallback. Watcher events are hints; verify the current
       file revision before acting.
@@ -715,7 +715,7 @@ Exit criteria:
 
 ### 5.3 Dependencies and providers
 
-- [ ] **S5-14** Implement dependency inventory using the authoritative capability-runtime
+- [ ] **S5-14** Implement dependency inventory using the authoritative executor
       catalog/resolver/store. Show required, installed, available, incompatible, and missing
       versions with provenance and actionable status. Do not implement registry downloads or
       artifact extraction in React.
@@ -739,7 +739,7 @@ Exit criteria:
       the project and selected runtime target before registration; require explicit confirmation
       when the target differs from the previously used target.
 - [ ] **S5-20** Implement build validation and registration through the shared application
-      build service. Do not invoke `neuron build` as a subprocess. Ensure the selected target is
+      build service. Do not invoke `xiron build` as a subprocess. Ensure the selected target is
       passed explicitly through every stage that registers an artifact.
 - [ ] **S5-21** Render structured build progress by stage, including validation, dependency
       preparation, authoring compilation, canonical compilation, dependency/provider freezing,
@@ -793,7 +793,7 @@ Exit criteria:
 - Runtime target selection is explicit, stable, and consistent across build and execution actions.
 - Project-local runtime discovery validates identity, liveness, health, and credential source.
 - Studio never stops a runtime it does not own.
-- Execution lists/details/events come from N.O.R.E. through the typed client.
+- Execution lists/details/events come from Xiron Engine through the typed client.
 - Live event reconnect/replay does not lose or duplicate user-visible state.
 - The inspector exposes only data supported by the public runtime protocol and labels unavailable
   details accurately.
@@ -825,7 +825,7 @@ Exit criteria:
 
 - [ ] **S6-7** Implement start through the existing application runtime/daemon service with
       explicit project root, validated configuration, controlled environment, and cancellable
-      process context. Do not create a second N.O.R.E. launcher in Studio.
+      process context. Do not create a second Xiron Engine launcher in Studio.
 - [ ] **S6-8** Record process ownership for each target attached during the session. A process
       started by this Studio session may be stopped under the defined policy; an attached
       project runtime or global daemon must not be stopped automatically.
@@ -833,7 +833,7 @@ Exit criteria:
       information. Disable stop for externally managed or shared targets unless the existing
       application contract authorizes that operation.
 - [ ] **S6-10** Define close behavior: closing the Studio window or browser tab does not imply
-      stopping N.O.R.E. The launcher shutdown policy must leave attached/shared runtimes alone
+      stopping Xiron Engine The launcher shutdown policy must leave attached/shared runtimes alone
       and must not terminate a Studio-owned runtime unless the user selected that policy.
 - [ ] **S6-11** Handle crashed, unresponsive, or replaced runtime processes. Revalidate process
       identity before signaling a PID; never trust a stale PID alone. Report orphaned discovery
@@ -845,7 +845,7 @@ Exit criteria:
       worker information, storage health, and other fields only when exposed by the public API.
       Show last successful check and distinguish unknown from unhealthy.
 - [ ] **S6-13** Implement registered Assembly listing from the selected runtime. Display exact
-      identity, version, content hash, and registration metadata returned by N.O.R.E.
+      identity, version, content hash, and registration metadata returned by Xiron Engine
 - [ ] **S6-14** Implement instance listing and detail where supported by the existing runtime
       contract. Preserve the distinction between instance identity and execution identity.
 - [ ] **S6-15** Add polling/revalidation policy for health and resource lists. Avoid aggressive
@@ -857,7 +857,7 @@ Exit criteria:
 - [ ] **S6-16** Implement an Assembly execution form from the registered Assembly's public input
       contract. Validate required fields and types using authoritative schema data; do not infer
       parameter types from labels or example values.
-- [ ] **S6-17** Submit execution requests through the typed N.O.R.E. client with request
+- [ ] **S6-17** Submit execution requests through the typed Xiron Engine client with request
       correlation metadata. Show the returned execution ID immediately and navigate to its
       inspector without waiting for completion.
 - [ ] **S6-18** Implement execution list with filtering by status, Assembly, time range, and
@@ -875,7 +875,7 @@ Exit criteria:
 ### 6.5 Events, timeline, and graph inspector
 
 - [ ] **S6-22** Implement initial event history retrieval and live event subscription through the
-      existing N.O.R.E. event API. Use the server-provided cursor and reconnect contract; do not
+      existing Xiron Engine event API. Use the server-provided cursor and reconnect contract; do not
       create a Studio event store.
 - [ ] **S6-23** Implement reconnect with cursor-based replay, duplicate detection, sequence
       ordering, backoff, cancellation, and terminal-state handling. Prove that a disconnect
@@ -928,8 +928,8 @@ documentation that accurately describes supported functionality.
 
 Exit criteria:
 
-- `neuron --studio` launches the packaged Tauri desktop application.
-- `neuron --studio --web` launches the same frontend in the default browser.
+- `xiron --studio` launches the packaged Tauri desktop application.
+- `xiron --studio --web` launches the same frontend in the default browser.
 - Both modes use the same Go server and frontend build artifacts.
 - Missing desktop assets produce an actionable error; desktop mode never silently changes to
   browser mode.
@@ -940,7 +940,7 @@ Exit criteria:
 ### 7.1 CLI launch integration
 
 - [ ] **S7-1** Add root flags `--studio` and `--web` with explicit validation. `--web` without
-      `--studio` must fail with a concise usage error. Preserve bare `neuron` project-runtime
+      `--studio` must fail with a concise usage error. Preserve bare `xiron` project-runtime
       behavior and all existing subcommand behavior.
 - [ ] **S7-2** Adjust root command bootstrap so Studio can start from an empty directory, an
       existing project directory, or a non-project directory without requiring project
@@ -997,7 +997,7 @@ Exit criteria:
       versioned companion asset bundle. Verify the executable works from paths containing
       spaces and from installations without a repository checkout.
 - [ ] **S7-18** Define installer/update/uninstall behavior for each supported platform. Do not
-      delete user projects, global Neuron configuration, runtime data, or databases during
+      delete user projects, global Xiron configuration, runtime data, or databases during
       Studio uninstall.
 - [ ] **S7-19** Generate checksums and provenance metadata for release artifacts. Test clean
       installation and upgrade from the previous supported release on each platform.
@@ -1091,7 +1091,7 @@ These scenarios define completion for the Studio roadmap. Each maps to the phase
 | Build correctness | S1/S5 | Studio and CLI produce equivalent canonical artifacts and build records |
 | Registration target | S5/S6 | Build result identifies the exact runtime target that received registration |
 | Runtime ownership | S1/S6 | Studio stops only a process it started and owns |
-| Execution truth | S6 | Inspector displays authoritative N.O.R.E. state and does not infer missing details |
+| Execution truth | S6 | Inspector displays authoritative Xiron Engine state and does not infer missing details |
 | Event continuity | S2/S6 | Replay/reconnect handles cursors, duplicates, ordering, and terminal events |
 | Web/desktop parity | S3/S7 | Same frontend and server behavior in browser and Tauri modes |
 | Release portability | S7 | Clean installation works without repository checkout or developer toolchain |
@@ -1100,13 +1100,13 @@ These scenarios define completion for the Studio roadmap. Each maps to the phase
 
 ## Non-goals for this roadmap
 
-- Do not build a second Neuron runtime, execution engine, scheduler, persistence layer, or event
+- Do not build a second Xiron runtime, execution engine, scheduler, persistence layer, or event
   store.
 - Do not add a second compiler, Assembly DSL, graph validator, manifest format, or project
   format.
 - Do not make Studio a cloud control plane, hosted service, account system, or remote project
   management platform in the initial release.
-- Do not require a Studio database to open, build, run, or maintain a Neuron project.
+- Do not require a Studio database to open, build, run, or maintain a Xiron project.
 - Do not replace the CLI or ordinary IDE workflows.
 - Do not shell out to CLI commands for application operations that should be reusable services.
 - Do not expose arbitrary shell execution or unrestricted filesystem access to the frontend.

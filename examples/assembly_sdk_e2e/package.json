@@ -4,14 +4,14 @@
   "version": "1.0.0",
   "type": "module",
   "dependencies": {
-    "@neuronruntime/sdk": "workspace:*"
+    "@xiron/sdk": "workspace:*"
   },
   "devDependencies": {
     "typescript": "5.9.2"
   },
   "scripts": {
-    "build:local-runtime": "bash ../capability-runtimes/build.sh",
+    "build:local-runtime": "bash ../executors/build.sh",
     "typecheck": "tsc --noEmit",
-    "build": "neuron build"
+    "build": "xiron build"
   }
 }

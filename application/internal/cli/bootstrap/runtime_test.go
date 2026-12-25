@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/shared/types/apitoken"
-	"github.com/neuron-runtime/neuron/shared/types/projectruntime"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/projectruntime"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 // writeRecord publishes a discovery record for a project root. It uses the
@@ -170,7 +170,7 @@ func TestDiscoverProjectRuntimeReportsNoRuntime(t *testing.T) {
 	if !errors.Is(err, ErrNoProjectRuntime) {
 		t.Fatalf("error = %v, want ErrNoProjectRuntime", err)
 	}
-	if !strings.Contains(err.Error(), "start one with `neuron`") {
+	if !strings.Contains(err.Error(), "start one with `xiron`") {
 		t.Errorf("error = %v, want the run-style start hint", err)
 	}
 }
@@ -238,14 +238,14 @@ func TestSetupInstanceClientPrefersDiscoveredRuntime(t *testing.T) {
 	root := t.TempDir()
 	writeRecord(t, root, projectruntime.New("127.0.0.1", portOf(t, srv.URL), root, os.Getpid(), "runtime-token"))
 
-	// A configured socket and nore path must not be consulted when a live
+	// A configured socket and xiron-engine path must not be consulted when a live
 	// project runtime is discovered: the build daemon does not own executions.
 	cfg := config.Config{
 		ProjectDir: root,
 		Runtime:    config.RuntimeConfig{Host: "127.0.0.1"},
 		Daemon: config.DaemonConfig{
-			Socket:   filepath.Join(root, "unused.sock"),
-			NorePath: filepath.Join(root, "missing-nore"),
+			Socket:     filepath.Join(root, "unused.sock"),
+			EnginePath: filepath.Join(root, "missing-xiron-engine"),
 		},
 	}
 	c, cleanup, err := SetupInstanceClient(context.Background(), Options{Config: cfg})

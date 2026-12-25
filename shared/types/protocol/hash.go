@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"sort"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 // HashAssembly returns a deterministic content hash for an Assembly.
@@ -75,13 +75,13 @@ type normalizedAssemblyResultField struct {
 }
 
 type normalizedCapability struct {
-	ID      string                     `json:"id"`
-	Type    core.CapabilityRuntimeType `json:"type"`
-	Config  map[string]any             `json:"config"`
-	Params  []core.Port                `json:"params,omitempty"`
-	Results []core.Port                `json:"results,omitempty"`
+	ID      string            `json:"id"`
+	Type    core.ExecutorType `json:"type"`
+	Config  map[string]any    `json:"config"`
+	Params  []core.Port       `json:"params,omitempty"`
+	Results []core.Port       `json:"results,omitempty"`
 	// RuntimeConfig is the capability's declared runtime configuration, which
-	// is part of the assembly's deployment identity. N.O.R.E.'s own defaults
+	// is part of the assembly's deployment identity. Xiron Engine's own defaults
 	// are deliberately excluded: they are applied after registration and are
 	// never part of what an author deployed, so they must not invalidate an
 	// existing registration when the runtime engine is upgraded. A runtimeConfig

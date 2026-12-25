@@ -1,4 +1,4 @@
-# Neuron V1 resource corpus audit
+# Xiron V1 resource corpus audit
 
 `measure_resource_corpus.py` is a read-only measurement tool for building the evidence required by the V1 resource-budget decision brief. It measures supplied package archives, extracted trees, binaries, and representative workload files. It does not set or recommend runtime limits.
 
@@ -8,8 +8,8 @@ The tool uses only the Python standard library.
 
 ```sh
 python3 scripts/measure_resource_corpus.py \
-  --input release:capability-linux-amd64=dist/neuron-capability-linux-amd64.tar.gz \
-  --input release:capability-windows-amd64=dist/neuron-capability-windows-amd64.tar.gz \
+  --input release:capability-linux-amd64=dist/xiron-capability-linux-amd64.tar.gz \
+  --input release:capability-windows-amd64=dist/xiron-capability-windows-amd64.tar.gz \
   --input installed-tree:capability-linux-amd64=staged/linux-amd64 \
   --input workload:assembly-request=corpus/assembly-request.json \
   --input workload:executor-response=corpus/executor-response.json \
@@ -28,7 +28,7 @@ For tar and ZIP archives, `source_bytes` and `archive_bytes` are the compressed 
 
 For ZIP files, `compressed_entry_bytes` is the sum of compressed sizes reported for regular file members. For a directory, byte totals are the sum of logical regular-file sizes. For an ordinary file, source and payload bytes are the file size. These logical sizes are not allocated disk usage. The tool records entry counts, file counts, maximum file size, path byte length/depth, symlink/hardlink/special-entry counts, and absolute/traversal path occurrences.
 
-Optional `--max-entries` and `--max-expanded-bytes` arguments are audit cutoffs to stop a measurement run. They are not Neuron runtime budgets, recommended defaults, or evidence that an input is safe. No cutoff is applied by default.
+Optional `--max-entries` and `--max-expanded-bytes` arguments are audit cutoffs to stop a measurement run. They are not Xiron runtime budgets, recommended defaults, or evidence that an input is safe. No cutoff is applied by default.
 
 ## Corpus coverage required before selecting limits
 
@@ -43,6 +43,6 @@ A file corpus alone cannot measure peak memory, CPU/decompression time, request 
 
 ## Current evidence boundary
 
-The repository currently contains no published GitHub Releases, so there is not yet a published Neuron V1 release corpus to measure. CI preview artifacts are not substitutes for a supported-release corpus. A dedicated CI job tests the tool against small tracked fixtures. The release-validation job also measures the five current cross-platform CI release candidates and uploads a separate report artifact. Those CI candidates are useful build baselines, but they are not published releases or representative production workloads and must not be used alone to select production resource ceilings.
+The repository currently contains no published GitHub Releases, so there is not yet a published Xiron V1 release corpus to measure. CI preview artifacts are not substitutes for a supported-release corpus. A dedicated CI job tests the tool against small tracked fixtures. The release-validation job also measures the five current cross-platform CI release candidates and uploads a separate report artifact. Those CI candidates are useful build baselines, but they are not published releases or representative production workloads and must not be used alone to select production resource ceilings.
 
 The first collection pass should use the actual supported release artifacts and representative workloads. Security, Architect, and Reviewer must approve the budget model, compatibility envelope, numeric defaults, and failure semantics before runtime limit enforcement is introduced.

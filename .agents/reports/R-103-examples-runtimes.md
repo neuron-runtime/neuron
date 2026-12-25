@@ -4,7 +4,7 @@ Agent: explore (read-only).
 
 ## Examples inventory
 
-- `examples/hello` — minimal TS, one `neuron:core:set`; referenced by README quick start and
+- `examples/hello` — minimal TS, one `xiron:core:set`; referenced by README quick start and
   `docs/GETTING_STARTED.md`.
 - `examples/ecommerce_order` — only complete YAML project; referenced by
   `docs/ARCHITECTURE.md:168,237`, `docs/INSTALLATION.md:162`,
@@ -14,7 +14,7 @@ Agent: explore (read-only).
 - `examples/durable_execution_ts` — durable restart demo; referenced by CI typecheck
   (`.github/workflows/ci.yml:110`).
 - `examples/assembly_sdk_e2e` — 3-assembly TS E2E with local catalog; not a removal target.
-- `examples/capability-runtimes/echo` — Go stdlib JSON-stdio runtime, native + WASI, builds a
+- `examples/executors/echo` — Go stdlib JSON-stdio runtime, native + WASI, builds a
   local catalog with checksummed `runtime.json` and canonical archives (`build.sh`).
 
 ## Removal reference list (must update)
@@ -31,16 +31,16 @@ Agent: explore (read-only).
 
 ## Local runtime lifecycle (evidence)
 
-- Source: Go stdlib JSON-over-stdio (`examples/capability-runtimes/echo/main.go`), protocol
-  `neuron/capability-runtime-v1-json`.
-- Build: `examples/capability-runtimes/build.sh` native + WASI, computes SHA-256, writes
+- Source: Go stdlib JSON-over-stdio (`examples/executors/echo/main.go`), protocol
+  `xiron/executor-v1-json`.
+- Build: `examples/executors/build.sh` native + WASI, computes SHA-256, writes
   `runtime.json`, removes old exact-name archives, creates root-level canonical
-  `.neuron.tar.gz`.
+  `.xiron.tar.gz`.
 - Consumption: project sets `providers.localRoots` + `defaultRegistries:["local"]`; assembly
   declares `.runtime({name,version,registry:"local"})`
-  (`examples/assembly_sdk_e2e/neuron.config.json:20-23`,
+  (`examples/assembly_sdk_e2e/xiron.config.json:20-23`,
   `assemblies/local-echo.ts:5-7`).
-- Canonical runtime template: `neuron new capability-runtime` generates a Go executor-SDK
+- Canonical runtime template: `xiron new executor` generates a Go executor-SDK
   gRPC runtime (`application/internal/cli/newcmd/templates/go/*`), distinct from echo's JSON
   stdio.
 - Installer verifies archive bytes against selected archive digest and extracts with hardened

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 // TestR4-24SigKillAfterCompletion verifies R4-24: after SIGKILL and restart, a
@@ -17,16 +17,16 @@ import (
 // again. The completedAt timestamp is the observable proof: a rerun would either
 // produce a new execution or move the completion time.
 func TestR4_24SigKillAfterCompletion(t *testing.T) {
-	t.Setenv("NEURON_EXECUTION_DURABILITY", "durable")
+	t.Setenv("XIRON_EXECUTION_DURABILITY", "durable")
 
 	p := writeProject(t)
 	buildProject(t, p.root)
 
 	session := startRuntime(t, p.root)
 
-	result := runNeuron(t, p.root, nil, "run", p.assembly, "--params", `{"name":"World"}`)
+	result := runXiron(t, p.root, nil, "run", p.assembly, "--params", `{"name":"World"}`)
 	if result.code != 0 {
-		t.Fatalf("neuron run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
+		t.Fatalf("xiron run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
 	if got := decodeSingleJSON(t, result.stdout)["caller"]; got != "World" {
 		t.Errorf("caller = %v, want World", got)
@@ -67,10 +67,10 @@ func TestR4_24SigKillAfterCompletion(t *testing.T) {
 // durable recovery resumes that same execution to completion instead of
 // abandoning it or starting a fresh one.
 func TestR4_24SigKillRecoveryVerifiesExecutionState(t *testing.T) {
-	t.Setenv("NEURON_EXECUTION_DURABILITY", "durable")
+	t.Setenv("XIRON_EXECUTION_DURABILITY", "durable")
 
 	p := writeProject(t)
-	if res := runNeuron(t, p.root, nil, "provider", "build"); res.code != 0 {
+	if res := runXiron(t, p.root, nil, "provider", "build"); res.code != 0 {
 		t.Fatalf("provider build exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
 	installBlockingRuntime(t, p)
@@ -88,7 +88,7 @@ func TestR4_24SigKillRecoveryVerifiesExecutionState(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command(harness.neuronBin, "--nore-path", harness.noreBin, "run", "--params", string(params))
+	cmd := exec.Command(harness.xironBin, "--engine-path", harness.engineBin, "run", "--params", string(params))
 	cmd.Dir = p.root
 	cmd.Env = os.Environ()
 	var stdout, stderr bytes.Buffer
@@ -139,7 +139,7 @@ func TestR4_24SigKillRecoveryVerifiesExecutionState(t *testing.T) {
 		}
 	}
 
-	// Kill the runtime (and the blocked capability runtime with it) mid-flight.
+	// Kill the runtime (and the blocked executor with it) mid-flight.
 	session.kill()
 	if cmd.Process != nil {
 		_ = cmd.Process.Kill()

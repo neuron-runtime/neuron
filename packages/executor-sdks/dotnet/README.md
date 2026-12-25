@@ -1,13 +1,13 @@
 # `executor-dotnet`
 
-The official **.NET SDK for building Neuron capability runtimes**. Implement a capability as a plain `ExecutorHandler`; the SDK handles protocol negotiation, Unix domain socket setup, readiness signaling, and lifecycle management.
+The official **.NET SDK for building Xiron Executors**. Implement a capability as a plain `ExecutorHandler`; the SDK handles protocol negotiation, Unix domain socket setup, readiness signaling, and lifecycle management.
 
-A capability runtime is a program that exposes the Neuron execution contract: an input map in, an output map (or a controlled error) out.
+A Executor is a program that exposes the Xiron execution contract: an input map in, an output map (or a controlled error) out.
 
 ```mermaid
 flowchart LR
-    S[Neuron Capability<br/>content.extract] --> C[Capability Runtime Contract<br/>runtime.json]
-    C --> D[.NET Capability Runtime<br/>Handler + ExecutorServer]
+    S[Xiron Capability<br/>content.extract] --> C[Executor Contract<br/>runtime.json]
+    C --> D[.NET Executor<br/>Handler + ExecutorServer]
     D --> P[Process Runtime<br/>gRPC worker]
 ```
 
@@ -19,27 +19,27 @@ flowchart LR
 ## Package
 
 ```text
-Neuron.Executor  (namespace Neuron.Executor)
+Xiron.Executor  (namespace Xiron.Executor)
 ```
 
 Requirements:
 
 - .NET SDK 10.0 or newer (`net10.0`)
-- The canonical gRPC contract in `shared/protocol/capabilityruntime/v1/capability_runtime.proto`, referenced (not copied) by the SDK project
+- The canonical gRPC contract in `shared/protocol/executor/v1/executor.proto`, referenced (not copied) by the SDK project
 
 ---
 
-## How the SDK hosts a capability runtime
+## How the SDK hosts a Executor
 
-This SDK implements the **`neuron/capability-runtime-v1`** wire protocol only: a long-lived gRPC server on a Unix domain socket, matching the worker model of the Neuron process runtime.
+This SDK implements the **`xiron/executor-v1`** wire protocol only: a long-lived gRPC server on a Unix domain socket, matching the worker model of the Xiron process runtime.
 
-The legacy `neuron/capability-runtime-v1-json` stdin/stdout transport is deliberately **not** provided. A capability runtime built with this SDK must be launched by the process runtime (the runtime injects `NEURON_CAPABILITY_RUNTIME_SOCKET`); the SDK fails fast if that contract is missing.
+The legacy `xiron/executor-v1-json` stdin/stdout transport is deliberately **not** provided. A Executor built with this SDK must be launched by the process runtime (the runtime injects `XIRON_EXECUTOR_SOCKET`); the SDK fails fast if that contract is missing.
 
 ---
 
 ## The Handler contract
 
-A capability runtime is implemented as an `ExecutorHandler` with four callbacks:
+A Executor is implemented as an `ExecutorHandler` with four callbacks:
 
 | Callback    | When it runs                           | Responsibility                                              |
 | ----------- | -------------------------------------- | ----------------------------------------------------------- |
@@ -64,7 +64,7 @@ return await ExecutorServer.RunAsync(handler);
 
 `RunAsync` requires both `Initialize` and `Execute`; a handler missing either is rejected at startup.
 
-`InitializeResult` carries the capability runtime's side of the negotiation:
+`InitializeResult` carries the Executor's side of the negotiation:
 
 ```csharp
 public sealed class InitializeResult
@@ -75,16 +75,16 @@ public sealed class InitializeResult
 }
 ```
 
-Return the protocol version you support in `ProtocolVersion`. When left empty, the SDK fills in the canonical value (`neuron/capability-runtime-v1`), mirroring `packages/executor-sdks/golang`. Declare `ExecutorConstants.SuspendFeature` (`"suspend"`) in `Features` only if the handler can return a suspend outcome.
+Return the protocol version you support in `ProtocolVersion`. When left empty, the SDK fills in the canonical value (`xiron/executor-v1`), mirroring `packages/executor-sdks/golang`. Declare `ExecutorConstants.SuspendFeature` (`"suspend"`) in `Features` only if the handler can return a suspend outcome.
 
-`Execute` receives the resolved input map plus an `ExecuteContext` (execution id, timeout, correlation id, attempt id, logical operation id, and optional `Resume`) and returns `ExecutionResult` with a result map. Setting `ExecutionResult.Error` records a **controlled failure** — the request still succeeds over the transport, and the runtime surfaces the message as an execution failure, exactly like an error in the Go SDK. Setting `ExecutionResult.Suspend` asks N.O.R.E. to record a durable wait instead of completing; see [Suspending and resuming a capability](#suspending-and-resuming-a-capability).
+`Execute` receives the resolved input map plus an `ExecuteContext` (execution id, timeout, correlation id, attempt id, logical operation id, and optional `Resume`) and returns `ExecutionResult` with a result map. Setting `ExecutionResult.Error` records a **controlled failure** — the request still succeeds over the transport, and the runtime surfaces the message as an execution failure, exactly like an error in the Go SDK. Setting `ExecutionResult.Suspend` asks Xiron Engine to record a durable wait instead of completing; see [Suspending and resuming a capability](#suspending-and-resuming-a-capability).
 
 ---
 
-## A complete capability runtime
+## A complete Executor
 
 ```csharp
-using Neuron.Executor;
+using Xiron.Executor;
 
 var handler = new ExecutorHandler
 {
@@ -133,10 +133,10 @@ return await ExecutorServer.RunAsync(handler);
 
 ## Suspending and resuming a capability
 
-Suspend is an additive, opt-in v1 extension. A handler that needs external input can return an `ExecutionResult` with `Suspend` set instead of a result; N.O.R.E. records a durable wait and later invokes the handler again with the same logical operation ID, a new attempt ID, and `ExecuteContext.Resume`. It is not a stackful continuation: reconstruct state from the input and deduplicate on the logical operation ID together with the delivery ID — the client-supplied idempotency key — never on the attempt ID, which is new on every resume or retry.
+Suspend is an additive, opt-in v1 extension. A handler that needs external input can return an `ExecutionResult` with `Suspend` set instead of a result; Xiron Engine records a durable wait and later invokes the handler again with the same logical operation ID, a new attempt ID, and `ExecuteContext.Resume`. It is not a stackful continuation: reconstruct state from the input and deduplicate on the logical operation ID together with the delivery ID — the client-supplied idempotency key — never on the attempt ID, which is new on every resume or retry.
 
 ```csharp
-using Neuron.Executor;
+using Xiron.Executor;
 
 var handler = new ExecutorHandler
 {
@@ -185,15 +185,15 @@ Handlers that never set `Suspend` keep the original wire behavior; absent fields
 
 ## Transport and environment
 
-The SDK reads its transport contract from the environment injected by the Neuron process runtime:
+The SDK reads its transport contract from the environment injected by the Xiron process runtime:
 
 | Variable                   | When set / meaning                                                                                   |
 | -------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `NEURON_CAPABILITY_RUNTIME_SOCKET`   | Path of the Unix domain socket where the gRPC server must listen. **Required.**                      |
-| `NEURON_CAPABILITY_RUNTIME_READY`    | Path of a file to create once the server is accepting connections (the launcher waits for this file) |
-| `NEURON_CAPABILITY_RUNTIME_PROTOCOL` | The protocol the runtime expects; the SDK verifies it matches `neuron/capability-runtime-v1`              |
-| `NEURON_CAPABILITY_RUNTIME_TYPE`     | The logical capability runtime type, e.g. `content:document-metadata` (informational)                |
-| `NEURON_CAPABILITY_RUNTIME_VERSION`  | The resolved capability runtime version (informational)                                             |
+| `XIRON_EXECUTOR_SOCKET`   | Path of the Unix domain socket where the gRPC server must listen. **Required.**                      |
+| `XIRON_EXECUTOR_READY`    | Path of a file to create once the server is accepting connections (the launcher waits for this file) |
+| `XIRON_EXECUTOR_PROTOCOL` | The protocol the runtime expects; the SDK verifies it matches `xiron/executor-v1`              |
+| `XIRON_EXECUTOR_TYPE`     | The logical Executor type, e.g. `content:document-metadata` (informational)                |
+| `XIRON_EXECUTOR_VERSION`  | The resolved Executor version (informational)                                             |
 
 The SDK cleans up a stale socket file from a crashed process before listening, so a restart never fails because an old socket file is still present.
 
@@ -219,14 +219,14 @@ On the way back, numeric protobuf values that are whole numbers are returned as 
 ## Capability runtimes are language-independent
 
 > [!IMPORTANT]
-> A Capability Runtime is a runtime implementation of a Capability contract. It is **not** required to be written in .NET, nor compiled to WASM. `executor-dotnet` is one implementation SDK; `executor-go` is another; any language with gRPC support can implement `neuron/capability-runtime-v1`.
+> A Executor is a runtime implementation of a Capability contract. It is **not** required to be written in .NET, nor compiled to WASM. `executor-dotnet` is one implementation SDK; `executor-go` is another; any language with gRPC support can implement `xiron/executor-v1`.
 
-Neuron ships executor SDKs for Go and .NET only; there is no TypeScript executor SDK.
+Xiron ships executor SDKs for Go and .NET only; there is no TypeScript executor SDK.
 
-The gRPC contract lives once in `shared/protocol/capabilityruntime/v1/capability_runtime.proto`. This SDK references that file via `Grpc.Tools` — it is never copied, so the wire contract has a single source of truth.
+The gRPC contract lives once in `shared/protocol/executor/v1/executor.proto`. This SDK references that file via `Grpc.Tools` — it is never copied, so the wire contract has a single source of truth.
 
 > [!NOTE]
-> Validation performed for this SDK: `dotnet test packages/executor-sdks/dotnet/Neuron.Executor.slnx --no-restore` passed 38 tests (`net10.0`). No .NET-specific end-to-end conformance against a running N.O.R.E. host, timer poll, or restart scenario has been run; the SDK tests cover protocol mapping and validation only.
+> Validation performed for this SDK: `dotnet test packages/executor-sdks/dotnet/Xiron.Executor.slnx --no-restore` passed 38 tests (`net10.0`). No .NET-specific end-to-end conformance against a running Xiron Engine host, timer poll, or restart scenario has been run; the SDK tests cover protocol mapping and validation only.
 
 ---
 
@@ -236,8 +236,8 @@ The gRPC contract lives once in `shared/protocol/capabilityruntime/v1/capability
 | ------------------ | -------------------------------------------------------- |
 | Implementation     | `packages/executor-sdks/dotnet/`                              |
 | Go SDK (parity)    | [packages/executor-sdks/golang](../../../packages/executor-sdks/golang/README.md) |
-| gRPC schema        | `shared/protocol/capabilityruntime/v1/capability_runtime.proto`  |
-| Contract types     | `shared/types/capabilityruntime`                                  |
+| gRPC schema        | `shared/protocol/executor/v1/executor.proto`  |
+| Contract types     | `shared/types/executor`                                  |
 | Process runtime    | [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#the-process-provider) |
 | Capability runtime model | [docs/MODULES.md](../../../docs/MODULES.md)            |
 

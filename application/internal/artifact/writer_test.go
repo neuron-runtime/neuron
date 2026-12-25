@@ -20,7 +20,7 @@ func TestWriteTarGzIsDeterministicAndExtractable(t *testing.T) {
 	}
 	manifest := filepath.Join(src, "runtime.json")
 	payload := filepath.Join(src, "tool")
-	if err := os.WriteFile(manifest, []byte(`{"kind":"CapabilityRuntime"}`), 0o644); err != nil {
+	if err := os.WriteFile(manifest, []byte(`{"kind":"Executor"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(payload, []byte("binary"), 0o755); err != nil {

@@ -18,7 +18,7 @@ owners:
   packages/executor-sdks/**:
     owner: coder
     signoff: [reviewer, security]
-  examples/capability-runtimes/**:
+  examples/executors/**:
     owner: coder
     signoff: [reviewer, security]
   examples/assembly_sdk_e2e/**:

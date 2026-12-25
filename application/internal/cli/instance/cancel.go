@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/connection"
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/connection"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
 )
 
 func newCancelCmd() *cobra.Command {

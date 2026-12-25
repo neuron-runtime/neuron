@@ -8,20 +8,20 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/neuron-runtime/neuron/application/client"
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/connection"
-	"github.com/neuron-runtime/neuron/shared/types/projectruntime"
+	"github.com/xiron-runtime/xiron/application/client"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/connection"
+	"github.com/xiron-runtime/xiron/shared/types/projectruntime"
 )
 
 // ErrNoProjectRuntime reports that no live project runtime is published for the
 // project. Instance commands surface it instead of silently falling back to the
 // build daemon, which would return empty results for executions the project
 // runtime owns.
-var ErrNoProjectRuntime = errors.New("no project runtime found; start one with `neuron` in the project directory")
+var ErrNoProjectRuntime = errors.New("no project runtime found; start one with `xiron` in the project directory")
 
 // ProjectRoot returns the project root the effective configuration was loaded
-// for. The loader resolves it from the nearest ancestor holding a neuron.config.*
+// for. The loader resolves it from the nearest ancestor holding a xiron.config.*
 // file (falling back to the working directory), so a command run from a
 // subdirectory still addresses the project that owns it.
 func ProjectRoot(cfg config.Config) (string, error) {

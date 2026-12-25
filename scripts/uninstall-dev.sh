@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 #
-# uninstall-dev.sh — remove the Neurdev dev installation and built binaries.
+# uninstall-dev.sh — remove the Xiron dev installation and built binaries.
 #
 # This is the *non-destructive* reset:
 #
-#   • removes the neuron / nore symlinks it installed into ~/.local/bin,
-#   • removes the built binaries + directories it created under .neuron/dev,
-#   • does NOT touch ~/.neuron/ (real runtime daemon state is preserved) and
-#     does NOT touch ~/.local/share/neuron or any project .neuron/ dirs.
+#   • removes the xiron / xiron-engine symlinks it installed into ~/.local/bin,
+#   • removes the built binaries + directories it created under .xiron/dev,
+#   • does NOT touch ~/.xiron/ (real runtime daemon state is preserved) and
+#     does NOT touch ~/.local/share/xiron or any project .xiron/ dirs.
 #
 # Only symlinks that this checkout actually owns are removed: each link is
-# verified to resolve into this repository's .neuron/dev before it is deleted,
-# so an unrelated `neuron`/`nore` on your PATH is never touched.
+# verified to resolve into this repository's .xiron/dev before it is deleted,
+# so an unrelated `xiron`/`xiron-engine` on your PATH is never touched.
 #
 # See clean-dev.sh for the full reset.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-USER_BIN_DIR="${NEURON_USER_BIN_DIR:-$HOME/.local/bin}"
-DEV_DIR="$ROOT/.neuron/dev"
+USER_BIN_DIR="${XIRON_USER_BIN_DIR:-$HOME/.local/bin}"
+DEV_DIR="$ROOT/.xiron/dev"
 
 # Resolve a path to its canonical form, following symlinks.
 resolve() {
@@ -51,9 +51,8 @@ remove_owned_link() {
 
 echo "==> Removing dev commands"
 
-remove_owned_link neuron
-remove_owned_link nore
-remove_owned_link nore-daemon
+remove_owned_link xiron
+remove_owned_link xiron-engine
 
 echo "==> Removing built dev binaries"
 
@@ -66,8 +65,8 @@ echo
 echo "Development uninstall complete."
 echo "The following user state was intentionally left in place:"
 echo
-echo "  ~/.neuron/          (real daemon runtime state and data)"
-echo "  ~/.local/share/neuron"
-echo "  <project>/.neuron/  (project build state)"
+echo "  ~/.xiron/          (real daemon runtime state and data)"
+echo "  ~/.local/share/xiron"
+echo "  <project>/.xiron/  (project build state)"
 echo
-echo "Run ./scripts/clean-dev.sh for a full reset of neuron-owned state."
+echo "Run ./scripts/clean-dev.sh for a full reset of xiron-owned state."

@@ -6,17 +6,17 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	core "github.com/neuron-runtime/neuron/shared/types/core"
+	core "github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 func capabilityFile(execution *ExecutionConfig, runtimeConfig *core.RuntimeConfig) CapabilityFile {
 	return CapabilityFile{
-		APIVersion: "neuron/v1",
+		APIVersion: "xiron/v1",
 		Kind:       "Capability",
 		Metadata:   CapabilityMetadata{Name: "step", Version: "1.0.0"},
 		Spec: CapabilitySpec{
-			CapabilityRuntime: CapabilityRuntimeSpec{
-				Type:          "neuron:core:set",
+			Executor: ExecutorSpec{
+				Type:          "xiron:core:set",
 				RuntimeConfig: runtimeConfig,
 			},
 			Execution: execution,
@@ -83,14 +83,14 @@ func TestValidateAcceptsTheGroupedRuntimeConfig(t *testing.T) {
 
 func runtimeConfigDocument(runtimeConfig string) string {
 	return `
-apiVersion: neuron/v1
+apiVersion: xiron/v1
 kind: Capability
 metadata:
   name: step
   version: 1.0.0
 spec:
-  capability runtime:
-    type: neuron:core:set
+  executor:
+    type: xiron:core:set
 ` + runtimeConfig
 }
 
@@ -134,7 +134,7 @@ func TestUnmarshalAcceptsDeclaredRuntimeConfigKeys(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(document), &capability); err != nil {
 		t.Fatalf("a declared runtimeConfig must decode: %v", err)
 	}
-	config := capability.Spec.CapabilityRuntime.RuntimeConfig
+	config := capability.Spec.Executor.RuntimeConfig
 	if config == nil || config.Execution == nil || config.Retry == nil {
 		t.Fatalf("runtimeConfig was not decoded: %+v", config)
 	}

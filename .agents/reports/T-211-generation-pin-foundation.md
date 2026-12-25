@@ -29,7 +29,7 @@ Executed in the Vercel sandbox:
 
 ## Deliberately not enabled
 
-No consumer acquisition is wired into `nore/internal/plugin`, no store deletion path is made pin-aware, and no generation collector is implemented. A runtime child is launched by N.O.R.E.; a pin held only by N.O.R.E. is released if N.O.R.E. crashes, while the child process may remain alive. The current process provider does not yet establish portable process-tree containment that proves every descendant stops using the installed directory when the host exits.
+No consumer acquisition is wired into `nore/internal/plugin`, no store deletion path is made pin-aware, and no generation collector is implemented. A runtime child is launched by Xiron Engine; a pin held only by Xiron Engine is released if Xiron Engine crashes, while the child process may remain alive. The current process provider does not yet establish portable process-tree containment that proves every descendant stops using the installed directory when the host exits.
 
 A Linux parent-death signal would cover only the direct child, not arbitrary grandchildren. Windows Job Object containment is also not yet implemented and tested. Therefore the current primitive is infrastructure, not a crash-safe GC guarantee. Inactive generations must remain retained until child-process containment or independently inherited consumer pins are proven on every supported platform.
 
@@ -42,7 +42,7 @@ A Linux parent-death signal would cover only the direct child, not arbitrary gra
 
 ## Process lifecycle hardening follow-up
 
-The N.O.R.E. process provider previously used `exec.CommandContext` with the default cancellation behavior, which only terminates the direct child. A runtime that launched helper processes could therefore leave those descendants running after ordinary worker shutdown or a legacy execution timeout.
+The Xiron Engine process provider previously used `exec.CommandContext` with the default cancellation behavior, which only terminates the direct child. A runtime that launched helper processes could therefore leave those descendants running after ordinary worker shutdown or a legacy execution timeout.
 
 The provider now configures Unix runtime commands into a dedicated process group and overrides command cancellation to SIGKILL the complete group. The same helper is used by the pooled gRPC worker and the legacy JSON one-shot transport. The worker now owns and calls `exec.Cmd.Wait` rather than bypassing it with `os.Process.Wait`; this allows the CommandContext watcher to complete its cleanup path instead of leaking a goroutine.
 
@@ -52,14 +52,14 @@ Linux regression tests cover:
 - idempotent cleanup after the process has already exited;
 - the stubborn worker shutdown fixture using the same process-group setup as production.
 
-Windows remains direct-child termination. A Job Object implementation is not considered safe until assignment is race-free with process startup and kill-on-close behavior is exercised on Windows. Unix process groups also do not automatically terminate when the N.O.R.E. parent crashes, and descendants can deliberately escape their process group. Thus this change improves normal shutdown and timeout behavior only; it does not satisfy the abrupt-host-crash containment requirement and does not authorize consumer pin wiring or generation GC.
+Windows remains direct-child termination. A Job Object implementation is not considered safe until assignment is race-free with process startup and kill-on-close behavior is exercised on Windows. Unix process groups also do not automatically terminate when the Xiron Engine parent crashes, and descendants can deliberately escape their process group. Thus this change improves normal shutdown and timeout behavior only; it does not satisfy the abrupt-host-crash containment requirement and does not authorize consumer pin wiring or generation GC.
 
 Verification on the updated process-provider code:
 - `cd nore && go test -count=1 ./internal/mechanism/process ./internal/plugin` — passed.
 - `cd nore && go test -race -count=1 ./internal/mechanism/process ./internal/plugin` — passed.
 - `cd nore && go vet ./internal/mechanism/process ./internal/plugin` — passed.
-- `GOOS=windows GOARCH=amd64 go test -c -o /tmp/neuron-process.test.exe ./internal/mechanism/process` — passed.
-- `GOOS=darwin GOARCH=arm64 go test -c -o /tmp/neuron-process-darwin.test ./internal/mechanism/process` — passed.
+- `GOOS=windows GOARCH=amd64 go test -c -o /tmp/xiron-process.test.exe ./internal/mechanism/process` — passed.
+- `GOOS=darwin GOARCH=arm64 go test -c -o /tmp/xiron-process-darwin.test ./internal/mechanism/process` — passed.
 - Full `./scripts/script.sh` — passed; ended with `All modules built and tested successfully`, including durable restart recovery (`recovered-once`).
 
 ## Follow-up: branch publication and containment gate review
@@ -73,7 +73,7 @@ Verification on the updated process-provider code:
 
 ## Abrupt-parent-exit conformance test
 
-Added `TestAbruptParentExitDoesNotTerminateWorkerProcessGroup` to the Linux process-provider test suite. It launches a N.O.R.E.-like helper that starts a worker in its own process group, forcibly kills the helper, and verifies that both the worker and a shell-launched descendant remain alive. The test then kills the worker group during cleanup.
+Added `TestAbruptParentExitDoesNotTerminateWorkerProcessGroup` to the Linux process-provider test suite. It launches a Xiron Engine-like helper that starts a worker in its own process group, forcibly kills the helper, and verifies that both the worker and a shell-launched descendant remain alive. The test then kills the worker group during cleanup.
 
 This is deliberately a passing negative conformance test: it makes the current limitation executable and prevents ordinary process-group cancellation from being described as crash-safe containment. It does not solve the limitation and does not authorize generation-pin wiring or garbage collection. GitHub CI is the verification authority for this change; results are pending the commit's CI run.
 
@@ -111,7 +111,7 @@ This is a store primitive, not yet end-to-end consumer integration. The process 
 
 ## Exact frozen-generation lease integration
 
-N.O.R.E.'s plugin adapter now acquires the exact digest from the frozen deployment record through `FileassemblyStore.AcquireGeneration`. It no longer resolves an artifact directory by path alone. The store validates the generation directory and install-record identity while holding the per-version lock, then acquires the shared pin before releasing that lock. This supports deployments still referencing a retained, non-active digest after replacement.
+Xiron Engine's plugin adapter now acquires the exact digest from the frozen deployment record through `FileassemblyStore.AcquireGeneration`. It no longer resolves an artifact directory by path alone. The store validates the generation directory and install-record identity while holding the per-version lock, then acquires the shared pin before releasing that lock. This supports deployments still referencing a retained, non-active digest after replacement.
 
 The adapter retains the lease for its full provider-instance lifetime and releases it only after closing the provider instance. Start/entrypoint failures release the lease immediately. This applies to both process and WASM provider adapters because the lease is owned at the adapter boundary, above either provider.
 
@@ -120,7 +120,7 @@ Tests now exercise exact-digest acquisition after replacement and verify an adap
 
 ### Shared-module boundary correction
 
-The initial adapter integration imported the application store package from N.O.R.E. CI's standalone-module build correctly rejected that dependency. The lease primitive is now exposed from `shared/runtimepin`, which both independent modules can import. It acquires the same per-version `.locks` file used by the application store, validates the exact install-record identity, and acquires the same persistent shared `.pins` lock before releasing the version lock. The application store retains its richer `Installed` lease API; N.O.R.E. retains only the validated generation root and shared pin. This preserves the module boundary and avoids duplicate lock namespaces.
+The initial adapter integration imported the application store package from Xiron Engine CI's standalone-module build correctly rejected that dependency. The lease primitive is now exposed from `shared/runtimepin`, which both independent modules can import. It acquires the same per-version `.locks` file used by the application store, validates the exact install-record identity, and acquires the same persistent shared `.pins` lock before releasing the version lock. The application store retains its richer `Installed` lease API; Xiron Engine retains only the validated generation root and shared pin. This preserves the module boundary and avoids duplicate lock namespaces.
 
 
 The shared lease resolver also rejects Windows reparse points in the store root, generation path, and install-record path. This mirrors the application store's Windows path-hardening behavior instead of relying only on `os.ModeSymlink`, which does not reliably identify junctions.
@@ -139,14 +139,14 @@ The former path-only resolver was removed so the exact leased-generation resolve
 
 ### Failed provider shutdown: process-lifetime lease quarantine
 
-A provider Close error means worker termination is unconfirmed. Merely leaving the lease field on the adapter is insufficient: if the adapter becomes unreachable, Go's `os.File` finalizer may eventually close the descriptor and release the OS lock. The plugin package now stores failed-close leases in a synchronized process-lifetime quarantine, retaining a strong reference until process exit. It also emits an error-level diagnostic identifying the affected capability runtime and shutdown error.
+A provider Close error means worker termination is unconfirmed. Merely leaving the lease field on the adapter is insufficient: if the adapter becomes unreachable, Go's `os.File` finalizer may eventually close the descriptor and release the OS lock. The plugin package now stores failed-close leases in a synchronized process-lifetime quarantine, retaining a strong reference until process exit. It also emits an error-level diagnostic identifying the affected Executor and shutdown error.
 
 The failure-path integration test now forces garbage collection after making the adapter unreachable and verifies that an exclusive generation pin remains blocked. The test removes and releases its quarantined lease explicitly during cleanup. This is a fail-closed process-lifetime retention policy, not a recovery mechanism; operators must treat provider shutdown errors as a degraded shutdown requiring process-level investigation.
 
 
 ### Entrypoint confinement
 
-N.O.R.E. previously joined the frozen entrypoint to the leased generation root and called `os.Stat`. That followed symlinks and did not reject a relative path that escaped the generation directory. The shared runtime-pin module now exposes `ResolveEntrypoint`, which requires a relative path confined beneath the generation root, checks each parent directory for symlink/reparse points, and requires the final target to be a regular file. N.O.R.E. uses this resolver before starting either provider. Tests cover valid nested entrypoints, absolute/traversal paths, and symlinked parent components.
+Xiron Engine previously joined the frozen entrypoint to the leased generation root and called `os.Stat`. That followed symlinks and did not reject a relative path that escaped the generation directory. The shared runtime-pin module now exposes `ResolveEntrypoint`, which requires a relative path confined beneath the generation root, checks each parent directory for symlink/reparse points, and requires the final target to be a regular file. Xiron Engine uses this resolver before starting either provider. Tests cover valid nested entrypoints, absolute/traversal paths, and symlinked parent components.
 
 
 ## Explicit Unix pin-handle transfer foundation
@@ -367,8 +367,8 @@ type/version/digest metadata exactly matches the runtime identity injected by
 the process provider. It retains the descriptor in a strong package-level
 reference for the worker's lifetime. Startup fails closed for invalid
 descriptors, identity mismatches, or identity metadata without a descriptor.
-The environment names live in the shared capability-runtime contract and are
-used by N.O.R.E. when creating the worker process.
+The environment names live in the shared executor contract and are
+used by Xiron Engine when creating the worker process.
 
 Tests cover successful descriptor retention, mismatches in each identity
 component, invalid descriptor values, and partial identity metadata. This

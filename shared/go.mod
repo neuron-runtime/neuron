@@ -1,4 +1,4 @@
-module github.com/neuron-runtime/neuron/shared
+module github.com/xiron-runtime/xiron/shared
 
 go 1.26.5
 

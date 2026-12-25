@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/internal/githubrepo"
-	"github.com/neuron-runtime/neuron/application/provider"
-	providergithub "github.com/neuron-runtime/neuron/application/provider/source/github"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/internal/githubrepo"
+	"github.com/xiron-runtime/xiron/application/provider"
+	providergithub "github.com/xiron-runtime/xiron/application/provider/source/github"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // releaseFixture describes one served release: its tag and asset bodies.
@@ -150,7 +150,7 @@ func TestPackageFallsBackToManifestAndPlatformPayloads(t *testing.T) {
 		"provider": {"protocolVersion": %q},
 		"runtimeKinds": [%q],
 		"platforms": {"linux-amd64": {"artifact": "process-linux-amd64"}}
-	}`, providertypes.APIVersion, providertypes.Kind, providertypes.ProtocolVersion, capabilityrt.RuntimeKindProcess)
+	}`, providertypes.APIVersion, providertypes.Kind, providertypes.ProtocolVersion, executorrt.RuntimeKindProcess)
 
 	srv := newTestServer(t, []releaseFixture{
 		{Tag: "v1.0.0", Assets: map[string][]byte{

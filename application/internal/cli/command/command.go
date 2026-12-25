@@ -1,7 +1,7 @@
 package command
 
 var (
-	Neuron = "neuron"
+	Xiron = "xiron"
 
 	Run = "run [instance-id|assembly-key]"
 
@@ -24,21 +24,21 @@ var (
 
 	Daemon = "daemon"
 
-	// CapabilityRuntime is the canonical command group for capability runtime
-	// authoring and inspection. The older `capability runtime` path is a
+	// Executor is the canonical command group for executor
+	// authoring and inspection. The older `executor` path is a
 	// deprecated alias kept for existing scripts.
-	CapabilityRuntime = "capability-runtime"
+	Executor = "executor"
 
-	Capability               = "capability"
-	CapabilityRuntimeAlias   = "runtime"
-	CapabilityRuntimeList    = "list"
-	CapabilityRuntimeInspect = "inspect [name@version]"
+	Capability      = "capability"
+	ExecutorAlias   = "runtime"
+	ExecutorList    = "list"
+	ExecutorInspect = "inspect [name@version]"
 
-	CapabilityRuntimeBuild  = "build"
-	CapabilityRuntimePack   = "pack <name@version>"
-	CapabilityRuntimeVerify = "verify <archive|directory> [sha256]"
+	ExecutorBuild  = "build"
+	ExecutorPack   = "pack <name@version>"
+	ExecutorVerify = "verify <archive|directory> [sha256]"
 
-	// Builtins reports the capability runtimes the runtime provides without
+	// Builtins reports the executors the runtime provides without
 	// installation.
 	Builtins = "builtins [name]"
 

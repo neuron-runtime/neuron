@@ -41,8 +41,8 @@ export function validateManifestShape(value: unknown): AssemblyManifest {
     "result",
   ], "manifest");
 
-  if (snapshot.apiVersion !== "neuron/v1") {
-    throw invalidManifest("manifest.apiVersion", 'expected "neuron/v1"');
+  if (snapshot.apiVersion !== "xiron/v1") {
+    throw invalidManifest("manifest.apiVersion", 'expected "xiron/v1"');
   }
   if (snapshot.kind !== "Assembly") {
     throw invalidManifest("manifest.kind", 'expected "Assembly"');
@@ -85,14 +85,14 @@ export function validateManifestShape(value: unknown): AssemblyManifest {
 
 function validateCapability(value: unknown, path: string): void {
   if (!isPlainObject(value)) throw invalidManifest(path, "expected an object");
-  assertKeys(value, ["name", "version", "description", "capabilityRuntime", "params", "results", "config"], path);
+  assertKeys(value, ["name", "version", "description", "executor", "params", "results", "config"], path);
   requireNonEmptyString(value.name, `${path}.name`);
   for (const key of ["version", "description"] as const) {
     if (value[key] !== undefined && typeof value[key] !== "string") {
       throw invalidManifest(`${path}.${key}`, "expected a string");
     }
   }
-  validateRuntime(value.capabilityRuntime, `${path}.capabilityRuntime`);
+  validateRuntime(value.executor, `${path}.executor`);
   requireArray(value.params, `${path}.params`).forEach((port, index) =>
     validatePort(port, `${path}.params[${index}]`)
   );

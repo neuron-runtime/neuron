@@ -5,16 +5,16 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/neuron-runtime/neuron/application/capabilityruntime"
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/language"
-	"github.com/neuron-runtime/neuron/application/project"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/executor"
+	"github.com/xiron-runtime/xiron/application/language"
+	"github.com/xiron-runtime/xiron/application/project"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // AuthoringInputs assembles an Assembly's authoring inputs for a build
 // fingerprint: the effective config file, the Assembly entry source, and every
-// project-owned source tree (capabilities/, implicit capability runtime root, configured
+// project-owned source tree (capabilities/, implicit executor root, configured
 // localRoots, fileassembly-backed local registries).
 //
 // entry is the Assembly's source file; an empty value resolves to the
@@ -23,8 +23,8 @@ import (
 // fingerprint.
 //
 // Only inputs that exist participate; a pristine project with no capabilities/
-// directory and no capability runtime roots fingerprints its config and entry alone.
-// Local capability runtime declared build outputs (runtime.json artifact.path) are
+// directory and no executor roots fingerprints its config and entry alone.
+// Local executor declared build outputs (runtime.json artifact.path) are
 // excluded so in-place builds never churn the fingerprint.
 func AuthoringInputs(root string, cfg config.Config, entry string) (project.FingerprintInputs, error) {
 	in := project.FingerprintInputs{
@@ -44,13 +44,13 @@ func AuthoringInputs(root string, cfg config.Config, entry string) (project.Fing
 	in.Entry = entry
 
 	localRoots := []string{}
-	if dirExists(filepath.Join(root, filepath.FromSlash(project.ImplicitCapabilityRuntimeRoot))) {
-		localRoots = append(localRoots, filepath.Join(root, filepath.FromSlash(project.ImplicitCapabilityRuntimeRoot)))
+	if dirExists(filepath.Join(root, filepath.FromSlash(project.ImplicitExecutorRoot))) {
+		localRoots = append(localRoots, filepath.Join(root, filepath.FromSlash(project.ImplicitExecutorRoot)))
 	}
-	localRoots = append(localRoots, cfg.CapabilityRuntimes.LocalRoots...)
+	localRoots = append(localRoots, cfg.Executors.LocalRoots...)
 
 	// Local registries with a fileassembly URL are authoring inputs too.
-	for _, reg := range cfg.CapabilityRuntimes.Registries {
+	for _, reg := range cfg.Executors.Registries {
 		if reg.Name != "local" || reg.URL == "" || reg.URL == "local://" {
 			continue
 		}
@@ -59,7 +59,7 @@ func AuthoringInputs(root string, cfg config.Config, entry string) (project.Fing
 		}
 	}
 
-	excluded, err := capabilityRuntimeBuildOutputs(localRoots)
+	excluded, err := executorBuildOutputs(localRoots)
 	if err != nil {
 		return in, err
 	}
@@ -77,22 +77,22 @@ func AuthoringInputs(root string, cfg config.Config, entry string) (project.Fing
 	return in, nil
 }
 
-// capabilityRuntimeBuildOutputs returns every artifact a local capability runtime build command is
+// executorBuildOutputs returns every artifact a local executor build command is
 // declared to produce (runtime.json artifact.path under the given roots).
 // These are build outputs, not authoring inputs, so they must not participate
 // in the fingerprint.
-func capabilityRuntimeBuildOutputs(roots []string) ([]string, error) {
+func executorBuildOutputs(roots []string) ([]string, error) {
 	var out []string
 	for _, root := range roots {
 		err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-			if err != nil || info.IsDir() || info.Name() != capabilityrt.ManifestFile {
+			if err != nil || info.IsDir() || info.Name() != executorrt.ManifestFile {
 				return nil
 			}
 			data, readErr := os.ReadFile(path)
 			if readErr != nil {
 				return fmt.Errorf("read %s: %w", path, readErr)
 			}
-			m, parseErr := capabilityruntime.ParseManifest(data)
+			m, parseErr := executor.ParseManifest(data)
 			if parseErr != nil {
 				return fmt.Errorf("parse %s: %w", path, parseErr)
 			}
@@ -104,7 +104,7 @@ func capabilityRuntimeBuildOutputs(roots []string) ([]string, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, fmt.Errorf("scan capability runtime outputs in %s: %w", root, err)
+			return nil, fmt.Errorf("scan executor outputs in %s: %w", root, err)
 		}
 	}
 	return out, nil

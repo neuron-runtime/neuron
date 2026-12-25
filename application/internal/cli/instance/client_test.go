@@ -11,11 +11,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/shared/types/apitoken"
-	"github.com/neuron-runtime/neuron/shared/types/projectruntime"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/projectruntime"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 // TestInstanceCommandsUseDiscoveredProjectRuntime proves that every instance
@@ -56,8 +56,8 @@ func TestInstanceCommandsUseDiscoveredProjectRuntime(t *testing.T) {
 		ProjectDir: root,
 		Runtime:    config.RuntimeConfig{Host: "127.0.0.1"},
 		Daemon: config.DaemonConfig{
-			Socket:   filepath.Join(root, "unused.sock"),
-			NorePath: filepath.Join(root, "missing-nore"),
+			Socket:     filepath.Join(root, "unused.sock"),
+			EnginePath: filepath.Join(root, "missing-xiron-engine"),
 		},
 	}
 

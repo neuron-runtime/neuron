@@ -1,0 +1,12 @@
+{
+  "name": "xiron-engine",
+  "version": "0.1.0",
+  "description": "Xiron Engine — Xiron Operational Runtime Engine daemon",
+  "scripts": {
+    "build:xiron-engine": "go build -o ./xiron-engine/xiron-engine ./xiron-engine",
+    "run:xiron-engine": "xiron-engine/xiron-engine"
+  },
+  "keywords": [],
+  "author": "Muhammad Jay",
+  "license": "MIT"
+}

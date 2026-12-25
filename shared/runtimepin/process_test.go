@@ -10,17 +10,17 @@ import (
 	"time"
 )
 
-const helperEnv = "NEURON_RUNTIMEPIN_HELPER"
+const helperEnv = "XIRON_RUNTIMEPIN_HELPER"
 
 func TestLockSubprocessHelper(t *testing.T) {
 	if os.Getenv(helperEnv) != "1" {
 		return
 	}
-	path := os.Getenv("NEURON_RUNTIMEPIN_PATH")
-	ready := os.Getenv("NEURON_RUNTIMEPIN_READY")
-	release := os.Getenv("NEURON_RUNTIMEPIN_RELEASE")
+	path := os.Getenv("XIRON_RUNTIMEPIN_PATH")
+	ready := os.Getenv("XIRON_RUNTIMEPIN_READY")
+	release := os.Getenv("XIRON_RUNTIMEPIN_RELEASE")
 	mode := Shared
-	if os.Getenv("NEURON_RUNTIMEPIN_MODE") == "exclusive" {
+	if os.Getenv("XIRON_RUNTIMEPIN_MODE") == "exclusive" {
 		mode = Exclusive
 	}
 	lock, err := Acquire(context.Background(), path, mode)
@@ -82,10 +82,10 @@ func startLockHelper(t *testing.T, path, mode string) (release func()) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestLockSubprocessHelper$")
 	cmd.Env = append(os.Environ(),
 		helperEnv+"=1",
-		"NEURON_RUNTIMEPIN_PATH="+path,
-		"NEURON_RUNTIMEPIN_MODE="+mode,
-		"NEURON_RUNTIMEPIN_READY="+ready,
-		"NEURON_RUNTIMEPIN_RELEASE="+releasePath,
+		"XIRON_RUNTIMEPIN_PATH="+path,
+		"XIRON_RUNTIMEPIN_MODE="+mode,
+		"XIRON_RUNTIMEPIN_READY="+ready,
+		"XIRON_RUNTIMEPIN_RELEASE="+releasePath,
 	)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start lock helper: %v", err)

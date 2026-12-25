@@ -7,18 +7,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/build"
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/application/language"
+	"github.com/xiron-runtime/xiron/application/build"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/application/language"
 )
 
-// writeYAMLProject lays out a minimal YAML Neuron project at dir using the
+// writeYAMLProject lays out a minimal YAML Xiron project at dir using the
 // default assembly.yaml entry.
 func writeYAMLProject(t *testing.T, dir string) {
 	t.Helper()
 
 	files := map[string]string{
-		"assembly.yaml": `apiVersion: neuron/v1
+		"assembly.yaml": `apiVersion: xiron/v1
 kind: Assembly
 
 metadata:
@@ -29,7 +29,7 @@ capabilities:
   - ref: greet
     entry: capabilities/greet.yaml
 `,
-		"capabilities/greet.yaml": `apiVersion: neuron/v1
+		"capabilities/greet.yaml": `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -37,7 +37,7 @@ metadata:
   version: 0.1.0
 
 spec:
-  capability runtime:
+  executor:
     type: set
 
   mappings:
@@ -58,21 +58,21 @@ spec:
 	}
 }
 
-// writeYAMLProjectWithoutIdentity lays out a minimal YAML Neuron project
-// whose assembly authors no identity at all: neuron.config.* owns the
+// writeYAMLProjectWithoutIdentity lays out a minimal YAML Xiron project
+// whose assembly authors no identity at all: xiron.config.* owns the
 // Assembly name/version, so nothing authored may duplicate it.
 func writeYAMLProjectWithoutIdentity(t *testing.T, dir string) {
 	t.Helper()
 
 	files := map[string]string{
-		"assembly.yaml": `apiVersion: neuron/v1
+		"assembly.yaml": `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
   - ref: greet
     entry: capabilities/greet.yaml
 `,
-		"capabilities/greet.yaml": `apiVersion: neuron/v1
+		"capabilities/greet.yaml": `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -80,7 +80,7 @@ metadata:
   version: 0.1.0
 
 spec:
-  capability runtime:
+  executor:
     type: set
 
   mappings:
@@ -163,7 +163,7 @@ func TestBuildYAMLWithoutAuthoredIdentity(t *testing.T) {
 
 // TestBuildYAMLWithoutAuthoredIdentityRequiresConfig pins that a build whose
 // configuration carries no identity still fails — at ApplyIdentity, which
-// names neuron.config.*, not at the project resolver.
+// names xiron.config.*, not at the project resolver.
 func TestBuildYAMLWithoutAuthoredIdentityRequiresConfig(t *testing.T) {
 	dir := t.TempDir()
 	writeYAMLProjectWithoutIdentity(t, dir)
@@ -172,7 +172,7 @@ func TestBuildYAMLWithoutAuthoredIdentityRequiresConfig(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error when configuration carries no identity")
 	}
-	if !strings.Contains(err.Error(), `assembly name is required: add "name" to neuron.config.* (project configuration)`) {
+	if !strings.Contains(err.Error(), `assembly name is required: add "name" to xiron.config.* (project configuration)`) {
 		t.Errorf("error = %q, want the required-name message", err)
 	}
 }
@@ -186,7 +186,7 @@ func (stubBuilder) Language() language.Language { return language.Language("test
 
 func (stubBuilder) Build(_ context.Context, opts build.Options) (*manifest.Assembly, error) {
 	return &manifest.Assembly{
-		APIVersion: "neuron/v1",
+		APIVersion: "xiron/v1",
 		Kind:       "Assembly",
 		Metadata:   manifest.Metadata{Name: opts.Name, Version: opts.Version},
 	}, nil
@@ -245,7 +245,7 @@ func TestBuildRequiresConfiguredIdentity(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error when the configured name is empty")
 	}
-	if !strings.Contains(err.Error(), `assembly name is required: add "name" to neuron.config.* (project configuration)`) {
+	if !strings.Contains(err.Error(), `assembly name is required: add "name" to xiron.config.* (project configuration)`) {
 		t.Errorf("error = %q, want the required-name message", err)
 	}
 }

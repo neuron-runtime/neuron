@@ -2,7 +2,7 @@ go 1.26.5
 
 use (
 	./application
-	./nore
+	./runtime
 	./packages/executor-sdks/golang
 	./shared
 )

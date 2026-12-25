@@ -1,6 +1,6 @@
-// Package capabilityRuntimectl assembles the capability runtime registry pipeline from the
-// application config and provides the user-facing capability runtime operations used by
-// the `neuron capability runtime` CLI and the register flow.
+// Package executorctl assembles the executor registry pipeline from the
+// application config and provides the user-facing executor operations used by
+// the `xiron executor` CLI and the register flow.
 package runtimectl
 
 import (
@@ -10,37 +10,37 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/capabilityruntime"
-	"github.com/neuron-runtime/neuron/application/capabilityruntime/source/github"
-	"github.com/neuron-runtime/neuron/application/capabilityruntime/source/local"
-	"github.com/neuron-runtime/neuron/application/capabilityruntime/store"
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/project"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/executor"
+	"github.com/xiron-runtime/xiron/application/executor/source/github"
+	"github.com/xiron-runtime/xiron/application/executor/source/local"
+	"github.com/xiron-runtime/xiron/application/executor/store"
+	"github.com/xiron-runtime/xiron/application/project"
 )
 
-// Catalog bundles the wired capability runtime pipeline.
+// Catalog bundles the wired executor pipeline.
 type Catalog struct {
-	cfg        config.CapabilityRuntimesConfig
+	cfg        config.ExecutorsConfig
 	roots      []string
-	Registry   *capabilityruntime.Registry
-	Store      capabilityruntime.Store
-	Installer  *capabilityruntime.Installer
-	Downloader capabilityruntime.Downloader
-	Resolver   *capabilityruntime.Resolver
+	Registry   *executor.Registry
+	Store      executor.Store
+	Installer  *executor.Installer
+	Downloader executor.Downloader
+	Resolver   *executor.Resolver
 }
 
 // CatalogConfig adapts a config into the pipeline dependencies.
 type CatalogConfig struct {
-	config.CapabilityRuntimesConfig
+	config.ExecutorsConfig
 
-	// ProjectRoot is the project root. The project's own ./neuron/capabilityRuntimes
-	// directory is always an implicit local capability runtime root. When empty the
+	// ProjectRoot is the project root. The project's own ./xiron/executors
+	// directory is always an implicit local executor root. When empty the
 	// current working directory is used.
 	ProjectRoot string
 
 	// Observer receives resolution/installation progress events. When nil,
 	// the pipeline runs silently.
-	Observer capabilityruntime.Observer
+	Observer executor.Observer
 
 	// GitHubToken overrides the token discovered from the environment.
 	GitHubToken string
@@ -49,9 +49,9 @@ type CatalogConfig struct {
 	GitHubCatalog map[string]github.RepoRef
 }
 
-// buildCatalog creates a fully wired capability runtime pipeline.
+// buildCatalog creates a fully wired executor pipeline.
 func BuildCatalog(cfg CatalogConfig) (*Catalog, error) {
-	storeDir := cfg.CapabilityRuntimesConfig.StoreDir
+	storeDir := cfg.ExecutorsConfig.StoreDir
 	if storeDir == "" {
 		// config owns the default store path (see DefaultStoreDir), matching the
 		// provider store convention; resolving it here keeps one implementation.
@@ -63,18 +63,18 @@ func BuildCatalog(cfg CatalogConfig) (*Catalog, error) {
 		return nil, err
 	}
 
-	reg := capabilityruntime.NewRegistry()
+	reg := executor.NewRegistry()
 
 	token := cfg.GitHubToken
 	if token == "" {
-		token = os.Getenv("NEURON_GITHUB_TOKEN")
+		token = os.Getenv("XIRON_GITHUB_TOKEN")
 	}
 
-	// Register project-local capability runtime roots as one "local" registry. The
-	// project's own ./neuron/capabilityRuntimes directory is always an implicit root;
+	// Register project-local executor roots as one "local" registry. The
+	// project's own ./xiron/executors directory is always an implicit root;
 	// configured localRoots and `local` registries add more. Roots that were
 	// explicitly configured but do not exist are a configuration error.
-	origins, err := collectLocalRoots(cfg.CapabilityRuntimesConfig, cfg.ProjectRoot)
+	origins, err := collectLocalRoots(cfg.ExecutorsConfig, cfg.ProjectRoot)
 	if err != nil {
 		return nil, err
 	}
@@ -85,14 +85,14 @@ func BuildCatalog(cfg CatalogConfig) (*Catalog, error) {
 				// A pristine project may not have created the directory yet.
 				continue
 			}
-			return nil, fmt.Errorf("configured local capability runtime root %q does not exist", origin.dir)
+			return nil, fmt.Errorf("configured local executor root %q does not exist", origin.dir)
 		}
 		roots = append(roots, origin.dir)
 	}
 	if len(roots) > 0 {
 		loc, err := local.NewMulti(roots...)
 		if err != nil {
-			return nil, fmt.Errorf("open local capability runtime roots: %w", err)
+			return nil, fmt.Errorf("open local executor roots: %w", err)
 		}
 		if err := reg.Add(loc); err != nil {
 			return nil, err
@@ -113,17 +113,17 @@ func BuildCatalog(cfg CatalogConfig) (*Catalog, error) {
 			// Local roots are registered above; this keeps the switch
 			// explicit and leaves room for local://-style URLs later.
 		default:
-			return nil, fmt.Errorf("unknown capability runtime registry %q (supported: github, local)", r.Name)
+			return nil, fmt.Errorf("unknown executor registry %q (supported: github, local)", r.Name)
 		}
 	}
 
-	downloader := capabilityruntime.NewHTTPDownloader()
-	installer := &capabilityruntime.Installer{Store: fsStore, Downloader: downloader, Observer: cfg.Observer}
-	resolver := capabilityruntime.NewResolver(reg, fsStore, installer)
+	downloader := executor.NewHTTPDownloader()
+	installer := &executor.Installer{Store: fsStore, Downloader: downloader, Observer: cfg.Observer}
+	resolver := executor.NewResolver(reg, fsStore, installer)
 	resolver.Observer = cfg.Observer
 
 	return &Catalog{
-		cfg:        cfg.CapabilityRuntimesConfig,
+		cfg:        cfg.ExecutorsConfig,
 		roots:      roots,
 		Registry:   reg,
 		Store:      fsStore,
@@ -133,7 +133,7 @@ func BuildCatalog(cfg CatalogConfig) (*Catalog, error) {
 	}, nil
 }
 
-// Roots returns the absolute local capability runtime search roots backing this catalog
+// Roots returns the absolute local executor search roots backing this catalog
 // (the implicit project root plus any configured localRoots/local registries).
 func (c *Catalog) Roots() []string {
 	out := make([]string, len(c.roots))
@@ -141,18 +141,18 @@ func (c *Catalog) Roots() []string {
 	return out
 }
 
-// localOrigin is one local capability runtime search root. implicit roots (the project's
-// own ./neuron/capabilityRuntimes) may legitimately not exist yet; explicitly
+// localOrigin is one local executor search root. implicit roots (the project's
+// own ./xiron/executors) may legitimately not exist yet; explicitly
 // configured roots must.
 type localOrigin struct {
 	dir      string
 	implicit bool
 }
 
-// collectLocalRoots computes the deduplicated, absolute set of local capability runtime
+// collectLocalRoots computes the deduplicated, absolute set of local executor
 // search roots: the implicit project root, configured localRoots, and any
 // `local` registry entries.
-func collectLocalRoots(ec config.CapabilityRuntimesConfig, projectRoot string) ([]localOrigin, error) {
+func collectLocalRoots(ec config.ExecutorsConfig, projectRoot string) ([]localOrigin, error) {
 	base := projectRoot
 	if base == "" {
 		cwd, err := os.Getwd()
@@ -176,7 +176,7 @@ func collectLocalRoots(ec config.CapabilityRuntimesConfig, projectRoot string) (
 		}
 		abs, err := filepath.Abs(dir)
 		if err != nil {
-			return fmt.Errorf("resolve local capability runtime root %q: %w", dir, err)
+			return fmt.Errorf("resolve local executor root %q: %w", dir, err)
 		}
 		abs = filepath.Clean(abs)
 		if seen[abs] {
@@ -187,8 +187,8 @@ func collectLocalRoots(ec config.CapabilityRuntimesConfig, projectRoot string) (
 		return nil
 	}
 
-	// The project's own ./neuron/capabilityRuntimes is always a search root.
-	if err := add(filepath.Join(absBase, filepath.FromSlash(project.ImplicitCapabilityRuntimeRoot)), true); err != nil {
+	// The project's own ./xiron/executors is always a search root.
+	if err := add(filepath.Join(absBase, filepath.FromSlash(project.ImplicitExecutorRoot)), true); err != nil {
 		return nil, err
 	}
 
@@ -220,8 +220,8 @@ func dirExists(path string) bool {
 
 // Require converts an explicit requirement into the resolver-facing value.
 // registries defaults to the configured DefaultRegistries when empty.
-func (c *Catalog) Require(typ, version string, registries []string) capabilityruntime.Requirement {
-	req := capabilityruntime.Requirement{
+func (c *Catalog) Require(typ, version string, registries []string) executor.Requirement {
+	req := executor.Requirement{
 		Type:    typ,
 		Version: version,
 	}
@@ -248,12 +248,12 @@ func nonEmptyRegistries(registries []string) []string {
 }
 
 // Resolve resolves the requirements and freezes them for a Deployment.
-func (c *Catalog) Resolve(ctx context.Context, requirements []capabilityruntime.Requirement) (*capabilityruntime.Environment, error) {
+func (c *Catalog) Resolve(ctx context.Context, requirements []executor.Requirement) (*executor.Environment, error) {
 	return c.Resolver.ResolveMany(ctx, requirements)
 }
 
-// Install installs an explicit capability runtime spec (name, optional version).
-func (c *Catalog) Install(ctx context.Context, typ, version string, registries []string) (*capabilityruntime.Installed, error) {
+// Install installs an explicit executor spec (name, optional version).
+func (c *Catalog) Install(ctx context.Context, typ, version string, registries []string) (*executor.Installed, error) {
 	req := c.Require(typ, version, registries)
 	return c.Resolver.Resolve(ctx, req)
 }
@@ -261,18 +261,18 @@ func (c *Catalog) Install(ctx context.Context, typ, version string, registries [
 // InstallForce is Install with the store fast-path disabled: the registries
 // are always consulted and the selected version is freshly fetched and
 // verified even when an identical version is already installed.
-func (c *Catalog) InstallForce(ctx context.Context, typ, version string, registries []string) (*capabilityruntime.Installed, error) {
+func (c *Catalog) InstallForce(ctx context.Context, typ, version string, registries []string) (*executor.Installed, error) {
 	req := c.Require(typ, version, registries)
 	return c.Resolver.ResolveForce(ctx, req)
 }
 
 // List returns every installed version of typ (or all when typ is empty).
-func (c *Catalog) List(ctx context.Context, typ string) ([]capabilityruntime.Installed, error) {
+func (c *Catalog) List(ctx context.Context, typ string) ([]executor.Installed, error) {
 	return c.Store.List(ctx, typ)
 }
 
 // Inspect returns the installed record for name@version.
-func (c *Catalog) Inspect(ctx context.Context, typ, version string) (*capabilityruntime.Installed, error) {
+func (c *Catalog) Inspect(ctx context.Context, typ, version string) (*executor.Installed, error) {
 	installed, err := c.Store.Get(ctx, typ, version)
 	if err != nil {
 		return nil, err

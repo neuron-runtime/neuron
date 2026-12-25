@@ -1,13 +1,13 @@
 package config
 
 import (
-	"github.com/neuron-runtime/neuron/shared/types/builtins"
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/builtins"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
-// Defaults returns the built-in Neuron configuration.
+// Defaults returns the built-in Xiron configuration.
 //
-// These values are compiled into Neuron and are the base of every effective
+// These values are compiled into Xiron and are the base of every effective
 // configuration produced by Load. Lower layers (global, project, environment,
 // CLI) override them.
 func Defaults() Config {
@@ -56,12 +56,12 @@ func Defaults() Config {
 			Directory: DefaultDataDir(),
 			Path:      DefaultDataDir(),
 		},
-		CapabilityRuntimes: CapabilityRuntimesConfig{
+		Executors: ExecutorsConfig{
 			StoreDir:          DefaultStoreDir(),
 			DefaultRegistries: []string{"local"},
 		},
 
-		// Like capability runtimes, no provider registries are compiled in;
+		// Like executors, no provider registries are compiled in;
 		// the default registry list is the fallback for requirements that
 		// name none.
 		Providers: ProvidersConfig{

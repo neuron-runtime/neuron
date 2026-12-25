@@ -1,9 +1,9 @@
 package compiler
 
 import (
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // ResolvedProvidersKey is the JSON key under which the frozen provider set
@@ -12,34 +12,34 @@ import (
 const ResolvedProvidersKey = "resolved_providers"
 
 // ExecutionConfigurations is the consolidated project/runtime configuration
-// payload sent to N.O.R.E. alongside a registered assembly. N.O.R.E. persists
-// it opaquely today but will consume it for runtime assembly (capability runtime
+// payload sent to Xiron Engine alongside a registered assembly. Xiron Engine persists
+// it opaquely today but will consume it for runtime assembly (executor
 // discovery, storage, inspector, runtime defaults) in the future.
 //
 // The structure is intentionally decoupled from both the manifest source
-// languages and N.O.R.E.'s internal model, so it can evolve independently.
+// languages and Xiron Engine's internal model, so it can evolve independently.
 //
 // Assembly is the CLI's responsibility (register builds the payload from the
 // effective configuration, not from the manifest), so the manifest stays a
 // purely source-language-neutral description of a Assembly.
 type ExecutionConfigurations struct {
-	// CapabilityRuntimeRegistries lists the registries that can supply capability runtime
+	// ExecutorRegistries lists the registries that can supply executor
 	// implementations for the assembly's capabilities.
-	CapabilityRuntimeRegistries []manifest.CapabilityRuntimeRegistry `json:"capabilityRuntime_registries,omitempty"`
+	ExecutorRegistries []manifest.ExecutorRegistry `json:"executor_registries,omitempty"`
 
-	// CapabilityRuntimeRequirements is an indexed view of the capability runtimes each
+	// ExecutorRequirements is an indexed view of the executors each
 	// capability requires, keyed by (type, version, source).
-	CapabilityRuntimeRequirements []manifest.CapabilityRuntimeRequirement `json:"capabilityRuntime_requirements,omitempty"`
+	ExecutorRequirements []manifest.ExecutorRequirement `json:"executor_requirements,omitempty"`
 
-	// ResolvedCapabilityRuntimes is the frozen dependency set produced when a
+	// ResolvedExecutors is the frozen dependency set produced when a
 	// Deployment is prepared. Authoring and registering a Assembly only records
 	// requirements; this slice pins the exact resolved version, registry and
-	// checksum so N.O.R.E. can execute capabilities without resolving or
+	// checksum so Xiron Engine can execute capabilities without resolving or
 	// installing anything.
-	ResolvedCapabilityRuntimes []capabilityrt.ResolvedCapabilityRuntime `json:"resolved_capabilityRuntimes,omitempty"`
+	ResolvedExecutors []executorrt.ResolvedExecutor `json:"resolved_executors,omitempty"`
 
 	// ResolvedProviders is the frozen provider identity set selected from the
-	// installed host store for the frozen capability runtimes' runtime kinds.
+	// installed host store for the frozen executors' runtime kinds.
 	// It pins the exact provider version and content digest so execution can
 	// be hosted without resolving, downloading, or installing anything.
 	ResolvedProviders []providertypes.ResolvedProvider `json:"resolved_providers,omitempty"`
@@ -54,26 +54,26 @@ type ExecutionConfigurations struct {
 	Inspector manifest.InspectorConfig `json:"inspector,omitempty"`
 }
 
-// CapabilityRuntimeRequirements groups capabilities by their capability runtime key so the caller can
-// see which capability runtimes are needed and which capabilities use each. It indexes the
-// manifest's capability capability runtime specifications without importing runtime or
+// ExecutorRequirements groups capabilities by their executor key so the caller can
+// see which executors are needed and which capabilities use each. It indexes the
+// manifest's capability executor specifications without importing runtime or
 // config concerns.
-func CapabilityRuntimeRequirements(capabilities []manifest.Capability) []manifest.CapabilityRuntimeRequirement {
+func ExecutorRequirements(capabilities []manifest.Capability) []manifest.ExecutorRequirement {
 	type key struct {
 		Name     string
 		Version  string
 		Registry string
 	}
 
-	index := make(map[key]*manifest.CapabilityRuntimeRequirement)
+	index := make(map[key]*manifest.ExecutorRequirement)
 
 	for _, svc := range capabilities {
-		exec := svc.CapabilityRuntime
+		exec := svc.Executor
 		k := key{exec.Name, exec.Version, exec.Registry}
 
 		req, ok := index[k]
 		if !ok {
-			req = &manifest.CapabilityRuntimeRequirement{
+			req = &manifest.ExecutorRequirement{
 				Name:     exec.Name,
 				Version:  exec.Version,
 				Registry: exec.Registry,
@@ -83,7 +83,7 @@ func CapabilityRuntimeRequirements(capabilities []manifest.Capability) []manifes
 		req.Capabilities = append(req.Capabilities, svc.Name)
 	}
 
-	result := make([]manifest.CapabilityRuntimeRequirement, 0, len(index))
+	result := make([]manifest.ExecutorRequirement, 0, len(index))
 	for _, req := range index {
 		result = append(result, *req)
 	}

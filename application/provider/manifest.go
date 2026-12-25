@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // ReadManifest loads and validates a provider.runtime.json manifest from path.

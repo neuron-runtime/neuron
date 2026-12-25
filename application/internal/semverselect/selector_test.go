@@ -66,7 +66,7 @@ func TestSelectVersionUnsatisfiableMessageIsNeutral(t *testing.T) {
 	}
 	// Callers add domain context by wrapping; the neutral message must
 	// remain a wrappable error chain, not a domain-locked string.
-	if !strings.Contains("capability runtime example:echo: "+err.Error(), "capability runtime") {
+	if !strings.Contains("executor example:echo: "+err.Error(), "executor") {
 		t.Fatal("wrapping must preserve the original error text")
 	}
 }

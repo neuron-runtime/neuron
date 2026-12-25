@@ -1,11 +1,11 @@
-# Neuron V1 Executor security control review
+# Xiron V1 Executor security control review
 
 - Branch: security-map
 - Inspected baseline: ba741ad808e5a7f1de5e693180393efff0cab355
-- Tracking gate: https://github.com/neuron-runtime/neuron/issues/20
+- Tracking gate: https://github.com/xiron-runtime/xiron/issues/20
 - Related contract work: ADR-006; v1-contract-closure-plan.md; v1-compatibility-migration-matrix.md
 - Status: source-backed coordinator review for Security, Architect and Reviewer; not a threat-model approval or security certification.
-- Product version: Neuron V1. The review addresses the in-V1 Executor transition.
+- Product version: Xiron V1. The review addresses the in-V1 Executor transition.
 - Scope: repository source inspection and test/evidence review. No exploit testing, external penetration test, production code change or deployment inspection was performed.
 
 ## 1. Executive assessment
@@ -22,7 +22,7 @@ Those controls must not be described as a complete security sandbox. The current
 6. SHA-256 checks establish byte integrity against a supplied checksum, not publisher authenticity. The GitHub checksum asset is obtained from the same release source; no signed provenance/attestation verification is evidenced in the inspected path.
 7. The WASI provider has a smaller host surface in the inspected configuration and terminates execution on context cancellation, but no explicit per-module memory/output ceiling is configured in the inspected constructor and output is accumulated in unbounded byte buffers.
 
-These are contract-closure findings, not proof that a particular deployed instance is exploitable. They are concrete gaps or unverified guarantees that must be resolved before Neuron V1 claims a defined security boundary for arbitrary external Executors.
+These are contract-closure findings, not proof that a particular deployed instance is exploitable. They are concrete gaps or unverified guarantees that must be resolved before Xiron V1 claims a defined security boundary for arbitrary external Executors.
 
 **Recommendation:** keep issue #20 open. Security should approve a threat/control model with explicit trust classes, permissions, isolation guarantees, quotas, artifact authenticity and lifetime/GC rules. Until then, document the process backend as execution isolation/lifecycle management only, not a privilege boundary; keep GC disabled wherever descendant lifetime cannot be proven; and do not broaden the V1 contract to imply that checksum verification or a child process makes code trusted.
 
@@ -39,7 +39,7 @@ These are contract-closure findings, not proof that a particular deployed instan
 | WASI sandbox | Guest access is limited to explicitly granted host capabilities and resources are bounded. | Malicious WASM module exhausting memory/output/CPU or exploiting host integrations. |
 | Build and authoring environment | Build commands and dependencies must not gain accidental CI/host secrets or modify unrelated state. | Untrusted repository, dependency script, build hook or compromised compiler/toolchain. |
 
-The repository's own AGENTS.md states that Executors are arbitrary code, capabilities do not prove permission, actual permissions must be enforced by the runtime, arbitrary external code must not run inside N.O.R.E., and security review must consider authenticity, path traversal, environment/secret leakage, privilege escalation, network/filesystem access, isolation and resource exhaustion. This review treats those as requirements, not as evidence that every control is implemented.
+The repository's own AGENTS.md states that Executors are arbitrary code, capabilities do not prove permission, actual permissions must be enforced by the runtime, arbitrary external code must not run inside Xiron Engine, and security review must consider authenticity, path traversal, environment/secret leakage, privilege escalation, network/filesystem access, isolation and resource exhaustion. This review treats those as requirements, not as evidence that every control is implemented.
 
 ## 3. Existing controls and their actual scope
 
@@ -66,7 +66,7 @@ The priorities below represent contract-closure importance, not CVSS scores and 
 
 **Evidence:** nore/internal/mechanism/process/legacy.go:65-71 sets the child environment by appending os.Environ(). By contrast, the pooled worker path uses the explicit allowlist in worker.go:734-765.
 
-**Impact:** when a legacy JSON Executor is run, any credentials or sensitive operational values present in the daemon environment can be read by that child. That can include registry tokens, cloud credentials, CI secrets, or internal configuration if those are present in the parent environment. The GitHub registry explicitly supports NEURON_GITHUB_TOKEN via its client path (application/capabilityruntime/source/github/registry.go:23-30); if that variable exists in the daemon environment, the legacy child inherits it.
+**Impact:** when a legacy JSON Executor is run, any credentials or sensitive operational values present in the daemon environment can be read by that child. That can include registry tokens, cloud credentials, CI secrets, or internal configuration if those are present in the parent environment. The GitHub registry explicitly supports XIRON_GITHUB_TOKEN via its client path (application/capabilityruntime/source/github/registry.go:23-30); if that variable exists in the daemon environment, the legacy child inherits it.
 
 **Required control:** use an explicit, reviewed environment policy for every process backend, including legacy JSON. Require declared variables to be an allowlist with secret references scoped to a specific Executor and never expose unrelated daemon credentials. Make inheritance an explicit trusted-executor opt-in, not a default.
 
@@ -93,9 +93,9 @@ The priorities below represent contract-closure importance, not CVSS scores and 
 
 ### SEC-3 — Native process isolation is not a permission sandbox
 
-**Evidence:** the process provider starts the frozen entrypoint as an ordinary OS child (worker.go:586-602 and legacy.go:65-71). The pooled path configures environment and process lifecycle, but no restricted OS identity, filesystem allowlist, network policy, syscall filter, namespace or cgroup profile is applied by the inspected process backend. Unix uses process groups; Windows pooled workers use kill-on-close Job Objects. The repository's AGENTS.md:192-198 itself requires actual permission enforcement and warns not to run arbitrary external code inside N.O.R.E.
+**Evidence:** the process provider starts the frozen entrypoint as an ordinary OS child (worker.go:586-602 and legacy.go:65-71). The pooled path configures environment and process lifecycle, but no restricted OS identity, filesystem allowlist, network policy, syscall filter, namespace or cgroup profile is applied by the inspected process backend. Unix uses process groups; Windows pooled workers use kill-on-close Job Objects. The repository's AGENTS.md:192-198 itself requires actual permission enforcement and warns not to run arbitrary external code inside Xiron Engine
 
-**Impact:** a native Executor normally has the OS permissions of the Neuron process identity. A separate PID and environment allowlist do not prevent reading files accessible to that identity, making outbound network connections, or using permitted host processes. A declared capability list therefore cannot be treated as an effective permission grant or deny-list.
+**Impact:** a native Executor normally has the OS permissions of the Xiron process identity. A separate PID and environment allowlist do not prevent reading files accessible to that identity, making outbound network connections, or using permitted host processes. A declared capability list therefore cannot be treated as an effective permission grant or deny-list.
 
 **Required decision:** define trust classes (first-party/built-in, explicitly trusted local code, third-party/untrusted). For untrusted native code, either provide and enforce a supported OS isolation profile per platform, or explicitly state that the process backend is not a security boundary and do not claim that untrusted native packages are sandboxed. Specify filesystem, network, process, credential, resource and identity permissions as runtime-enforced policy. Document unsupported hosts and fail closed where a required profile cannot be established.
 
@@ -227,7 +227,7 @@ This report is based on source and test inspection at baseline ba741ad808e5a7f1d
 
 No runtime, installer, protocol, SDK, schema, build system, permission model or GC behavior was changed in this branch. SEC-1 is a concrete candidate for a separate narrow fix after its owner approves the intended legacy environment semantics. All other proposed controls require the Security/Architect contract decisions and tests described above.
 
-Neuron remains V1. ADR-006 remains proposed, and issue #20 remains the approval gate.
+Xiron remains V1. ADR-006 remains proposed, and issue #20 remains the approval gate.
 
 
 ## 9. Follow-up implementation evidence: rooted tree policy
@@ -237,17 +237,17 @@ The original review baseline above identified that directory-mode verification d
 - `DigestTree` now opens the root and descendants through `os.Root`, checks file identity across Lstat/open, and rejects symbolic links and non-regular entries throughout the tree. This applies to unlisted files as well as the declared manifest and platform artifacts.
 - Directory-mode `Verify` computes the tree digest before reading the manifest. It therefore fails closed when an unlisted symlink or special file is present instead of following it while hashing.
 - `CopyDir` now applies the same rooted source-tree policy, rejects linked/special entries, and streams file bytes rather than buffering each entire file in memory. It uses `FileInfo.Mode()` to preserve the executable bit in the normalized output mode; the previous `DirEntry.Type()` check did not expose permission bits.
-- The capability-runtime `file://` downloader now uses `Lstat` for its source root, rejects symlink/special roots, streams regular files, and routes directory trees through the shared `artifact.CopyDir` policy. If a newly created local-copy destination fails tree validation, the partial destination is removed.
+- The executor `file://` downloader now uses `Lstat` for its source root, rejects symlink/special roots, streams regular files, and routes directory trees through the shared `artifact.CopyDir` policy. If a newly created local-copy destination fails tree validation, the partial destination is removed.
 - Installer materialization now rejects a symlink or special-file download target before branching on file/directory payloads. Directory payloads use the shared tree copier while retaining the downloaded `.artifact` tree in staging. That retained transport tree already participates in the current V1 path/content digest, so the implementation deliberately preserves this established staged-file layout rather than moving/removing the source copy. The shared copier also handles a package's own nested `.artifact` directory without following links. Single-binary placement now streams a checked regular file into an exclusive destination rather than reading the entire binary into memory.
 - Additional regression tests cover a file-URL symlink root, a nested symlink and partial-copy cleanup, a symlinked binary source, a symlinked file-copy destination, large binary content fidelity, a package that itself contains a `.artifact` directory, and preservation of the downloaded `.artifact` staging tree alongside the copied install-root files. The earlier tree tests continue to cover symlink rejection and legacy digest compatibility.
 - Regression coverage exercises linked files, linked directories, a linked root, directory verification with an unlisted link, streaming-copy behavior through content checks, and executable-bit preservation. A compatibility test asserts that changing executable mode does not alter the existing path/content digest.
 - The shared `artifact.CopyFile` helper uses the same root-confined regular-file checks and streams into an exclusive destination. Provider `HTTPDownloader` now streams both HTTP response bodies and checked local file sources directly into its temporary file, then verifies the completed-file checksum; it no longer materializes the entire body in a `[]byte`. Provider installation rejects linked/special local roots and downloaded payloads, rejects unsafe single-file artifact names, and streams raw binary staging through `artifact.CopyFile`.
-- File URL decoding is centralized in `artifact.LocalFileURLPath` and used by both provider and capability-runtime downloaders. It handles POSIX paths, Windows drive-qualified URLs where the drive appears in the URL host or first path segment, localhost forms, and network-authority/UNC paths. Platform-specific tests cover native path round-tripping and Windows drive syntax.
+- File URL decoding is centralized in `artifact.LocalFileURLPath` and used by both provider and executor downloaders. It handles POSIX paths, Windows drive-qualified URLs where the drive appears in the URL host or first path segment, localhost forms, and network-authority/UNC paths. Platform-specific tests cover native path round-tripping and Windows drive syntax.
 - Provider `HTTPDownloader` also accepts unknown-length/chunked HTTP responses without first accumulating them in memory. It retains the existing five-minute client timeout and checksum-after-download behavior; it does not yet enforce a maximum response size. Windows drive-qualified `file://` paths are handled explicitly.
 - Provider `Installer.materialize` checks local source roots and downloaded payloads with `Lstat` before copying/extracting, so a custom Downloader cannot bypass the regular-file policy by returning a symlink or special entry. Artifact names must be a single path segment before being joined to the staging root; existing provider single-file staging permissions remain `0644`.
 - Provider regression tests exercise an unknown-length chunked HTTP response, a symlinked file URL, a large single-binary installation, and a traversal-style artifact filename. This closes the second whole-file buffering path found in the provider install surface, but does not impose a response-size or disk quota. Remote HTTP bodies and archive expansion remain subject to the resource-budget decision work.
 
-This is a focused hardening of the current V1 tree operations, not a new package identity scheme. The installed-tree digest continues to omit executable mode and empty directories; defining a canonical metadata-aware digest and cross-language golden vectors remains an Architect/Reviewer/Security decision. The branch is a draft pending CI and review. Remote HTTP response bodies remain unbounded by Neuron-owned byte ceilings; this follow-up does not claim otherwise. It also does not resolve missing byte/disk quotas, archive expansion limits, protocol I/O, WASI output and memory budgets, publisher authenticity, native OS permission isolation, or descendant lifetime guarantees. It does not close issue #20 or constitute Security approval.
+This is a focused hardening of the current V1 tree operations, not a new package identity scheme. The installed-tree digest continues to omit executable mode and empty directories; defining a canonical metadata-aware digest and cross-language golden vectors remains an Architect/Reviewer/Security decision. The branch is a draft pending CI and review. Remote HTTP response bodies remain unbounded by Xiron-owned byte ceilings; this follow-up does not claim otherwise. It also does not resolve missing byte/disk quotas, archive expansion limits, protocol I/O, WASI output and memory budgets, publisher authenticity, native OS permission isolation, or descendant lifetime guarantees. It does not close issue #20 or constitute Security approval.
 
 ## 9. Current-main follow-up evidence (2026-12-14)
 
@@ -257,7 +257,7 @@ The findings above describe the source baseline recorded in the report header. R
 
 The legacy JSON process path no longer inherits `os.Environ()`. Both one-shot JSON and pooled gRPC children now use the shared `allowlistedEnvironment()` helper in `nore/internal/mechanism/process/environment.go`. The allowlist is limited to PATH, HOME, LANG, LC_ALL, TZ, TMPDIR, SSL_CERT_FILE and SSL_CERT_DIR; protocol/type/version metadata are appended explicitly by the legacy launcher.
 
-Regression tests in `nore/internal/mechanism/process/runtime_test.go` cover both transports with `NEURON_TEST_SECRET` and `AWS_SECRET_ACCESS_KEY` sentinel variables and verify that PATH remains available:
+Regression tests in `nore/internal/mechanism/process/runtime_test.go` cover both transports with `XIRON_TEST_SECRET` and `AWS_SECRET_ACCESS_KEY` sentinel variables and verify that PATH remains available:
 
 - `TestLegacyJSONEnvironmentIsAllowlisted` (around lines 161–187).
 - `TestGRPCWorkerEnvironmentIsAllowlisted` (around lines 218–240).
@@ -271,4 +271,4 @@ Exact-main validation: Go workspace and all seven main CI jobs passed on `659bdc
 - **SEC-7 remains open.** The production WASI configuration still has no approved explicit memory-page or output ceilings. The new profiling path records module/request/stdout/stderr sizes, initial memory and a 1 ms sampled linear-memory peak for controlled CI fixtures. The sampled peak is only a lower bound and is not a safe maximum. No WASI quota, cache eviction or aggregate concurrency policy is enabled.
 - **SEC-3, SEC-4, SEC-5 and SEC-6 remain design/control blockers as described above.** This follow-up did not re-certify native-process permission isolation, descendant lifetime containment, the legacy digest's execution-metadata semantics or publisher authenticity.
 
-Issue #20 remains open. Neuron remains V1. No public contract or runtime resource policy is approved by this source update.
+Issue #20 remains open. Xiron remains V1. No public contract or runtime resource policy is approved by this source update.

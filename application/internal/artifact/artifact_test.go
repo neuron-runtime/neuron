@@ -14,7 +14,7 @@ import (
 func TestDigestFileAndBytesAgree(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "artifact.bin")
-	data := []byte("neuron provider artifact")
+	data := []byte("xiron provider artifact")
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestExtractTarGzAcceptsCanonicalFlatArchive(t *testing.T) {
 func TestExtractTarGzStreamsLargeFile(t *testing.T) {
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "large.tar.gz")
-	body := bytes.Repeat([]byte("neuron-runtime-payload-"), 1<<18)
+	body := bytes.Repeat([]byte("xiron-runtime-payload-"), 1<<18)
 	writeArchiveEntries(t, archive, []archiveEntry{
 		{header: tar.Header{Name: "package/bin/runtime", Mode: 0o755}, body: string(body)},
 	})
@@ -617,7 +617,7 @@ func TestCopyFileStreamsRegularContent(t *testing.T) {
 	destinationDir := t.TempDir()
 	source := filepath.Join(sourceDir, "large.bin")
 	destination := filepath.Join(destinationDir, "copied.bin")
-	payload := bytes.Repeat([]byte("neuron-v1-streamed-artifact"), 1<<15)
+	payload := bytes.Repeat([]byte("xiron-v1-streamed-artifact"), 1<<15)
 	if err := os.WriteFile(source, payload, 0o600); err != nil {
 		t.Fatal(err)
 	}

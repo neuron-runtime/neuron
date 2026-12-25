@@ -1,15 +1,15 @@
 package manifest
 
 import (
-	"github.com/neuron-runtime/neuron/application/project"
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/application/project"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 // FromResolvedProject converts a resolved YAML assembly into the canonical
 // Assembly manifest. This is the bridge between the YAML frontend
 // (project/) and the source-language-neutral manifest boundary.
 //
-// Project variables (neuron.config.*) are deliberately not applied here:
+// Project variables (xiron.config.*) are deliberately not applied here:
 // build.BuildAssembly writes them into the manifest exactly once, for
 // every authoring language, so the YAML frontend cannot diverge from the
 // TypeScript frontend.
@@ -19,7 +19,7 @@ func FromResolvedProject(rp *project.ResolvedProject) *Assembly {
 	}
 
 	s := &Assembly{
-		APIVersion: "neuron/v1",
+		APIVersion: "xiron/v1",
 		Kind:       "Assembly",
 		Metadata: Metadata{
 			Name:    rp.Assembly.Definition.Metadata.Name,
@@ -77,10 +77,10 @@ func capabilityFrom(rs project.ResolvedCapability) Capability {
 		Name:        rs.Definition.Metadata.Name,
 		Version:     rs.Definition.Metadata.Version,
 		Description: rs.Definition.Metadata.Description,
-		CapabilityRuntime: CapabilityRuntimeSpec{
-			Name:          spec.CapabilityRuntime.Type,
-			Version:       spec.CapabilityRuntime.Version,
-			Registry:      spec.CapabilityRuntime.Source,
+		Executor: ExecutorSpec{
+			Name:          spec.Executor.Type,
+			Version:       spec.Executor.Version,
+			Registry:      spec.Executor.Source,
 			RuntimeConfig: runtimeConfigFrom(spec),
 		},
 		Config: spec.Config,
@@ -110,11 +110,11 @@ func capabilityFrom(rs project.ResolvedCapability) Capability {
 // the canonical manifest as its own field, so there is exactly one place a
 // capability's runtime configuration can be expressed.
 //
-// When an author declares both, the nested `capability runtime: runtimeConfig:`
+// When an author declares both, the nested `executor: runtimeConfig:`
 // block wins, and the legacy `execution:` block fills only the values the
 // author left unset.
 func runtimeConfigFrom(spec project.CapabilitySpec) *core.RuntimeConfig {
-	declared := spec.CapabilityRuntime.RuntimeConfig.Clone()
+	declared := spec.Executor.RuntimeConfig.Clone()
 	if spec.Execution == nil {
 		return declared
 	}

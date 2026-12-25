@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/connection"
-	"github.com/neuron-runtime/neuron/application/daemon"
+	"github.com/xiron-runtime/xiron/application/connection"
+	"github.com/xiron-runtime/xiron/application/daemon"
 )
 
 // stubConnection implements connection.Connection to simulate a healthy or
@@ -71,7 +71,7 @@ func TestEnsureDownLocalResolvesBinary(t *testing.T) {
 
 	// A down local daemon must consult the resolver before attempting a start.
 	// Here the resolver returns an empty path (as a missing binary would come
-	// from NoreBinaryPath with a clearer error), so the failure surfaces from
+	// from EngineBinaryPath with a clearer error), so the failure surfaces from
 	// process start rather than binary discovery.
 	if err := m.Ensure(context.Background(), false); err == nil {
 		t.Fatal("Ensure on a down local runtime should fail when no daemon can start")

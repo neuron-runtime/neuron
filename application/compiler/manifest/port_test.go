@@ -11,7 +11,7 @@ import (
 // compiler to carry it into core.Port.
 func TestCanonicalizePreservesNullablePorts(t *testing.T) {
 	raw := `{
-		"apiVersion": "neuron/v1",
+		"apiVersion": "xiron/v1",
 		"kind": "Assembly",
 		"metadata": {"name": "nullable", "version": "1.0.0"},
 		"params": [

@@ -1,4 +1,4 @@
-import { Capability, string, record } from "@neuronruntime/sdk";
+import { Capability, string, record } from "@xiron/sdk";
 
 export const loadProjectConfig = Capability("release:project-config")
   .runtime({ name: "release:project-config", version: "1.0.0" })

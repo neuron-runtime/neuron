@@ -1,11 +1,11 @@
-# Neuron V1 contract closure plan
+# Xiron V1 contract closure plan
 
 - Branch: closure-plan
 - Inspected baseline: 36c3c2d14c9d74f02abfaa73d34af04fc76b61e1
-- Tracking gate: https://github.com/neuron-runtime/neuron/issues/20
+- Tracking gate: https://github.com/xiron-runtime/xiron/issues/20
 - Related proposals: ADR-006; v1-schema-contract-coverage-review.md; executor-operation-table-decision-brief.md; v1-compatibility-migration-matrix.md
 - Status: coordinator execution plan; architecture remains proposed and implementation remains gated.
-- Product version: Neuron V1. This plan closes a V1 contract gate, not a second major-version track.
+- Product version: Xiron V1. This plan closes a V1 contract gate, not a second major-version track.
 
 ## 1. Executive assessment
 
@@ -29,11 +29,11 @@ Statuses mean: Drafted = artifact exists but is not approved; Partial = meaningf
 | Issue #20 deliverable | Current artifact/evidence | Status | Remaining closure work | Required owners |
 |---|---|---|---|---|
 | Architecture decision records defining domain, dependency direction and invariants | ADR-006 covers glossary, layer direction, identities, versioning, packaging, digests, lock, Assembly, policy, protocol, migration and security. ADR-005 governs generation pinning/GC safety. ADR-006 §§1–11; ADR-005 §§1–4. | Drafted; review pending | Resolve section 3 decisions, reconcile ADR wording with current implementation and other artifacts, and record explicit Architect decision, Reviewer approval and Security sign-off. | Architect; Reviewer; Security |
-| Versioned source Module schema | schemas/neuron.module.schema.json; strict Draft 2020-12 validation in scripts/validate-module-schemas.sh. Schema declares Export and Executor maps and references JSON Schema for Export params/results. | Drafted; review pending | Confirm Module IDs, dependencies, runtime-specific entrypoints, operation IDs, paths and Export schema placement. Add accepted semantic fixtures and schema-versioning policy. | Architect; Reviewer; Security for trust/path/runtime fields |
-| Versioned packaged Module schema | schemas/neuron.module.package.schema.json; strict Draft 2020-12 validation and positive/negative fixtures. | Drafted; review pending | Confirm package/artifact cross-references, provenance allowlist, normalized artifact paths, platform/digest rules, Executor descriptor and operation-table representation. | Architect; Reviewer; Security |
-| Versioned Module lock schema | schemas/neuron.modules.lock.schema.json; strict Draft 2020-12 validation and fixtures. | Drafted; review pending | Settle requirement grammar, source/Registry identity, deterministic ordering, conflict behavior, exact artifact/digest fields, atomic update guarantees and legacy pin import. | Architect; Reviewer; Security |
+| Versioned source Module schema | schemas/xiron.module.schema.json; strict Draft 2020-12 validation in scripts/validate-module-schemas.sh. Schema declares Export and Executor maps and references JSON Schema for Export params/results. | Drafted; review pending | Confirm Module IDs, dependencies, runtime-specific entrypoints, operation IDs, paths and Export schema placement. Add accepted semantic fixtures and schema-versioning policy. | Architect; Reviewer; Security for trust/path/runtime fields |
+| Versioned packaged Module schema | schemas/xiron.module.package.schema.json; strict Draft 2020-12 validation and positive/negative fixtures. | Drafted; review pending | Confirm package/artifact cross-references, provenance allowlist, normalized artifact paths, platform/digest rules, Executor descriptor and operation-table representation. | Architect; Reviewer; Security |
+| Versioned Module lock schema | schemas/xiron.modules.lock.schema.json; strict Draft 2020-12 validation and fixtures. | Drafted; review pending | Settle requirement grammar, source/Registry identity, deterministic ordering, conflict behavior, exact artifact/digest fields, atomic update guarantees and legacy pin import. | Architect; Reviewer; Security |
 | Versioned Assembly IR schema | ADR-006 §6 describes DAG, structural scopes, references, fan-out/fan-in, detached boundaries and diagnostics. Current TS manifest is packages/assembly-sdks/typescript/src/manifest.ts. | Missing | Decide canonical node/scope/reference identities, edge semantics, join behavior, detached-child rules, diagnostics and evolution strategy; then author the schema and positive/negative golden fixtures. Preserve current fan-in semantics: one incoming Binding per source, with an individual mapping restricted to one source. | Architect; Reviewer |
-| Versioned Executor protocol-envelope schema | ADR-006 §8 describes proposed neuron/executor/v1 handshake and invocation. Current protocol is shared/protocol/capabilityruntime/v1/capability_runtime.proto, a legacy CapabilityRuntime service. | Missing | Decide handshake identity, operation advertisement, exact-set semantics, schema fingerprints, invocation/idempotency identities, structured errors, retryability, cancellation, deadlines, feature negotiation, transport bindings and compatibility behavior. Then author versioned envelopes and cross-language fixtures. | Architect; Reviewer; Security |
+| Versioned Executor protocol-envelope schema | ADR-006 §8 describes proposed xiron/executor/v1 handshake and invocation. Current protocol is shared/protocol/capabilityruntime/v1/executor.proto, a legacy Executor service. | Missing | Decide handshake identity, operation advertisement, exact-set semantics, schema fingerprints, invocation/idempotency identities, structured errors, retryability, cancellation, deadlines, feature negotiation, transport bindings and compatibility behavior. Then author versioned envelopes and cross-language fixtures. | Architect; Reviewer; Security |
 | Versioned fixed Capability-policy schema | ADR-006 §7 specifies proposed fields/defaults and separates policy from Executor params and deployment-level wait/timer policy. Current TS fields are RuntimeConfig in capability.ts. | Missing | Approve fixed field set, defaulting, duration grammar, total-attempt counting, max attempts, retryability behavior, timeout scope and detach boundary. Add schema and defaults/negative fixtures. | Architect; Reviewer; Security for retry/resource effects |
 | One source of truth for Export params/results, generated TS types and runtime validators | ADR-006 §3 proposes JSON Schema Draft 2020-12 as canonical. Current Assembly manifest carries PortManifest arrays; current TS schema builder supports runtime-schema and type-only declarations. | Partial | Decide canonical storage/normalization, generator direction, runtime validator ownership, schema fingerprint/canonicalization, compatibility/refinement rules and behavior for existing type-only declarations. Prove TS and runtime validators consume the same normalized contract. | Architect; Reviewer; Security where validation/trust boundary changes |
 | Validation that Capability refinements remain type-compatible with Export contracts | ADR-006 §3 says refinements may narrow accepted inputs and strengthen output guarantees, but may not widen inputs, weaken outputs, add/remove fields or change field types. Current SDK tests are not the complete cross-boundary proof. | Partial; evidence missing | Define variance for input/output schemas, including optional/nullable fields, object properties, arrays, enums, bounds and unknown fields. Add compile-time and runtime positive/negative conformance fixtures. | Architect; Reviewer |
@@ -52,7 +52,7 @@ The recommendation column is a discussion aid, not an approved answer.
 | Registry precedence and immutable conflicts | Source priority, stable tie-breaks, yanked release behavior and source overrides are proposed but require acceptance as one consistent resolution model. | Approve candidate order, override semantics, same Module/version different digest failure, and behavior when exact locked bytes disappear. Add resolver conflict fixtures. | Architect; Reviewer; Security |
 | Digest domains and canonicalization | ADR-006 distinguishes archive, packaged-manifest, Executor tree, package and generation identity; exact tree encoding and platform/mode semantics remain unresolved. | Specify canonical JSON, UTF-8, ordering, file types, executable bit, path normalization, symlink/special-file treatment and digest-domain membership. Publish cross-language golden vectors. | Architect; Security; Reviewer |
 | Remote entrypoint semantics | Current schema treats runtime kinds differently, but remote endpoint/service identity grammar is not defined. | Decide URI vs opaque service identity, authority/transport restrictions, credential prohibition, normalization and endpoint trust. Add runtime-kind-specific schema and semantic tests. | Architect; Security; Reviewer |
-| Lockfile ownership and mutation | ADR-006 proposes neuron.modules.lock as sole mutable project dependency lock; migration from .neuron/capabilityRuntimes.json is conditional on exact identities/digests. | Approve sole-source rule, canonical ordering, atomic write/readback, conflict handling, removal of duplicate pin sources and unresolved/missing legacy pin behavior. | Architect; Reviewer; Security |
+| Lockfile ownership and mutation | ADR-006 proposes xiron.modules.lock as sole mutable project dependency lock; migration from .xiron/executors.json is conditional on exact identities/digests. | Approve sole-source rule, canonical ordering, atomic write/readback, conflict handling, removal of duplicate pin sources and unresolved/missing legacy pin behavior. | Architect; Reviewer; Security |
 | Export schema/refinement semantics | ADR-006 identifies JSON Schema as canonical, but does not fully define normalization, type-only declarations, generator direction or variance. | Define input contravariance/output covariance rules and test optional/nullable/unknown-field/bounds/enum behavior. Ensure TS types and runtime validation derive from one normalized source. | Architect; Reviewer |
 | Assembly DAG, structural scopes and joins | Existing SDK supports fan-in through separate incoming bindings and supports multiple incoming bindings to the same target; one mapping may reference at most one source. ADR-006 proposes structural invocation scopes and all-required references. | Approve canonical IR version, deterministic IDs, edge extraction, join readiness, optional-source handling, conditions, cycles, missing references, detached child ownership, cancellation, cross-scope rules and diagnostics. Add lowering-equivalence fixtures. | Architect; Reviewer |
 | Fixed Capability policy | ADR-006 specifies wait/detach, timeout and retry fields, but attempt limits, duration grammar and relation to current error semantics need approval. | Approve defaults, maximum attempts, positive duration grammar, total-attempt vs retry count, timeout across invocation/backoff, retryability fallback and detached scope behavior. Keep deployment wait/timer policy separate. | Architect; Reviewer; Security |
@@ -72,7 +72,7 @@ Contract validation must be split into distinct layers. Passing structural schem
 | Schema source-of-truth conformance | Canonical Export schema produces compatible TS types and runtime validators; Capability refinements obey approved variance. | Current SDK supports builder/runtime schemas and type-only declarations. No complete Module Export generator and cross-boundary variance suite is proven. |
 | Canonicalization and digest conformance | Go and TypeScript produce byte-identical canonical manifests, dependency locks and Executor tree digests for shared vectors. | Not established by the current 14 structural/semantic fixtures. |
 | Package/install security | Archive traversal, normalized duplicate/case-collision paths, symlinks/reparse points, hardlinks, special files, decompression limits, oversized metadata and atomic replacement tests. | ADR-006 describes invariants; complete adversarial test evidence and approved limits remain outstanding. |
-| Protocol conformance | Go and .NET share handshake, identity, operation, schema, error, cancellation, timeout and resume vectors. Mismatch fails before readiness/user-code dispatch. | Current proto and SDKs test the legacy CapabilityRuntime contract; new Executor V1 envelope and conformance suite are absent. |
+| Protocol conformance | Go and .NET share handshake, identity, operation, schema, error, cancellation, timeout and resume vectors. Mismatch fails before readiness/user-code dispatch. | Current proto and SDKs test the legacy Executor contract; new Executor V1 envelope and conformance suite are absent. |
 | End-to-end compatibility | Legacy golden fixtures continue to run against exact frozen builds/generations; new Module path remains separate; explicit converter is deterministic and dry-run-first. | PR #32 provides migration analysis and proposed tests, not an implemented converter/adapter. |
 | Durable lifecycle and GC safety | Pins cover every process/descendant capable of using a generation; crash, restart, replacement and collection races are tested per supported OS. | ADR-005 remains the governing safety gate. GC must remain disabled wherever consumer lifetime is not proved. |
 
@@ -118,7 +118,7 @@ Issue #20 may be closed only when every item below has a reviewable artifact and
 - [ ] Security threat/control model approved; enforcement and adversarial tests identify no unowned high-risk control.
 - [ ] Reviewer confirms the artifacts are internally consistent and every later implementation issue can follow them without inventing a competing representation.
 - [ ] Explicit Architect and Security sign-off is recorded, with Reviewer approval.
-- [ ] Neuron Studio remains explicitly outside this initiative.
+- [ ] Xiron Studio remains explicitly outside this initiative.
 
 Until then, issue #20 remains open, ADR-006 remains proposed, schemas remain draft contracts, and no Phase 1 implementation is authorized.
 
@@ -126,24 +126,24 @@ Until then, issue #20 remains open, ADR-006 remains proposed, schemas remain dra
 
 Primary inspection anchors (file:line) used by this plan:
 
-- .agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md:1-21 — proposal status, owners, gate and decision summary.
-- .agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md:34-51 — domain glossary and dependency direction.
-- .agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md:52-73 — identity, SemVer and Registry proposal.
-- .agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md:74-96 — manifests, schemas and digest domains.
-- .agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md:97-117 — lockfile and Assembly IR proposal.
-- .agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md:118-147 — Capability policy and Executor protocol proposal.
-- .agents/decisions/ADR-006-neuron-v1-module-executor-contracts.md:148-177 — migration, security and review blockers.
+- .agents/decisions/ADR-006-xiron-v1-module-executor-contracts.md:1-21 — proposal status, owners, gate and decision summary.
+- .agents/decisions/ADR-006-xiron-v1-module-executor-contracts.md:34-51 — domain glossary and dependency direction.
+- .agents/decisions/ADR-006-xiron-v1-module-executor-contracts.md:52-73 — identity, SemVer and Registry proposal.
+- .agents/decisions/ADR-006-xiron-v1-module-executor-contracts.md:74-96 — manifests, schemas and digest domains.
+- .agents/decisions/ADR-006-xiron-v1-module-executor-contracts.md:97-117 — lockfile and Assembly IR proposal.
+- .agents/decisions/ADR-006-xiron-v1-module-executor-contracts.md:118-147 — Capability policy and Executor protocol proposal.
+- .agents/decisions/ADR-006-xiron-v1-module-executor-contracts.md:148-177 — migration, security and review blockers.
 - .agents/reports/v1-schema-contract-coverage-review.md:17-68 — missing schemas, operation routing, dependency grammar, remote endpoint, canonicalization and provenance gaps.
-- schemas/neuron.module.schema.json:1-189; schemas/neuron.module.package.schema.json:1-187; schemas/neuron.modules.lock.schema.json:1-173 — the three currently proposed schema artifacts.
+- schemas/xiron.module.schema.json:1-189; schemas/xiron.module.package.schema.json:1-187; schemas/xiron.modules.lock.schema.json:1-173 — the three currently proposed schema artifacts.
 - scripts/validate-module-schemas.sh:1-28 — current schema fixture validation command set.
 - scripts/validate-module-routes.mjs:1-23 — current semantic Export/Executor existence validation.
 - packages/assembly-sdks/typescript/src/schema.ts:1-100 and capability.ts:395-446 — runtime schema builder and type-only/runtime schema declaration forms.
 - packages/assembly-sdks/typescript/src/manifest.ts:1-137 — current Assembly/Capability/Port manifest representation.
 - packages/assembly-sdks/typescript/test/assembly.test.ts:207-255 — current multi-source fan-in behavior and incoming-binding tests.
-- shared/protocol/capabilityruntime/v1/capability_runtime.proto:23-136 — current legacy service, Initialize and Execute message shapes.
+- shared/protocol/capabilityruntime/v1/executor.proto:23-136 — current legacy service, Initialize and Execute message shapes.
 - shared/types/capabilityruntime/manifest.go:24-65 — legacy manifest/protocol identifiers and package format.
-- shared/types/capabilityruntime/resolved.go:3-67 — current frozen CapabilityRuntime identity carried into execution.
-- .agents/decisions/ADR-005-capability-runtime-generation-pinning-and-gc.md:18-43 and :85-110 — pin ownership and GC safety requirements.
+- shared/types/capabilityruntime/resolved.go:3-67 — current frozen Executor identity carried into execution.
+- .agents/decisions/ADR-005-executor-generation-pinning-and-gc.md:18-43 and :85-110 — pin ownership and GC safety requirements.
 - .agents/ownership.yaml:48-50 and :87-97 — coordinator ownership and review/sign-off triggers.
 
 Current CI evidence for prior commits is recorded in .agents/ledger.yaml. CI must be checked against the final head of each PR; prior green runs must not be attributed to later documentation commits.

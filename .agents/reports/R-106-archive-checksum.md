@@ -14,7 +14,7 @@ Agent: explore (read-only).
 - Hardened extractor rejects dot segments, traversal, symlinks, non-regular entries
   (`application/internal/artifact/archive.go:216-230`).
 - `build.sh` computes platform checksums, removes exact-name archives, writes root-level
-  canonical tar.gz (`examples/capability-runtimes/build.sh:39-96`).
+  canonical tar.gz (`examples/executors/build.sh:39-96`).
 - `Verify` requires canonical archive name and platform digests
   (`application/capabilityruntime/verify.go:95-124`).
 

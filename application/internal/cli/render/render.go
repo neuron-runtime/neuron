@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 // Instances renders a slice of instances as a formatted table to stdout.

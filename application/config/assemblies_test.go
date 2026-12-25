@@ -6,7 +6,7 @@ import (
 )
 
 func TestAssembliesParsedAndExpanded(t *testing.T) {
-	cfg, err := loadProjectConfig(t, "neuron.config.json", `{
+	cfg, err := loadProjectConfig(t, "xiron.config.json", `{
   "name": "order-platform",
   "version": "0.1.0",
   "lang": "typescript",
@@ -38,7 +38,7 @@ func TestAssembliesParsedAndExpanded(t *testing.T) {
 }
 
 func TestLegacyEntryMigratedToSingleAssembly(t *testing.T) {
-	cfg, err := loadProjectConfig(t, "neuron.config.json", `{
+	cfg, err := loadProjectConfig(t, "xiron.config.json", `{
   "name": "solo",
   "version": "1.2.3",
   "lang": "yaml",
@@ -66,7 +66,7 @@ func TestLegacyEntryMigratedToSingleAssembly(t *testing.T) {
 }
 
 func TestEntryAndAssembliesMutuallyExclusive(t *testing.T) {
-	_, err := loadProjectConfig(t, "neuron.config.json", `{
+	_, err := loadProjectConfig(t, "xiron.config.json", `{
   "name": "x",
   "version": "1.0.0",
   "entry": "assembly.ts",
@@ -115,7 +115,7 @@ func TestAssemblyDeclarationsRejected(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := loadProjectConfig(t, "neuron.config.json", tt.content)
+			_, err := loadProjectConfig(t, "xiron.config.json", tt.content)
 			if err == nil {
 				t.Fatalf("Load succeeded, want error containing %q", tt.want)
 			}
@@ -127,7 +127,7 @@ func TestAssemblyDeclarationsRejected(t *testing.T) {
 }
 
 func TestMultiAssemblyNoDefaultRequiresSelection(t *testing.T) {
-	cfg, err := loadProjectConfig(t, "neuron.config.json", `{
+	cfg, err := loadProjectConfig(t, "xiron.config.json", `{
   "name": "x",
   "version": "1.0.0",
   "assemblies": [{"name": "a", "entry": "a.ts"}, {"name": "b", "entry": "b.ts"}]

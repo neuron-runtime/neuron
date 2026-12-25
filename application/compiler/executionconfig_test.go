@@ -4,27 +4,27 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
-// The frozen capability runtime set is the only part of ExecutionConfigurations
-// that N.O.R.E. reads back. N.O.R.E. is a separate Go module that decodes it
-// under capabilityrt.ResolvedCapabilityRuntimesKey, so this test pins the key
+// The frozen executor set is the only part of ExecutionConfigurations
+// that Xiron Engine reads back. Xiron Engine is a separate Go module that decodes it
+// under executorrt.ResolvedExecutorsKey, so this test pins the key
 // the CLI actually marshals against that shared constant: the two sides can no
 // longer disagree without a failing test on one of them.
 func TestExecutionConfigurationsMarshalFrozenSetUnderSharedKey(t *testing.T) {
 	configs := ExecutionConfigurations{
-		CapabilityRuntimeRequirements: CapabilityRuntimeRequirements([]manifest.Capability{{
-			Name:              "echo",
-			CapabilityRuntime: manifest.CapabilityRuntimeSpec{Name: "example:echo", Version: "^1.0.0", Registry: "local"},
+		ExecutorRequirements: ExecutorRequirements([]manifest.Capability{{
+			Name:     "echo",
+			Executor: manifest.ExecutorSpec{Name: "example:echo", Version: "^1.0.0", Registry: "local"},
 		}}),
-		ResolvedCapabilityRuntimes: []capabilityrt.ResolvedCapabilityRuntime{{
+		ResolvedExecutors: []executorrt.ResolvedExecutor{{
 			Type:            "example:echo",
 			ResolvedVersion: "1.0.0",
 			Registry:        "local",
-			Runtime:         capabilityrt.RuntimeInfo{Type: capabilityrt.RuntimeKindProcess, Entrypoint: "echo"},
+			Runtime:         executorrt.RuntimeInfo{Type: executorrt.RuntimeKindProcess, Entrypoint: "echo"},
 		}},
 	}
 
@@ -38,22 +38,22 @@ func TestExecutionConfigurationsMarshalFrozenSetUnderSharedKey(t *testing.T) {
 		t.Fatalf("unmarshal execution configurations: %v", err)
 	}
 
-	frozen, ok := envelope[capabilityrt.ResolvedCapabilityRuntimesKey]
+	frozen, ok := envelope[executorrt.ResolvedExecutorsKey]
 	if !ok {
-		t.Fatalf("frozen capability runtimes missing from the register payload under key %q: %s",
-			capabilityrt.ResolvedCapabilityRuntimesKey, raw)
+		t.Fatalf("frozen executors missing from the register payload under key %q: %s",
+			executorrt.ResolvedExecutorsKey, raw)
 	}
 
-	var decoded []capabilityrt.ResolvedCapabilityRuntime
+	var decoded []executorrt.ResolvedExecutor
 	if err := json.Unmarshal(frozen, &decoded); err != nil {
-		t.Fatalf("decode frozen capability runtimes: %v", err)
+		t.Fatalf("decode frozen executors: %v", err)
 	}
 	if len(decoded) != 1 || decoded[0].Type != "example:echo" || decoded[0].Runtime.Entrypoint != "echo" {
-		t.Fatalf("frozen capability runtimes did not survive the wire: %+v", decoded)
+		t.Fatalf("frozen executors did not survive the wire: %+v", decoded)
 	}
 
-	// An assembly with no external capability runtimes must omit the key rather
-	// than send an empty set, so N.O.R.E. keeps treating it as absent.
+	// An assembly with no external executors must omit the key rather
+	// than send an empty set, so Xiron Engine keeps treating it as absent.
 	raw, err = json.Marshal(ExecutionConfigurations{})
 	if err != nil {
 		t.Fatalf("marshal empty execution configurations: %v", err)
@@ -62,15 +62,15 @@ func TestExecutionConfigurationsMarshalFrozenSetUnderSharedKey(t *testing.T) {
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		t.Fatalf("unmarshal empty execution configurations: %v", err)
 	}
-	if _, ok := envelope[capabilityrt.ResolvedCapabilityRuntimesKey]; ok {
-		t.Fatalf("empty payload must omit %q: %s", capabilityrt.ResolvedCapabilityRuntimesKey, raw)
+	if _, ok := envelope[executorrt.ResolvedExecutorsKey]; ok {
+		t.Fatalf("empty payload must omit %q: %s", executorrt.ResolvedExecutorsKey, raw)
 	}
 }
 
 // The frozen provider set travels in the same register payload as the frozen
-// capability runtimes. It must marshal under its dedicated key and survive
-// the wire, and an assembly with no external capability runtimes must omit it
-// entirely so N.O.R.E. keeps treating it as absent.
+// executors. It must marshal under its dedicated key and survive
+// the wire, and an assembly with no external executors must omit it
+// entirely so Xiron Engine keeps treating it as absent.
 func TestExecutionConfigurationsMarshalFrozenProviders(t *testing.T) {
 	configs := ExecutionConfigurations{
 		ResolvedProviders: []providertypes.ResolvedProvider{{

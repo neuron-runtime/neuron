@@ -1,5 +1,5 @@
 // Package githubrepo is a minimal GitHub Releases/raw client shared by the
-// capability runtime and provider registry sources. It intentionally avoids
+// executor and provider registry sources. It intentionally avoids
 // SDKs and domain types: consumers need releases, assets, and raw file
 // contents, nothing more.
 package githubrepo

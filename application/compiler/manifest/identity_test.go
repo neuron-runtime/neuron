@@ -38,7 +38,7 @@ func TestApplyIdentityRequiresName(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error for an empty configured name")
 	}
-	const want = `assembly name is required: add "name" to neuron.config.* (project configuration)`
+	const want = `assembly name is required: add "name" to xiron.config.* (project configuration)`
 	if err.Error() != want {
 		t.Errorf("error = %q, want %q", err, want)
 	}
@@ -51,7 +51,7 @@ func TestApplyIdentityRequiresVersion(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error for an empty configured version")
 	}
-	const want = `assembly version is required: add "version" to neuron.config.* (project configuration)`
+	const want = `assembly version is required: add "version" to xiron.config.* (project configuration)`
 	if err.Error() != want {
 		t.Errorf("error = %q, want %q", err, want)
 	}
@@ -64,7 +64,7 @@ func TestApplyIdentityRejectsNameConflict(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a conflict error when the authored name differs")
 	}
-	const want = `assembly name conflict: neuron.config.* declares "configured-name" but the authored assembly declares "authored-name"; project configuration is authoritative — remove or align the authored value`
+	const want = `assembly name conflict: xiron.config.* declares "configured-name" but the authored assembly declares "authored-name"; project configuration is authoritative — remove or align the authored value`
 	if err.Error() != want {
 		t.Errorf("error = %q, want %q", err, want)
 	}
@@ -80,7 +80,7 @@ func TestApplyIdentityRejectsVersionConflict(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected a conflict error when the authored version differs")
 	}
-	const want = `assembly version conflict: neuron.config.* declares "1.0.0" but the authored assembly declares "0.9.0"; project configuration is authoritative — remove or align the authored value`
+	const want = `assembly version conflict: xiron.config.* declares "1.0.0" but the authored assembly declares "0.9.0"; project configuration is authoritative — remove or align the authored value`
 	if err.Error() != want {
 		t.Errorf("error = %q, want %q", err, want)
 	}

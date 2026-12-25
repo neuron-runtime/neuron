@@ -14,7 +14,7 @@ import (
 
 // Resolver resolves source YAML definitions into a ResolvedProject.
 //
-// Resolver is intentionally independent of N.O.R.E.
+// # Resolver is intentionally independent of Xiron Engine
 //
 // It knows:
 //
@@ -27,7 +27,7 @@ import (
 //	core.Assembly
 //	planner
 //	runtime
-//	capability runtimes
+//	executors
 //	instances
 type Resolver struct {
 	root string
@@ -110,7 +110,7 @@ func (r *Resolver) ResolveAssembly(entry string) (*ResolvedProject, error) {
 		return nil, err
 	}
 
-	capabilityRuntimeRequirements := collectCapabilityRuntimeRequirements(
+	executorRequirements := collectExecutorRequirements(
 		assembly.Capabilities,
 	)
 
@@ -126,7 +126,7 @@ func (r *Resolver) ResolveAssembly(entry string) (*ResolvedProject, error) {
 
 		Assembly: *assembly,
 
-		CapabilityRuntimeRequirements: capabilityRuntimeRequirements,
+		ExecutorRequirements: executorRequirements,
 
 		SourceFiles: sourceFiles,
 	}, nil
@@ -280,7 +280,7 @@ func (r *Resolver) resolveBindings(
 		} else {
 			// Inline binding
 			connFile = BindingFile{
-				APIVersion: "neuron/v1",
+				APIVersion: "xiron/v1",
 				Kind:       "Binding",
 				Metadata: BindingMetadata{
 					Name:    fmt.Sprintf("binding-%s-to-%s", connRef.From, connRef.To),

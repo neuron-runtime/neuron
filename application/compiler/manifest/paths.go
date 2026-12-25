@@ -5,9 +5,9 @@ import (
 )
 
 const (
-	// ManifestDir is the name of the .neuron output directory.
-	ManifestDir = ".neuron"
-	// AssembliesDir is the directory under .neuron that holds one manifest
+	// ManifestDir is the name of the .xiron output directory.
+	ManifestDir = ".xiron"
+	// AssembliesDir is the directory under .xiron that holds one manifest
 	// artifact per declared Assembly.
 	AssembliesDir = "assemblies"
 	// ManifestFile is the canonical AssemblyManifest filename.
@@ -15,7 +15,7 @@ const (
 )
 
 // SDKManifestPath returns the fixed manifest output path the TypeScript
-// neuron-sdk CLI writes for a project. It is the SDK's contract and is
+// xiron-sdk CLI writes for a project. It is the SDK's contract and is
 // consumed as a transient: the build reads it, applies the project-configured
 // identity, canonicalizes it, and persists the result under the per-Assembly
 // artifact path. It is never the canonical location of a built manifest.

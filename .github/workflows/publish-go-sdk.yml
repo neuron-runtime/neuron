@@ -20,7 +20,7 @@
 #   1. git tag shared/v0.1.0 && git push origin shared/v0.1.0
 #   2. merge the commit that removes the replace from
 #      packages/executor-sdks/golang/go.mod and pins the published
-#      github.com/neuron-runtime/neuron/shared version
+#      github.com/xiron-runtime/xiron/shared version
 #   3. git tag packages/executor-sdks/golang/v0.1.0 && git push origin
 #      packages/executor-sdks/golang/v0.1.0
 #
@@ -119,4 +119,4 @@ jobs:
       - name: Summary
         run: |
           echo "### Published ${{ steps.module.outputs.path }} v${{ steps.module.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "The Go module proxy will serve this tag: \`https://proxy.golang.org/github.com/neuron-runtime/neuron/${{ steps.module.outputs.path }}/@v/v${{ steps.module.outputs.version }}.info\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "The Go module proxy will serve this tag: \`https://proxy.golang.org/github.com/xiron-runtime/xiron/${{ steps.module.outputs.path }}/@v/v${{ steps.module.outputs.version }}.info\`" >> "$GITHUB_STEP_SUMMARY"

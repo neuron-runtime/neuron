@@ -7,23 +7,23 @@
 
 ## Executive result
 
-The current TypeScript Assembly SDK source, multi-Assembly compilation, local process Capability Runtime installation and invocation, built-in capability composition, and durable recovery all executed successfully in a Vercel Sandbox. The test uncovered and fixed four product defects and one stale CLI documentation contract. Their regression tests and the example project are committed on this branch.
+The current TypeScript Assembly SDK source, multi-Assembly compilation, local process Executor installation and invocation, built-in capability composition, and durable recovery all executed successfully in a Vercel Sandbox. The test uncovered and fixed four product defects and one stale CLI documentation contract. Their regression tests and the example project are committed on this branch.
 
-GitHub registry resolution was deliberately not attempted. The project sets `defaultRegistries: ["local"]` and points `localRoots` at the repository's local capability-runtime catalog. The external registry therefore cannot be mistaken for a passing test.
+GitHub registry resolution was deliberately not attempted. The project sets `defaultRegistries: ["local"]` and points `localRoots` at the repository's local executor catalog. The external registry therefore cannot be mistaken for a passing test.
 
 ## Exact test project
 
-Added `examples/assembly_sdk_e2e/`. It declares three Assemblies, all authored in TypeScript with `@neuronruntime/sdk`:
+Added `examples/assembly_sdk_e2e/`. It declares three Assemblies, all authored in TypeScript with `@xiron/sdk`:
 
 | Assembly | Coverage |
 | --- | --- |
-| `sdk-local-echo` | External local process Capability Runtime `example:echo@1.0.0`; JSON protocol; Assembly-to-runtime input/result mapping |
-| `sdk-core-pipeline` | Two connected built-in `neuron:core:set` capabilities; camelCase typed ports; capability binding and result mapping |
+| `sdk-local-echo` | External local process Executor `example:echo@1.0.0`; JSON protocol; Assembly-to-runtime input/result mapping |
+| `sdk-core-pipeline` | Two connected built-in `xiron:core:set` capabilities; camelCase typed ports; capability binding and result mapping |
 | `sdk-durable-work` | Multi-capability Assembly with a bounded 25-second built-in command for restart/recovery testing |
 
-The project dependency is `"@neuronruntime/sdk": "workspace:*"`; the lockfile resolves it to `link:../../packages/assembly-sdks/typescript`. This links the current checked-out source directly. It does **not** install the published npm package. The package's current `package.json` still reports version `0.1.0`; that metadata label is not the dependency used by this test. A future SDK release should bump package metadata deliberately rather than silently changing it as part of this E2E test.
+The project dependency is `"@xiron/sdk": "workspace:*"`; the lockfile resolves it to `link:../../packages/assembly-sdks/typescript`. This links the current checked-out source directly. It does **not** install the published npm package. The package's current `package.json` still reports version `0.1.0`; that metadata label is not the dependency used by this test. A future SDK release should bump package metadata deliberately rather than silently changing it as part of this E2E test.
 
-The project uses the existing Go echo runtime example. `neuron.config.json` configures only the local root and local default registry. All three Assembly definitions are TypeScript; the JSON project config is runtime/build configuration, not an alternative Assembly authoring format.
+The project uses the existing Go echo runtime example. `xiron.config.json` configures only the local root and local default registry. All three Assembly definitions are TypeScript; the JSON project config is runtime/build configuration, not an alternative Assembly authoring format.
 
 ## Verification performed
 
@@ -32,28 +32,28 @@ The project uses the existing Go echo runtime example. `neuron.config.json` conf
 | Command | Result |
 | --- | --- |
 | `pnpm install --frozen-lockfile` | Passed |
-| `pnpm --filter @neuronruntime/sdk typecheck` | Passed |
-| `pnpm --filter @neuronruntime/sdk test` | Passed: 10 test files, 148 tests |
-| `pnpm --filter @neuronruntime/sdk build` | Passed: ESM and declaration files generated |
+| `pnpm --filter @xiron/sdk typecheck` | Passed |
+| `pnpm --filter @xiron/sdk test` | Passed: 10 test files, 148 tests |
+| `pnpm --filter @xiron/sdk build` | Passed: ESM and declaration files generated |
 | `cd examples/assembly_sdk_e2e && pnpm typecheck` | Passed |
 
-### Local Capability Runtime
+### Local Executor
 
-The local runtime build creates both a native process binary and a WASI module from `examples/capability-runtimes/echo`. After the packaging fixes below, the native process directory, its canonical package archive, and the WASI directory all passed `neuron capability-runtime verify`.
+The local runtime build creates both a native process binary and a WASI module from `examples/executors/echo`. After the packaging fixes below, the native process directory, its canonical package archive, and the WASI directory all passed `xiron executor verify`.
 
 The project build installed the process runtime from the configured local root and registered all three Assemblies. No GitHub registry was configured or contacted.
 
 Successful execution examples:
 
-- Assembly process-runtime invocation returned `echoed: "local-runtime-after-restart"`, `protocol: "neuron/capability-runtime-v1-json"`, `runtimeType: "example:echo"`, and `runtimeVersion: "1.0.0"`.
-- Direct local runtime invocation with `neuron run -c example:echo@1.0.0` returned the same JSON protocol and runtime identity, without going through the Assembly engine.
+- Assembly process-runtime invocation returned `echoed: "local-runtime-after-restart"`, `protocol: "xiron/executor-v1-json"`, `runtimeType: "example:echo"`, and `runtimeVersion: "1.0.0"`.
+- Direct local runtime invocation with `xiron run -c example:echo@1.0.0` returned the same JSON protocol and runtime identity, without going through the Assembly engine.
 - The core pipeline returned `orderId: "ord-camel-fixed"`, `state: "recorded"`, and `amountCents: 7250`. The original fixture input `{"orderId":"ord-e2e-1","totalCents":4250}` also completed with the expected values.
 
 The active E2E execution exercised the **process** provider. The WASI artifact was built and verified, but this test did not execute a WASI capability at runtime.
 
 ### Durability
 
-The project runtime was started with `NEURON_EXECUTION_DURABILITY=durable` and SQLite storage. A detached `sdk-durable-work` execution was started, then both the N.O.R.E. project-runtime process and its Neuron parent were forcibly terminated while the command was in flight. The runtime was restarted from the same project directory and storage path.
+The project runtime was started with `XIRON_EXECUTION_DURABILITY=durable` and SQLite storage. A detached `sdk-durable-work` execution was started, then both the Xiron Engine project-runtime process and its Xiron parent were forcibly terminated while the command was in flight. The runtime was restarted from the same project directory and storage path.
 
 The recovered execution completed with:
 
@@ -85,9 +85,9 @@ These cover local registry packaging/install, the detached CLI renderer, runtime
 
 ### P0 — Local example manifests did not include required platform checksums
 
-**Observed:** `neuron capability-runtime verify` rejected both generated example packages as an invalid capability-runtime manifest. The generated `runtime.json` declared platform artifacts without their required `sha256`.
+**Observed:** `xiron executor verify` rejected both generated example packages as an invalid executor manifest. The generated `runtime.json` declared platform artifacts without their required `sha256`.
 
-**Fix:** `examples/capability-runtimes/build.sh` now computes SHA-256 for the native and WASI payloads and writes each digest into the corresponding platform entry.
+**Fix:** `examples/executors/build.sh` now computes SHA-256 for the native and WASI payloads and writes each digest into the corresponding platform entry.
 
 ### P0 — Example archive packaging conflicted with hardened archive extraction
 
@@ -103,7 +103,7 @@ These cover local registry packaging/install, the detached CLI renderer, runtime
 
 **Regression test:** `TestPackageArchiveUsesArchiveChecksum` proves that the archive digest differs from the inner binary digest and that the local registry returns the archive digest.
 
-### P0 — CamelCase TypeScript ports failed N.O.R.E. entry-param validation
+### P0 — CamelCase TypeScript ports failed Xiron Engine entry-param validation
 
 **Observed:** `Instance.Execute` canonicalizes incoming request keys to snake_case, but `scheduler.validateInput` looked up declared port names without the same normalization. A TypeScript port such as `orderId` therefore appeared missing after the input had become `order_id`.
 
@@ -113,7 +113,7 @@ These cover local registry packaging/install, the detached CLI renderer, runtime
 
 ### P1 — Detached CLI execution printed JSON null instead of its handle
 
-**Observed:** `neuron run --detach --json` used the synchronous Assembly result renderer. A detached response has no final result map yet, so the CLI serialized the nil result as JSON `null` and discarded the execution and instance IDs.
+**Observed:** `xiron run --detach --json` used the synchronous Assembly result renderer. A detached response has no final result map yet, so the CLI serialized the nil result as JSON `null` and discarded the execution and instance IDs.
 
 **Fix:** `application/internal/cli/run/run.go` now has a dedicated detached renderer. It returns `execution_id`, `instance_id`, and `status` in JSON or text, and fails clearly if either identifier is missing.
 
@@ -121,15 +121,15 @@ These cover local registry packaging/install, the detached CLI renderer, runtime
 
 ### P1 — The result command documentation omitted the required instance ID
 
-**Observed:** The CLI result API requires both the owning instance ID and execution ID, but `application/README.md` documented only `neuron result <execution-id>`.
+**Observed:** The CLI result API requires both the owning instance ID and execution ID, but `application/README.md` documented only `xiron result <execution-id>`.
 
-**Fix:** The CLI reference now documents `neuron result <instance-id> <execution-id>` and explains that the instance ID is part of the result authorization boundary. The E2E guide uses the same command.
+**Fix:** The CLI reference now documents `xiron result <instance-id> <execution-id>` and explains that the instance ID is part of the result authorization boundary. The E2E guide uses the same command.
 
 ### Test-harness corrections (not product defects)
 
 - The TypeScript schema builders in this source tree treat fields as required by default; the initial example incorrectly used a non-existent `.required()` method. The harness now uses the SDK's current schema API.
-- The built-in `neuron:core:command` policy caps its timeout at 60 seconds. The initial 2-minute test parameter was rejected; the fixture now declares `60s` while retaining its 25-second operation.
-- The local runtime builder has a fixed catalog output under `examples/capability-runtimes/catalog`; the example config points to that path instead of assuming the builder accepts a custom output directory.
+- The built-in `xiron:core:command` policy caps its timeout at 60 seconds. The initial 2-minute test parameter was rejected; the fixture now declares `60s` while retaining its 25-second operation.
+- The local runtime builder has a fixed catalog output under `examples/executors/catalog`; the example config points to that path instead of assuming the builder accepts a custom output directory.
 
 ## Remaining boundaries and follow-up priorities
 
@@ -144,7 +144,7 @@ These cover local registry packaging/install, the detached CLI renderer, runtime
 
 - `examples/assembly_sdk_e2e/**` — dedicated three-Assembly TypeScript E2E fixture and runbook
 - `pnpm-lock.yaml` — workspace importer linked to the current SDK source
-- `examples/capability-runtimes/build.sh` — checksummed, canonical local package archives
+- `examples/executors/build.sh` — checksummed, canonical local package archives
 - `application/capabilityruntime/source/local/registry.go` and `registry_test.go` — archive checksum resolution and regression test
 - `application/internal/runtimectl/build.go` — propagate package digest errors
 - `nore/internal/execution/scheduler/validation.go` and `validation_test.go` — camelCase port normalization

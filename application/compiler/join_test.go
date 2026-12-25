@@ -3,7 +3,7 @@ package compiler
 import (
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 func TestCompileCarriesJoinPolicy(t *testing.T) {

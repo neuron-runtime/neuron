@@ -6,7 +6,7 @@ Accepted — `BuildLocal` now discovers version directories that ship only a can
 
 ## Context
 
-The `BuildLocal` command in `application/internal/runtimectl/build.go` materializes every capability runtime under the catalog's local roots into the store. Its discovery pipeline walks each root and finds version directories from which capability runtimes are built and installed.
+The `BuildLocal` command in `application/internal/runtimectl/build.go` materializes every Executor under the catalog's local roots into the store. Its discovery pipeline walks each root and finds version directories from which Executors are built and installed.
 
 The current discovery flow:
 
@@ -31,7 +31,7 @@ func findLocalManifests(root string) []string {
 }
 ```
 
-Version directories that ship only a canonical package archive (no `runtime.json`) are never visited, so their `(type, version)` is never derived and `DiscoverVersion` is never called for them. This means `neuron build` silently skips archive-only capability runtimes, even though the registry's `DiscoverVersion` function (`application/capabilityruntime/source/local/registry.go:71`) already supports archive-only directories — it checks for `runtime.json` first, and if absent, falls back to the archive payload via `archivePayload`.
+Version directories that ship only a canonical package archive (no `runtime.json`) are never visited, so their `(type, version)` is never derived and `DiscoverVersion` is never called for them. This means `xiron build` silently skips archive-only Executors, even though the registry's `DiscoverVersion` function (`application/capabilityruntime/source/local/registry.go:71`) already supports archive-only directories — it checks for `runtime.json` first, and if absent, falls back to the archive payload via `archivePayload`.
 
 **Directory layout** (mirrors the installed store, minus `install.json`):
 
@@ -130,7 +130,7 @@ for _, adir := range archiveDirs {
 
 	spec, err := local.DiscoverVersion(root, typ, version)
 	if err != nil {
-		return nil, fmt.Errorf("discover capability runtime %s@%s: %w", typ, version, err)
+		return nil, fmt.Errorf("discover Executor %s@%s: %w", typ, version, err)
 	}
 	jobs = append(jobs, localJob{root: root, spec: spec})
 }
@@ -138,11 +138,11 @@ for _, adir := range archiveDirs {
 
 ### Callers of the discovery function and effects
 
-The `collectLocalJobs` function is called from `BuildLocal` (`build.go:89`). Its output (the `jobs` slice) is processed by `ensureLocalCapabilityRuntime` (`build.go:128`) for each capability runtime. The effect of adding archive-only discovery is:
+The `collectLocalJobs` function is called from `BuildLocal` (`build.go:89`). Its output (the `jobs` slice) is processed by `ensureLocalExecutor` (`build.go:128`) for each Executor. The effect of adding archive-only discovery is:
 
 - **Newly discovered archive-only runtimes** will be built (if build command exists) or installed from their archive payload, following the same pipeline as manifest-found runtimes.
 - **No change** for runtimes that already have `runtime.json` — their discovery path is unchanged.
-- **Downstream behavior** is governed by the existing `ensureLocalCapabilityRuntime` logic: if a build command is declared in the manifest, it runs; if not, the archive payload is used directly.
+- **Downstream behavior** is governed by the existing `ensureLocalExecutor` logic: if a build command is declared in the manifest, it runs; if not, the archive payload is used directly.
 
 ### Failure behaviours
 
@@ -157,7 +157,7 @@ The `collectLocalJobs` function is called from `BuildLocal` (`build.go:89`). Its
 Add the following test to `application/internal/runtimectl/build_test.go` (or a new test file in the `runtimectl` package):
 
 **Test: `TestBuildLocal_DiscoverArchiveOnlyVersion`**
-- **Setup:** Create a temporary directory structure with an archive-only version dir: `<tmp>/github/read/1.0.0/capability-runtime-neuron.tar.gz` (no `runtime.json`). Ensure the directory path derives `typ: "github:read"` and `version: "1.0.0"`.
+- **Setup:** Create a temporary directory structure with an archive-only version dir: `<tmp>/github/read/1.0.0/executor-xiron.tar.gz` (no `runtime.json`). Ensure the directory path derives `typ: "github:read"` and `version: "1.0.0"`.
 - **Execute:** Call `BuildLocal` with the root set to `tmp`.
 - **Expect:** The build report includes one runtime entry for `github:read@1.0.0` with `Action: "installed"` (or `"built"` if a build command is present and `--force` is set).
 - **Also test:** Archive-only dir alongside a `runtime.json` dir for the same `(type, version)` — the `runtime.json` version wins due to the `seen` key dedup in `collectLocalJobs`.
