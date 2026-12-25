@@ -1057,10 +1057,15 @@ func TestPoolShutdownRetainsGenerationPinForInvalidUncorrelatedContainment(t *te
 		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
 	)
 	handle := &retryableWorkerContainment{failures: 100}
-	pool.retainedContainments = []retainedWorkerContainment{
+	retained := []retainedWorkerContainment{
 		{closer: handle, incidentID: 0},
 		{closer: handle, incidentID: 0},
 	}
+	pool.retainedContainments = append([]retainedWorkerContainment(nil), retained...)
+	defer func() {
+		releaseWorkerContainmentQuarantine(retained)
+		releaseWorkerGenerationPinQuarantine(pin)
+	}()
 
 	pool.shutdownWorkers(context.Background())
 	if pool.shutdownErr == nil {
