@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/xiron-runtime/xiron/shared/runtimepin"
-	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // TestSDKAcquiresGenerationPinFromStoreRoot exercises the path-based handoff

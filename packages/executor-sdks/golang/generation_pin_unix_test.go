@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/xiron-runtime/xiron/shared/runtimepin"
-	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 func setGenerationPinIdentity(t *testing.T, typ, version, digest string) {

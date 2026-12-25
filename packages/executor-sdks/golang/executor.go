@@ -38,8 +38,8 @@ import (
 	"os"
 	"sync"
 
-	v1 "github.com/xiron-runtime/xiron/shared/protocol/capabilityruntime/v1"
-	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
+	v1 "github.com/xiron-runtime/xiron/shared/protocol/executor/v1"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 	"google.golang.org/grpc"
 )
 

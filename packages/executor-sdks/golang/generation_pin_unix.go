@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"syscall"
 
-	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // startCommandWithGenerationPinContext starts cmd with an additional descriptor

@@ -14,7 +14,7 @@ import (
 	"sync"
 
 	"github.com/xiron-runtime/xiron/shared/runtimepin"
-	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 // inheritedGenerationPin keeps the worker's descriptor-backed generation pin
