@@ -640,16 +640,23 @@ func TestGenerationPinQuarantineClassifiesIncidentProofWithoutClosing(t *testing
 }
 
 type generationPinCloseFailure struct {
-	mu    sync.Mutex
-	calls int
-	err   error
+	mu           sync.Mutex
+	calls        int
+	err          error
+	closeStarted chan struct{}
+	closeRelease chan struct{}
 }
 
 func (p *generationPinCloseFailure) Close() error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.calls++
-	return p.err
+	started, release, err := p.closeStarted, p.closeRelease, p.err
+	p.mu.Unlock()
+	if started != nil {
+		close(started)
+		<-release
+	}
+	return err
 }
 
 func (p *generationPinCloseFailure) closeCalls() int {
@@ -746,7 +753,10 @@ func TestGenerationPinCloseHasOneConcurrentOwner(t *testing.T) {
 }
 
 func TestConcurrentWorkerPoolShutdownsShareGenerationPinCloseOwnership(t *testing.T) {
-	pin := &generationPinCloseFailure{}
+	pin := &generationPinCloseFailure{
+		closeStarted: make(chan struct{}),
+		closeRelease: make(chan struct{}),
+	}
 	newPool := func(runtimeType string) *workerPool {
 		return &workerPool{
 			type_:          runtimeType,
@@ -773,7 +783,19 @@ func TestConcurrentWorkerPoolShutdownsShareGenerationPinCloseOwnership(t *testin
 		}(pool)
 	}
 	close(start)
-	shutdowns.Wait()
+	closeFinished := make(chan struct{})
+	go func() {
+		shutdowns.Wait()
+		close(closeFinished)
+	}()
+	<-pin.closeStarted
+	select {
+	case <-closeFinished:
+		t.Fatal("pool shutdowns completed before the in-flight generation pin close returned")
+	case <-time.After(10 * time.Millisecond):
+	}
+	close(pin.closeRelease)
+	<-closeFinished
 
 	if got := pin.closeCalls(); got != 1 {
 		t.Fatalf("concurrent pool shutdowns called generation pin Close %d times, want exactly once", got)
