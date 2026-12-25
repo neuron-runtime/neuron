@@ -27,4 +27,6 @@ The default SQLite location is now `~/.local/share/xiron/xiron-engine.db`. If th
 
 The Executor store follows the same rule: `~/.xiron/executors` takes precedence, with `~/.neuron/capabilityRuntimes` used only when the Xiron store has not yet been initialized. Existing global configuration at `~/.config/neuron/config.yaml` is read when `~/.config/xiron/config.yaml` does not yet exist.
 
-New `XIRON_*` environment variables take precedence. Existing `NEURON_*` names remain supported as fallbacks for settings that had a corresponding legacy variable.
+New `XIRON_*` environment variables take precedence. Existing `NEURON_*` names remain supported as fallbacks for settings that had a corresponding legacy variable. This applies both to Xiron Engine launch settings and to application configuration loaded from global/project configuration layers. The documented short forms for execution durability, wait deadline policy, maximum lifetime, and timer polling are accepted in both namespaces; when both namespaces are set, the XIRON value wins.
+
+Remote and local CLI clients also accept `NEURON_API_TOKEN` and `NEURON_API_TOKEN_FILE` as fallbacks for `XIRON_API_TOKEN` and `XIRON_API_TOKEN_FILE`. The XIRON variables take precedence when both are set. These token variables are client-side credential sources; they do not replace the daemon's token-file or `--token` configuration.
