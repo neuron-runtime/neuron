@@ -679,8 +679,8 @@ func TestWorkerPoolShutdownUsesProcessWideGenerationPinCloseGate(t *testing.T) {
 	if got := pin.closeCalls(); got != 1 {
 		t.Fatalf("worker pool shutdown Close calls = %d, want exactly one", got)
 	}
-	if err := closeWorkerGenerationPinOnce(pin, nil); !errors.Is(err, errWorkerGenerationPinCloseAlreadyAttempted) {
-		t.Fatalf("stale recovery owner close result = %v, want process-wide ownership rejection", err)
+	if err := closeWorkerGenerationPinOnce(pin, nil); err != nil {
+		t.Fatalf("stale recovery owner close result = %v, want already-closed success", err)
 	}
 	if got := pin.closeCalls(); got != 1 {
 		t.Fatalf("stale recovery owner increased Close calls to %d", got)
@@ -778,7 +778,7 @@ func TestConcurrentWorkerPoolShutdownsShareGenerationPinCloseOwnership(t *testin
 	if got := pin.closeCalls(); got != 1 {
 		t.Fatalf("concurrent pool shutdowns called generation pin Close %d times, want exactly once", got)
 	}
-	var succeeded, rejected int
+	var succeeded int
 	for _, pool := range pools {
 		if pool.generationPin != nil {
 			t.Errorf("pool %q retained generation pin after shutdown", pool.type_)
@@ -787,13 +787,13 @@ func TestConcurrentWorkerPoolShutdownsShareGenerationPinCloseOwnership(t *testin
 			succeeded++
 			continue
 		}
-		if !errors.Is(pool.shutdownErr, errWorkerGenerationPinCloseAlreadyAttempted) {
-			t.Errorf("pool %q shutdown error = %v, want close ownership rejection", pool.type_, pool.shutdownErr)
+		if pool.shutdownErr != nil {
+			t.Errorf("pool %q shutdown error = %v, want already-closed success", pool.type_, pool.shutdownErr)
 			continue
 		}
-		rejected++
+		succeeded++
 	}
-	if succeeded != 1 || rejected != 1 {
-		t.Fatalf("shutdown outcomes = %d successful, %d ownership-rejected; want one of each", succeeded, rejected)
+	if succeeded != len(pools) {
+		t.Fatalf("shutdown outcomes = %d successful, want all %d pools to observe the shared close", succeeded, len(pools))
 	}
 }
