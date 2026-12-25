@@ -54,6 +54,23 @@ func DigestBytes(data []byte) string {
 // executable mode and empty directories do not contribute. Symbolic links and
 // special files are rejected rather than followed or silently omitted.
 func DigestTree(rootPath string) (string, error) {
+	return DigestTreeExcluding(rootPath)
+}
+
+// DigestTreeExcluding computes the canonical tree digest while omitting only
+// exact, normalized slash-separated relative paths. It is intended for store
+// metadata that records the digest of the payload and must not hash itself.
+func DigestTreeExcluding(rootPath string, excluded ...string) (string, error) {
+	exclusions := make(map[string]struct{}, len(excluded))
+	for _, name := range excluded {
+		if name == "" || filepath.IsAbs(name) { return "", invalidTreePath(name, "excluded tree path must be relative") }
+		clean := filepath.ToSlash(filepath.Clean(filepath.FromSlash(name)))
+		if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || clean != name {
+			return "", invalidTreePath(name, "excluded tree path is not normalized")
+		}
+		if _, exists := exclusions[clean]; exists { return "", invalidTreePath(name, "duplicate excluded tree path") }
+		exclusions[clean] = struct{}{}
+	}
 	root, err := openTreeRoot(rootPath)
 	if err != nil {
 		return "", err
@@ -61,8 +78,13 @@ func DigestTree(rootPath string) (string, error) {
 	defer root.Close()
 
 	var files []treeFile
-	if err := collectTreeFiles(root, ".", &files); err != nil {
-		return "", err
+	if err := collectTreeFiles(root, ".", &files); err != nil { return "", err }
+	if len(exclusions) > 0 {
+		filtered := files[:0]
+		for _, entry := range files {
+			if _, skip := exclusions[entry.path]; !skip { filtered = append(filtered, entry) }
+		}
+		files = filtered
 	}
 	sort.Slice(files, func(i, j int) bool {
 		return files[i].path < files[j].path
