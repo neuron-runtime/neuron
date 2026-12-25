@@ -1,28 +1,39 @@
 type nonComparableWorkerCloser struct {
-	state []byte
+	state    []byte
+	attempts *atomic.Int32
 }
 
-func (nonComparableWorkerCloser) Close() error { return nil }
+func (closer nonComparableWorkerCloser) Close() error {
+	closer.attempts.Add(1)
+	return nil
+}
 
 func TestNormalizeWorkerContainmentsRejectsNonComparableCloserIdentity(t *testing.T) {
-	closer := nonComparableWorkerCloser{state: []byte("native-handle")}
-	if _, ok := normalizeWorkerContainments([]retainedWorkerContainment{
-		{closer: closer, incidentID: 1},
-	}); ok {
+	attempts := &atomic.Int32{}
+	closer := nonComparableWorkerCloser{state: []byte("native-handle"), attempts: attempts}
+	item := retainedWorkerContainment{closer: closer, incidentID: 1}
+	if _, ok := normalizeWorkerContainments([]retainedWorkerContainment{item}); ok {
 		t.Fatal("non-comparable containment closer identity was accepted")
 	}
-	if claimWorkerContainmentRecovery([]retainedWorkerContainment{
-		{closer: closer, incidentID: 1},
-	}) {
+	if claimWorkerContainmentRecovery([]retainedWorkerContainment{item}) {
 		t.Fatal("recovery ownership was claimed for a closer without stable identity")
+	}
+	pending, failures := closeWorkerContainmentRecoveryBatch(context.Background(), []retainedWorkerContainment{item})
+	if len(pending) != 1 || failures[1] == nil {
+		t.Fatalf("unsafe containment batch result pending=%d failures=%v", len(pending), failures)
+	}
+	if got := attempts.Load(); got != 0 {
+		t.Fatalf("non-comparable native closer was invoked %d times, want zero", got)
 	}
 }
 
 package process
 
 import (
+	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
