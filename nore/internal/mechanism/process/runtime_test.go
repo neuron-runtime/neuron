@@ -1011,6 +1011,35 @@ func TestRecoveryContainmentNormalizationRejectsAliasedOwnership(t *testing.T) {
 	}
 }
 
+func TestContainmentRecoveryBatchClosesSameIncidentHandleOnlyOnce(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424273, RuntimeType: "example:deduplicated-recovery-batch",
+		State: ProcessCleanupIncidentRecovering, ProcessReaped: true,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+	})
+	handle := &retryableWorkerContainment{}
+	pending, failures := closeWorkerContainmentRecoveryBatch(context.Background(), []retainedWorkerContainment{
+		{closer: handle, incidentID: id},
+		{closer: handle, incidentID: id},
+	})
+	defer func() {
+		releaseWorkerContainmentQuarantine([]retainedWorkerContainment{{closer: handle, incidentID: id}})
+		releaseWorkerContainmentRecovery([]retainedWorkerContainment{{closer: handle, incidentID: id}})
+		processCleanupIncidents.Lock()
+		delete(processCleanupIncidents.records, id)
+		processCleanupIncidents.Unlock()
+	}()
+	if len(pending) != 0 || len(failures) != 0 {
+		t.Fatalf("deduplicated recovery batch = pending:%d failures:%v, want complete success", len(pending), failures)
+	}
+	handle.mu.Lock()
+	attempts := handle.attempts
+	handle.mu.Unlock()
+	if attempts != 1 {
+		t.Fatalf("duplicate same-incident native handle received %d close attempts, want exactly one", attempts)
+	}
+}
+
 func TestMixedRecoveryRejectsCloserSharedAcrossIncidents(t *testing.T) {
 	pin := &countingGenerationPin{}
 	pool := newWorkerPool(
