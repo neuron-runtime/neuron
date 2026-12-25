@@ -85,7 +85,6 @@ func (s *FileassemblyStore) VerifyInstalled(ctx context.Context, installed *exec
 	return nil
 }
 
-
 func (s *FileassemblyStore) InstalledDir(typ, version, digest string) (string, error) {
 	return s.installedDir(typ, version, digest)
 }
