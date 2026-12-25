@@ -7,13 +7,13 @@
 - Migrations run during backend initialization before the store is returned/pinged.
 
 ## SQLite
-- Default location: `~/.neuron/nore/nore.db` (or configured data dir/path).
+- Default location: `~/.xiron/nore/xiron-engine.db` (or configured data dir/path).
 - Backup: copy the database file while the store is closed, or use SQLite's backup mechanism. For a live database, ensure no active writes or copy the WAL-consistent snapshot.
 - Restore: replace the database file with a backup copy and ensure correct permissions.
 
 ## PostgreSQL
-- Configure via `NEURON_DATABASE_URL` or `--storage-dsn`. DSN must not be logged.
-- Backup: use `pg_dump` (e.g. `pg_dump -Fc $NEURON_DATABASE_URL > backup.dump`).
+- Configure via `XIRON_DATABASE_URL` or `--storage-dsn`. DSN must not be logged.
+- Backup: use `pg_dump` (e.g. `pg_dump -Fc $XIRON_DATABASE_URL > backup.dump`).
 - Restore: use `pg_restore` to a prepared database.
 - The `schema_migrations` table tracks versions; migrations are applied on startup.
 

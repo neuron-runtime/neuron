@@ -1,10 +1,10 @@
-# Neuron V1 — Architecture Evolution and Delivery Roadmap
+# Xiron V1 — Architecture Evolution and Delivery Roadmap
 
 > **Status:** Planned. This is an implementation backlog and public-contract proposal, not a statement that V1 behavior already exists.
 >
-> **Out of scope:** Neuron Studio. No Studio implementation, design, integration, UI or release tasks belong to this roadmap.
+> **Out of scope:** Xiron Studio. No Studio implementation, design, integration, UI or release tasks belong to this roadmap.
 
-This roadmap is intentionally broader than a rename. It replaces the current Capability Runtime package model with a versioned Module and Executor model, establishes a machine-wide deduplicated store, makes project builds lockfile-driven, introduces operation-aware Executors, and replaces the current TypeScript graph-composition surface with typed invocation references.
+This roadmap is intentionally broader than a rename. It replaces the current Executor package model with a versioned Module and Executor model, establishes a machine-wide deduplicated store, makes project builds lockfile-driven, introduces operation-aware Executors, and replaces the current TypeScript graph-composition surface with typed invocation references.
 
 ---
 
@@ -16,7 +16,7 @@ This roadmap is intentionally broader than a rename. It replaces the current Cap
 |---|---|---|
 | Logical operation in an Assembly | **Capability** | A typed unit of work invoked by an Assembly. It is not an executable binary. |
 | Installable package | **Module** | A versioned package containing a manifest, public exports, dependency metadata and one or more Executor artifacts. |
-| Executable implementation | **Executor** | An implementation that serves one or more named operations through the Neuron Executor protocol. |
+| Executable implementation | **Executor** | An implementation that serves one or more named operations through the Xiron Executor protocol. |
 | Public Module operation | **Export** | A stable typed operation exposed by a Module and mapped to an Executor plus an operation identifier. |
 | Host/backend | **Executor Runtime** or existing Provider concept | The mechanism that hosts an Executor, such as process or WASM. It is not the Executor itself. |
 | Running host worker | **Executor Instance / Worker** | A live realization of an Executor in a selected runtime backend. |
@@ -41,23 +41,23 @@ This roadmap is intentionally broader than a rename. It replaces the current Cap
 
 ### 1.3 Project configuration and lockfile
 
-Project configuration retains the `neuron.config.yaml` and `neuron.config.json` filenames. Every Neuron-owned document uses a lowercase `kind` and versioned `apiVersion`.
+Project configuration retains the `xiron.config.yaml` and `xiron.config.json` filenames. Every Xiron-owned document uses a lowercase `kind` and versioned `apiVersion`.
 
-- Global user configuration: `apiVersion: neuron/config/v1`, `kind: user-config`.
-- Project configuration: `apiVersion: neuron/project/v1`, `kind: project`.
-- Assembly source/canonical document: `apiVersion: neuron/assembly/v1`, `kind: assembly`.
-- Module manifest: `apiVersion: neuron/module/v1`, `kind: module`.
-- Optional Executor overlay: `apiVersion: neuron/executor/v1`, `kind: executor`.
-- Module lock: `apiVersion: neuron/module-lock/v1`, `kind: module-lock`.
-- Provider runtime descriptor (if retained as a separately installed host artifact): `apiVersion: neuron/provider/v1`, `kind: provider-runtime`.
+- Global user configuration: `apiVersion: xiron/config/v1`, `kind: user-config`.
+- Project configuration: `apiVersion: xiron/project/v1`, `kind: project`.
+- Assembly source/canonical document: `apiVersion: xiron/assembly/v1`, `kind: assembly`.
+- Module manifest: `apiVersion: xiron/module/v1`, `kind: module`.
+- Optional Executor overlay: `apiVersion: xiron/executor/v1`, `kind: executor`.
+- Module lock: `apiVersion: xiron/module-lock/v1`, `kind: module-lock`.
+- Provider runtime descriptor (if retained as a separately installed host artifact): `apiVersion: xiron/provider/v1`, `kind: provider-runtime`.
 
-A nested `runtime.kind` is a different field: it selects a hosting backend such as `process` or `wasm`. Third-party tool manifests are not Neuron documents and do not receive Neuron kinds.
+A nested `runtime.kind` is a different field: it selects a hosting backend such as `process` or `wasm`. Third-party tool manifests are not Xiron documents and do not receive Xiron kinds.
 
-The canonical dependency lockfile is **neuron.modules.lock**, stored at the project root. It is the sole mutable project dependency pin source. Retire `.neuron/capabilityRuntimes.json` as an independent dependency catalog after migration. Build records may record the lock digest and exact immutable Module/Executor digests but must not become a second mutable dependency source.
+The canonical dependency lockfile is **xiron.modules.lock**, stored at the project root. It is the sole mutable project dependency pin source. Retire `.xiron/executors.json` as an independent dependency catalog after migration. Build records may record the lock digest and exact immutable Module/Executor digests but must not become a second mutable dependency source.
 
 ### 1.4 Core architectural rules
 
-**Public simplicity is a primary V1 product requirement.** The common project workflow must be achievable with one `neuron build` command. Users must not need to understand internal Resolver/Installer/Store stages, write repetitive Export routing, declare default protocol/runtime fields, or manually sequence local Module build/package/verify/install commands. Low-level controls remain available for publishers and advanced users, but they are not mandatory public ceremony. Prefer strong defaults and generated metadata over asking every project or Executor author to repeat implementation details. Do not trade away deterministic locks, schema validation, artifact verification or security for convenience.
+**Public simplicity is a primary V1 product requirement.** The common project workflow must be achievable with one `xiron build` command. Users must not need to understand internal Resolver/Installer/Store stages, write repetitive Export routing, declare default protocol/runtime fields, or manually sequence local Module build/package/verify/install commands. Low-level controls remain available for publishers and advanced users, but they are not mandatory public ceremony. Prefer strong defaults and generated metadata over asking every project or Executor author to repeat implementation details. Do not trade away deterministic locks, schema validation, artifact verification or security for convenience.
 
 
 - Source loaders produce a canonical Assembly representation. The compiler remains independent of TypeScript, YAML, GitHub and filesystem package layout.
@@ -65,7 +65,7 @@ The canonical dependency lockfile is **neuron.modules.lock**, stored at the proj
 - Registries discover and retrieve packages. Resolvers choose versions. Installers verify/materialize packages. Stores own immutable content. Executor Runtime backends host and execute Executors.
 - A Module manifest is package metadata, not executable code. TypeScript imports expose typed metadata references; they never import native executables or run Executor code in the Node build process.
 - The global store is content-addressed. Module names and versions are catalog identities; immutable package and Executor bytes are deduplicated by digest.
-- Every executed artifact is selected by an exact digest from the project lock/build artifact, not by re-resolving a floating version inside N.O.R.E.
+- Every executed artifact is selected by an exact digest from the project lock/build artifact, not by re-resolving a floating version inside Xiron Engine
 - External Executors are untrusted code. A GitHub release is a distribution source, not proof of authenticity.
 - A registry cache hit is not proof that bytes are valid. Verify the stored object against its digest before treating it as reusable.
 - Replacement is transactional. Never delete the last-known-good Module or Executor before a replacement has passed validation and can be atomically activated.
@@ -74,12 +74,12 @@ The canonical dependency lockfile is **neuron.modules.lock**, stored at the proj
 - Fan-out, deep descendants and multi-source fan-in are first-class graph features.
 - The public SDK uses factory functions. Definition classes and graph internals remain implementation details.
 - Every subsystem has one cohesive responsibility and a documented public interface at real package, process, plugin or extension boundaries. Internal implementation types remain private.
-- Keep dependency direction acyclic. Assembly compilation does not import Registry, Installer, process launch or WASM hosting; N.O.R.E. does not import Module build tooling or Registry clients.
+- Keep dependency direction acyclic. Assembly compilation does not import Registry, Installer, process launch or WASM hosting; Xiron Engine does not import Module build tooling or Registry clients.
 - One authoritative implementation owns manifest decoding, schema validation, path normalization, SemVer, canonicalization, digest calculation, protocol encoding and environment construction.
-- TypeScript Compiler API types remain isolated behind the TypeSchemaCompiler adapter; they do not leak into canonical Module models, Assembly IR or N.O.R.E.
+- TypeScript Compiler API types remain isolated behind the TypeSchemaCompiler adapter; they do not leak into canonical Module models, Assembly IR or Xiron Engine
 - Do not create interfaces for every helper. Public interfaces represent actual subsystem boundaries and have contract tests and compatibility rules.
-- Executor SDKs are optional. A valid Executor may be a native binary, script, managed application or WASM module and must not require a Neuron SDK.
-- Executor application handlers must not inspect Neuron protocol versions, runtime kinds, transport names or reserved environment variables. The host adapter owns envelope negotiation and lifecycle; SDK helpers hide it. The SDK-free one-shot JSON contract remains intentionally small.
+- Executor SDKs are optional. A valid Executor may be a native binary, script, managed application or WASM module and must not require a Xiron SDK.
+- Executor application handlers must not inspect Xiron protocol versions, runtime kinds, transport names or reserved environment variables. The host adapter owns envelope negotiation and lifecycle; SDK helpers hide it. The SDK-free one-shot JSON contract remains intentionally small.
 - Do not expose implementation-only protocol, transport or backend selection as required Module authoring fields. The builder derives process/WASM metadata from artifact/build-target information; one-shot JSON is the default.
 - Do not introduce a global steps object, bind(), after(), positional chaining, dependency-name strings or callback mapping APIs as replacements for the current DSL.
 
@@ -87,8 +87,8 @@ The canonical dependency lockfile is **neuron.modules.lock**, stored at the proj
 
 ~~~text
 Project source
-  ├── neuron.config.yaml
-  ├── neuron.modules.lock
+  ├── xiron.config.yaml
+  ├── xiron.modules.lock
   ├── Assembly TypeScript/YAML
   └── local Module source directories
           │
@@ -111,7 +111,7 @@ Build artifact with exact Module / Executor digest references
 Machine-wide content-addressed store
           │
           ▼
-N.O.R.E. Executor Runtime backend
+Xiron Engine Executor Runtime backend
   ├── Process
   ├── WASM
   ├── Container (when implemented)
@@ -132,8 +132,8 @@ Invocation result / error / suspension
 
 ~~~text
 release-pipeline/
-├── neuron.config.yaml
-├── neuron.modules.lock
+├── xiron.config.yaml
+├── xiron.modules.lock
 ├── package.json
 ├── tsconfig.json
 ├── assemblies/
@@ -142,7 +142,7 @@ release-pipeline/
 │   └── upstream-status.ts
 ├── modules/
 │   └── release-automation/
-│       ├── neuron.module.yaml
+│       ├── xiron.module.yaml
 │       ├── README.md
 │       ├── executors/
 │       │   ├── release-domain/
@@ -156,7 +156,7 @@ release-pipeline/
 │           └── module-contract.test.ts
 ├── fixtures/
 │   └── release.json
-└── .neuron/
+└── .xiron/
     ├── manifest/
     ├── builds/
     ├── generated/
@@ -167,9 +167,9 @@ release-pipeline/
     └── cache/
 ~~~
 
-The generated facade under .neuron/generated/modules is metadata and type-resolution material only. It is not a second copy of the Module's Executor binaries. Project build records refer to immutable content in the machine store.
+The generated facade under .xiron/generated/modules is metadata and type-resolution material only. It is not a second copy of the Module's Executor binaries. Project build records refer to immutable content in the machine store.
 
-The project package manager continues to manage ordinary JavaScript dependencies. Neuron must not silently overwrite pnpm/npm-owned node_modules contents or replace an existing tsconfig.json. The Module facade resolver must be integrated with TypeScript and Jiti through a managed, reproducible resolution layer.
+The project package manager continues to manage ordinary JavaScript dependencies. Xiron must not silently overwrite pnpm/npm-owned node_modules contents or replace an existing tsconfig.json. The Module facade resolver must be integrated with TypeScript and Jiti through a managed, reproducible resolution layer.
 
 ### 2.2 Module source repository layout
 
@@ -177,12 +177,12 @@ A standalone Module repository can look like this:
 
 ~~~text
 custom-shipping/
-├── neuron.module.yaml
+├── xiron.module.yaml
 ├── README.md
 ├── LICENSE
 ├── executors/
 │   ├── shipping-core/
-│   │   ├── neuron.executor.yaml  # optional Executor-only override
+│   │   ├── xiron.executor.yaml  # optional Executor-only override
 │   │   ├── go.mod
 │   │   ├── cmd/executor/main.go
 │   │   └── internal/shipping/
@@ -195,7 +195,7 @@ custom-shipping/
 │   ├── contract/
 │   └── integration/
 └── dist/
-    └── generated by neuron module pack
+    └── generated by xiron module pack
 ~~~
 
 One Module may expose several operations from one Executor, and may package additional Executor targets for operations with different deployment/runtime requirements.
@@ -210,7 +210,7 @@ Example:
 ### 2.3 Example project configuration
 
 ~~~yaml
-apiVersion: neuron/project/v1
+apiVersion: xiron/project/v1
 kind: project
 name: release-pipeline
 version: "2.0.0"
@@ -258,10 +258,10 @@ Configuration details:
 - modules.localModules lists local Module source directories or discovery globs. Each entry resolves to a Module root (or a directory whose immediate child directories contain Module roots). The conventional ./modules directory is discovered automatically when present.
 - modules.registries declares available package sources.
 - modules.defaultRegistries supplies deterministic priority for dependencies without explicit source policy.
-- Relative paths are resolved from the directory containing the selected neuron.config.*.
-- permissions configures project-granted access for Neuron-provided host operations; it is not a list of Executor kinds. Runtime resource ceilings belong under runtime.limits.
+- Relative paths are resolved from the directory containing the selected xiron.config.*.
+- permissions configures project-granted access for Xiron-provided host operations; it is not a list of Executor kinds. Runtime resource ceilings belong under runtime.limits.
 - Project runtime settings and permissions remain project concerns. They are not copied into Module Executor packages unless they are part of the Executor's declared portable contract.
-- A local Module discovered under modules.localModules can satisfy an Assembly import without a separate neuron module add step. Registry dependencies are declared in modules.dependencies or added with the convenience CLI.
+- A local Module discovered under modules.localModules can satisfy an Assembly import without a separate xiron module add step. Registry dependencies are declared in modules.dependencies or added with the convenience CLI.
 
 ---
 
@@ -269,19 +269,19 @@ Configuration details:
 
 ### 3.1 One Module document
 
-`neuron.module.yaml` and `neuron.module.json` are alternate serializations of the same document, using `apiVersion: neuron/module/v1`, `kind: module`, one field model and one JSON Schema. They are not separate source and package manifests and there is no `ModulePackage` kind/schema.
+`xiron.module.yaml` and `xiron.module.json` are alternate serializations of the same document, using `apiVersion: xiron/module/v1`, `kind: module`, one field model and one JSON Schema. They are not separate source and package manifests and there is no `ModulePackage` kind/schema.
 
 Exactly one of the two files may exist at a Module root. Both present is an error. YAML is the default authoring format; JSON is supported as an alternative. Both decode to one canonical Module model and canonical manifest digest.
 
-Packaging writes the same Module document as `neuron.module.json`, with resolved artifact paths, platform targets and verified digests populated. The archive contains that one manifest, all declared artifacts, generated schema resources and optional provenance. It does not introduce a second manifest type. Build instructions remain in the source document for authoring but are not executed by consumers installing a prebuilt archive.
+Packaging writes the same Module document as `xiron.module.json`, with resolved artifact paths, platform targets and verified digests populated. The archive contains that one manifest, all declared artifacts, generated schema resources and optional provenance. It does not introduce a second manifest type. Build instructions remain in the source document for authoring but are not executed by consumers installing a prebuilt archive.
 
 ### 3.2 Executor overlay
 
-The Module's `executors.<id>` entry is the default Executor configuration. An optional `neuron.executor.yaml` or `neuron.executor.json` uses `apiVersion: neuron/executor/v1` and `kind: executor`; it overlays only the matching Executor's build, artifact, runtime, launcher, platform and environment declarations.
+The Module's `executors.<id>` entry is the default Executor configuration. An optional `xiron.executor.yaml` or `xiron.executor.json` uses `apiVersion: xiron/executor/v1` and `kind: executor`; it overlays only the matching Executor's build, artifact, runtime, launcher, platform and environment declarations.
 
 It cannot override Module identity/version, dependencies, Exports, schemas, routes or operation IDs.
 
-Merge rules are deterministic: recursively merge objects; arrays replace; missing fields inherit; explicit null is rejected unless the field schema permits it; then validate the effective result. Freeze the resolved configuration into the packaged Module manifest. N.O.R.E. never searches for authoring overlays at execution time.
+Merge rules are deterministic: recursively merge objects; arrays replace; missing fields inherit; explicit null is rejected unless the field schema permits it; then validate the effective result. Freeze the resolved configuration into the packaged Module manifest. Xiron Engine never searches for authoring overlays at execution time.
 
 ### 3.3 Export and Executor contract
 
@@ -309,7 +309,7 @@ The default build/package flow derives runtime metadata: native executables and 
 
 ### 3.4 JSON Schema as the only cross-language data contract
 
-JSON Schema Draft 2020-12 is the authoritative representation for each Export's input and output contracts; the protocol carries the input value as params and the successful output as the result. Use ordinary JSON Schema, not a Neuron-specific schema DSL. The common authoring form uses `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, bounds, lengths and patterns. Larger contracts use local packaged `$ref` resources only; no remote schema retrieval at runtime.
+JSON Schema Draft 2020-12 is the authoritative representation for each Export's input and output contracts; the protocol carries the input value as params and the successful output as the result. Use ordinary JSON Schema, not a Xiron-specific schema DSL. The common authoring form uses `type`, `properties`, `required`, `additionalProperties`, `items`, `enum`, bounds, lengths and patterns. Larger contracts use local packaged `$ref` resources only; no remote schema retrieval at runtime.
 
 TypeScript Module authors may reference an exported interface/type by source file and symbol. A TypeScript Program/TypeChecker adapter generates Draft 2020-12 JSON Schema at build time. Interfaces are erased at runtime, so runtime reflection is not acceptable. Require `strictNullChecks`; resolve imports/re-exports; support JSON-compatible primitives, literals, object properties, optional properties, arrays, tuples, records, unions, supported intersections, enums and recursive named types using local `$defs`/`$ref`. Reject unsupported constructs such as `any`, `unknown`, `undefined`, `bigint`, `symbol`, functions, methods and arbitrary class instances unless an explicit JSON Schema is supplied. Do not silently widen unsupported types.
 
@@ -325,12 +325,12 @@ V1 validator profile:
 - `oneOf`, `anyOf`, `allOf`, `not`, formats and custom keywords are supported only as explicitly listed in the versioned profile and conformance corpus. Format assertion is fixed by policy; unlisted formats are annotations.
 - `$defs` and `$ref` are local to packaged schema resources. Resolve and validate references at Module build/pack; reject network, traversal and unresolved references.
 - Canonicalize schema documents using RFC 8785 after approved normalization. Preserve semantically ordered arrays. Fingerprints use SHA-256 with dialect/profile domain separation; input and output contracts have separate fingerprints.
-- Build validates schema syntax/profile/references. Assembly compilation performs static compatibility checks where possible. N.O.R.E. validates actual params before dispatch and successful results before downstream use. Executor-side validation is optional.
+- Build validates schema syntax/profile/references. Assembly compilation performs static compatibility checks where possible. Xiron Engine validates actual params before dispatch and successful results before downstream use. Executor-side validation is optional.
 - A shared valid/invalid JSON instance corpus must pass in every first-party validator. Cover required/optional/nullable, additional properties, numeric boundaries, Unicode, regex, recursive refs, combinators, formats, defaults, duplicate keys and malformed JSON.
 
 ### 3.5 Runtime, transport, scripts and WASM
 
-The V1 semantic protocol is fixed as `neuron/executor/v1`; it is not a user-selected per-Executor option. One-shot JSON over stdin/stdout is the default transport. The build/packaging pipeline records the resolved process/WASM backend and ABI metadata from build-target and artifact information. The source Module should not require a `runtime.kind`, `protocol` or `transport` declaration for the normal case.
+The V1 semantic protocol is fixed as `xiron/executor/v1`; it is not a user-selected per-Executor option. One-shot JSON over stdin/stdout is the default transport. The build/packaging pipeline records the resolved process/WASM backend and ABI metadata from build-target and artifact information. The source Module should not require a `runtime.kind`, `protocol` or `transport` declaration for the normal case.
 
 | Resolved backend | Default transport | V1 lifecycle |
 |---|---|---|
@@ -349,7 +349,7 @@ Scripts are first-class process artifacts. Declare an explicit interpreter/launc
 
 ### 3.6 Build and platform artifact contract
 
-Build is optional. Support (1) Neuron-managed local build, (2) manually built artifact at the declared output path, and (3) build-free script/prebuilt artifact. All converge on the same verification and packaging process.
+Build is optional. Support (1) Xiron-managed local build, (2) manually built artifact at the declared output path, and (3) build-free script/prebuilt artifact. All converge on the same verification and packaging process.
 
 Use command plus argument array, controlled working directory and explicit build-environment allowlist; do not interpolate shell strings by default. Build scripts and compiler plugins are arbitrary code and run only after explicit local build action. Installing a prebuilt Registry package never executes its build command.
 
@@ -359,11 +359,11 @@ Artifact records include normalized relative path, target identity, digest, exec
 
 ### 3.7 Environment contract
 
-Separate build environment, Executor application environment and Neuron-reserved runtime environment.
+Separate build environment, Executor application environment and Xiron-reserved runtime environment.
 
 - Build variables are explicitly allowlisted and used only during local build.
 - Application variable names/requirements may be declared in the Module; actual values come from deployment/project configuration or secret providers.
-- Reserved runtime variables use `NEURON_EXECUTOR_*`; exact names are versioned in the protocol contract.
+- Reserved runtime variables use `XIRON_EXECUTOR_*`; exact names are versioned in the protocol contract.
 - Invocation data belongs in protocol envelopes, not environment variables.
 - User variables cannot override reserved names. Child processes receive a clean allowlisted environment; daemon secrets are not inherited by default.
 - Never package secret values or emit them in logs, locks, manifests or errors.
@@ -388,7 +388,7 @@ The builder, packager, Registry and Installer validate:
 Digest verification proves byte identity, not publisher authenticity. Provenance/signature policy is separate.
 
 
-## 4. Registry resolution and neuron.modules.lock
+## 4. Registry resolution and xiron.modules.lock
 
 ### 4.1 Responsibilities
 
@@ -414,10 +414,10 @@ A same-version release with a changed digest is an integrity conflict. It must n
 
 ### 4.3 Resolver algorithm — dependency selection
 
-This path is used by neuron module add and neuron module update.
+This path is used by xiron module add and xiron module update.
 
 1. Parse the full scoped Module identity and optional SemVer constraint. The parser must distinguish the leading @scope marker from an optional version suffix.
-2. Read the requested dependency and source/Registry policy from neuron.config.*.
+2. Read the requested dependency and source/Registry policy from xiron.config.*.
 3. Query configured registries in deterministic priority order for candidate versions and immutable metadata.
 4. Validate candidate versions and package metadata before selection.
 5. Apply SemVer selection in the Resolver, not in the Registry.
@@ -426,14 +426,14 @@ This path is used by neuron module add and neuron module update.
 8. If multiple registries provide the same Module version, compare immutable package digests. A different digest for the same Module/version is not a harmless mirror difference; fail or require an explicit source/trust decision.
 9. Apply deterministic Registry priority only when candidate identity and digest are consistent.
 10. Resolve transitive dependencies recursively; detect cycles; produce a stable dependency graph and lock order.
-11. Write neuron.modules.lock atomically only after the complete graph has resolved and every chosen package digest is known.
+11. Write xiron.modules.lock atomically only after the complete graph has resolved and every chosen package digest is known.
 12. If selection fails, preserve the previous valid lockfile byte-for-byte.
 
 ### 4.4 Resolver algorithm — locked install/build
 
-This path is used by neuron module install and neuron build.
+This path is used by xiron module install and xiron build.
 
-1. Read and validate neuron.modules.lock before contacting a Registry.
+1. Read and validate xiron.modules.lock before contacting a Registry.
 2. Resolve exact Module ID, version, package-manifest digest, archive digest and Executor content digests from the lock.
 3. Look up the exact package in the machine-wide store. Verify its recorded digest and actual content before accepting a hit.
 4. If the package is already present, do not download it, re-extract it, copy its binaries or create a second installed directory. Reuse its immutable store path and add only the required reference metadata.
@@ -466,9 +466,9 @@ Required behavior:
 - Same Module/version with different content digest must be represented as a distinct immutable generation only under an explicit policy; it must never overwrite or invalidate an already locked/running generation.
 - The current ResolveMany deduplication by only logical type is insufficient. Deduplication must include Module identity, version constraint, source policy and digest as applicable. Conflicting requirements must be merged or rejected, never silently ignored.
 
-### 4.6 neuron.modules.lock contract
+### 4.6 xiron.modules.lock contract
 
-The lockfile must be rooted alongside neuron.config.*, deterministic, canonical, diff-friendly and atomically written. It must not contain timestamps, transient paths, credentials or machine-specific absolute paths. It must include direct/transitive constraints, exact resolutions, Registry/source, release/asset identity, archive/manifest digests, dependency graph and every Executor artifact digest needed to execute the Module.
+The lockfile must be rooted alongside xiron.config.*, deterministic, canonical, diff-friendly and atomically written. It must not contain timestamps, transient paths, credentials or machine-specific absolute paths. It must include direct/transitive constraints, exact resolutions, Registry/source, release/asset identity, archive/manifest digests, dependency graph and every Executor artifact digest needed to execute the Module.
 
 Proposed shape:
 
@@ -486,7 +486,7 @@ modules:
       type: github
       repository: "acme/release-automation"
       release: "v1.4.0"
-      asset: "acme-release-automation-1.4.0.neuron-module.tar.gz"
+      asset: "acme-release-automation-1.4.0.xiron-module.tar.gz"
     registry: github
     archive:
       sha256: "sha256:..."
@@ -495,14 +495,14 @@ modules:
     dependencies: {}
     executors:
       release-domain:
-        protocol: neuron/executor/v1
+        protocol: xiron/executor/v1
         artifacts:
           linux-amd64:
             sha256: "sha256:..."
           darwin-arm64:
             sha256: "sha256:..."
       repository-client:
-        protocol: neuron/executor/v1
+        protocol: xiron/executor/v1
         artifacts:
           linux-amd64:
             sha256: "sha256:..."
@@ -512,9 +512,9 @@ Final schema may use JSON or YAML, but it must support the same fields and canon
 
 ### 4.7 Build and registration freeze
 
-- neuron build uses the lock to produce a closed set of Module exports and exact Executor digests for every Assembly.
+- xiron build uses the lock to produce a closed set of Module exports and exact Executor digests for every Assembly.
 - The registered Assembly/build artifact references exact Module and Executor content identities.
-- N.O.R.E. receives frozen runtime requirements and never performs Registry selection or package downloads.
+- Xiron Engine receives frozen runtime requirements and never performs Registry selection or package downloads.
 - Build records may retain their immutable Assembly artifact and lock digest for historical recovery; they must not create a second authoritative dependency pin file.
 - Historical durable executions continue to reference the exact artifact generation they were created with, even after the project updates its lockfile.
 
@@ -527,7 +527,7 @@ Final schema may use JSON or YAML, but it must support the same fields and canon
 Proposed machine-wide layout:
 
 ~~~text
-~/.neuron/
+~/.xiron/
 ├── config.yaml
 ├── modules/
 │   ├── catalog/index.json
@@ -580,13 +580,13 @@ The installation path must expose one authoritative operation equivalent to Ensu
 The following must work from any directory and must not load a project config:
 
 ~~~bash
-neuron module install --global ./modules/custom-shipping
+xiron module install --global ./modules/custom-shipping
 ~~~
 
 Semantics:
 
 1. Resolve the source path to an absolute path.
-2. Read and validate its neuron.module.yaml.
+2. Read and validate its xiron.module.yaml.
 3. Build every declared Executor target for the requested host or configured platform matrix.
 4. Create the canonical packaged manifest and Module archive.
 5. Verify all archive and Executor digests.
@@ -614,7 +614,7 @@ This section is a public contract proposal. It replaces the existing Capability(
 
 The public factories are Assembly() and Capability(). A leaf Capability binds to a typed Module export with **.implementation(moduleExport)**. Use implementation rather than using: it describes the exact relationship being declared and does not suggest a generic provider, adapter or policy selection.
 
-A Capability definition attaches its N.O.R.E.-managed, per-Capability execution policy with **.policy(capabilityPolicy)**. This is a fixed SDK-owned contract. It is not an Executor configuration, not Capability input, and not an invocation option. Do not expose a user-defined schema for it.
+A Capability definition attaches its Xiron Engine-managed, per-Capability execution policy with **.policy(capabilityPolicy)**. This is a fixed SDK-owned contract. It is not an Executor configuration, not Capability input, and not an invocation option. Do not expose a user-defined schema for it.
 
 Graph construction uses invoke(capabilityDefinition, inputMap). If a third argument is retained for conditional invocation, it contains only control-flow conditions such as when/message; it never contains execution policy.
 
@@ -642,9 +642,9 @@ const validate = Capability("validateRelease")
   .implementation(validateRelease);
 ```
 
-The import is a generated Module facade, not an import of the Go/Rust/C#/script/WASM implementation. The facade resolves from the exact Module entry in `neuron.modules.lock` and exposes the Export's static params/results types, normalized JSON Schemas, Module identity/digest and stable Executor/operation reference. Its `index.d.ts` describes the types; its small `index.js` exports declarative descriptors only. It contains no Executor binary, does not spawn a process and does not execute the Module implementation.
+The import is a generated Module facade, not an import of the Go/Rust/C#/script/WASM implementation. The facade resolves from the exact Module entry in `xiron.modules.lock` and exposes the Export's static params/results types, normalized JSON Schemas, Module identity/digest and stable Executor/operation reference. Its `index.d.ts` describes the types; its small `index.js` exports declarative descriptors only. It contains no Executor binary, does not spawn a process and does not execute the Module implementation.
 
-During `neuron build`, Neuron generates the facade under `.neuron/generated/modules/@scope/name/`. The TypeScript Program/TypeChecker resolver and the Jiti Assembly loader receive the same lockfile-backed package-resolution map. This is a compiler/loader integration, not a runtime import of a native artifact. Neuron must not mutate user-owned `node_modules`, replace `package.json` or overwrite `tsconfig.json`. For editor support, the same generated map must be exposed through the supported TypeScript language-service integration or a generated tsconfig overlay; raw `tsc` without that integration cannot be assumed to understand generated Neuron package specifiers.
+During `xiron build`, Xiron generates the facade under `.xiron/generated/modules/@scope/name/`. The TypeScript Program/TypeChecker resolver and the Jiti Assembly loader receive the same lockfile-backed package-resolution map. This is a compiler/loader integration, not a runtime import of a native artifact. Xiron must not mutate user-owned `node_modules`, replace `package.json` or overwrite `tsconfig.json`. For editor support, the same generated map must be exposed through the supported TypeScript language-service integration or a generated tsconfig overlay; raw `tsc` without that integration cannot be assumed to understand generated Xiron package specifiers.
 
 TypeScript interfaces/type aliases are erased at runtime. The SDK must not depend on runtime reflection. A separate public `TypeSchemaCompiler` interface accepts a TypeScript project/source and exported type symbol and returns a normalized Draft 2020-12 schema plus diagnostics. The TypeScript Program/TypeChecker implementation is an isolated adapter pinned to a tested compiler version. Compiler API and AST types do not escape that adapter.
 
@@ -654,7 +654,7 @@ For non-TypeScript Modules, authors write ordinary JSON Schema directly. Both au
 
 Schema builders are optional. A TypeScript type/interface reference generates the schema automatically; authors do not duplicate it with a builder. Builders remain for composite Capability contracts and checked runtime refinements. An Export-backed leaf inherits the exact Export type and schema through `.implementation(moduleExport)`.
 
-The built-in SDK surface remains available through `import * as neuron from "@neuronruntime/sdk/core"`. Built-in descriptors are graph metadata, not JavaScript calls that execute native code during Assembly compilation.
+The built-in SDK surface remains available through `import * as xiron from "@xiron/sdk/core"`. Built-in descriptors are graph metadata, not JavaScript calls that execute native code during Assembly compilation.
 
 ### 6.4 Invocation tree and parallel execution semantics
 
@@ -677,11 +677,11 @@ Execution policy is attached to the Capability definition, not to the invocation
 
 The following is the target V1 shape for examples/release_pipeline/assemblies/release-gate.ts. It is illustrative only; it is not yet committed as runnable SDK code.
 
-It demonstrates standard @scope/name imports, the preferred neuron namespace for built-ins, Capability() without a string name, implementation(...), per-Capability policy(...), inherited Module export contracts, optional Id(...), a composite Capability definition with descendants, parallel branches, multi-source fan-in, conditional invocation and a detached descendant. It has no global steps object, bind(), callback mapper or invocation-level execution policy.
+It demonstrates standard @scope/name imports, the preferred xiron namespace for built-ins, Capability() without a string name, implementation(...), per-Capability policy(...), inherited Module export contracts, optional Id(...), a composite Capability definition with descendants, parallel branches, multi-source fan-in, conditional invocation and a detached descendant. It has no global steps object, bind(), callback mapper or invocation-level execution policy.
 
 ~~~
-import { Assembly, Capability, string, number, boolean, list } from "@neuronruntime/sdk";
-import * as neuron from "@neuronruntime/sdk/core";
+import { Assembly, Capability, string, number, boolean, list } from "@xiron/sdk";
+import * as xiron from "@xiron/sdk/core";
 
 import {
   loadProjectConfig,
@@ -725,9 +725,9 @@ const aggregateReleaseArtifacts = Capability()
     },
   });
 
-// Neuron-shipped operations are typed descriptors, not Registry Modules.
+// Xiron-shipped operations are typed descriptors, not Registry Modules.
 const readFile = Capability()
-  .implementation(neuron.filesystem.read)
+  .implementation(xiron.filesystem.read)
   .policy({
     execution: {
       mode: "wait",
@@ -736,7 +736,7 @@ const readFile = Capability()
   });
 
 const inspectWorkspace = Capability()
-  .implementation(neuron.command.run)
+  .implementation(xiron.command.run)
   .policy({
     execution: {
       mode: "wait",
@@ -744,7 +744,7 @@ const inspectWorkspace = Capability()
     },
   });
 
-const recordApproval = Capability().implementation(neuron.set.value);
+const recordApproval = Capability().implementation(xiron.set.value);
 
 const deployRelease = Capability()
   .implementation(simulateDeployment)
@@ -814,7 +814,7 @@ const workspace = descriptor.invoke(inspectWorkspace, {
   timeout: "5s",
   maxOutputBytes: 4096,
   // This timeout is an argument of command.run. It is distinct from
-  // inspectWorkspace.policy.execution.timeout, which N.O.R.E. enforces.
+  // inspectWorkspace.policy.execution.timeout, which Xiron Engine enforces.
 });
 
 // Approval consumes data from both independent branches. The third argument
@@ -895,7 +895,7 @@ type CapabilityPolicy = {
 };
 ~~~
 
-The final TypeScript API should reject unknown keys, invalid mode/policy values, malformed durations, invalid attempt counts and incompatible retry combinations at authoring/build time. N.O.R.E. remains authoritative when resolving and enforcing the effective policy.
+The final TypeScript API should reject unknown keys, invalid mode/policy values, malformed durations, invalid attempt counts and incompatible retry combinations at authoring/build time. Xiron Engine remains authoritative when resolving and enforcing the effective policy.
 
 The current contract and defaults are:
 
@@ -907,13 +907,13 @@ The current contract and defaults are:
 - retry.maxBackoff caps exponential growth. It is meaningful only for exponential retry.
 - execution.timeout bounds the entire invocation attempt sequence, including retries and backoff, not each attempt independently.
 - The current engine retries ordinary invocation errors while the caller and invocation contexts remain active; cancellation and timeout stop retries. Do not document the present behavior as retrying only errors marked transient. Any future retry-classification change requires a separate engine contract and tests.
-- detach is a lifecycle boundary. N.O.R.E. moves the Capability and its downstream branch into a separately tracked child execution that can outlive the parent. Bindings and contracts are preserved, but the parent does not wait for detached results. The compiler rejects parent Assembly results and parent-scope joins that read values from a detached branch.
+- detach is a lifecycle boundary. Xiron Engine moves the Capability and its downstream branch into a separately tracked child execution that can outlive the parent. Bindings and contracts are preserved, but the parent does not wait for detached results. The compiler rejects parent Assembly results and parent-scope joins that read values from a detached branch.
 - Do not expose resources or resource budgets in this API until an Executor Runtime backend actually enforces them. The current shared Resources type is an empty extension point.
 - If the same Module export needs different policies, create separate Capability definitions that bind to that export and declare different policies. The Module export and installed Executor remain unchanged.
 
-N.O.R.E. owns default resolution. The SDK emits only fields the author declared. N.O.R.E. applies omitted defaults when building the execution plan; those resolved defaults are not written back into the registered Assembly and do not change its deployment hash. A declared Capability policy is Assembly definition data, not Module package identity.
+Xiron Engine owns default resolution. The SDK emits only fields the author declared. Xiron Engine applies omitted defaults when building the execution plan; those resolved defaults are not written back into the registered Assembly and do not change its deployment hash. A declared Capability policy is Assembly definition data, not Module package identity.
 
-There is a separate deployment-level ExecutionPolicy inside N.O.R.E. for durable wait deadlines, maximum execution lifetime and timer-poll operation. Assembly authors do not declare that deployment policy. Do not conflate it with the per-Capability policy exposed by the TypeScript SDK.
+There is a separate deployment-level ExecutionPolicy inside Xiron Engine for durable wait deadlines, maximum execution lifetime and timer-poll operation. Assembly authors do not declare that deployment policy. Do not conflate it with the per-Capability policy exposed by the TypeScript SDK.
 
 ### 6.7 Executor contract inheritance and schema messages
 
@@ -929,25 +929,25 @@ JSON Schema profile, TypeScript mappings, local references, canonical fingerprin
 
 | Command | Purpose |
 |---|---|
-| neuron build | From a project root, build required local Modules, materialize exact dependencies, generate schemas/facades and compile all Assemblies. |
-| neuron module list | List globally installed or project-locked Modules; distinguish those views. |
-| neuron module inspect <module> | Show version, source, digest, Exports, dependencies and Executor artifacts. |
-| neuron module add <module>@<range> | Query registries, select a compatible version and update neuron.modules.lock. |
-| neuron module install | Materialize exact lockfile entries; use cache first. |
-| neuron module install --global <path> | Build/package/verify/install a local source Module machine-wide without project config. |
-| neuron module update [module] | Explicitly query registries and update selected lock entries. |
-| neuron module remove <module> | Remove project dependency/lock reference; do not directly delete shared content. |
-| neuron module build <path> | Explicitly build declared local Executor targets. |
-| neuron module pack <path> | Package already-built/verified artifacts into one Module archive. |
-| neuron module verify <path-or-ref> | Verify source manifest, archive, manifest and every artifact. |
-| neuron module publish <path> | Publish archive, checksum and optional provenance. |
-| neuron executor list | List installed Executor artifacts and their Module/Export references. |
-| neuron executor inspect <executor> | Inspect digest, runtime kind, protocol, platform, generation and pins. |
-| neuron run | Run the configured/default Assembly. |
-| neuron run <assembly> | Run a named Assembly. |
-| neuron run -m <module> -e <export> | Directly invoke one installed Module Export without an Assembly project. |
-| neuron cache inspect / clean | Inspect or remove regenerable caches only. |
-| neuron gc --dry-run / --apply | Plan then explicitly apply safe immutable-content collection. |
+| xiron build | From a project root, build required local Modules, materialize exact dependencies, generate schemas/facades and compile all Assemblies. |
+| xiron module list | List globally installed or project-locked Modules; distinguish those views. |
+| xiron module inspect <module> | Show version, source, digest, Exports, dependencies and Executor artifacts. |
+| xiron module add <module>@<range> | Query registries, select a compatible version and update xiron.modules.lock. |
+| xiron module install | Materialize exact lockfile entries; use cache first. |
+| xiron module install --global <path> | Build/package/verify/install a local source Module machine-wide without project config. |
+| xiron module update [module] | Explicitly query registries and update selected lock entries. |
+| xiron module remove <module> | Remove project dependency/lock reference; do not directly delete shared content. |
+| xiron module build <path> | Explicitly build declared local Executor targets. |
+| xiron module pack <path> | Package already-built/verified artifacts into one Module archive. |
+| xiron module verify <path-or-ref> | Verify source manifest, archive, manifest and every artifact. |
+| xiron module publish <path> | Publish archive, checksum and optional provenance. |
+| xiron executor list | List installed Executor artifacts and their Module/Export references. |
+| xiron executor inspect <executor> | Inspect digest, runtime kind, protocol, platform, generation and pins. |
+| xiron run | Run the configured/default Assembly. |
+| xiron run <assembly> | Run a named Assembly. |
+| xiron run -m <module> -e <export> | Directly invoke one installed Module Export without an Assembly project. |
+| xiron cache inspect / clean | Inspect or remove regenerable caches only. |
+| xiron gc --dry-run / --apply | Plan then explicitly apply safe immutable-content collection. |
 
 ### 7.1 Normal project workflow
 
@@ -956,18 +956,18 @@ The normal project workflow is deliberately one command:
 ~~~bash
 # From the project root: discover dependencies, build local Modules,
 # generate schemas/facades, verify artifacts and compile Assemblies.
-neuron build
+xiron build
 
 # Run the configured default Assembly or name one explicitly.
-neuron run
-neuron run release-gate
+xiron run
+xiron run release-gate
 ~~~
 
-`neuron build` is the project orchestrator. It discovers Modules referenced by Assembly imports and configured dependencies, discovers local sources under `modules.localModules` (including the conventional `./modules` directory), builds required local Executor targets, generates TypeScript-derived JSON Schemas, packages and verifies local Modules, resolves missing or constraint-invalid dependency entries, installs exact locked artifacts, generates TypeScript Module facades and compiles all configured Assemblies. It reports work performed, reused from the content-addressed store and skipped.
+`xiron build` is the project orchestrator. It discovers Modules referenced by Assembly imports and configured dependencies, discovers local sources under `modules.localModules` (including the conventional `./modules` directory), builds required local Executor targets, generates TypeScript-derived JSON Schemas, packages and verifies local Modules, resolves missing or constraint-invalid dependency entries, installs exact locked artifacts, generates TypeScript Module facades and compiles all configured Assemblies. It reports work performed, reused from the content-addressed store and skipped.
 
-This does not mean every build re-resolves every dependency. Existing lock selections that still satisfy project constraints remain pinned. A newer Registry version is not selected merely because it exists; use `neuron module update` to intentionally refresh versions. A remote Module is installed from its prebuilt immutable package; its build scripts are never run by the consumer. Only local source Modules may have declared targets built.
+This does not mean every build re-resolves every dependency. Existing lock selections that still satisfy project constraints remain pinned. A newer Registry version is not selected merely because it exists; use `xiron module update` to intentionally refresh versions. A remote Module is installed from its prebuilt immutable package; its build scripts are never run by the consumer. Only local source Modules may have declared targets built.
 
-A project may declare a Registry dependency under `modules.dependencies`, import that Module through a normal TypeScript package specifier, or use a discovered local Module. A Registry import requires a declared version constraint; the bare package specifier never implies `latest`. `neuron module add` is a convenience for writing the dependency and lock entry; it is not the only supported way to make a Module available.
+A project may declare a Registry dependency under `modules.dependencies`, import that Module through a normal TypeScript package specifier, or use a discovered local Module. A Registry import requires a declared version constraint; the bare package specifier never implies `latest`. `xiron module add` is a convenience for writing the dependency and lock entry; it is not the only supported way to make a Module available.
 
 ### 7.2 Explicit Module lifecycle commands
 
@@ -975,46 +975,46 @@ These commands remain public for Module authors, CI/release workflows, global in
 
 ~~~bash
 # Resolve and add a Registry dependency explicitly.
-neuron module add @acme/custom-shipping@^1.2.0
+xiron module add @acme/custom-shipping@^1.2.0
 
 # Restore exact lock entries.
-neuron module install
-neuron module install --offline
+xiron module install
+xiron module install --offline
 
 # Build, package and verify a local Module for publishing.
-neuron module build ./modules/custom-shipping
-neuron module pack ./modules/custom-shipping --out ./dist
-neuron module verify ./dist/custom-shipping.neuron-module.tar.gz
+xiron module build ./modules/custom-shipping
+xiron module pack ./modules/custom-shipping --out ./dist
+xiron module verify ./dist/custom-shipping.xiron-module.tar.gz
 
 # Install a local source Module globally, without requiring a project.
-neuron module install --global ./modules/custom-shipping
+xiron module install --global ./modules/custom-shipping
 
 # Inspect exact installed artifacts.
-neuron module inspect @acme/custom-shipping
-neuron executor list
+xiron module inspect @acme/custom-shipping
+xiron executor list
 ~~~
 
-`neuron module build` explicitly builds declared local targets. `neuron module pack` packages already-built artifacts and never compiles implicitly. `neuron module verify` verifies source/package structure, manifest, artifacts and digests. `neuron module install` materializes exact lock entries, while `--global` is an explicit machine-wide local install operation. Installing a prebuilt package never executes its build instructions.
+`xiron module build` explicitly builds declared local targets. `xiron module pack` packages already-built artifacts and never compiles implicitly. `xiron module verify` verifies source/package structure, manifest, artifacts and digests. `xiron module install` materializes exact lock entries, while `--global` is an explicit machine-wide local install operation. Installing a prebuilt package never executes its build instructions.
 
 ### 7.3 Direct Export invocation and maintenance
 
 ~~~bash
 # Directly invoke an Export from any working directory.
-neuron run -m @acme/custom-shipping -e reserve --params-file ./reserve.json --json
+xiron run -m @acme/custom-shipping -e reserve --params-file ./reserve.json --json
 
-neuron cache inspect
-neuron cache clean --dry-run
-neuron gc --dry-run
+xiron cache inspect
+xiron cache clean --dry-run
+xiron gc --dry-run
 ~~~
 
 Flag semantics are fixed: `-m/--module` selects the Module; `-e/--export` selects its public Export. **`-e` does not select an Executor.** One Executor may implement several Exports, and the Export identifies the schema and operation route. Direct invocation uses exact verified installed digests and never downloads, resolves or installs implicitly.
 
 ### 7.4 Legacy command transition
 
-- Replace top-level neuron add/remove with neuron module add/remove.
-- Replace neuron capability-runtime with neuron module and neuron executor groups according to the actual responsibility.
-- Replace neuron run --capability-runtime with neuron run -m MODULE -e EXPORT.
-- Do not silently repurpose neuron install --provider. Provider/Executor Runtime installation is a different lifecycle concern.
+- Replace top-level xiron add/remove with xiron module add/remove.
+- Replace xiron executor with xiron module and xiron executor groups according to the actual responsibility.
+- Replace xiron run --executor with xiron run -m MODULE -e EXPORT.
+- Do not silently repurpose xiron install --provider. Provider/Executor Runtime installation is a different lifecycle concern.
 - Keep deprecated aliases only where migration requires them; emit exact replacement commands and define their removal condition.
 - CLI help, JSON output, exit codes, examples and documentation use the same terminology.
 
@@ -1026,17 +1026,17 @@ Each phase contains independent checkboxes, but phases are ordered by dependency
 
 The normative Executor independence, manifest, JSON Schema, environment, platform, transport and isolation contracts are documented in [docs/MODULES.md](../docs/MODULES.md). Keep that document and this roadmap consistent; do not duplicate implementation-specific details here.
 
-**Tracking issue:** [#20 — Freeze the Module, Executor, Capability, and Assembly contracts](https://github.com/neuron-runtime/neuron/issues/20)
+**Tracking issue:** [#20 — Freeze the Module, Executor, Capability, and Assembly contracts](https://github.com/xiron-runtime/xiron/issues/20)
 
-- [ ] **0.1 — Record the V1 domain glossary and ownership boundaries.** Define Module, Export, Capability, Executor, Executor Runtime/Provider, Executor artifact, package, Registry, Resolver, Installer, global store, worker and invocation reference. Add a decision table for every current use of Capability Runtime and Provider so later renames preserve the correct concept.
+- [ ] **0.1 — Record the V1 domain glossary and ownership boundaries.** Define Module, Export, Capability, Executor, Executor Runtime/Provider, Executor artifact, package, Registry, Resolver, Installer, global store, worker and invocation reference. Add a decision table for every current use of Executor and Provider so later renames preserve the correct concept.
 - [ ] **0.2 — Approve Module identity rules.** Specify validation and normalization for scoped IDs such as @acme/custom-shipping; reject malformed scopes, path traversal, uppercase normalization ambiguity and invalid separators. Define the default GitHub mapping to one owner/repository and explicitly forbid nested source paths from changing Module identity.
-- [ ] **0.3 — Specify the single Module manifest contract.** Define one versioned schema for the mutually exclusive neuron.module.yaml and neuron.module.json serializations. Both use the same apiVersion, kind, fields and canonical model; the archive retains that Module document. Define how packaging populates resolved artifact records without introducing a second ModulePackage schema. Include Export schemas, operation IDs, Executor targets, dependencies, protocol/runtime metadata and platform artifacts.
-- [ ] **0.4 — Specify the Module dependency lockfile.** Ratify neuron.modules.lock as the sole project dependency lock. Define direct/transitive entries, source identity, exact version, archive digest, manifest digest, Executor artifact digests, deterministic ordering and atomic update behavior.
+- [ ] **0.3 — Specify the single Module manifest contract.** Define one versioned schema for the mutually exclusive xiron.module.yaml and xiron.module.json serializations. Both use the same apiVersion, kind, fields and canonical model; the archive retains that Module document. Define how packaging populates resolved artifact records without introducing a second ModulePackage schema. Include Export schemas, operation IDs, Executor targets, dependencies, protocol/runtime metadata and platform artifacts.
+- [ ] **0.4 — Specify the Module dependency lockfile.** Ratify xiron.modules.lock as the sole project dependency lock. Define direct/transitive entries, source identity, exact version, archive digest, manifest digest, Executor artifact digests, deterministic ordering and atomic update behavior.
 - [ ] **0.5 — Define the Registry contract.** Specify version discovery, exact package metadata lookup, digest-addressed artifact retrieval, authentication, error taxonomy, Registry priority and source identity. A Registry must not apply SemVer selection on behalf of the Resolver.
 - [ ] **0.6 — Define Resolver selection semantics.** Decide exact/range/floating behavior, stable versus prerelease preference, multiple registries, yanked versions, duplicate version/different digest conflicts, source override precedence and transitive dependency cycles.
 - [ ] **0.7 — Define content identity and deduplication keys.** Separate Module package, archive, manifest, Executor artifact/tree, Executor generation, operation and active installation identities. Specify exactly when two Modules can share one Executor store object.
 - [ ] **0.8 — Define the canonical Assembly DAG and invocation scope model.** Specify how structural parent/child scope differs from data dependency, how sibling parallelism works, how nested descendants are represented, and how multi-source fan-in is compiled from typed value references.
-- [ ] **0.9 — Define detached execution and fan-in constraints.** Align the graph contract with N.O.R.E.'s detached sub-execution behavior. Define which references can cross execution scopes and reject any parent join that waits on work detached from the parent.
+- [ ] **0.9 — Define detached execution and fan-in constraints.** Align the graph contract with Xiron Engine's detached sub-execution behavior. Define which references can cross execution scopes and reject any parent join that waits on work detached from the parent.
 - [ ] **0.10 — Define the Executor protocol V1 contract.** Specify operation routing, initialization, operation discovery, structured errors, retryability, timeouts, cancellation, suspend/resume, idempotency IDs, health, shutdown, concurrency and compatibility adapters.
 - [ ] **0.11 — Define the TypeScript compiler contract.** Specify compile-time identifier inference using AST symbols/TypeChecker, optional Id(...), Module facade resolution, Jiti integration and diagnostics for ambiguous identifiers/references.
 - [ ] **0.12 — Define compatibility and migration policy.** Create a table for old project config, old project pins, old build records, old runtime manifests, old archives, old protocol, existing durable executions, CLI aliases and old public SDK. Preserve historical runtime generations and registered Assembly artifacts.
@@ -1045,29 +1045,29 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 
 **Phase exit gate:** reviewed and approved domain model, schemas, protocol versioning plan, DAG semantics, compatibility matrix and security design. No new competing Module/Executor representation may be implemented before this gate.
 
-### Phase 1 — Rename Capability Runtime to Executor across the codebase
+### Phase 1 — Rename Executor to Executor across the codebase
 
-**Tracking issue:** [#21 — Rename Capability Runtime to Executor](https://github.com/neuron-runtime/neuron/issues/21)
+**Tracking issue:** [#21 — Rename Executor to Executor](https://github.com/xiron-runtime/xiron/issues/21)
 
-- [ ] **1.1 — Inventory every old domain identifier.** Search Go packages, shared types, N.O.R.E. contracts, protobuf, TypeScript SDK, .NET/Go SDKs, CLI, configuration, environment variables, manifests, scripts, CI, release assets, docs and examples. Classify each occurrence as executable concept, logical Capability, runtime backend, Provider, legacy data or historical text.
+- [ ] **1.1 — Inventory every old domain identifier.** Search Go packages, shared types, Xiron Engine contracts, protobuf, TypeScript SDK, .NET/Go SDKs, CLI, configuration, environment variables, manifests, scripts, CI, release assets, docs and examples. Classify each occurrence as executable concept, logical Capability, runtime backend, Provider, legacy data or historical text.
 - [ ] **1.2 — Rename the application package boundary.** Move application/capabilityruntime to the approved Executor package path. Rename source interfaces, models, requirements, packages, installed records, resolved records, store interfaces, Installer, Registry, verifier, downloader, observer, errors and tests.
 - [ ] **1.3 — Rename internal CLI package and runtime controller.** Rename application/internal/cli/capabilityruntime and application/internal/runtimectl responsibilities to Module/Executor names where appropriate. Separate Module lifecycle from Executor artifact inspection/build if their responsibilities differ.
-- [ ] **1.4 — Rename shared public types.** Replace CapabilityRuntime-named types in shared/types with Module/Executor-aware types. Keep Capability fields for logical Assembly capabilities. Remove stale aliases after migration is proven.
-- [ ] **1.5 — Rename N.O.R.E. integration contracts.** Update nore/internal/contracts, planner structures, plugin request metadata, executor resolution interfaces, runtime configuration field names and runtime error terminology. Keep N.O.R.E. independent of GitHub/Registry clients.
+- [ ] **1.4 — Rename shared public types.** Replace Executor-named types in shared/types with Module/Executor-aware types. Keep Capability fields for logical Assembly capabilities. Remove stale aliases after migration is proven.
+- [ ] **1.5 — Rename Xiron Engine integration contracts.** Update nore/internal/contracts, planner structures, plugin request metadata, executor resolution interfaces, runtime configuration field names and runtime error terminology. Keep Xiron Engine independent of GitHub/Registry clients.
 - [ ] **1.6 — Rename environment variables and metadata.** Introduce Executor-specific environment variables for protocol, Module identity, Executor identity, operation identity and digest. Document any legacy environment variable support and the exact removal release.
 - [ ] **1.7 — Rename SDK packages and APIs.** Rename Go/.NET SDK public types, packages, README content and generated symbols. Ensure SDK docs call the executable implementation an Executor and preserve the distinction from the hosting backend.
-- [ ] **1.8 — Rename manifest and archive terminology.** Replace old runtime.json/CapabilityRuntime naming in the V1 Module/Executor path with the Phase 0 approved manifest. Do not interpret an old manifest as a V1 manifest without a versioned adapter.
-- [ ] **1.9 — Refactor project configuration types.** Rename the Go config field and YAML key from capabilityRuntimes to modules. Preserve the neuron.config.* filename and implement a deterministic old-key migration or deprecation path.
+- [ ] **1.8 — Rename manifest and archive terminology.** Replace old runtime.json/Executor naming in the V1 Module/Executor path with the Phase 0 approved manifest. Do not interpret an old manifest as a V1 manifest without a versioned adapter.
+- [ ] **1.9 — Refactor project configuration types.** Rename the Go config field and YAML key from executors to modules. Preserve the xiron.config.* filename and implement a deterministic old-key migration or deprecation path.
 - [ ] **1.10 — Review Provider terminology separately.** Decide whether the existing Provider contract remains the Executor Runtime backend or whether it should be renamed to an explicit backend type. Do not merge Provider artifacts with Module package artifacts and do not call a Provider an Executor.
 - [ ] **1.11 — Regenerate code and update tooling.** Regenerate protobufs, C# bindings, Go code, package references, workspace metadata, release scripts, build tags and generated docs from their source definitions.
 - [ ] **1.12 — Perform a semantic search review.** Run case-sensitive and case-insensitive repository searches. Every remaining old-name match must be historical text, a deliberate compatibility adapter for existing runtime packages, a test fixture or an explicit migration note.
-- [ ] **1.13 — Run package, workspace and CI checks.** Compile and test all touched modules, verify generated files, run module-integrity checks, build CLI/N.O.R.E. and run the complete project validation script.
+- [ ] **1.13 — Run package, workspace and CI checks.** Compile and test all touched modules, verify generated files, run module-integrity checks, build CLI/Xiron Engine and run the complete project validation script.
 
 **Phase exit gate:** active source and product surfaces use Executor/Module terminology consistently; legacy paths remain only behind explicit compatibility boundaries; Capability and Provider semantics remain correct.
 
 ### Phase 2 — Versioned Executor protocol and multi-operation routing
 
-**Tracking issue:** [#22 — Multi-operation Executor protocol](https://github.com/neuron-runtime/neuron/issues/22)
+**Tracking issue:** [#22 — Multi-operation Executor protocol](https://github.com/xiron-runtime/xiron/issues/22)
 
 - [ ] **2.1 — Introduce a V1 Executor protobuf service.** Define the new Executor service/package and generated namespaces. Do not change the fully qualified existing service in place if that would break installed executables.
 - [ ] **2.2 — Add the operation identity to invocation requests.** Every Execute request must identify which exported operation is being invoked. Choose one canonical operation identifier and validate it against the Executor's advertised operation table.
@@ -1080,7 +1080,7 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 - [ ] **2.9 — Validate operation discovery and handshake.** Reject unknown/duplicate operations, wrong Module/Executor identity, unsupported protocol features and mismatched digest before executing user code.
 - [ ] **2.10 — Define worker concurrency.** Separate Executor worker-pool capacity from per-operation concurrency, and define fairness/backpressure when multiple operations share a process.
 - [ ] **2.11 — Add legacy single-handler adapter.** Map an old single-handler Executor to one explicit default operation only through the approved migration contract. Do not guess an operation name for a multi-export package.
-- [ ] **2.12 — Wire N.O.R.E. planner and runtimes.** Pass the frozen operation ID through the plugin, process/WASM runtime, IPC and Executor request path. Ensure worker-pool keys include exact Executor digest, not only logical name/version.
+- [ ] **2.12 — Wire Xiron Engine planner and runtimes.** Pass the frozen operation ID through the plugin, process/WASM runtime, IPC and Executor request path. Ensure worker-pool keys include exact Executor digest, not only logical name/version.
 - [ ] **2.13 — Add protocol conformance suites.** Test two or more operations in one worker, different schemas, concurrent routing, unknown operation, malformed identity, cancellation, timeout, health, shutdown, suspend/resume and protocol mismatch on both SDKs.
 - [ ] **2.14 — Add cross-language fixtures.** Use one Go and one .NET implementation to verify that the protocol is language-neutral and that generated clients/servers interoperate.
 
@@ -1088,10 +1088,10 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 
 ### Phase 3 — Module manifests, multi-Executor packaging and registry artifacts
 
-**Tracking issue:** [#23 — Module manifests and multi-Executor releases](https://github.com/neuron-runtime/neuron/issues/23)
+**Tracking issue:** [#23 — Module manifests and multi-Executor releases](https://github.com/xiron-runtime/xiron/issues/23)
 
-- [ ] **3.1 — Implement strict Module manifest parsing.** Accept exactly one of neuron.module.yaml or neuron.module.json at the Module root. Validate both against the same schema, normalize them to the same canonical model, and reject both-present, malformed, unknown or unsupported fields.
-- [ ] **3.2 — Populate the packaged Module manifest.** Serialize the same Module document as neuron.module.json with resolved artifact paths, platform targets and verified digests populated. Do not define a separate ModulePackage kind, apiVersion or schema; preserve the same manifest contract in the archive.
+- [ ] **3.1 — Implement strict Module manifest parsing.** Accept exactly one of xiron.module.yaml or xiron.module.json at the Module root. Validate both against the same schema, normalize them to the same canonical model, and reject both-present, malformed, unknown or unsupported fields.
+- [ ] **3.2 — Populate the packaged Module manifest.** Serialize the same Module document as xiron.module.json with resolved artifact paths, platform targets and verified digests populated. Do not define a separate ModulePackage kind, apiVersion or schema; preserve the same manifest contract in the archive.
 - [ ] **3.3 — Implement multi-target source discovery.** Resolve every Executor source path relative to the Module root, reject escapes, and ensure one repository can include several Executor subdirectories without turning them into independent Module identities.
 - [ ] **3.4 — Implement deterministic target builds.** Build each target through a controlled build runner with declared working directory, environment allowlist, toolchain and output path. Avoid executing arbitrary build scripts from outside the Module root.
 - [ ] **3.5 — Support platform matrices.** Build/select artifacts for supported operating systems and architectures. Define how WASM targets differ from process targets and how unsupported host platforms are reported.
@@ -1110,15 +1110,15 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 
 ### Phase 4 — Registry resolution, deterministic dependency graph and lockfile
 
-**Tracking issue:** [#24 — Registry resolution and neuron.modules.lock](https://github.com/neuron-runtime/neuron/issues/24)
+**Tracking issue:** [#24 — Registry resolution and xiron.modules.lock](https://github.com/xiron-runtime/xiron/issues/24)
 
 - [ ] **4.1 — Implement scoped Module reference parsing.** Support Module IDs and optional version/range syntax without confusing the leading @ scope marker with the version separator. Add exhaustive malformed-input tests.
-- [ ] **4.2 — Replace CapabilityRuntime requirement types with Module requirements.** Requirements carry Module identity, requested SemVer range, optional Registry/source policy and dependency origin. Executor identity is obtained from Module exports, not from the Assembly dependency field.
+- [ ] **4.2 — Replace Executor requirement types with Module requirements.** Requirements carry Module identity, requested SemVer range, optional Registry/source policy and dependency origin. Executor identity is obtained from Module exports, not from the Assembly dependency field.
 - [ ] **4.3 — Implement Registry candidate discovery.** Ask each configured Registry for version metadata, package manifest digest, archive digest and source identity. Bound pagination, rate retries and untrusted release metadata.
 - [ ] **4.4 — Implement Resolver-owned SemVer selection.** Select the highest compatible stable version by default, support exact/range constraints, explicit prerelease opt-in, deterministic Registry priority and version conflict diagnostics.
 - [ ] **4.5 — Enforce immutable version identity.** If two sources claim the same Module/version with different package digests, stop and report the conflicting registry/source/digests. Do not pick one silently.
 - [ ] **4.6 — Resolve transitive dependencies.** Traverse Module dependency constraints, merge compatible ranges, detect cycles and produce one canonical exact dependency graph. Reject incompatible constraints with a useful path showing which dependencies introduced the conflict.
-- [ ] **4.7 — Implement the lockfile schema and parser.** Create neuron.modules.lock with schema version, project identity, requested constraints, exact Module versions, source/Registry, release/asset identity, archive/manifest digests, transitive edges and Executor artifact digests.
+- [ ] **4.7 — Implement the lockfile schema and parser.** Create xiron.modules.lock with schema version, project identity, requested constraints, exact Module versions, source/Registry, release/asset identity, archive/manifest digests, transitive edges and Executor artifact digests.
 - [ ] **4.8 — Implement atomic lock updates.** Resolve the entire graph first; validate every selected record; write a temporary file and atomically replace the lock. Preserve the previous valid lock on any failure.
 - [ ] **4.9 — Implement module add/update selection commands.** These are the explicit operations allowed to query registries for newer candidates and mutate the selected version in the lock.
 - [ ] **4.10 — Make module install lock-first.** It must materialize exact locked content. It must not reselect a newer installed version that merely satisfies a broad range.
@@ -1127,7 +1127,7 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 - [ ] **4.13 — Replace type-only ResolveMany deduplication.** Dedup by Module/package identity and compatible constraints/source policy. Merge equivalent requirements; reject conflicting ones. Preserve all required Module exports and Executor digests.
 - [ ] **4.14 — Make force/reinstall non-destructive.** Download and verify candidate content while the previous generation remains available; atomically publish new metadata only after commit. Never delete the old generation as a precondition to reinstall.
 - [ ] **4.15 — Produce an explainable resolution report.** Show requested range, selected exact version, chosen Registry, package digest, cache result, reused/new Executor objects, transitive dependencies and why each choice was made.
-- [ ] **4.16 — Remove duplicate project pin storage.** Migrate .neuron/capabilityRuntimes.json into neuron.modules.lock. Make build records reference a lock digest and exact immutable dependency identities rather than updating a second pin catalog.
+- [ ] **4.16 — Remove duplicate project pin storage.** Migrate .xiron/executors.json into xiron.modules.lock. Make build records reference a lock digest and exact immutable dependency identities rather than updating a second pin catalog.
 - [ ] **4.17 — Test no-network lock installs.** Instrument Registry clients so tests fail on any request during successful locked installation/build with required content present.
 - [ ] **4.18 — Test dependency resolution edge cases.** Cover multiple registries, exact/range/floating requests, prereleases, yanked release policy, conflicting digest, duplicate direct/transitive dependencies, SemVer conflict, cycles, malformed lock and offline missing content.
 
@@ -1135,9 +1135,9 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 
 ### Phase 5 — Global content-addressed store, deduplication, inventory and cache hygiene
 
-**Tracking issue:** [#25 — Global content-addressed Module and Executor stores](https://github.com/neuron-runtime/neuron/issues/25)
+**Tracking issue:** [#25 — Global content-addressed Module and Executor stores](https://github.com/xiron-runtime/xiron/issues/25)
 
-- [ ] **5.1 — Design the store index and immutable object layout.** Implement a platform-safe global CAS with digest-sharded storage, separate Module catalog, Executor content index and project reference records. Define migration from the current per-type/version Capability Runtime store.
+- [ ] **5.1 — Design the store index and immutable object layout.** Implement a platform-safe global CAS with digest-sharded storage, separate Module catalog, Executor content index and project reference records. Define migration from the current per-type/version Executor store.
 - [ ] **5.2 — Preserve existing generation safety.** Carry forward immutable generation directories, active pointers, per-version locking and transactional replacement. Do not discard old generations that are referenced by registered Assemblies or durable executions.
 - [ ] **5.3 — Implement digest-level ensure/reuse.** Before download, extraction, copying or installation, check the actual CAS object and verify its digest. Return the existing immutable path on a valid hit.
 - [ ] **5.4 — Deduplicate Executor content across Modules.** When two Module exports or two Modules reference identical Executor tree digests, register multiple references to the same object. Do not clone binary trees into per-Module or per-project paths.
@@ -1147,7 +1147,7 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 - [ ] **5.8 — Quarantine and repair corrupt objects.** Detect digest mismatch, missing install record, malformed catalog reference and unexpected files. Do not silently repair by trusting a new source; provide explicit verify/repair actions.
 - [ ] **5.9 — Implement global installation metadata.** Record Module identity, exact version, source, archive/manifest digest, Executor IDs and digests, platform availability, size, install origin, verification state, references and active generation.
 - [ ] **5.10 — Implement project reference tracking.** Record which project lockfiles reference which Module/package digests so global GC can establish reachability. Treat unreadable, missing or unmounted project references conservatively; never infer that inaccessible means unused.
-- [ ] **5.11 — Implement module install --global.** Make neuron module install --global ./modules/custom-shipping work outside a project and produce a global catalog entry. Reuse already-present Module and Executor digests and report each cache hit/miss.
+- [ ] **5.11 — Implement module install --global.** Make xiron module install --global ./modules/custom-shipping work outside a project and produce a global catalog entry. Reuse already-present Module and Executor digests and report each cache hit/miss.
 - [ ] **5.12 — Implement inventory and inspection.** Provide list/inspect output that shows logical Module versions, source, exact digests, exported operations, Executor targets, platform artifacts, active/pinned state and disk usage. Distinguish global and project views.
 - [ ] **5.13 — Separate regenerable cache roots.** Move build cache, download cache, TypeScript facade cache and temporary extraction data under clearly scoped cache roots. Never call immutable installed Modules “cache”.
 - [ ] **5.14 — Implement cache inspect and clean.** Add dry-run and explicit apply modes, scoped cleanup, in-progress transaction detection and exact bytes-to-be-removed reports. Cache cleaning must never remove immutable Module/Executor objects or live build inputs.
@@ -1158,13 +1158,13 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 
 ### Phase 6 — TypeScript Assembly SDK V1, Module facades and typed DAG compilation
 
-**Tracking issue:** [#26 — Typed invoke graphs and Module facades](https://github.com/neuron-runtime/neuron/issues/26)
+**Tracking issue:** [#26 — Typed invoke graphs and Module facades](https://github.com/xiron-runtime/xiron/issues/26)
 
 - [ ] **6.1 — Approve the final SDK signatures.** Specify type parameters and overloads for Assembly, Capability, implementation, Capability.policy, invoke, InvocationRef.result, inherited params/results, schema refinement and conditional invocation. Execution policy must not be an invoke option. Keep factories as the public entry point and classes internal.
 - [ ] **6.2 — Implement Capability() without a required name.** Use TypeScript compile-time symbol inference to obtain the local variable identifier. Provide optional Id("...") for stable overrides and ambiguous expressions.
 - [ ] **6.3 — Implement Assembly().Id(...).** Support optional Assembly identity override and ensure it is reflected consistently in manifest IDs, build fingerprints and diagnostics.
 - [ ] **6.4 — Implement implementation(moduleExport).** Store an immutable Module/export reference and infer the Capability's params/results directly from the export contract. The method must not execute code or load a binary into the TypeScript process.
-- [ ] **6.5 — Implement built-in descriptors.** Replace string-named runtime declarations with typed operation descriptors under the existing SDK core subpath. Support the namespace import form import * as neuron from "@neuronruntime/sdk/core" and define filesystem, command, HTTP and set operation contracts as first-party exports.
+- [ ] **6.5 — Implement built-in descriptors.** Replace string-named runtime declarations with typed operation descriptors under the existing SDK core subpath. Support the namespace import form import * as xiron from "@xiron/sdk/core" and define filesystem, command, HTTP and set operation contracts as first-party exports.
 - [ ] **6.6 — Implement invoke() on Assembly scope.** The root Assembly scope can create one or more top-level invocation nodes with typed input maps. Any optional third argument is reserved for conditional/control-flow metadata, never execution policy.
 - [ ] **6.7 — Implement invoke() on Capability/composite scope.** A Capability definition can define reusable descendants; an instantiated Capability invocation can create its own child invocations. Define which parts are reusable templates and which are unique invocation nodes.
 - [ ] **6.8 — Implement invoke() on InvocationRef.** Return a typed stable reference whose result path exposes the exact result schema of the invoked Module export. The handle must support further descendants without creating implicit ordering between siblings.
@@ -1180,7 +1180,7 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 - [ ] **6.18 — Avoid mutating user package configuration.** Do not overwrite node_modules, pnpm lockfiles or tsconfig.json. Provide a generated config overlay and documented editor integration/managed path mapping that preserves user settings.
 - [ ] **6.19 — Establish the TypeScript compiler dependency contract.** The SDK currently treats TypeScript as a development dependency. Ensure the CLI/compiler has a supported TypeScript API version available at build time without relying on accidental transitive dependencies in the consuming project.
 - [ ] **6.20 — Implement Capability.policy(policy).** Attach a fixed, SDK-owned CapabilityPolicy to the Capability definition. Include only currently supported execution.mode, execution.timeout and retry fields. Do not accept a user schema, put the policy in Module export metadata, pass it to Executor params or expose it through invoke(...).
-- [ ] **6.21 — Preserve and specify N.O.R.E. policy semantics.** Resolve omitted defaults in N.O.R.E.; preserve wait/detach scope behavior, invocation-wide timeout and total-attempt retry counting. Document current retry eligibility accurately and do not claim resource limits are supported while RuntimeResources remains empty.
+- [ ] **6.21 — Preserve and specify Xiron Engine policy semantics.** Resolve omitted defaults in Xiron Engine; preserve wait/detach scope behavior, invocation-wide timeout and total-attempt retry counting. Document current retry eligibility accurately and do not claim resource limits are supported while RuntimeResources remains empty.
 - [ ] **6.22 — Add schema inheritance and refinement tests.** Prove that leaf Capability params/results are inherited from Module exports, custom runtime schemas remain type-compatible, and misspelled/unknown fields or incorrect field types fail TypeScript/build validation.
 - [ ] **6.23 — Add optional schema validation messages.** Support an optional message argument on individual schema constraints, serialize it as runtime validation metadata and verify that it does not affect inferred types.
 - [ ] **6.24 — Add type-level tests.** Prove required/optional/nullable input fields, deeply nested result types, multiple Module exports, built-in descriptors, fan-in maps, policy values and invalid assignments are caught by TypeScript.
@@ -1188,25 +1188,25 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 - [ ] **6.26 — Add runtime DAG and policy tests.** Verify sibling parallel execution, descendant branching, multi-source joins, failure propagation, conditional invocation, cancellation, retries, detach, detached result rejection and deterministic serialization.
 - [ ] **6.27 — Keep the example rewrite outside production APIs until verified.** Use the release-pipeline Assembly as the flagship API fixture, but only document/commit runnable SDK behavior after type tests and end-to-end tests pass.
 
-**Phase exit gate:** standard Module package imports type-check and evaluate through the build tool; leaf Capability types are inherited from Module exports; policy is a fixed per-Capability N.O.R.E. contract; complex graph composition uses local typed InvocationRefs without global steps/bind/after/callback APIs.
+**Phase exit gate:** standard Module package imports type-check and evaluate through the build tool; leaf Capability types are inherited from Module exports; policy is a fixed per-Capability Xiron Engine contract; complex graph composition uses local typed InvocationRefs without global steps/bind/after/callback APIs.
 
 ### Phase 7 — CLI command migration and project lifecycle
 
-**Tracking issue:** [#27 — Module/Executor CLI, direct invoke, cache and GC](https://github.com/neuron-runtime/neuron/issues/27)
+**Tracking issue:** [#27 — Module/Executor CLI, direct invoke, cache and GC](https://github.com/xiron-runtime/xiron/issues/27)
 
-- [ ] **7.1 — Create the neuron module command group.** Implement list, inspect, add, install, update, remove, verify, pack, publish, outdated and dependency tree operations with consistent JSON/text output.
+- [ ] **7.1 — Create the xiron module command group.** Implement list, inspect, add, install, update, remove, verify, pack, publish, outdated and dependency tree operations with consistent JSON/text output.
 - [ ] **7.2 — Implement project add/update.** Add selects a compatible version and writes the lock. Update is the only routine command that intentionally checks registries for newer compatible versions.
 - [ ] **7.3 — Implement lock-first module install.** Read the lock, reuse exact CAS entries first and download only missing content. Add offline mode and verbose resolution/reuse diagnostics.
-- [ ] **7.4 — Implement global local Module install.** Support the exact command neuron module install --global ./modules/custom-shipping from any directory. It must not require or mutate a project config/lock.
+- [ ] **7.4 — Implement global local Module install.** Support the exact command xiron module install --global ./modules/custom-shipping from any directory. It must not require or mutate a project config/lock.
 - [ ] **7.5 — Implement Module pack/verify/publish.** Wire packaging and release metadata to the command surface. Publish one canonical Module archive and checksums per version.
-- [ ] **7.6 — Create the neuron executor command group.** List and inspect Executor artifacts, operation tables, runtime kind, protocol, platform artifacts, digest, active generation and pins.
-- [ ] **7.7 — Implement direct Module Export invocation through neuron run -m MODULE -e EXPORT.** Resolve the Export's params/results schemas, Executor ID and operation ID; validate input/output and use the exact locally installed artifact digest.
-- [ ] **7.8 — Make direct invocation project-independent.** Skip neuron.config.* discovery and Assembly build. It must work from a terminal outside any Neuron project. By default it must not fetch/install packages; missing local content directs users to an explicit install command.
+- [ ] **7.6 — Create the xiron executor command group.** List and inspect Executor artifacts, operation tables, runtime kind, protocol, platform artifacts, digest, active generation and pins.
+- [ ] **7.7 — Implement direct Module Export invocation through xiron run -m MODULE -e EXPORT.** Resolve the Export's params/results schemas, Executor ID and operation ID; validate input/output and use the exact locally installed artifact digest.
+- [ ] **7.8 — Make direct invocation project-independent.** Skip xiron.config.* discovery and Assembly build. It must work from a terminal outside any Xiron project. By default it must not fetch/install packages; missing local content directs users to an explicit install command.
 - [ ] **7.9 — Add global/project inventory views.** Make it obvious whether a Module is globally available, locked by the current project, referenced by another project or only present in the download/build cache.
-- [ ] **7.10 — Refactor old top-level add/remove commands.** Move functionality to neuron module add/remove, with a deprecation period only if required for compatibility.
-- [ ] **7.11 — Refactor capability-runtime commands.** Move package operations to neuron module and artifact operations to neuron executor; remove the misleading combined command once the migration window closes.
-- [ ] **7.12 — Add explicit direct Module mode to neuron run.** Retire neuron run --capability-runtime in favor of neuron run -m MODULE -e EXPORT; preserve Assembly neuron run semantics.
-- [ ] **7.13 — Keep Provider lifecycle separate.** Review neuron provider and neuron install --provider against the final Executor Runtime naming. Do not reuse Module commands for Provider/backend installation.
+- [ ] **7.10 — Refactor old top-level add/remove commands.** Move functionality to xiron module add/remove, with a deprecation period only if required for compatibility.
+- [ ] **7.11 — Refactor executor commands.** Move package operations to xiron module and artifact operations to xiron executor; remove the misleading combined command once the migration window closes.
+- [ ] **7.12 — Add explicit direct Module mode to xiron run.** Retire xiron run --executor in favor of xiron run -m MODULE -e EXPORT; preserve Assembly xiron run semantics.
+- [ ] **7.13 — Keep Provider lifecycle separate.** Review xiron provider and xiron install --provider against the final Executor Runtime naming. Do not reuse Module commands for Provider/backend installation.
 - [ ] **7.14 — Implement cache inspect.** Show cache category, path, object key, size, age, owner/transaction status and whether content is regenerable.
 - [ ] **7.15 — Implement cache clean.** Default to dry-run, accept explicit cache scopes, require apply for deletion, refuse active transactions and never touch installed Module/Executor CAS objects.
 - [ ] **7.16 — Implement safe gc command surface.** Default dry-run. Require --apply for destructive actions and render every candidate, reference source, digest and skip reason.
@@ -1216,7 +1216,7 @@ The normative Executor independence, manifest, JSON Schema, environment, platfor
 
 ### Phase 8 — Generation pin completion and guarded garbage collection
 
-**Tracking issue:** [#25 — Global content store and guarded GC](https://github.com/neuron-runtime/neuron/issues/25)
+**Tracking issue:** [#25 — Global content store and guarded GC](https://github.com/xiron-runtime/xiron/issues/25)
 
 This phase is gated by the current runtime lifecycle work. Do not treat the existence of pin APIs or a passing direct-worker test as proof that all descendants are safe to collect.
 
@@ -1233,33 +1233,33 @@ This phase is gated by the current runtime lifecycle work. Do not treat the exis
 - [ ] **8.9 — Implement typed collection results.** Report deleted, retained-active, retained-in-use, referenced-by-lock/build/execution, invalid and failed generations separately. Never hide malformed metadata or treat errors as an empty candidate list.
 - [ ] **8.10 — Implement reference reachability.** Include global explicit installations, project lockfiles/reference records, immutable Assembly/build artifacts, non-terminal durable executions, active Executor instances, active worker pools and generation pins.
 - [ ] **8.11 — Treat unknown project references conservatively.** A missing/unmounted/unreadable project root is not proof that its Module is unused. Require explicit project unregister/forget or an operator-confirmed prune action before dropping unresolved reference roots.
-- [ ] **8.12 — Separate Module CAS GC from Executor generation GC.** Removing a Module catalog reference must not delete a shared Executor object still referenced by another Module, project lock or historical build. Executor generation collection must separately honor worker pins and N.O.R.E. durable execution artifacts.
-- [ ] **8.13 — Keep dry-run as the default.** Add neuron gc --dry-run; destructive collection requires neuron gc --apply. Include the full candidate plan, reclaimed byte estimate, retained reasons and exact digests.
+- [ ] **8.12 — Separate Module CAS GC from Executor generation GC.** Removing a Module catalog reference must not delete a shared Executor object still referenced by another Module, project lock or historical build. Executor generation collection must separately honor worker pins and Xiron Engine durable execution artifacts.
+- [ ] **8.13 — Keep dry-run as the default.** Add xiron gc --dry-run; destructive collection requires xiron gc --apply. Include the full candidate plan, reclaimed byte estimate, retained reasons and exact digests.
 - [ ] **8.14 — Make GC restartable.** Test interruption before/after exclusive pin, active pointer check, catalog update and object deletion. Re-running GC must be idempotent and must never delete active or newly pinned objects.
-- [ ] **8.15 — Add adversarial process tests.** Test abrupt daemon/N.O.R.E. termination, worker crash, descendant spawn, process exit race, host restart, close ordering, pool sharing and pin-release failure. Ensure no process can access an unpinned object after the collector is allowed to delete it.
+- [ ] **8.15 — Add adversarial process tests.** Test abrupt daemon/Xiron Engine termination, worker crash, descendant spawn, process exit race, host restart, close ordering, pool sharing and pin-release failure. Ensure no process can access an unpinned object after the collector is allowed to delete it.
 - [ ] **8.16 — Keep collection disabled when a proof is missing.** Feature-gate per runtime backend and OS. Do not replace missing proof with a TTL, mtime, process name or best-effort cleanup heuristic.
-- [ ] **8.17 — Validate end-to-end with active/durable work.** Start an execution, replace a Module/Executor generation, run collection, restart N.O.R.E., recover the execution and prove its exact historical content remains available until the execution and worker references end.
+- [ ] **8.17 — Validate end-to-end with active/durable work.** Start an execution, replace a Module/Executor generation, run collection, restart Xiron Engine, recover the execution and prove its exact historical content remains available until the execution and worker references end.
 
 **Phase exit gate:** GC is enabled only on individually certified backend/OS combinations. Any platform or runtime backend without proven crash-safe consumer lifetime remains retain-only.
 
 ### Phase 9 — Project migration, examples, documentation, CI and release readiness
 
-**Tracking issue:** [#28 — Migrate projects, examples, docs and CI](https://github.com/neuron-runtime/neuron/issues/28)
+**Tracking issue:** [#28 — Migrate projects, examples, docs and CI](https://github.com/xiron-runtime/xiron/issues/28)
 
 - [ ] **9.1 — Migrate the release-pipeline example.** Convert the existing four local runtime targets into one or more Module repositories with declared Executor targets and typed exports. Migrate all three Assemblies to the new invoke API and standard Module imports.
 - [ ] **9.2 — Keep the full example as the API conformance project.** The release gate must exercise fan-out, multiple descendant branches, multi-source fan-in, typed result mapping, built-ins and an explicit condition. The publish Assembly must exercise detach/retry and truthful parent dispatch acknowledgement.
 - [ ] **9.3 — Migrate Assembly SDK E2E coverage.** Update local Executor invocation, core built-ins, multiple Assemblies, durable work, detached execution and restart recovery to use Module/Executor contracts.
 - [ ] **9.4 — Add a multi-Executor Module fixture.** One Module repository must build multiple Executor targets; at least one Executor must expose multiple operations so the E2E suite proves both forms of reuse.
 - [ ] **9.5 — Migrate all public documentation.** Rewrite Modules/Executors, architecture, getting started, installation, CLI, TypeScript SDK, Go/.NET SDK, protocol, configuration, Registry, troubleshooting and migration pages. Search for old terms and either update or clearly mark historical/current-runtime references.
-- [ ] **9.6 — Document the project config and lock contract.** Explain the retained neuron.config.* filenames, modules config section, neuron.modules.lock, deterministic install/build and explicit update behavior.
-- [ ] **9.7 — Document global Module use.** Demonstrate neuron module install --global ./modules/custom-shipping, global inspection, direct invoke from a different working directory and project reuse of the same global content.
-- [ ] **9.8 — Implement migration tooling.** Convert old project capabilityRuntimes config, .neuron/capabilityRuntimes.json, source references and runtime package metadata to V1 lock/Module/Executor forms where possible. Preserve unknown cases and emit actionable manual migration diagnostics.
+- [ ] **9.6 — Document the project config and lock contract.** Explain the retained xiron.config.* filenames, modules config section, xiron.modules.lock, deterministic install/build and explicit update behavior.
+- [ ] **9.7 — Document global Module use.** Demonstrate xiron module install --global ./modules/custom-shipping, global inspection, direct invoke from a different working directory and project reuse of the same global content.
+- [ ] **9.8 — Implement migration tooling.** Convert old project executors config, .xiron/executors.json, source references and runtime package metadata to V1 lock/Module/Executor forms where possible. Preserve unknown cases and emit actionable manual migration diagnostics.
 - [ ] **9.9 — Preserve historical execution artifacts.** Do not rewrite immutable registered Assembly artifacts or remove legacy Executor generations while non-terminal durable executions may still depend on them. Keep a compatibility reader for the retention window approved in Phase 0.
 - [ ] **9.10 — Update release workflows and naming.** Publish renamed Go/.NET Executor SDK packages, Module package format, CLI binaries and protocol artifacts. Ensure GitHub release names/tags and package metadata match the V1 domain model.
 - [ ] **9.11 — Update CI test matrices.** Include Go workspace tests, TypeScript type/compiler tests, .NET Executor SDK tests, protocol generation checks, module pack/verify, local Registry install, GitHub Registry integration where credentials permit, platform process lifecycle and offline lock/install tests.
 - [ ] **9.12 — Run full project validation.** Run ./scripts/script.sh and all applicable CI jobs against the current repository state. Do not mark any phase done based only on a local focused test or an issue being closed.
 - [ ] **9.13 — Verify offline and cache reuse claims.** Use Registry request recording and file/digest instrumentation to prove that a second project reuses the same package/Executor store objects without download, extraction or binary copying.
-- [ ] **9.14 — Verify direct invoke and global install.** Run the documented global install from outside a project, inspect the global catalog and invoke several Module exports without loading neuron.config.*.
+- [ ] **9.14 — Verify direct invoke and global install.** Run the documented global install from outside a project, inspect the global catalog and invoke several Module exports without loading xiron.config.*.
 - [ ] **9.15 — Verify graph semantics under load.** Prove multiple child Executors run concurrently, descendants branch independently and multi-source fan-in waits for the correct inputs without introducing serialization from source order.
 - [ ] **9.16 — Verify cross-platform safety.** Run all supported OS process/worker lifecycle, generation lease, store locking and GC acceptance suites. Explicitly report any platform where GC remains disabled.
 - [ ] **9.17 — Review security and supply chain.** Review Module manifest parsing, Registry metadata, digest verification, provenance/signature handling, path extraction, build command execution, process isolation, filesystem/network permissions, environment variables and secret handling.
@@ -1316,19 +1316,19 @@ CI release candidates are useful repeatable build evidence, but they are not a p
 
 These are source observations from the inspected repository, not claims that V1 behavior is already implemented.
 
-1. **Current source packages still use CapabilityRuntime naming.** The primary implementation lives under application/capabilityruntime; internal CLI code lives under application/internal/cli/capabilityruntime; shared contracts and N.O.R.E. integration also carry the old naming.
-2. **Current Module documentation combines a logical Capability and its Capability Runtime into a loose “module” concept.** V1 must define a package as Module and its executable implementations as Executors with public operation exports.
+1. **Current source packages still use Executor naming.** The primary implementation lives under application/capabilityruntime; internal CLI code lives under application/internal/cli/capabilityruntime; shared contracts and Xiron Engine integration also carry the old naming.
+2. **Current Module documentation combines a logical Capability and its Executor into a loose “module” concept.** V1 must define a package as Module and its executable implementations as Executors with public operation exports.
 3. **Current GitHub mapping is colon-path based.** The existing GitHub Registry derives owner/repository from the runtime type and joins trailing logical-name segments. That is not the desired @scope/name → owner/repo Module mapping.
 4. **The current package is runtime-centric.** It reads runtime.json, packages one runtime manifest plus platform binaries and has legacy fallback behavior. V1 must make the Module manifest authoritative and support multiple Executor targets in one archive.
 5. **Current protocol has no operation identifier on ExecuteRequest.** A manifest listing several capabilities does not itself route multiple operations through a single process. Protocol and Go/.NET SDK routing must change before multi-operation packaging can be considered complete.
 6. **Current Resolver has different floating and pinned behavior.** Floating requirements query registries, while exact/range requirements may reuse installed versions. V1 must distinguish explicit dependency selection from exact lock materialization.
 7. **Current ResolveMany deduplicates only by logical type.** Different version constraints or source policies can be collapsed. V1 must merge compatible requirements or reject conflicts.
-8. **Project pins are duplicated.** .neuron/capabilityRuntimes.json and build records both carry resolved runtime identity. The new lockfile must become the one dependency lock source.
+8. **Project pins are duplicated.** .xiron/executors.json and build records both carry resolved runtime identity. The new lockfile must become the one dependency lock source.
 9. **Global immutable generations already exist.** V1 should evolve the current store rather than replace it with a simpler copy-based installer. Preserve transactionality, active pointers, pins and last-known-good replacement semantics.
 10. **Current TypeScript SDK exposes the graph composition primitives the new API intends to remove.** Current Capability definitions are created with names and runtime declarations; CompositionNode/Composition and bind/connect APIs should be replaced by typed local InvocationRefs and explicit mappings.
-11. **The TypeScript SDK already exposes @neuronruntime/sdk/core.** Reuse this supported package subpath for builtin descriptors; do not add a fictitious import alias.
+11. **The TypeScript SDK already exposes @xiron/sdk/core.** Reuse this supported package subpath for builtin descriptors; do not add a fictitious import alias.
 12. **Current TS build evaluates entrypoints through Jiti.** Module facade imports must resolve in that build path and in the TypeScript type checker. A runtime-only Resolver is not enough.
-13. **Direct invocation already has a project-independent path.** Current CLI supports direct runtime invocation through neuron run --capability-runtime; V1 should make this a first-class neuron run -m MODULE -e EXPORT mode that names a public Module Export.
+13. **Direct invocation already has a project-independent path.** Current CLI supports direct runtime invocation through xiron run --executor; V1 should make this a first-class xiron run -m MODULE -e EXPORT mode that names a public Module Export.
 14. **Runtime generation GC remains gated.** ADR-005 is still proposed and GC remains disabled. The current implementation includes important Unix worker pin transfer and Windows Job Object/validated pin reacquisition work, but descendants and all-platform lifetime proof must still be completed before collection can be enabled.
 
 ---
@@ -1344,16 +1344,16 @@ These are source observations from the inspected repository, not claims that V1 
 - Use CI as the primary validation surface where available, and run the full project validation script at phase gates. Report exact job/run evidence.
 - Never reduce tests, remove regression coverage or weaken security checks just to obtain a green CI run.
 - Do not enable Executor generation GC on a platform until its process/descendant pin and crash-containment acceptance tests pass.
-- Keep the V1 work independent of Neuron Studio. No Studio feature, API, UI, task or implementation belongs in this roadmap.
+- Keep the V1 work independent of Xiron Studio. No Studio feature, API, UI, task or implementation belongs in this roadmap.
 
 ## 12. Linked GitHub issues
 
-1. [#20 — Freeze the Module, Executor, Capability, and Assembly contracts](https://github.com/neuron-runtime/neuron/issues/20)
-2. [#21 — Rename Capability Runtime to Executor across the codebase](https://github.com/neuron-runtime/neuron/issues/21)
-3. [#22 — Add multi-operation Executor protocol and operation routing](https://github.com/neuron-runtime/neuron/issues/22)
-4. [#23 — Define Module manifests and multi-Executor pack/release artifacts](https://github.com/neuron-runtime/neuron/issues/23)
-5. [#24 — Implement registry resolution and neuron.modules.lock](https://github.com/neuron-runtime/neuron/issues/24)
-6. [#25 — Build global content-addressed Module and Executor stores](https://github.com/neuron-runtime/neuron/issues/25)
-7. [#26 — Replace the TypeScript Assembly SDK with typed invoke graphs and Module facades](https://github.com/neuron-runtime/neuron/issues/26)
-8. [#27 — Refactor CLI for modules, executors, direct invoke, cache and GC](https://github.com/neuron-runtime/neuron/issues/27)
-9. [#28 — Migrate projects, examples, docs and CI](https://github.com/neuron-runtime/neuron/issues/28)
+1. [#20 — Freeze the Module, Executor, Capability, and Assembly contracts](https://github.com/xiron-runtime/xiron/issues/20)
+2. [#21 — Rename Executor to Executor across the codebase](https://github.com/xiron-runtime/xiron/issues/21)
+3. [#22 — Add multi-operation Executor protocol and operation routing](https://github.com/xiron-runtime/xiron/issues/22)
+4. [#23 — Define Module manifests and multi-Executor pack/release artifacts](https://github.com/xiron-runtime/xiron/issues/23)
+5. [#24 — Implement registry resolution and xiron.modules.lock](https://github.com/xiron-runtime/xiron/issues/24)
+6. [#25 — Build global content-addressed Module and Executor stores](https://github.com/xiron-runtime/xiron/issues/25)
+7. [#26 — Replace the TypeScript Assembly SDK with typed invoke graphs and Module facades](https://github.com/xiron-runtime/xiron/issues/26)
+8. [#27 — Refactor CLI for modules, executors, direct invoke, cache and GC](https://github.com/xiron-runtime/xiron/issues/27)
+9. [#28 — Migrate projects, examples, docs and CI](https://github.com/xiron-runtime/xiron/issues/28)
