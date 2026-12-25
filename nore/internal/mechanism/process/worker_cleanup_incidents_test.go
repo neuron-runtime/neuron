@@ -461,8 +461,8 @@ func TestWorkerContainmentRecoveryOwnershipRejectsCrossIncidentAliasing(t *testi
 	if !claimWorkerContainmentRecovery([]retainedWorkerContainment{second}) {
 		t.Fatal("native handle remained claimed after its owner released it")
 	}
-	if pending, failures := closeWorkerContainmentRecoveryBatch(nil, []retainedWorkerContainment{second}); len(pending) != 0 || len(failures) != 0 {
-		t.Fatalf("close after ownership release failed: pending=%v failures=%v", pending, failures)
+	if pending, failures := closeWorkerContainmentRecoveryBatchOwned(nil, []retainedWorkerContainment{second}); len(pending) != 0 || len(failures) != 0 {
+		t.Fatalf("close by the explicitly claimed owner failed: pending=%v failures=%v", pending, failures)
 	}
 	if closer.closes != 1 {
 		t.Fatalf("native handle close count = %d, want 1", closer.closes)
