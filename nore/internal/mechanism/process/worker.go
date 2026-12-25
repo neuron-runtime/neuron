@@ -1573,6 +1573,21 @@ func (p *workerPool) recordTeardownFailure(err error) {
 // Its cleanup error must be promoted to pool state because shutdown's worker
 // snapshot cannot otherwise observe a process that failed during startup.
 func (p *workerPool) closeStartingWorker(w *worker, cause error) error {
+	if w == nil {
+		return cause
+	}
+	// Startup rollback may run before the worker is published and before its
+	// metadata has been copied from the pool. Attribute cleanup incidents to
+	// the owning immutable runtime generation even on these early failure paths.
+	if w.type_ == "" {
+		w.type_ = p.type_
+	}
+	if w.version == "" {
+		w.version = p.version
+	}
+	if w.digest == "" {
+		w.digest = p.digest
+	}
 	if closeErr := w.close(context.Background()); closeErr != nil {
 		p.retainWorkerContainmentForError(w.containment, closeErr)
 		var recoverable *recoverableContainmentError
