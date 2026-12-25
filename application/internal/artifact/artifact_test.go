@@ -679,7 +679,6 @@ func TestCopyFileRejectsSymlinkedSourceAndDestination(t *testing.T) {
 	})
 }
 
-
 func TestDigestTreeExcludingMetadata(t *testing.T) {
 	root := t.TempDir()
 	payload := filepath.Join(root, "bin", "runtime")
