@@ -19,7 +19,7 @@ pnpm install --frozen-lockfile
 pnpm --filter @xiron/sdk build
 
 mkdir -p bin
-(cd nore && go build -o ../bin/nore ./cmd/xiron-engine)
+(cd runtime && go build -o ../bin/xiron-engine ./cmd/xiron-engine)
 (cd application && go build -o ../bin/xiron ./cmd/xiron)
 ```
 
@@ -41,7 +41,7 @@ The runtime builder compiles four host-platform Go Executors, writes manifests w
 cd examples/release_pipeline
 ../../bin/xiron provider build
 PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" \
-  ../../bin/xiron --engine-path ../../bin/nore build
+  ../../bin/xiron --engine-path ../../bin/xiron-engine build
 ```
 
 The project config declares only the local catalog and the `local` registry. The build installs the four runtime packages from that catalog; it does not require or fall back to a GitHub registry.
@@ -60,7 +60,7 @@ In the first terminal, still in `examples/release_pipeline`:
 
 ```bash
 PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" \
-  ../../bin/xiron --engine-path ../../bin/nore
+  ../../bin/xiron --engine-path ../../bin/xiron-engine
 ```
 
 Leave this foreground process running. In a second terminal, change to the same project directory and run the Assemblies.
