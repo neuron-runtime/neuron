@@ -145,7 +145,9 @@ func (i *Installer) install(ctx context.Context, pkg *Package, replace bool) (*I
 		}
 		if _, supported := i.Store.(IntegrityVerifier); !supported {
 			storedDigest, verifyErr := artifact.DigestTreeExcluding(existing.RootDir, executorrt.InstallFile)
-			if verifyErr != nil { return nil, fmt.Errorf("verify installed executor %s@%s: %w", pkg.Type, pkg.Version, verifyErr) }
+			if verifyErr != nil {
+				return nil, fmt.Errorf("verify installed executor %s@%s: %w", pkg.Type, pkg.Version, verifyErr)
+			}
 			if storedDigest != existing.Digest {
 				return nil, fmt.Errorf("%w: installed executor %s@%s has digest %s but its stored content hashes to %s", ErrIntegrityConflict, pkg.Type, pkg.Version, existing.Digest, storedDigest)
 			}
