@@ -511,11 +511,11 @@ runtime:
 	}
 }
 
-func TestLegacyNeuronEnvironmentFallback(t *testing.T) {
+func TestLegacyXironEnvironmentFallback(t *testing.T) {
 	t.Setenv("XIRON_RUNTIME_HOST", "")
-	t.Setenv("NEURON_RUNTIME_HOST", "10.0.0.21")
+	t.Setenv("XIRON_RUNTIME_HOST", "10.0.0.21")
 	t.Setenv("XIRON_EXECUTION_DURABILITY", "")
-	t.Setenv("NEURON_EXECUTION_DURABILITY", "durable")
+	t.Setenv("XIRON_EXECUTION_DURABILITY", "durable")
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
@@ -526,20 +526,20 @@ func TestLegacyNeuronEnvironmentFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Runtime.Host != "10.0.0.21" {
-		t.Errorf("runtime.host = %q, want legacy NEURON override", cfg.Runtime.Host)
+		t.Errorf("runtime.host = %q, want legacy XIRON override", cfg.Runtime.Host)
 	}
 	if cfg.Runtime.Execution.Durability != "durable" {
 		t.Errorf("durability = %q, want legacy short-name override", cfg.Runtime.Execution.Durability)
 	}
 }
 
-func TestXironEnvironmentOverridesLegacyNeuron(t *testing.T) {
+func TestXironEnvironmentOverridesLegacyXiron(t *testing.T) {
 	t.Setenv("XIRON_RUNTIME_HOST", "10.0.0.22")
-	t.Setenv("NEURON_RUNTIME_HOST", "10.0.0.21")
+	t.Setenv("XIRON_RUNTIME_HOST", "10.0.0.21")
 	t.Setenv("XIRON_EXECUTION_DURABILITY", "history")
 	t.Setenv("XIRON_RUNTIME_EXECUTION_DURABILITY", "none")
-	t.Setenv("NEURON_EXECUTION_DURABILITY", "durable")
-	t.Setenv("NEURON_RUNTIME_EXECUTION_DURABILITY", "none")
+	t.Setenv("XIRON_EXECUTION_DURABILITY", "durable")
+	t.Setenv("XIRON_RUNTIME_EXECUTION_DURABILITY", "none")
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",
