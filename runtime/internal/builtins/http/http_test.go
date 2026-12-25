@@ -366,7 +366,7 @@ func TestHTTPSendsBasicCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	if authorization != "Basic bmV1cm9uOnNlY3JldA==" {
+	if authorization != "Basic eGlyb246c2VjcmV0" {
 		t.Errorf("Authorization = %q, want the basic credentials", authorization)
 	}
 }
