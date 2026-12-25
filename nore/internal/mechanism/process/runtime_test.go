@@ -1268,24 +1268,23 @@ func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 	if incidentHandles != 2 {
 		t.Fatalf("quarantined handles for incident %d = %d, want 2 (same-handle dedup, distinct-handle retention)", id, incidentHandles)
 	}
-	pinRetained := false
-	for _, retained := range got.GenerationPinQuarantines {
-		if retained.ID != 0 && retained.Reason != "" {
-			// The snapshot does not expose native identity; the exact pin
-			// is verified by checking its retained entry below under the lock.
-			pinRetained = true
-		}
-	}
 	retainedWorkerGenerationPins.Lock()
-	pinFound := false
+	var pinID uint64
 	for _, retained := range retainedWorkerGenerationPins.pins {
 		if retained.closer == pin {
-			pinFound = true
+			pinID = retained.id
 			break
 		}
 	}
 	retainedWorkerGenerationPins.Unlock()
-	if !pinFound || !pinRetained {
+	pinInSnapshot := false
+	for _, retained := range got.GenerationPinQuarantines {
+		if retained.ID == pinID && pinID != 0 {
+			pinInSnapshot = true
+			break
+		}
+	}
+	if !pinInSnapshot {
 		t.Fatal("generation pin was not retained in the quarantine snapshot")
 	}
 	found := false
