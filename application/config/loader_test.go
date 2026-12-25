@@ -537,7 +537,9 @@ func TestXironEnvironmentOverridesLegacyNeuron(t *testing.T) {
 	t.Setenv("XIRON_RUNTIME_HOST", "10.0.0.22")
 	t.Setenv("NEURON_RUNTIME_HOST", "10.0.0.21")
 	t.Setenv("XIRON_EXECUTION_DURABILITY", "history")
+	t.Setenv("XIRON_RUNTIME_EXECUTION_DURABILITY", "none")
 	t.Setenv("NEURON_EXECUTION_DURABILITY", "durable")
+	t.Setenv("NEURON_RUNTIME_EXECUTION_DURABILITY", "none")
 
 	cfg, err := Load(Options{
 		GlobalPath:  "/nonexistent/global.yaml",

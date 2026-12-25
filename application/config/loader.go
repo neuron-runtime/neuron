@@ -213,9 +213,22 @@ func bindEnvironment(v *viper.Viper) error {
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
 	v.AutomaticEnv()
 
+	// Keys with short deployment aliases are bound below in a deliberate
+	// order; do not pre-bind their mechanically-derived names here, otherwise
+	// a legacy NEURON value could outrank a short-form XIRON value.
+	specialKeys := map[string]struct{}{
+		"runtime.execution.durability":       {},
+		"runtime.execution.waitDeadlinePolicy": {},
+		"runtime.execution.maxLifetime":      {},
+		"runtime.execution.timerPoll.interval": {},
+		"runtime.execution.timerPoll.batchSize": {},
+	}
 	keys := v.AllKeys()
 	sort.Strings(keys)
 	for _, key := range keys {
+		if _, special := specialKeys[key]; special {
+			continue
+		}
 		envKey := strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(key))
 		if err := v.BindEnv(key, "XIRON_"+envKey, "NEURON_"+envKey); err != nil {
 			return fmt.Errorf("bind %s environment: %w", key, err)
