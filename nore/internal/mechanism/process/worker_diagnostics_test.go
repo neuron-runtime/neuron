@@ -651,6 +651,7 @@ func (p *generationPinCloseFailure) Close() error {
 	p.mu.Lock()
 	p.calls++
 	started, release, err := p.closeStarted, p.closeRelease, p.err
+	p.closeStarted = nil
 	p.mu.Unlock()
 	if started != nil {
 		close(started)
