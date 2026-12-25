@@ -36,6 +36,7 @@ type retainedWorkerGenerationPinEntry struct {
 	incidentIDs    []uint64
 	closeAttempted bool
 	closeError     string
+	closeDone      chan struct{}
 }
 
 var retainedWorkerGenerationPins struct {
@@ -183,7 +184,15 @@ func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
 	}
 	if retainedWorkerGenerationPins.closed != nil {
 		if _, attempted := retainedWorkerGenerationPins.closed[pin]; attempted {
+			var closeDone <-chan struct{}
+			if entry != nil {
+				closeDone = entry.closeDone
+			}
 			retainedWorkerGenerationPins.Unlock()
+			if closeDone != nil {
+				<-closeDone
+				return closeWorkerGenerationPinOnce(pin, incidentIDs)
+			}
 			if entry == nil {
 				// A successful close removes its quarantine entry but keeps the
 				// tombstone. Stale owners can safely observe that terminal success.
@@ -197,24 +206,32 @@ func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
 		return errWorkerGenerationPinCloseAlreadyAttempted
 	}
 	entry.closeAttempted = true
+	entry.closeDone = make(chan struct{})
+	closeDone := entry.closeDone
 	if retainedWorkerGenerationPins.closed == nil {
 		retainedWorkerGenerationPins.closed = make(map[io.Closer]struct{})
 	}
 	retainedWorkerGenerationPins.closed[pin] = struct{}{}
 	retainedWorkerGenerationPins.Unlock()
 
-	err := pin.Close()
-	if err != nil {
-		retainedWorkerGenerationPins.Lock()
-		for i := range retainedWorkerGenerationPins.pins {
-			if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
-				retainedWorkerGenerationPins.pins[i].closeError = err.Error()
-				retainedWorkerGenerationPins.pins[i].reason = "generation pin close failed; ownership outcome requires reconciliation"
-				break
+	var closeErr error
+	func() {
+		defer close(closeDone)
+		closeErr = pin.Close()
+		if closeErr != nil {
+			retainedWorkerGenerationPins.Lock()
+			for i := range retainedWorkerGenerationPins.pins {
+				if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
+					retainedWorkerGenerationPins.pins[i].closeError = closeErr.Error()
+					retainedWorkerGenerationPins.pins[i].reason = "generation pin close failed; ownership outcome requires reconciliation"
+					break
+				}
 			}
+			retainedWorkerGenerationPins.Unlock()
 		}
-		retainedWorkerGenerationPins.Unlock()
-		return err
+	}()
+	if closeErr != nil {
+		return closeErr
 	}
 	releaseWorkerGenerationPinQuarantine(pin)
 	return nil
