@@ -8,37 +8,37 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/internal/cli/bootstrap"
-	"github.com/neuron-runtime/neuron/application/internal/cli/build"
-	"github.com/neuron-runtime/neuron/application/internal/cli/builtins"
-	"github.com/neuron-runtime/neuron/application/internal/cli/capabilityruntime"
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	"github.com/neuron-runtime/neuron/application/internal/cli/daemon"
-	"github.com/neuron-runtime/neuron/application/internal/cli/initcmd"
-	installcmd "github.com/neuron-runtime/neuron/application/internal/cli/installcmd"
-	"github.com/neuron-runtime/neuron/application/internal/cli/instance"
-	"github.com/neuron-runtime/neuron/application/internal/cli/newcmd"
-	providercmd "github.com/neuron-runtime/neuron/application/internal/cli/provider"
-	"github.com/neuron-runtime/neuron/application/internal/cli/register"
-	resultcmd "github.com/neuron-runtime/neuron/application/internal/cli/result"
-	"github.com/neuron-runtime/neuron/application/internal/cli/run"
-	versioncmd "github.com/neuron-runtime/neuron/application/internal/cli/version"
-	buildversion "github.com/neuron-runtime/neuron/shared/version"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/internal/cli/bootstrap"
+	"github.com/xiron-runtime/xiron/application/internal/cli/build"
+	"github.com/xiron-runtime/xiron/application/internal/cli/builtins"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
+	"github.com/xiron-runtime/xiron/application/internal/cli/daemon"
+	"github.com/xiron-runtime/xiron/application/internal/cli/executor"
+	"github.com/xiron-runtime/xiron/application/internal/cli/initcmd"
+	installcmd "github.com/xiron-runtime/xiron/application/internal/cli/installcmd"
+	"github.com/xiron-runtime/xiron/application/internal/cli/instance"
+	"github.com/xiron-runtime/xiron/application/internal/cli/newcmd"
+	providercmd "github.com/xiron-runtime/xiron/application/internal/cli/provider"
+	"github.com/xiron-runtime/xiron/application/internal/cli/register"
+	resultcmd "github.com/xiron-runtime/xiron/application/internal/cli/result"
+	"github.com/xiron-runtime/xiron/application/internal/cli/run"
+	versioncmd "github.com/xiron-runtime/xiron/application/internal/cli/version"
+	buildversion "github.com/xiron-runtime/xiron/shared/version"
 )
 
 var cfgFile string
 
-// buildProjectBeforeRun is the same pipeline used by `neuron build`.
+// buildProjectBeforeRun is the same pipeline used by `xiron build`.
 // Keeping this seam makes the bare-command ordering testable without a runtime
-// registry or a live N.O.R.E. process.
+// registry or a live Xiron Engine process.
 var buildProjectBeforeRun = build.ExecuteWith
 
 var RootCmd = &cobra.Command{
-	Use:     command.Neuron,
+	Use:     command.Xiron,
 	Short:   "Build the project and start its foreground runtime.",
-	Long:    "With no subcommand, Neuron builds and registers the project's Assemblies using the same pipeline as `neuron build`, then starts the foreground project runtime. Use `neuron build` to build and register without starting that runtime.",
+	Long:    "With no subcommand, Xiron builds and registers the project's Assemblies using the same pipeline as `xiron build`, then starts the foreground project runtime. Use `xiron build` to build and register without starting that runtime.",
 	Version: buildversion.String(),
 	RunE:    runProjectRuntime,
 }
@@ -61,24 +61,24 @@ func ExecuteContext(ctx context.Context) error {
 }
 
 func init() {
-	RootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "project config file (defaults to neuron.config.json, then neuron.config.yaml/yml)")
+	RootCmd.PersistentFlags().StringVar(&cfgFile, "config", "", "project config file (defaults to xiron.config.json, then xiron.config.yaml/yml)")
 	RootCmd.PersistentFlags().String("log-level", "info", "Set the assemblies logging level")
 	RootCmd.PersistentFlags().BoolP("verbose", "v", false, "Enable verbose output (shows runtime logs)")
-	RootCmd.PersistentFlags().String("remote", "", "Remote Neuron runtime endpoint (e.g., https://api.neuron.example.com)")
-	RootCmd.PersistentFlags().String("nore-path", "", "Path to the Neuron runtime binary")
+	RootCmd.PersistentFlags().String("remote", "", "Remote Xiron runtime endpoint (e.g., https://api.xiron.example.com)")
+	RootCmd.PersistentFlags().String("engine-path", "", "Path to the Xiron runtime binary")
 	RootCmd.PersistentFlags().Bool("force", false, "Force replacement (clear existing state before the command acts)")
 	RootCmd.PersistentFlags().String("durability", "", "Execution durability mode: none, history, or durable (overrides runtime.execution.durability)")
 
-	// --port applies to the project runtime that bare `neuron` starts. It is a
-	// local flag so `neuron run --port` keeps its own endpoint-override
+	// --port applies to the project runtime that bare `xiron` starts. It is a
+	// local flag so `xiron run --port` keeps its own endpoint-override
 	// meaning, and the configuration loader owns the precedence and validation
 	// exactly once.
 	RootCmd.Flags().String("port", "", "Port for the project runtime (integer or \"auto\"; overrides runtime.port)")
 
 	// Load the effective configuration once flags are parsed and inject it on
 	// the command context so every subcommand can read it without touching
-	// Viper itself. Direct Capability Runtime invocation is deliberately
-	// project-independent and must not load neuron.config.*, so it opts out.
+	// Viper itself. Direct Executor invocation is deliberately
+	// project-independent and must not load xiron.config.*, so it opts out.
 	RootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		if run.DirectMode(cmd) {
 			return nil
@@ -99,10 +99,10 @@ func init() {
 		register.New(),
 		instance.New(),
 		resultcmd.New(),
-		capabilityruntime.New(),
-		capabilityruntime.NewDeprecatedAlias(),
-		capabilityruntime.NewAddCmd(),
-		capabilityruntime.NewRemoveCmd(),
+		executor.New(),
+		executor.NewDeprecatedAlias(),
+		executor.NewAddCmd(),
+		executor.NewRemoveCmd(),
 		newcmd.New(),
 		versioncmd.New(),
 		installcmd.New(),
@@ -135,13 +135,13 @@ func loadConfig(cmd *cobra.Command) (config.Config, error) {
 	if remote, _ := cmd.Flags().GetString("remote"); remote != "" {
 		cli["daemon.endpoint"] = remote
 	}
-	if path, _ := cmd.Flags().GetString("nore-path"); path != "" {
-		cli["daemon.norePath"] = path
+	if path, _ := cmd.Flags().GetString("engine-path"); path != "" {
+		cli["daemon.enginePath"] = path
 	}
 	if durability, _ := cmd.Flags().GetString("durability"); durability != "" {
 		cli["runtime.execution.durability"] = durability
 	}
-	// --port is defined only on the root command (bare `neuron`); subcommands
+	// --port is defined only on the root command (bare `xiron`); subcommands
 	// such as `run` define their own --port with endpoint-override semantics.
 	// The root command is the only one without a parent; comparing against the
 	// RootCmd value here would create an initialization cycle.
@@ -165,7 +165,7 @@ func loadConfig(cmd *cobra.Command) (config.Config, error) {
 	return config.Load(opts)
 }
 
-// runProjectRuntimeProcess starts the foreground N.O.R.E. child and gives it a
+// runProjectRuntimeProcess starts the foreground Xiron Engine child and gives it a
 // bounded graceful-shutdown window when the CLI context is cancelled. The child
 // is always waited/reaped before returning.
 func runProjectRuntimeProcess(ctx context.Context, command *exec.Cmd) error {
@@ -203,7 +203,7 @@ func runProjectRuntimeProcess(ctx context.Context, command *exec.Cmd) error {
 	}
 }
 
-// runProjectRuntime is the entry point for bare `neuron` command.
+// runProjectRuntime is the entry point for bare `xiron` command.
 // It starts the project runtime in the foreground (like `npm run dev`).
 func runProjectRuntime(cmd *cobra.Command, args []string) error {
 	// Load config to get project root
@@ -212,20 +212,20 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// The bare `neuron` command starts a project runtime, so it must only run
+	// The bare `xiron` command starts a project runtime, so it must only run
 	// inside a project. ProjectDir always resolves to a usable root (falling
 	// back to the working directory for path resolution), so the real "is
 	// this a project" signal is ConfigFile — the project configuration
-	// (neuron.config.*) that was actually loaded, whether by discovery or
+	// (xiron.config.*) that was actually loaded, whether by discovery or
 	// via --config.
 	if cfg.ConfigFile == "" {
-		return fmt.Errorf("no Neuron project found in current directory or ancestors; run `neuron init` first")
+		return fmt.Errorf("no Xiron project found in current directory or ancestors; run `xiron init` first")
 	}
 
-	// Bare `neuron` is the development entry point: build and register the
-	// project's declared Assemblies before starting N.O.R.E. This uses exactly
-	// the same pipeline as `neuron build`, including manifest compilation,
-	// capability-runtime resolution, and immutable build-record persistence.
+	// Bare `xiron` is the development entry point: build and register the
+	// project's declared Assemblies before starting Xiron Engine This uses exactly
+	// the same pipeline as `xiron build`, including manifest compilation,
+	// executor resolution, and immutable build-record persistence.
 	verbose, _ := cmd.Flags().GetBool("verbose")
 	force, _ := cmd.Flags().GetBool("force")
 	if err := buildProjectBeforeRun(cmd, build.Options{
@@ -236,14 +236,14 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("build project before starting runtime: %w", err)
 	}
 
-	// Build the nore command
-	noreBin, err := bootstrap.NoreBinaryPath(cfg)
+	// Build the xiron-engine command
+	engineBin, err := bootstrap.EngineBinaryPath(cfg)
 	if err != nil {
-		return fmt.Errorf("find nore binary: %w", err)
+		return fmt.Errorf("find xiron-engine binary: %w", err)
 	}
 
-	// Prepare arguments for nore --project
-	noreArgs := []string{
+	// Prepare arguments for xiron-engine --project
+	engineArgs := []string{
 		"--project",
 		"--project-root", cfg.ProjectDir,
 		"--host", cfg.Runtime.Host,
@@ -251,21 +251,21 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 
 	// Add port if configured
 	if !cfg.Runtime.Port.IsAuto() {
-		noreArgs = append(noreArgs, "--port", fmt.Sprintf("%d", cfg.Runtime.Port.Number))
+		engineArgs = append(engineArgs, "--port", fmt.Sprintf("%d", cfg.Runtime.Port.Number))
 	}
 
-	// Add capability runtime store if configured
-	if store := cfg.CapabilityRuntimes.StoreDir; store != "" {
-		noreArgs = append(noreArgs, "--capability-runtime-store", store)
+	// Add executor store if configured
+	if store := cfg.Executors.StoreDir; store != "" {
+		engineArgs = append(engineArgs, "--executor-store", store)
 	}
 
 	// Add detached drain timeout if configured
 	if cfg.Runtime.DetachedDrainTimeout != "" {
-		noreArgs = append(noreArgs, "--detached-drain-timeout", cfg.Runtime.DetachedDrainTimeout)
+		engineArgs = append(engineArgs, "--detached-drain-timeout", cfg.Runtime.DetachedDrainTimeout)
 	}
 
 	// Add workers
-	noreArgs = append(noreArgs, "--workers", fmt.Sprintf("%d", cfg.Runtime.Workers.Max))
+	engineArgs = append(engineArgs, "--workers", fmt.Sprintf("%d", cfg.Runtime.Workers.Max))
 
 	// Add storage backend and data dir
 	driver := cfg.Storage.Driver
@@ -273,7 +273,7 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 		driver = cfg.Storage.Provider
 	}
 	if driver != "" {
-		noreArgs = append(noreArgs, "--storage-driver", driver)
+		engineArgs = append(engineArgs, "--storage-driver", driver)
 	}
 
 	dir := cfg.Storage.Directory
@@ -281,44 +281,44 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 		dir = cfg.Storage.Path
 	}
 	if dir != "" {
-		noreArgs = append(noreArgs, "--data-dir", dir)
-		noreArgs = append(noreArgs, "--storage-path", dir)
+		engineArgs = append(engineArgs, "--data-dir", dir)
+		engineArgs = append(engineArgs, "--storage-path", dir)
 	}
 	if cfg.Storage.DSN != "" {
-		noreArgs = append(noreArgs, "--storage-dsn", cfg.Storage.DSN)
+		engineArgs = append(engineArgs, "--storage-dsn", cfg.Storage.DSN)
 	}
 
 	// Add durability mode (deployment-level; project config rejects it)
 	durability := cfg.Runtime.Execution.Durability
 	if durability != "" {
-		noreArgs = append(noreArgs, "--durability", durability)
+		engineArgs = append(engineArgs, "--durability", durability)
 	}
 	if cfg.Runtime.Execution.Retention.MaxAge != "" {
-		noreArgs = append(noreArgs, "--retention-max-age", cfg.Runtime.Execution.Retention.MaxAge)
+		engineArgs = append(engineArgs, "--retention-max-age", cfg.Runtime.Execution.Retention.MaxAge)
 	}
 	if cfg.Runtime.Execution.Retention.MaxArtifactsPerVersion > 0 {
-		noreArgs = append(noreArgs, "--retention-max-artifacts-per-version", fmt.Sprintf("%d", cfg.Runtime.Execution.Retention.MaxArtifactsPerVersion))
+		engineArgs = append(engineArgs, "--retention-max-artifacts-per-version", fmt.Sprintf("%d", cfg.Runtime.Execution.Retention.MaxArtifactsPerVersion))
 	}
 
 	// Operational wait/timer policy is deployment-level: the project file
 	// rejects it, so the effective values come from global config, the
 	// environment, or compiled defaults. Forward what Load validated so the
-	// runtime enforces the same policy Neuron resolved.
+	// runtime enforces the same policy Xiron resolved.
 	if policy := cfg.Runtime.Execution.WaitDeadlinePolicy; policy != "" {
-		noreArgs = append(noreArgs, "--wait-deadline-policy", policy)
+		engineArgs = append(engineArgs, "--wait-deadline-policy", policy)
 	}
 	if lifetime := cfg.Runtime.Execution.MaxLifetime; lifetime != "" {
-		noreArgs = append(noreArgs, "--execution-max-lifetime", lifetime)
+		engineArgs = append(engineArgs, "--execution-max-lifetime", lifetime)
 	}
 	if interval := cfg.Runtime.Execution.TimerPoll.Interval; interval != "" {
-		noreArgs = append(noreArgs, "--timer-poll-interval", interval)
+		engineArgs = append(engineArgs, "--timer-poll-interval", interval)
 	}
 	if batchSize := cfg.Runtime.Execution.TimerPoll.BatchSize; batchSize > 0 {
-		noreArgs = append(noreArgs, "--timer-poll-batch-size", fmt.Sprintf("%d", batchSize))
+		engineArgs = append(engineArgs, "--timer-poll-batch-size", fmt.Sprintf("%d", batchSize))
 	}
 
 	// The built-in capability policy travels with the runtime: it states what
-	// the built-in capability runtimes may reach, and the runtime enforces it.
+	// the built-in executors may reach, and the runtime enforces it.
 	policy, err := cfg.BuiltinPolicy()
 	if err != nil {
 		return err
@@ -327,24 +327,24 @@ func runProjectRuntime(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	noreArgs = append(noreArgs, "--builtin-policy", policyJSON)
+	engineArgs = append(engineArgs, "--builtin-policy", policyJSON)
 
-	// Execute nore with the project's stdout/stderr so the user sees the logs
-	noreCmd := exec.Command(noreBin, noreArgs...)
-	noreCmd.Stdout = cmd.OutOrStdout()
-	noreCmd.Stderr = cmd.ErrOrStderr()
+	// Execute xiron-engine with the project's stdout/stderr so the user sees the logs
+	engineCmd := exec.Command(engineBin, engineArgs...)
+	engineCmd.Stdout = cmd.OutOrStdout()
+	engineCmd.Stderr = cmd.ErrOrStderr()
 
 	// Forward environment
-	noreCmd.Env = os.Environ()
+	engineCmd.Env = os.Environ()
 
-	// Add NEURON_API_TOKEN if set
-	if token := os.Getenv("NEURON_API_TOKEN"); token != "" {
-		noreCmd.Env = append(noreCmd.Env, "NEURON_API_TOKEN="+token)
+	// Add XIRON_API_TOKEN if set
+	if token := os.Getenv("XIRON_API_TOKEN"); token != "" {
+		engineCmd.Env = append(engineCmd.Env, "XIRON_API_TOKEN="+token)
 	}
 
 	// Run and wait. CommandContext is intentionally not used: its cancellation
-	// kills the child before N.O.R.E. can drain instances and release its lease.
-	if err := runProjectRuntimeProcess(cmd.Context(), noreCmd); err != nil {
+	// kills the child before Xiron Engine can drain instances and release its lease.
+	if err := runProjectRuntimeProcess(cmd.Context(), engineCmd); err != nil {
 		// Check if it was a signal interrupt
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			if ws := exitErr.Sys(); ws != nil {

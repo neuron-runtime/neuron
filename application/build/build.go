@@ -1,4 +1,4 @@
-// Package build produces the canonical .neuron/manifest.json from a project
+// Package build produces the canonical .xiron/manifest.json from a project
 // root for a given authoring language. It is the language-agnostic seam between
 // the CLI and the project frontends: the CLI resolves a language and asks this
 // package to build; it never touches project files itself. This package also
@@ -15,11 +15,11 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/neuron-runtime/neuron/application/build/builder"
-	ts "github.com/neuron-runtime/neuron/application/build/typescript"
-	yamlb "github.com/neuron-runtime/neuron/application/build/yaml"
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/application/language"
+	"github.com/xiron-runtime/xiron/application/build/builder"
+	ts "github.com/xiron-runtime/xiron/application/build/typescript"
+	yamlb "github.com/xiron-runtime/xiron/application/build/yaml"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/application/language"
 )
 
 // Options and Builder are re-exported for callers of this package.
@@ -90,7 +90,7 @@ func BuildAssembly(ctx context.Context, lang language.Language, opts Options) (*
 	if err := manifest.ApplyIdentity(sys, opts.Name, opts.Version); err != nil {
 		return nil, fmt.Errorf("apply assembly identity: %w", err)
 	}
-	// Project variables (neuron.config.*) are written into the manifest
+	// Project variables (xiron.config.*) are written into the manifest
 	// exactly once, here, for every authoring language — a builder that no
 	// longer knows about them (the YAML path) cannot drop them and a builder
 	// that never did (the TypeScript path) cannot silently omit them. A nil

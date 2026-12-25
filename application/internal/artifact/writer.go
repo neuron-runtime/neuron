@@ -59,7 +59,7 @@ func WriteTarGz(dst string, files []ArchiveFile) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".neuron-archive-*")
+	tmp, err := os.CreateTemp(dir, ".xiron-archive-*")
 	if err != nil {
 		return err
 	}

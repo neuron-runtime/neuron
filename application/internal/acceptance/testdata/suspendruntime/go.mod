@@ -3,8 +3,8 @@ module acctest/suspendruntime
 go 1.26.5
 
 require (
-	github.com/neuron-runtime/neuron/packages/executor-sdks/golang v0.0.0
-	github.com/neuron-runtime/neuron/shared v0.0.0
+	github.com/xiron-runtime/xiron/packages/executor-sdks/golang v0.0.0
+	github.com/xiron-runtime/xiron/shared v0.0.0
 )
 
 require (
@@ -16,6 +16,6 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/neuron-runtime/neuron/packages/executor-sdks/golang => ../../../../../packages/executor-sdks/golang
+replace github.com/xiron-runtime/xiron/packages/executor-sdks/golang => ../../../../../packages/executor-sdks/golang
 
-replace github.com/neuron-runtime/neuron/shared => ../../../../../shared
+replace github.com/xiron-runtime/xiron/shared => ../../../../../shared

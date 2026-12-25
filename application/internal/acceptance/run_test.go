@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// `neuron run` discovers the runtime from any directory inside the project, not
+// `xiron run` discovers the runtime from any directory inside the project, not
 // only from the project root.
 func TestRunFromSubdirectory(t *testing.T) {
 	p := writeProject(t)
@@ -21,32 +21,32 @@ func TestRunFromSubdirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result := runNeuron(t, nested, nil, "run", "--params", `{"name":"Ada"}`)
+	result := runXiron(t, nested, nil, "run", "--params", `{"name":"Ada"}`)
 	if result.code != 0 {
-		t.Fatalf("neuron run from a subdirectory exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
+		t.Fatalf("xiron run from a subdirectory exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
 	if got := decodeSingleJSON(t, result.stdout)["caller"]; got != "Ada" {
 		t.Errorf("caller = %v, want Ada", got)
 	}
 }
 
-// `neuron run --port` targets the local runtime even when it publishes a
+// `xiron run --port` targets the local runtime even when it publishes a
 // discovery record for automatic discovery.
 func TestRunWithPortOverride(t *testing.T) {
 	p := writeProject(t)
 	buildProject(t, p.root)
 	session := startRuntime(t, p.root)
 
-	result := runNeuron(t, p.root, nil, "run", "--port", session.record.Port, p.assembly, "--params", `{"name":"Ada"}`)
+	result := runXiron(t, p.root, nil, "run", "--port", session.record.Port, p.assembly, "--params", `{"name":"Ada"}`)
 	if result.code != 0 {
-		t.Fatalf("neuron run --port exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
+		t.Fatalf("xiron run --port exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
 	if got := decodeSingleJSON(t, result.stdout)["caller"]; got != "Ada" {
 		t.Errorf("caller = %v, want Ada", got)
 	}
 }
 
-// `neuron run --remote` addresses a runtime by URL from outside the project,
+// `xiron run --remote` addresses a runtime by URL from outside the project,
 // authenticating with the token the discovery record publishes.
 func TestRunWithRemoteEndpoint(t *testing.T) {
 	p := writeProject(t)
@@ -54,19 +54,19 @@ func TestRunWithRemoteEndpoint(t *testing.T) {
 	session := startRuntime(t, p.root)
 
 	outside := t.TempDir()
-	result := runNeuron(t, outside,
-		[]string{"NEURON_API_TOKEN=" + session.record.Token},
+	result := runXiron(t, outside,
+		[]string{"XIRON_API_TOKEN=" + session.record.Token},
 		"run", "--remote", session.record.Endpoint(), p.assembly, "--params", `{"name":"Ada"}`,
 	)
 	if result.code != 0 {
-		t.Fatalf("neuron run --remote exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
+		t.Fatalf("xiron run --remote exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
 	if got := decodeSingleJSON(t, result.stdout)["caller"]; got != "Ada" {
 		t.Errorf("caller = %v, want Ada", got)
 	}
 }
 
-// `neuron run --params` returns the Assembly result on stdout and nothing else;
+// `xiron run --params` returns the Assembly result on stdout and nothing else;
 // the result is assembled from two different capabilities plus an Assembly
 // parameter.
 func TestRunWithParamsReturnsAssemblyResult(t *testing.T) {
@@ -74,9 +74,9 @@ func TestRunWithParamsReturnsAssemblyResult(t *testing.T) {
 	buildProject(t, p.root)
 	startRuntime(t, p.root)
 
-	result := runNeuron(t, p.root, nil, "run", p.assembly, "--params", `{"name":"Ada"}`)
+	result := runXiron(t, p.root, nil, "run", p.assembly, "--params", `{"name":"Ada"}`)
 	if result.code != 0 {
-		t.Fatalf("neuron run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
+		t.Fatalf("xiron run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
 
 	want := map[string]any{
@@ -90,7 +90,7 @@ func TestRunWithParamsReturnsAssemblyResult(t *testing.T) {
 	}
 }
 
-// `neuron run --params-file` is equivalent to `--params` without shell quoting.
+// `xiron run --params-file` is equivalent to `--params` without shell quoting.
 func TestRunWithParamsFile(t *testing.T) {
 	p := writeProject(t)
 	buildProject(t, p.root)
@@ -101,9 +101,9 @@ func TestRunWithParamsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result := runNeuron(t, p.root, nil, "run", p.assembly, "--params-file", paramsPath)
+	result := runXiron(t, p.root, nil, "run", p.assembly, "--params-file", paramsPath)
 	if result.code != 0 {
-		t.Fatalf("neuron run --params-file exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
+		t.Fatalf("xiron run --params-file exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
 	if got := decodeSingleJSON(t, result.stdout)["caller"]; got != "Grace" {
 		t.Errorf("caller = %v, want Grace", got)
@@ -117,7 +117,7 @@ func TestFailedExecutionExitsNonZeroWithDiagnostics(t *testing.T) {
 	buildProject(t, p.root)
 	startRuntime(t, p.root)
 
-	result := runNeuron(t, p.root, nil, "run", p.failing, "--params", `{"name":"Ada"}`)
+	result := runXiron(t, p.root, nil, "run", p.failing, "--params", `{"name":"Ada"}`)
 	if result.code == 0 {
 		t.Fatalf("failed execution exit = 0, want non-zero\nstdout: %s", result.stdout)
 	}
@@ -138,7 +138,7 @@ func TestCanonicalManifestUsesStructuredReferences(t *testing.T) {
 	p := writeProject(t)
 	buildProject(t, p.root)
 
-	path := filepath.Join(p.root, ".neuron", "assemblies", p.assembly, "manifest.json")
+	path := filepath.Join(p.root, ".xiron", "assemblies", p.assembly, "manifest.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -193,20 +193,20 @@ func TestCanonicalManifestUsesStructuredReferences(t *testing.T) {
 func TestBuildIsDeterministic(t *testing.T) {
 	p := writeProject(t)
 
-	first := runNeuron(t, p.root, nil, "build")
+	first := runXiron(t, p.root, nil, "build")
 	if first.code != 0 {
 		t.Fatalf("first build exit = %d\nstdout: %s\nstderr: %s", first.code, first.stdout, first.stderr)
 	}
-	firstManifest, err := os.ReadFile(filepath.Join(p.root, ".neuron", "assemblies", p.assembly, "manifest.json"))
+	firstManifest, err := os.ReadFile(filepath.Join(p.root, ".xiron", "assemblies", p.assembly, "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	second := runNeuron(t, p.root, nil, "build")
+	second := runXiron(t, p.root, nil, "build")
 	if second.code != 0 {
 		t.Fatalf("second build exit = %d\nstdout: %s\nstderr: %s", second.code, second.stdout, second.stderr)
 	}
-	secondManifest, err := os.ReadFile(filepath.Join(p.root, ".neuron", "assemblies", p.assembly, "manifest.json"))
+	secondManifest, err := os.ReadFile(filepath.Join(p.root, ".xiron", "assemblies", p.assembly, "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

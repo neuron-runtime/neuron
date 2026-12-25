@@ -1,7 +1,7 @@
-// Package yaml implements the Builder for YAML-authored Neuron projects. It
+// Package yaml implements the Builder for YAML-authored Xiron projects. It
 // resolves the project layout (assemblies/, capabilities/, bindings/) into a
 // manifest; the build package then applies the project-configured identity,
-// canonicalizes, and persists it as .neuron/manifest.json.
+// canonicalizes, and persists it as .xiron/manifest.json.
 package yaml
 
 import (
@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/neuron-runtime/neuron/application/build/builder"
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/application/language"
-	"github.com/neuron-runtime/neuron/application/project"
+	"github.com/xiron-runtime/xiron/application/build/builder"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/application/language"
+	"github.com/xiron-runtime/xiron/application/project"
 )
 
-// Builder resolves YAML Neuron projects into the canonical manifest.
+// Builder resolves YAML Xiron projects into the canonical manifest.
 type Builder struct {
 	// Out receives progress output; nil discards it.
 	Out io.Writer

@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/neuron-runtime/neuron/shared/types/builtins"
+	"github.com/xiron-runtime/xiron/shared/types/builtins"
 )
 
-// BuiltinsConfig bounds the built-in capability runtimes N.O.R.E. provides.
+// BuiltinsConfig bounds the built-in executors Xiron Engine provides.
 //
-// The built-ins are the only capability runtimes that are not installed
+// The built-ins are the only executors that are not installed
 // artifacts: they are compiled into the runtime and they reach outside it —
 // they open sockets, run programs, and touch the filesystem. The reach they
 // are allowed is configured here, per built-in, because a capability that can
@@ -100,7 +100,7 @@ type BuiltinLimitsConfig struct {
 	DefaultTimeout string `yaml:"defaultTimeout,omitempty" mapstructure:"defaultTimeout"`
 }
 
-// BuiltinPolicy resolves the policy the built-in capability runtimes run
+// BuiltinPolicy resolves the policy the built-in executors run
 // under from the effective configuration.
 //
 // The resolution is the shared one, so the configuration can only narrow the

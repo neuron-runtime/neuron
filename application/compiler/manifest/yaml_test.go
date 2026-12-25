@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/project"
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/application/project"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 // resolvedProjectWithResult builds a minimal resolved YAML project whose
@@ -15,7 +15,7 @@ func resolvedProjectWithResult() *project.ResolvedProject {
 	return &project.ResolvedProject{
 		Assembly: project.ResolvedAssembly{
 			Definition: project.AssemblyFile{
-				APIVersion: "neuron/v1",
+				APIVersion: "xiron/v1",
 				Kind:       "Assembly",
 				Metadata:   project.AssemblyMetadata{Name: "order-processing", Version: "1.0.0"},
 				Result: &core.AssemblyResult{

@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	providerapp "github.com/neuron-runtime/neuron/application/provider"
+	providerapp "github.com/xiron-runtime/xiron/application/provider"
 )
 
 type FileSystemStore struct {

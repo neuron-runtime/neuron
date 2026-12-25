@@ -6,26 +6,26 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
 	"github.com/spf13/viper"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 // Options controls how Load assembles the effective configuration.
 type Options struct {
 	// ProjectDir is the project root used to locate the project configuration
-	// (neuron.config.json/.yaml/.yml) and to resolve relative paths. It may be
+	// (xiron.config.json/.yaml/.yml) and to resolve relative paths. It may be
 	// empty.
 	ProjectDir string
 
 	// GlobalPath overrides the global configuration file. When empty the
-	// default ~/.config/neuron/config.yaml is used.
+	// default ~/.config/xiron/config.yaml is used.
 	GlobalPath string
 
 	// ProjectPath overrides the project configuration file. When empty it is
-	// derived from ProjectDir (neuron.config.json/.yaml/.yml).
+	// derived from ProjectDir (xiron.config.json/.yaml/.yml).
 	ProjectPath string
 
-	// Environment enables NEURON_* environment-variable overrides.
+	// Environment enables XIRON_* environment-variable overrides.
 	Environment bool
 
 	// CLI holds the final command-level overrides keyed by config path, e.g.
@@ -69,7 +69,7 @@ func Load(opts Options) (Config, error) {
 		projectPath, extraCandidates = findProjectConfig(opts.ProjectDir)
 		for _, p := range extraCandidates {
 			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf(
-				"multiple neuron.config.* candidates found; using %s (also found: %s)", projectPath, p,
+				"multiple xiron.config.* candidates found; using %s (also found: %s)", projectPath, p,
 			))
 		}
 	}
@@ -79,7 +79,7 @@ func Load(opts Options) (Config, error) {
 		}
 		if isLegacyConfigName(projectPath) {
 			return Config{}, fmt.Errorf(
-				"project config uses the removed name %s: rename it to neuron.config.json, neuron.config.yaml, or neuron.config.yml",
+				"project config uses the removed name %s: rename it to xiron.config.json, xiron.config.yaml, or xiron.config.yml",
 				filepath.Base(projectPath),
 			)
 		}
@@ -92,12 +92,12 @@ func Load(opts Options) (Config, error) {
 		}
 		cfg.ConfigFile = projectPath
 	} else if opts.ProjectDir != "" {
-		// The neuron.yaml / neuron.yml names are reserved for the YAML
+		// The xiron.yaml / xiron.yml names are reserved for the YAML
 		// authoring surface and were removed as config names. Refuse to run
 		// with defaults when one sits in the project root.
 		if legacy := legacyConfigName(opts.ProjectDir); legacy != "" {
 			return Config{}, fmt.Errorf(
-				"project config uses the removed name %s: rename it to neuron.config.json, neuron.config.yaml, or neuron.config.yml",
+				"project config uses the removed name %s: rename it to xiron.config.json, xiron.config.yaml, or xiron.config.yml",
 				legacy,
 			)
 		}
@@ -105,15 +105,15 @@ func Load(opts Options) (Config, error) {
 
 	// Environment variables.
 	if opts.Environment {
-		v.SetEnvPrefix("NEURON")
+		v.SetEnvPrefix("XIRON")
 		v.SetEnvKeyReplacer(strings.NewReplacer(".", "_", "-", "_"))
 		v.AutomaticEnv()
 		// Durability is a deployment-level setting with a documented short
 		// environment name, so bind it explicitly instead of deriving
-		// NEURON_RUNTIME_EXECUTION_DURABILITY from its configuration path.
+		// XIRON_RUNTIME_EXECUTION_DURABILITY from its configuration path.
 		if err := v.BindEnv("runtime.execution.durability",
-			"NEURON_EXECUTION_DURABILITY",
-			"NEURON_RUNTIME_EXECUTION_DURABILITY",
+			"XIRON_EXECUTION_DURABILITY",
+			"XIRON_RUNTIME_EXECUTION_DURABILITY",
 		); err != nil {
 			return Config{}, fmt.Errorf("bind durability environment: %w", err)
 		}
@@ -125,19 +125,19 @@ func Load(opts Options) (Config, error) {
 		}{
 			{
 				key:   "runtime.execution.waitDeadlinePolicy",
-				names: []string{"NEURON_WAIT_DEADLINE_POLICY", "NEURON_RUNTIME_EXECUTION_WAIT_DEADLINE_POLICY"},
+				names: []string{"XIRON_WAIT_DEADLINE_POLICY", "XIRON_RUNTIME_EXECUTION_WAIT_DEADLINE_POLICY"},
 			},
 			{
 				key:   "runtime.execution.maxLifetime",
-				names: []string{"NEURON_EXECUTION_MAX_LIFETIME", "NEURON_RUNTIME_EXECUTION_MAX_LIFETIME"},
+				names: []string{"XIRON_EXECUTION_MAX_LIFETIME", "XIRON_RUNTIME_EXECUTION_MAX_LIFETIME"},
 			},
 			{
 				key:   "runtime.execution.timerPoll.interval",
-				names: []string{"NEURON_TIMER_POLL_INTERVAL", "NEURON_RUNTIME_EXECUTION_TIMERPOLL_INTERVAL"},
+				names: []string{"XIRON_TIMER_POLL_INTERVAL", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_INTERVAL"},
 			},
 			{
 				key:   "runtime.execution.timerPoll.batchSize",
-				names: []string{"NEURON_TIMER_POLL_BATCH_SIZE", "NEURON_RUNTIME_EXECUTION_TIMERPOLL_BATCHSIZE"},
+				names: []string{"XIRON_TIMER_POLL_BATCH_SIZE", "XIRON_RUNTIME_EXECUTION_TIMERPOLL_BATCHSIZE"},
 			},
 		}
 		for _, binding := range operationalEnv {
@@ -173,7 +173,7 @@ func Load(opts Options) (Config, error) {
 	cfg.Runtime.Execution.Durability = durability
 
 	// Operational wait and timer policy is validated at load time so a bad
-	// deployment value fails `neuron build`/`neuron run` instead of surfacing as
+	// deployment value fails `xiron build`/`xiron run` instead of surfacing as
 	// a partially applied bound inside the engine. These are deployment-level
 	// settings; project files are refused earlier by validateConfigFile.
 	waitPolicy, err := core.NormalizeWaitDeadlinePolicy(cfg.Runtime.Execution.WaitDeadlinePolicy)
@@ -192,10 +192,10 @@ func Load(opts Options) (Config, error) {
 	}
 
 	// The project root is the directory that owns the project configuration
-	// (neuron.config.*). When --config selects a file, the root is that file's
+	// (xiron.config.*). When --config selects a file, the root is that file's
 	// directory; otherwise it is the nearest ancestor of the working directory
 	// that holds a project config, falling back to the working directory. All
-	// project-relative paths (local capability runtime roots, storage, entry) resolve
+	// project-relative paths (local executor roots, storage, entry) resolve
 	// against this root.
 	cfg.ProjectDir = projectRootFor(opts, projectPath)
 
@@ -266,7 +266,7 @@ func registerDefaults(v *viper.Viper, cfg Config) {
 
 	v.SetDefault("daemon.endpoint", cfg.Daemon.Endpoint)
 	v.SetDefault("daemon.socket", cfg.Daemon.Socket)
-	v.SetDefault("daemon.norePath", cfg.Daemon.NorePath)
+	v.SetDefault("daemon.enginePath", cfg.Daemon.EnginePath)
 	v.SetDefault("daemon.pidFile", cfg.Daemon.PIDFile)
 
 	v.SetDefault("storage.provider", cfg.Storage.Provider)
@@ -278,23 +278,23 @@ func registerDefaults(v *viper.Viper, cfg Config) {
 	v.SetDefault("inspector.enabled", cfg.Inspector.Enabled)
 	v.SetDefault("inspector.address", cfg.Inspector.Address)
 
-	if len(cfg.CapabilityRuntimes.Registries) > 0 {
-		items := make([]map[string]any, 0, len(cfg.CapabilityRuntimes.Registries))
-		for _, reg := range cfg.CapabilityRuntimes.Registries {
+	if len(cfg.Executors.Registries) > 0 {
+		items := make([]map[string]any, 0, len(cfg.Executors.Registries))
+		for _, reg := range cfg.Executors.Registries {
 			items = append(items, map[string]any{
 				"name": reg.Name,
 				"url":  reg.URL,
 			})
 		}
-		v.SetDefault("capabilityRuntimes.registries", items)
+		v.SetDefault("executors.registries", items)
 	}
 
-	v.SetDefault("capabilityRuntimes.storeDir", cfg.CapabilityRuntimes.StoreDir)
-	if len(cfg.CapabilityRuntimes.DefaultRegistries) > 0 {
-		v.SetDefault("capabilityRuntimes.defaultRegistries", cfg.CapabilityRuntimes.DefaultRegistries)
+	v.SetDefault("executors.storeDir", cfg.Executors.StoreDir)
+	if len(cfg.Executors.DefaultRegistries) > 0 {
+		v.SetDefault("executors.defaultRegistries", cfg.Executors.DefaultRegistries)
 	}
-	if len(cfg.CapabilityRuntimes.LocalRoots) > 0 {
-		v.SetDefault("capabilityRuntimes.localRoots", cfg.CapabilityRuntimes.LocalRoots)
+	if len(cfg.Executors.LocalRoots) > 0 {
+		v.SetDefault("executors.localRoots", cfg.Executors.LocalRoots)
 	}
 
 	if len(cfg.Providers.Registries) > 0 {
@@ -349,7 +349,7 @@ func resolvePaths(cfg *Config, projectDir string) {
 	cfg.Storage.Path = Expand(cfg.Storage.Path, projectDir)
 	cfg.Daemon.Socket = Expand(cfg.Daemon.Socket, projectDir)
 	cfg.Daemon.PIDFile = Expand(cfg.Daemon.PIDFile, projectDir)
-	cfg.CapabilityRuntimes.StoreDir = Expand(cfg.CapabilityRuntimes.StoreDir, projectDir)
+	cfg.Executors.StoreDir = Expand(cfg.Executors.StoreDir, projectDir)
 	cfg.Providers.StoreDir = Expand(cfg.Providers.StoreDir, projectDir)
 	cfg.Entry = Expand(cfg.Entry, projectDir)
 	for i := range cfg.Assemblies {
@@ -358,12 +358,12 @@ func resolvePaths(cfg *Config, projectDir string) {
 		}
 	}
 
-	if cfg.Daemon.NorePath != "" {
-		cfg.Daemon.NorePath = Expand(cfg.Daemon.NorePath, projectDir)
+	if cfg.Daemon.EnginePath != "" {
+		cfg.Daemon.EnginePath = Expand(cfg.Daemon.EnginePath, projectDir)
 	}
 
-	for i := range cfg.CapabilityRuntimes.LocalRoots {
-		cfg.CapabilityRuntimes.LocalRoots[i] = Expand(cfg.CapabilityRuntimes.LocalRoots[i], projectDir)
+	for i := range cfg.Executors.LocalRoots {
+		cfg.Executors.LocalRoots[i] = Expand(cfg.Executors.LocalRoots[i], projectDir)
 	}
 
 	for i := range cfg.Providers.LocalRoots {
@@ -372,8 +372,8 @@ func resolvePaths(cfg *Config, projectDir string) {
 
 	resolveBuiltinPaths(cfg, projectDir)
 
-	for i := range cfg.CapabilityRuntimes.Registries {
-		reg := &cfg.CapabilityRuntimes.Registries[i]
+	for i := range cfg.Executors.Registries {
+		reg := &cfg.Executors.Registries[i]
 		if reg.Name == "local" && reg.URL != "" && reg.URL != "local://" {
 			reg.URL = Expand(reg.URL, projectDir)
 		}
@@ -382,7 +382,7 @@ func resolvePaths(cfg *Config, projectDir string) {
 
 // findProjectConfig locates the project configuration file by its modern name,
 // walking upward from projectDir until it finds one or reaches the user's home
-// directory or the fileassembly root. The legacy neuron.yaml/neuron.yml names
+// directory or the fileassembly root. The legacy xiron.yaml/xiron.yml names
 // are deliberately not accepted. It returns the chosen file and any other
 // candidates found in the same directory so callers can warn about ambiguity.
 func findProjectConfig(projectDir string) (string, []string) {
@@ -401,7 +401,7 @@ func findProjectConfig(projectDir string) (string, []string) {
 	var others []string
 	for {
 		found := ""
-		for _, name := range []string{"neuron.config.json", "neuron.config.yaml", "neuron.config.yml"} {
+		for _, name := range []string{"xiron.config.json", "xiron.config.yaml", "xiron.config.yml"} {
 			p := filepath.Join(dir, name)
 			if fileExists(p) {
 				if found == "" {
@@ -429,7 +429,7 @@ func findProjectConfig(projectDir string) (string, []string) {
 // legacyConfigName returns the removed legacy project-config name present in
 // projectDir, or the empty string.
 func legacyConfigName(projectDir string) string {
-	for _, name := range []string{"neuron.yaml", "neuron.yml"} {
+	for _, name := range []string{"xiron.yaml", "xiron.yml"} {
 		p := filepath.Join(projectDir, name)
 		if fileExists(p) {
 			return name
@@ -441,7 +441,7 @@ func legacyConfigName(projectDir string) string {
 // isLegacyConfigName reports whether path uses a removed legacy config name.
 func isLegacyConfigName(path string) bool {
 	switch filepath.Base(path) {
-	case "neuron.yaml", "neuron.yml":
+	case "xiron.yaml", "xiron.yml":
 		return true
 	default:
 		return false

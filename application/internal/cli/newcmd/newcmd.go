@@ -14,47 +14,47 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 //go:embed templates
 var templateFS embed.FS
 
 const (
-	sdkModulePath       = "github.com/neuron-runtime/neuron/packages/executor-sdks/golang"
-	sharedModulePath    = "github.com/neuron-runtime/neuron/shared"
-	sharedTypesPackage  = sharedModulePath + "/types/capabilityruntime"
+	sdkModulePath       = "github.com/xiron-runtime/xiron/packages/executor-sdks/golang"
+	sharedModulePath    = "github.com/xiron-runtime/xiron/shared"
+	sharedTypesPackage  = sharedModulePath + "/types/executor"
 	generatedVersion    = "1.0.0"
 	releaseWorkflowPath = ".github/workflows/release.yml"
 )
 
-// New returns the `neuron new` command.
+// New returns the `xiron new` command.
 func New() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   command.New,
-		Short: "Create new Neuron projects and capability runtimes",
-		Long:  "Create new Neuron projects or capability runtimes from templates.",
+		Short: "Create new Xiron projects and executors",
+		Long:  "Create new Xiron projects or executors from templates.",
 	}
 
-	cmd.AddCommand(newCapabilityRuntimeCmd())
+	cmd.AddCommand(newExecutorCmd())
 
 	return cmd
 }
 
-// newCapabilityRuntimeCmd creates the `neuron new capability-runtime` subcommand.
-func newCapabilityRuntimeCmd() *cobra.Command {
+// newExecutorCmd creates the `xiron new executor` subcommand.
+func newExecutorCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "capability-runtime <name>",
-		Short: "Generate a new capability runtime project",
-		Long: "Generate a new capability runtime project from the official Go SDK template.\n\n" +
-			"The generated runtime speaks the canonical gRPC protocol (neuron/capability-runtime-v1)\n" +
-			"and uses temporary absolute module replaces into this Neuron source tree until the\n" +
+		Use:   "executor <name>",
+		Short: "Generate a new executor project",
+		Long: "Generate a new executor project from the official Go SDK template.\n\n" +
+			"The generated runtime speaks the canonical gRPC protocol (xiron/executor-v1)\n" +
+			"and uses temporary absolute module replaces into this Xiron source tree until the\n" +
 			"SDK and shared contracts are published. A generated project is not portable until\n" +
 			"those replaces are removed.\n\n" +
 			"Example:\n" +
-			"  neuron new capability-runtime my-org:my-runtime --lang go",
+			"  xiron new executor my-org:my-runtime --lang go",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
@@ -71,13 +71,13 @@ func newCapabilityRuntimeCmd() *cobra.Command {
 				dir = "."
 			}
 
-			return generateCapabilityRuntime(cmd.Context(), name, dir, description, capabilityName)
+			return generateExecutor(cmd.Context(), name, dir, description, capabilityName)
 		},
 	}
 
-	cmd.Flags().StringP("lang", "l", "go", "capability runtime language (go)")
+	cmd.Flags().StringP("lang", "l", "go", "executor language (go)")
 	cmd.Flags().StringP("dir", "d", "", "target directory (default: current)")
-	cmd.Flags().String("description", "", "capability runtime description")
+	cmd.Flags().String("description", "", "executor description")
 	cmd.Flags().String("capability", "", "capability name (defaults to name)")
 
 	return cmd
@@ -91,20 +91,20 @@ type generatedFile struct {
 	mode os.FileMode
 }
 
-// generateCapabilityRuntime validates the requested name, renders every output
+// generateExecutor validates the requested name, renders every output
 // in memory, preflights conflicts, and commits the generated tree. Nothing is
 // written to the target before validation and conflict checks have succeeded.
-func generateCapabilityRuntime(ctx context.Context, name, dir, description, capabilityName string) error {
+func generateExecutor(ctx context.Context, name, dir, description, capabilityName string) error {
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("generate capability runtime: %w", err)
+		return fmt.Errorf("generate executor: %w", err)
 	}
 	if err := validateGeneratedName(name); err != nil {
-		return fmt.Errorf("invalid capability runtime name %q: %w", name, err)
+		return fmt.Errorf("invalid executor name %q: %w", name, err)
 	}
 
-	split, err := capabilityrt.ParseType(name)
+	split, err := executorrt.ParseType(name)
 	if err != nil {
-		return fmt.Errorf("invalid capability runtime name %q: %w", name, err)
+		return fmt.Errorf("invalid executor name %q: %w", name, err)
 	}
 	if capabilityName == "" {
 		capabilityName = name
@@ -112,7 +112,7 @@ func generateCapabilityRuntime(ctx context.Context, name, dir, description, capa
 	if err := validateCapabilityName(capabilityName); err != nil {
 		return fmt.Errorf("invalid capability name %q: %w", capabilityName, err)
 	}
-	if err := capabilityrt.ValidatePathSegment(generatedVersion); err != nil {
+	if err := executorrt.ValidatePathSegment(generatedVersion); err != nil {
 		return fmt.Errorf("invalid generated runtime version: %w", err)
 	}
 
@@ -121,10 +121,10 @@ func generateCapabilityRuntime(ctx context.Context, name, dir, description, capa
 	if err != nil {
 		return fmt.Errorf("resolve target directory: %w", err)
 	}
-	catalogRoot := filepath.Join(absDir, "neuron", "capabilityRuntimes")
+	catalogRoot := filepath.Join(absDir, "xiron", "executors")
 	targetDir := filepath.Join(catalogRoot, split.ToLocalPath(), generatedVersion)
 	if err := assertContained(catalogRoot, targetDir); err != nil {
-		return fmt.Errorf("invalid capability runtime name %q: %w", name, err)
+		return fmt.Errorf("invalid executor name %q: %w", name, err)
 	}
 
 	sdkRoot, sharedRoot, err := resolveModuleRoots()
@@ -140,10 +140,10 @@ func generateCapabilityRuntime(ctx context.Context, name, dir, description, capa
 		return fmt.Errorf("read SDK go.sum: %w", err)
 	}
 
-	platform := capabilityrt.HostPlatform()
+	platform := executorrt.HostPlatform()
 	data := map[string]any{
-		"APIVersion":      jsonString(capabilityrt.APIVersion),
-		"Kind":            jsonString(capabilityrt.Kind),
+		"APIVersion":      jsonString(executorrt.APIVersion),
+		"Kind":            jsonString(executorrt.Kind),
 		"Name":            name,
 		"NameGo":          strconv.Quote(name),
 		"NameJSON":        jsonString(name),
@@ -161,9 +161,9 @@ func generateCapabilityRuntime(ctx context.Context, name, dir, description, capa
 		"BinaryJSON":      jsonString(binaryName),
 		"Platform":        platform,
 		"PlatformJSON":    jsonString(platform),
-		"ProtocolV1":      capabilityrt.ProtocolV1,
-		"ProtocolGo":      strconv.Quote(capabilityrt.ProtocolV1),
-		"ProtocolJSON":    jsonString(capabilityrt.ProtocolV1),
+		"ProtocolV1":      executorrt.ProtocolV1,
+		"ProtocolGo":      strconv.Quote(executorrt.ProtocolV1),
+		"ProtocolJSON":    jsonString(executorrt.ProtocolV1),
 		"SDKModule":       sdkModulePath,
 		"SharedModule":    sharedModulePath,
 		"SharedTypes":     sharedTypesPackage,
@@ -187,11 +187,11 @@ func generateCapabilityRuntime(ctx context.Context, name, dir, description, capa
 	for _, f := range files {
 		fmt.Printf("created %s\n", filepath.Join(targetDir, filepath.FromSlash(f.rel)))
 	}
-	fmt.Printf("\nGenerated %s capability runtime in %s\n", name, targetDir)
+	fmt.Printf("\nGenerated %s executor in %s\n", name, targetDir)
 	fmt.Println("\nNext steps:")
 	fmt.Printf("  cd %s\n", targetDir)
 	fmt.Println("  go build -o " + binaryName + " .")
-	fmt.Println("  neuron build   # build and install the capability runtime")
+	fmt.Println("  xiron build   # build and install the executor")
 
 	return nil
 }
@@ -445,10 +445,10 @@ func commitGeneratedFiles(ctx context.Context, absDir, targetDir string, files [
 		return fmt.Errorf("create parent directories for %s: %w", targetDir, err)
 	}
 
-	stageDir, err := os.MkdirTemp(filepath.Dir(targetDir), ".new-capability-runtime-*")
+	stageDir, err := os.MkdirTemp(filepath.Dir(targetDir), ".new-executor-*")
 	if err != nil {
 		rollbackDirs(createdDirs)
-		return fmt.Errorf("stage generated capability runtime: %w", err)
+		return fmt.Errorf("stage generated executor: %w", err)
 	}
 	defer os.RemoveAll(stageDir)
 
@@ -468,7 +468,7 @@ func commitGeneratedFiles(ctx context.Context, absDir, targetDir string, files [
 	if err := ctx.Err(); err != nil {
 		_ = os.RemoveAll(stageDir)
 		rollbackDirs(createdDirs)
-		return fmt.Errorf("generate capability runtime: %w", err)
+		return fmt.Errorf("generate executor: %w", err)
 	}
 
 	info, err := os.Lstat(targetDir)
@@ -476,7 +476,7 @@ func commitGeneratedFiles(ctx context.Context, absDir, targetDir string, files [
 		if err := os.Rename(stageDir, targetDir); err != nil {
 			_ = os.RemoveAll(stageDir)
 			rollbackDirs(createdDirs)
-			return fmt.Errorf("commit generated capability runtime: %w", err)
+			return fmt.Errorf("commit generated executor: %w", err)
 		}
 		return nil
 	}

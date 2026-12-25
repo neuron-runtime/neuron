@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/neuron-runtime/neuron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/apitoken"
 )
 
 // recordingServer captures the Authorization header of every request so the
@@ -90,7 +90,7 @@ func TestOpenWebSocketAuthenticatesUpgrade(t *testing.T) {
 		case seen <- r.Header.Get(apitoken.AuthorizationHeader):
 		default:
 		}
-		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"neuron.v1"}})
+		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"xiron.v1"}})
 		if err != nil {
 			return
 		}
@@ -121,7 +121,7 @@ func TestOpenWebSocketAuthenticatesUpgrade(t *testing.T) {
 }
 
 func TestLocalAPITokenReadsTokenFileBesideSocket(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "nore.sock")
+	socket := filepath.Join(t.TempDir(), "xiron-engine.sock")
 	if err := apitoken.Write(apitoken.TokenFilePath(socket), "from-file"); err != nil {
 		t.Fatalf("write token: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestLocalAPITokenReadsTokenFileBesideSocket(t *testing.T) {
 }
 
 func TestLocalAPITokenPrefersExplicitEnvironment(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "nore.sock")
+	socket := filepath.Join(t.TempDir(), "xiron-engine.sock")
 	if err := apitoken.Write(apitoken.TokenFilePath(socket), "from-file"); err != nil {
 		t.Fatalf("write token: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestLocalAPITokenPrefersExplicitEnvironment(t *testing.T) {
 }
 
 func TestLocalAPITokenMissingFileIsNotAnError(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "nore.sock")
+	socket := filepath.Join(t.TempDir(), "xiron-engine.sock")
 
 	if got, ok := LocalAPIToken(socket); ok {
 		t.Fatalf("LocalAPIToken = %q, true for a missing token file", got)
@@ -226,7 +226,7 @@ func unixRecordingServer(t *testing.T, socket string, seen chan<- string) {
 // so the credential has to be resolvable again afterwards.
 func TestLocalLoadsAPITokenWrittenAfterConnect(t *testing.T) {
 	dir := t.TempDir()
-	socket := filepath.Join(dir, "nore.sock")
+	socket := filepath.Join(dir, "xiron-engine.sock")
 	seen := make(chan string, 4)
 	unixRecordingServer(t, socket, seen)
 

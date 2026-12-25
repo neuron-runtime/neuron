@@ -10,30 +10,30 @@ import (
 	"strings"
 	"testing"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
-// These end-to-end tests exec a freshly built `neuron` binary against a freshly
-// built `nore` binary and a mock capability runtime store, with HOME pointed at
-// a temporary directory so nothing touches the developer's real ~/.neuron. The
+// These end-to-end tests exec a freshly built `xiron` binary against a freshly
+// built `xiron-engine` binary and a mock executor store, with HOME pointed at
+// a temporary directory so nothing touches the developer's real ~/.xiron. The
 // working directory is an empty temporary directory, so the tests prove that
-// direct invocation needs no Neuron project, build, or running project runtime.
+// direct invocation needs no Xiron project, build, or running project runtime.
 
 const (
-	directEchoSourceDir   = "../../../../examples/capability-runtimes/echo"
-	directNoreSourceDir   = "../../../../nore/cmd/nore"
-	directNeuronSourceDir = "../../../cmd/neuron"
+	directEchoSourceDir   = "../../../../examples/executors/echo"
+	directEngineSourceDir = "../../../../runtime/cmd/xiron-engine"
+	directXironSourceDir  = "../../../cmd/xiron"
 	directTestDigest      = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 )
 
 var directE2E struct {
-	neuronBin string
-	noreBin   string
+	xironBin  string
+	engineBin string
 	home      string
 }
 
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "neuron-run-direct-")
+	dir, err := os.MkdirTemp("", "xiron-run-direct-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -64,7 +64,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
-	// The nore and neuron binaries are built inside their modules, so the
+	// The xiron-engine and xiron binaries are built inside their modules, so the
 	// workspace stays enabled for them.
 	buildWorkspace := func(binDir, out string) error {
 		cmd := exec.Command("go", "build", "-o", out, ".")
@@ -77,24 +77,24 @@ func TestMain(m *testing.M) {
 		return nil
 	}
 
-	noreBin := filepath.Join(dir, "nore")
-	if err := buildWorkspace(directNoreSourceDir, noreBin); err != nil {
+	engineBin := filepath.Join(dir, "xiron-engine")
+	if err := buildWorkspace(directEngineSourceDir, engineBin); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	neuronBin := filepath.Join(dir, "neuron")
-	if err := buildWorkspace(directNeuronSourceDir, neuronBin); err != nil {
+	xironBin := filepath.Join(dir, "xiron")
+	if err := buildWorkspace(directXironSourceDir, xironBin); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 
-	// A fake HOME whose default capability runtime store holds the echo
-	// fixtures laid out the way `neuron add` installs them.
+	// A fake HOME whose default executor store holds the echo
+	// fixtures laid out the way `xiron add` installs them.
 	home := filepath.Join(dir, "home")
-	store := filepath.Join(home, ".neuron", "capabilityRuntimes")
+	store := filepath.Join(home, ".xiron", "executors")
 
 	install := func(typ, entry, runtimeKind, src string) error {
-		path, err := capabilityrt.TypePath(typ)
+		path, err := executorrt.TypePath(typ)
 		if err != nil {
 			return err
 		}
@@ -121,7 +121,7 @@ func TestMain(m *testing.M) {
 			"runtime": map[string]any{
 				"type":       runtimeKind,
 				"entrypoint": entry,
-				"protocol":   "neuron/capability-runtime-v1-json",
+				"protocol":   "xiron/executor-v1-json",
 			},
 		}
 		recData, err := json.Marshal(record)
@@ -140,21 +140,21 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
-	directE2E.neuronBin = neuronBin
-	directE2E.noreBin = noreBin
+	directE2E.xironBin = xironBin
+	directE2E.engineBin = engineBin
 	directE2E.home = home
 
 	os.Exit(m.Run())
 }
 
-// runNeuron execs the neuron binary in an empty temporary directory outside any
+// runXiron execs the xiron binary in an empty temporary directory outside any
 // project, with HOME pointed at the fake home.
-func runNeuron(t *testing.T, args ...string) (stdout, stderr string, code int) {
+func runXiron(t *testing.T, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 
 	cwd := t.TempDir()
-	all := append([]string{"--nore-path", directE2E.noreBin}, args...)
-	cmd := exec.Command(directE2E.neuronBin, all...)
+	all := append([]string{"--engine-path", directE2E.engineBin}, args...)
+	cmd := exec.Command(directE2E.xironBin, all...)
 	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), "HOME="+directE2E.home)
 
@@ -167,7 +167,7 @@ func runNeuron(t *testing.T, args ...string) (stdout, stderr string, code int) {
 }
 
 func TestRunDirectProcessRuntime(t *testing.T) {
-	stdout, stderr, code := runNeuron(t, "run", "-c", "example:echo", "--params", `{"value":"hello"}`)
+	stdout, stderr, code := runXiron(t, "run", "-c", "example:echo", "--params", `{"value":"hello"}`)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
@@ -185,7 +185,7 @@ func TestRunDirectProcessRuntime(t *testing.T) {
 }
 
 func TestRunDirectWasmRuntime(t *testing.T) {
-	stdout, stderr, code := runNeuron(t, "run", "-c", "example:echo-wasm", "--params", `{"value":"hello"}`)
+	stdout, stderr, code := runXiron(t, "run", "-c", "example:echo-wasm", "--params", `{"value":"hello"}`)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
@@ -205,7 +205,7 @@ func TestRunDirectParamsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stdout, stderr, code := runNeuron(t, "run", "-c", "example:echo", "--params-file", paramsPath)
+	stdout, stderr, code := runXiron(t, "run", "-c", "example:echo", "--params-file", paramsPath)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
@@ -220,19 +220,19 @@ func TestRunDirectParamsFile(t *testing.T) {
 }
 
 func TestRunDirectCoreRuntime(t *testing.T) {
-	// Core runtimes are built into N.O.R.E.: they resolve without any store
-	// fixture, and legacy bare names canonicalize to the neuron:core namespace.
+	// Core runtimes are built into Xiron Engine: they resolve without any store
+	// fixture, and legacy bare names canonicalize to the xiron:core namespace.
 	cases := []struct {
 		name      string
 		reference string
 	}{
-		{name: "canonical", reference: "neuron:core:set"},
+		{name: "canonical", reference: "xiron:core:set"},
 		{name: "legacy bare", reference: "set"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stdout, stderr, code := runNeuron(t, "run", "-c", tc.reference, "--params", `{"value":"hello"}`)
+			stdout, stderr, code := runXiron(t, "run", "-c", tc.reference, "--params", `{"value":"hello"}`)
 			if code != 0 {
 				t.Fatalf("exit = %d, want 0\nstdout: %s\nstderr: %s", code, stdout, stderr)
 			}
@@ -248,12 +248,12 @@ func TestRunDirectCoreRuntime(t *testing.T) {
 	}
 }
 
-// snapshotStore captures every file under the default capability runtime store
+// snapshotStore captures every file under the default executor store
 // so a test can prove an invocation did not write to it.
 func snapshotStore(t *testing.T) map[string]string {
 	t.Helper()
 
-	root := filepath.Join(directE2E.home, ".neuron", "capabilityRuntimes")
+	root := filepath.Join(directE2E.home, ".xiron", "executors")
 	out := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -284,16 +284,16 @@ func assertStoreUnchanged(t *testing.T, before map[string]string) {
 	t.Helper()
 	after := snapshotStore(t)
 	if len(before) != len(after) {
-		t.Fatalf("capability runtime store changed: %d entries before, %d after", len(before), len(after))
+		t.Fatalf("executor store changed: %d entries before, %d after", len(before), len(after))
 	}
 	for path, content := range before {
 		got, ok := after[path]
 		if !ok {
-			t.Errorf("capability runtime store entry %q disappeared", path)
+			t.Errorf("executor store entry %q disappeared", path)
 			continue
 		}
 		if got != content {
-			t.Errorf("capability runtime store entry %q was rewritten", path)
+			t.Errorf("executor store entry %q was rewritten", path)
 		}
 	}
 }
@@ -323,18 +323,18 @@ func TestRunDirectFailures(t *testing.T) {
 			// Core runtimes are never installed, so a version suffix is a
 			// contradiction the CLI rejects before touching the store.
 			name: "core runtime with version",
-			args: []string{"run", "-c", "neuron:core:set@1.0.0"},
+			args: []string{"run", "-c", "xiron:core:set@1.0.0"},
 		},
 		{
 			name: "unknown core runtime",
-			args: []string{"run", "-c", "neuron:core:does-not-exist"},
+			args: []string{"run", "-c", "xiron:core:does-not-exist"},
 		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			before := snapshotStore(t)
-			stdout, stderr, code := runNeuron(t, tc.args...)
+			stdout, stderr, code := runXiron(t, tc.args...)
 			if code == 0 {
 				t.Fatalf("exit = 0, want non-zero\nstdout: %s", stdout)
 			}
@@ -345,8 +345,8 @@ func TestRunDirectFailures(t *testing.T) {
 				t.Errorf("stderr is empty, want a diagnostic")
 			}
 			assertStoreUnchanged(t, before)
-			if tc.name == "not installed" && !strings.Contains(stderr, "neuron add") {
-				t.Errorf("missing-dependency error must point at `neuron add`, got: %s", stderr)
+			if tc.name == "not installed" && !strings.Contains(stderr, "xiron add") {
+				t.Errorf("missing-dependency error must point at `xiron add`, got: %s", stderr)
 			}
 		})
 	}

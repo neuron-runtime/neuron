@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/internal/cli/build"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/internal/cli/build"
 )
 
 func stubProjectBuild(t *testing.T) {
@@ -25,17 +25,17 @@ func stubProjectBuild(t *testing.T) {
 	t.Cleanup(func() { buildProjectBeforeRun = previous })
 }
 
-// TestBareNeuronRefusesOutsideProject pins the bare `neuron` command to
+// TestBareXironRefusesOutsideProject pins the bare `xiron` command to
 // project directories only. The command starts the project runtime, so
 // running it outside a project must fail before any runtime is launched —
 // ProjectDir alone cannot decide this, because config.Load falls back to the
-// working directory for path resolution even when no neuron.config.* exists.
-func TestBareNeuronRefusesOutsideProject(t *testing.T) {
+// working directory for path resolution even when no xiron.config.* exists.
+func TestBareXironRefusesOutsideProject(t *testing.T) {
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("getwd: %v", err)
 	}
-	// A fresh directory with no neuron.config.* anywhere between it and the
+	// A fresh directory with no xiron.config.* anywhere between it and the
 	// filesystem root (findProjectConfig stops at $HOME, and t.TempDir is
 	// outside it).
 	dir := t.TempDir()
@@ -51,16 +51,16 @@ func TestBareNeuronRefusesOutsideProject(t *testing.T) {
 	RootCmd.SetErr(io.Discard)
 	err = RootCmd.Execute()
 	if err == nil {
-		t.Fatal("bare `neuron` outside a project succeeded; want the no-project error")
+		t.Fatal("bare `xiron` outside a project succeeded; want the no-project error")
 	}
-	if !strings.Contains(err.Error(), "no Neuron project found") {
-		t.Errorf("bare `neuron` outside a project error = %q, want the no-project error", err)
+	if !strings.Contains(err.Error(), "no Xiron project found") {
+		t.Errorf("bare `xiron` outside a project error = %q, want the no-project error", err)
 	}
 }
 
 // TestCommandTreeResolvesDocumentedSurfaces pins the cobra command tree to the
 // CLI surface the documentation promises. A Use string containing a space
-// ("capability runtime") silently collapses into a single command named after
+// ("executor") silently collapses into a single command named after
 // its first word, leaving the documented child forms unreachable — this test
 // fails if any documented invocation stops resolving to its leaf command.
 func TestCommandTreeResolvesDocumentedSurfaces(t *testing.T) {
@@ -70,9 +70,9 @@ func TestCommandTreeResolvesDocumentedSurfaces(t *testing.T) {
 		leaf string
 		rest int
 	}{
-		{"capability runtime list", []string{"capability", "runtime", "list"}, "list", 0},
-		{"capability runtime inspect", []string{"capability", "runtime", "inspect", "example:echo"}, "inspect [name@version]", 1},
-		{"capability runtime group", []string{"capability", "runtime"}, "runtime", 0},
+		{"executor list", []string{"capability", "runtime", "list"}, "list", 0},
+		{"executor inspect", []string{"capability", "runtime", "inspect", "example:echo"}, "inspect [name@version]", 1},
+		{"executor group", []string{"capability", "runtime"}, "runtime", 0},
 		{"instance list", []string{"instance", "list"}, "list [instance-id]", 0},
 		{"instance remove", []string{"instance", "remove", "key"}, "remove [instance-id|assembly-key]", 1},
 		{"instance clear", []string{"instance", "clear"}, "clear", 0},
@@ -93,7 +93,7 @@ func TestCommandTreeResolvesDocumentedSurfaces(t *testing.T) {
 	}
 }
 
-// TestBuildCommandForceFlagResolvesOnTheCommandTree proves `neuron build --force`
+// TestBuildCommandForceFlagResolvesOnTheCommandTree proves `xiron build --force`
 // resolves to the build command's own flag rather than only the root persistent
 // flag, so the build handler sees the intended cache-bypass value.
 func TestBuildCommandForceFlagResolvesOnTheCommandTree(t *testing.T) {
@@ -122,29 +122,29 @@ func TestBuildCommandForceFlagResolvesOnTheCommandTree(t *testing.T) {
 }
 
 // TestUndocumentedCapabilityListIsNotACommand keeps the accidental
-// `neuron capability list` form (a side effect of the old collapsed Use
-// string) from reappearing: only `capability runtime list` is the surface.
+// `xiron capability list` form (a side effect of the old collapsed Use
+// string) from reappearing: only `executor list` is the surface.
 func TestUndocumentedCapabilityListIsNotACommand(t *testing.T) {
 	cmd, rest, err := RootCmd.Find([]string{"capability", "list"})
 	if err != nil {
 		t.Fatalf("Find: %v", err)
 	}
 	if len(rest) == 0 {
-		t.Errorf("capability list resolved to %q with no remaining args; the list command must live under capability runtime", cmd.Use)
+		t.Errorf("capability list resolved to %q with no remaining args; the list command must live under executor", cmd.Use)
 	}
 }
 
-// TestBareNeuronBuildsBeforeRuntime proves bare `neuron` invokes the shared
+// TestBareXironBuildsBeforeRuntime proves bare `xiron` invokes the shared
 // build pipeline before launching the foreground runtime and forwards --force.
-func TestBareNeuronBuildsBeforeRuntime(t *testing.T) {
+func TestBareXironBuildsBeforeRuntime(t *testing.T) {
 	dir := t.TempDir()
 	eventsFile := filepath.Join(dir, "events.txt")
-	fakeNore := filepath.Join(dir, "nore")
+	fakeEngine := filepath.Join(dir, "xiron-engine")
 	script := "#!/bin/sh\nprintf 'runtime\\n' >> " + eventsFile + "\n"
-	if err := os.WriteFile(fakeNore, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(fakeEngine, []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake runtime: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "neuron.config.yaml"), []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "xiron.config.yaml"), []byte(""), 0o644); err != nil {
 		t.Fatalf("write project configuration: %v", err)
 	}
 
@@ -163,17 +163,17 @@ func TestBareNeuronBuildsBeforeRuntime(t *testing.T) {
 			t.Errorf("build root = %q, want %q", opts.Root, dir)
 		}
 		if !opts.Force {
-			t.Error("bare neuron did not forward --force to the build pipeline")
+			t.Error("bare xiron did not forward --force to the build pipeline")
 		}
 		return os.WriteFile(eventsFile, []byte("build\n"), 0o644)
 	}
 	t.Cleanup(func() { buildProjectBeforeRun = previous })
 
-	RootCmd.SetArgs([]string{"--nore-path", fakeNore, "--force"})
+	RootCmd.SetArgs([]string{"--engine-path", fakeEngine, "--force"})
 	RootCmd.SetOut(io.Discard)
 	RootCmd.SetErr(io.Discard)
 	if err := RootCmd.Execute(); err != nil {
-		t.Fatalf("bare neuron: %v", err)
+		t.Fatalf("bare xiron: %v", err)
 	}
 
 	data, err := os.ReadFile(eventsFile)
@@ -185,17 +185,17 @@ func TestBareNeuronBuildsBeforeRuntime(t *testing.T) {
 	}
 }
 
-// TestBareNeuronStopsWhenTheBuildFails ensures an invalid Assembly cannot
+// TestBareXironStopsWhenTheBuildFails ensures an invalid Assembly cannot
 // leave the foreground runtime running with a stale previously built artifact.
-func TestBareNeuronStopsWhenTheBuildFails(t *testing.T) {
+func TestBareXironStopsWhenTheBuildFails(t *testing.T) {
 	dir := t.TempDir()
 	runtimeStarted := filepath.Join(dir, "runtime-started")
-	fakeNore := filepath.Join(dir, "nore")
+	fakeEngine := filepath.Join(dir, "xiron-engine")
 	script := "#!/bin/sh\nprintf 'started' > " + runtimeStarted + "\n"
-	if err := os.WriteFile(fakeNore, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(fakeEngine, []byte(script), 0o755); err != nil {
 		t.Fatalf("write fake runtime: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "neuron.config.yaml"), []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "xiron.config.yaml"), []byte(""), 0o644); err != nil {
 		t.Fatalf("write project configuration: %v", err)
 	}
 
@@ -214,12 +214,12 @@ func TestBareNeuronStopsWhenTheBuildFails(t *testing.T) {
 	}
 	t.Cleanup(func() { buildProjectBeforeRun = previous })
 
-	RootCmd.SetArgs([]string{"--nore-path", fakeNore})
+	RootCmd.SetArgs([]string{"--engine-path", fakeEngine})
 	RootCmd.SetOut(io.Discard)
 	RootCmd.SetErr(io.Discard)
 	err = RootCmd.Execute()
 	if err == nil || !strings.Contains(err.Error(), "assembly result mapping is invalid") {
-		t.Fatalf("bare neuron error = %v, want build error", err)
+		t.Fatalf("bare xiron error = %v, want build error", err)
 	}
 	if _, statErr := os.Stat(runtimeStarted); !os.IsNotExist(statErr) {
 		t.Fatalf("runtime was started despite build failure (stat error: %v)", statErr)
@@ -228,18 +228,18 @@ func TestBareNeuronStopsWhenTheBuildFails(t *testing.T) {
 
 // TestProjectRuntimeReceivesDurability pins the deployment-level durability
 // flag to the runtime it starts. Durability is rejected in the project file, so
-// the flag and environment are the only authoring surfaces that must reach nore.
+// the flag and environment are the only authoring surfaces that must reach xiron-engine.
 func TestProjectRuntimeReceivesDurability(t *testing.T) {
 	stubProjectBuild(t)
 	dir := t.TempDir()
 
-	argsFile := filepath.Join(dir, "nore-args.txt")
-	fakeNore := filepath.Join(dir, "nore")
+	argsFile := filepath.Join(dir, "xiron-engine-args.txt")
+	fakeEngine := filepath.Join(dir, "xiron-engine")
 	script := "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> " + argsFile + "; done\n"
-	if err := os.WriteFile(fakeNore, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(fakeEngine, []byte(script), 0o755); err != nil {
 		t.Fatalf("write the fake runtime: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "neuron.config.yaml"), []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "xiron.config.yaml"), []byte(""), 0o644); err != nil {
 		t.Fatalf("write the project configuration: %v", err)
 	}
 
@@ -254,11 +254,11 @@ func TestProjectRuntimeReceivesDurability(t *testing.T) {
 		_ = os.Chdir(wd)
 	})
 
-	RootCmd.SetArgs([]string{"--nore-path", fakeNore, "--durability", "durable"})
+	RootCmd.SetArgs([]string{"--engine-path", fakeEngine, "--durability", "durable"})
 	RootCmd.SetOut(io.Discard)
 	RootCmd.SetErr(io.Discard)
 	if err := RootCmd.Execute(); err != nil {
-		t.Fatalf("bare `neuron`: %v", err)
+		t.Fatalf("bare `xiron`: %v", err)
 	}
 
 	data, err := os.ReadFile(argsFile)
@@ -282,15 +282,15 @@ func TestProjectRuntimeReceivesTheBuiltinPolicy(t *testing.T) {
 	stubProjectBuild(t)
 	dir := t.TempDir()
 
-	argsFile := filepath.Join(dir, "nore-args.txt")
-	fakeNore := filepath.Join(dir, "nore")
+	argsFile := filepath.Join(dir, "xiron-engine-args.txt")
+	fakeEngine := filepath.Join(dir, "xiron-engine")
 	script := "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> " + argsFile + "; done\n"
-	if err := os.WriteFile(fakeNore, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(fakeEngine, []byte(script), 0o755); err != nil {
 		t.Fatalf("write the fake runtime: %v", err)
 	}
 
 	config := "builtins:\n  http:\n    allowedHosts:\n      - api.example.com\n"
-	if err := os.WriteFile(filepath.Join(dir, "neuron.config.yaml"), []byte(config), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "xiron.config.yaml"), []byte(config), 0o644); err != nil {
 		t.Fatalf("write the project configuration: %v", err)
 	}
 
@@ -305,11 +305,11 @@ func TestProjectRuntimeReceivesTheBuiltinPolicy(t *testing.T) {
 		_ = os.Chdir(wd)
 	})
 
-	RootCmd.SetArgs([]string{"--nore-path", fakeNore})
+	RootCmd.SetArgs([]string{"--engine-path", fakeEngine})
 	RootCmd.SetOut(io.Discard)
 	RootCmd.SetErr(io.Discard)
 	if err := RootCmd.Execute(); err != nil {
-		t.Fatalf("bare `neuron`: %v", err)
+		t.Fatalf("bare `xiron`: %v", err)
 	}
 
 	data, err := os.ReadFile(argsFile)
@@ -352,7 +352,7 @@ func TestProjectRuntimeReceivesOperationalPolicy(t *testing.T) {
 	// Point the global config at a temp file. os.UserConfigDir honours
 	// XDG_CONFIG_HOME, so the CLI resolves this path without a new flag.
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	globalDir := filepath.Join(dir, "neuron")
+	globalDir := filepath.Join(dir, "xiron")
 	if err := os.MkdirAll(globalDir, 0o755); err != nil {
 		t.Fatalf("create the global config directory: %v", err)
 	}
@@ -368,13 +368,13 @@ func TestProjectRuntimeReceivesOperationalPolicy(t *testing.T) {
 		t.Fatalf("write the global configuration: %v", err)
 	}
 
-	argsFile := filepath.Join(dir, "nore-args.txt")
-	fakeNore := filepath.Join(dir, "nore")
+	argsFile := filepath.Join(dir, "xiron-engine-args.txt")
+	fakeEngine := filepath.Join(dir, "xiron-engine")
 	script := "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\" >> " + argsFile + "; done\n"
-	if err := os.WriteFile(fakeNore, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(fakeEngine, []byte(script), 0o755); err != nil {
 		t.Fatalf("write the fake runtime: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "neuron.config.yaml"), []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "xiron.config.yaml"), []byte(""), 0o644); err != nil {
 		t.Fatalf("write the project configuration: %v", err)
 	}
 
@@ -389,11 +389,11 @@ func TestProjectRuntimeReceivesOperationalPolicy(t *testing.T) {
 		_ = os.Chdir(wd)
 	})
 
-	RootCmd.SetArgs([]string{"--nore-path", fakeNore})
+	RootCmd.SetArgs([]string{"--engine-path", fakeEngine})
 	RootCmd.SetOut(io.Discard)
 	RootCmd.SetErr(io.Discard)
 	if err := RootCmd.Execute(); err != nil {
-		t.Fatalf("bare `neuron`: %v", err)
+		t.Fatalf("bare `xiron`: %v", err)
 	}
 
 	data, err := os.ReadFile(argsFile)
@@ -425,7 +425,7 @@ func TestProjectRuntimeReceivesOperationalPolicy(t *testing.T) {
 // interrupt. The child handles SIGINT and exits normally; the parent helper
 // must wait for that exit instead of returning as soon as its context is done.
 func TestRunProjectRuntimeProcessWaitsForGracefulChildShutdown(t *testing.T) {
-	const helperEnv = "NEURON_CLI_SIGNAL_HELPER"
+	const helperEnv = "XIRON_CLI_SIGNAL_HELPER"
 	if os.Getenv(helperEnv) == "1" {
 		interrupts := make(chan os.Signal, 1)
 		signal.Notify(interrupts, os.Interrupt)

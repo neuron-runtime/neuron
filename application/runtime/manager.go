@@ -3,8 +3,8 @@ package runtime
 import (
 	"context"
 
-	"github.com/neuron-runtime/neuron/application/connection"
-	"github.com/neuron-runtime/neuron/application/daemon"
+	"github.com/xiron-runtime/xiron/application/connection"
+	"github.com/xiron-runtime/xiron/application/daemon"
 )
 
 // connectionHealthAdapter adapts the connection interface to the daemon health
@@ -17,7 +17,7 @@ func (c connectionHealthAdapter) Healthy(ctx context.Context) error {
 	return c.conn.Health(ctx)
 }
 
-// BinaryResolver returns the path to the nore daemon binary on demand. It is
+// BinaryResolver returns the path to the xiron-engine daemon binary on demand. It is
 // consulted only when a local daemon must actually be started, so commands that
 // reuse an already-running daemon never require the binary to be discoverable.
 type BinaryResolver func() (string, error)

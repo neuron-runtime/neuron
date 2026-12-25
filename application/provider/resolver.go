@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/neuron-runtime/neuron/application/internal/semverselect"
+	"github.com/xiron-runtime/xiron/application/internal/semverselect"
 )
 
 // ErrRegistryNotConfigured marks a requirement that names a registry the
@@ -99,7 +99,7 @@ func (r *Resolver) resolveFromRegistries(ctx context.Context, req Requirement) (
 		// into an actionable instruction instead of a bare error.
 		if errors.Is(lastErr, ErrNotFound) {
 			return nil, fmt.Errorf(
-				"%w: install it with `neuron install --provider %s@<version>` or build it with `neuron provider build`",
+				"%w: install it with `xiron install --provider %s@<version>` or build it with `xiron provider build`",
 				lastErr, req.Name,
 			)
 		}

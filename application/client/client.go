@@ -1,4 +1,4 @@
-// Package client provides the Go client for interacting with the Neuron runtime
+// Package client provides the Go client for interacting with the Xiron runtime
 // API. It abstracts the underlying transport (local socket or remote HTTP) and
 // handles protocol serialization for assemblies, instances, and executions.
 package client
@@ -10,13 +10,13 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/connection"
-	wsmessage "github.com/neuron-runtime/neuron/shared/protocol/websocket"
-	"github.com/neuron-runtime/neuron/shared/types/core"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/application/connection"
+	wsmessage "github.com/xiron-runtime/xiron/shared/protocol/websocket"
+	"github.com/xiron-runtime/xiron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
-// Client facilitates communication with the neuron server.
+// Client facilitates communication with the xiron server.
 // It utilizes a connection interface to allow for seamless switching
 // between local socket and remote HTTP communication.
 type Client struct {
@@ -284,7 +284,7 @@ func (c *Client) StreamExecutionEventsWS(ctx context.Context, instanceID string,
 		switch msg.Type {
 		case wsmessage.MessageError:
 			if msg.Error != nil {
-				return fmt.Errorf("nore websocket error: %s: %s", msg.Error.Code, msg.Error.Message)
+				return fmt.Errorf("xiron-engine websocket error: %s: %s", msg.Error.Code, msg.Error.Message)
 			}
 		case wsmessage.MessageEvent:
 			var evt protocol.StreamEvent
@@ -355,7 +355,7 @@ func (c *Client) SignalExecution(ctx context.Context, executionID, signalName st
 	return response.Data, nil
 }
 
-// CancelExecution asks N.O.R.E. to stop a running execution and returns the
+// CancelExecution asks Xiron Engine to stop a running execution and returns the
 // execution's state once it is terminal.
 //
 // The returned status is "cancelled" only if this call is what stopped it. A

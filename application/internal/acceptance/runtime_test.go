@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/types/projectruntime"
+	"github.com/xiron-runtime/xiron/shared/types/projectruntime"
 )
 
 // Two projects started at the same time must each get their own runtime
@@ -33,7 +33,7 @@ func TestConcurrentProjectsHaveIndependentRuntimes(t *testing.T) {
 		if err := health(session.record); err != nil {
 			t.Errorf("%s runtime health: %v", name, err)
 		}
-		if !strings.Contains(session.log(), "Neuron project runtime started on http://") {
+		if !strings.Contains(session.log(), "Xiron project runtime started on http://") {
 			t.Errorf("%s runtime did not report a canonical URL\n%s", name, session.log())
 		}
 	}
@@ -55,7 +55,7 @@ func TestAutoPortIsReported(t *testing.T) {
 	}
 }
 
-// `neuron --port` overrides `runtime.port` and the runtime binds the requested
+// `xiron --port` overrides `runtime.port` and the runtime binds the requested
 // port.
 func TestExplicitPortFlagIsUsed(t *testing.T) {
 	p := writeProject(t)
@@ -102,9 +102,9 @@ func TestSecondRuntimeForSameProjectCoexists(t *testing.T) {
 		}
 	}
 
-	result := runNeuron(t, p.root, nil, "run", p.assembly, "--params", `{"name":"Ada"}`)
+	result := runXiron(t, p.root, nil, "run", p.assembly, "--params", `{"name":"Ada"}`)
 	if result.code != 0 {
-		t.Fatalf("neuron run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
+		t.Fatalf("xiron run exit = %d\nstdout: %s\nstderr: %s", result.code, result.stdout, result.stderr)
 	}
 
 	after, err := projectruntime.ReadAll(p.root)
@@ -123,11 +123,11 @@ func TestMultipleAssembliesServeFromOneRuntime(t *testing.T) {
 	buildProject(t, p.root)
 	session := startRuntime(t, p.root)
 
-	first := runNeuron(t, p.root, nil, "run", p.assembly, "--params", `{"name":"Ada"}`)
+	first := runXiron(t, p.root, nil, "run", p.assembly, "--params", `{"name":"Ada"}`)
 	if first.code != 0 {
 		t.Fatalf("run %s exit = %d\nstdout: %s\nstderr: %s", p.assembly, first.code, first.stdout, first.stderr)
 	}
-	second := runNeuron(t, p.root, nil, "run", p.alt, "--params", `{"name":"Ada"}`)
+	second := runXiron(t, p.root, nil, "run", p.alt, "--params", `{"name":"Ada"}`)
 	if second.code != 0 {
 		t.Fatalf("run %s exit = %d\nstdout: %s\nstderr: %s", p.alt, second.code, second.stdout, second.stderr)
 	}

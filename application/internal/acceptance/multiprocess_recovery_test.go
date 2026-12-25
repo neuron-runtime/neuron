@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neuron-runtime/neuron/shared/types/apitoken"
-	"github.com/neuron-runtime/neuron/shared/types/projectruntime"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/projectruntime"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
-const followupCapability = `apiVersion: neuron/v1
+const followupCapability = `apiVersion: xiron/v1
 kind: Capability
 
 metadata:
@@ -26,7 +26,7 @@ metadata:
   version: 1.0.0
 
 spec:
-  capability runtime:
+  executor:
     type: acctest:blocking
 
   mappings:
@@ -53,7 +53,7 @@ spec:
       target: stage
 `
 
-const multiStageBlockingAssembly = `apiVersion: neuron/v1
+const multiStageBlockingAssembly = `apiVersion: xiron/v1
 kind: Assembly
 
 capabilities:
@@ -101,10 +101,10 @@ result:
 // the downstream capability runs only after the recovered upstream stage, and
 // the durable result remains retrievable by execution ID.
 func TestMultiProcessRecoveryHasSingleOwnerAndOrderedReplay(t *testing.T) {
-	t.Setenv("NEURON_EXECUTION_DURABILITY", "durable")
+	t.Setenv("XIRON_EXECUTION_DURABILITY", "durable")
 
 	p := writeProject(t)
-	if res := runNeuron(t, p.root, nil, "provider", "build"); res.code != 0 {
+	if res := runXiron(t, p.root, nil, "provider", "build"); res.code != 0 {
 		t.Fatalf("provider build exit = %d\nstdout: %s\nstderr: %s", res.code, res.stdout, res.stderr)
 	}
 	installBlockingRuntime(t, p)
@@ -137,7 +137,7 @@ func TestMultiProcessRecoveryHasSingleOwnerAndOrderedReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command(harness.neuronBin, "--nore-path", harness.noreBin,
+	cmd := exec.Command(harness.xironBin, "--engine-path", harness.engineBin,
 		"run", p.assembly, "--params", string(params))
 	cmd.Dir = p.root
 	cmd.Env = os.Environ()

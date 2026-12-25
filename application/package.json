@@ -1,9 +1,9 @@
 {
   "name": "application",
   "version": "0.1.0",
-  "description": "Neuron application layer: the neuron CLI, compiler, loader, and project toolchain",
+  "description": "Xiron application layer: the xiron CLI, compiler, loader, and project toolchain",
   "scripts": {
-    "build:cmd": "go build -o ./cmd/neuron ./cmd/neuron"
+    "build:cmd": "go build -o ./cmd/xiron ./cmd/xiron"
   },
   "keywords": [],
   "author": "Muhammad Jay",

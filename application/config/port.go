@@ -11,8 +11,8 @@ import (
 
 // normalizeRuntimePort resolves the merged runtime.port value — which may
 // arrive as an integer or "auto" from a configuration file, as a string from
-// NEURON_RUNTIME_PORT, or as either from a command-line override — into the
-// single RuntimePort representation the rest of Neuron understands. The
+// XIRON_RUNTIME_PORT, or as either from a command-line override — into the
+// single RuntimePort representation the rest of Xiron understands. The
 // normalized value is written back into the merge so decoding can never
 // observe the union again.
 func normalizeRuntimePort(v *viper.Viper) error {

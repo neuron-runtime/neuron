@@ -12,7 +12,7 @@ import (
 )
 
 // configScope distinguishes which configuration file is being validated.
-// The project file (neuron.config.*) is the strict, project-identity surface;
+// The project file (xiron.config.*) is the strict, project-identity surface;
 // the machine-level global file may still carry engine plumbing such as
 // daemon settings until the project runtime replaces it.
 type configScope int
@@ -34,57 +34,57 @@ var (
 	deniedInAnyFile = []deniedKey{
 		{
 			path:   "storage",
-			reason: "is managed by Neuron and cannot be configured here",
+			reason: "is managed by Xiron and cannot be configured here",
 		},
 		{
-			path:   "capabilityRuntimes.storeDir",
-			reason: "is managed by Neuron and cannot be configured here",
+			path:   "executors.storeDir",
+			reason: "is managed by Xiron and cannot be configured here",
 		},
 		{
 			path:   "providers.storeDir",
-			reason: "is managed by Neuron and cannot be configured here",
+			reason: "is managed by Xiron and cannot be configured here",
 		},
 	}
 
 	deniedInProjectFile = []deniedKey{
 		{
 			path:   "daemon",
-			reason: "engine plumbing (daemon endpoints, sockets, PID files) belongs to Neuron; run `neuron` in the project to manage the runtime",
+			reason: "engine plumbing (daemon endpoints, sockets, PID files) belongs to Xiron; run `xiron` in the project to manage the runtime",
 		},
 		{
 			path:   "runtime.execution.durability",
-			reason: "durability is a deployment-level setting; set via --durability or NEURON_EXECUTION_DURABILITY",
+			reason: "durability is a deployment-level setting; set via --durability or XIRON_EXECUTION_DURABILITY",
 		},
 		{
 			path:   "runtime.execution.waitDeadlinePolicy",
-			reason: "wait deadline policy is a deployment-level setting; set it in the global config or via NEURON_WAIT_DEADLINE_POLICY",
+			reason: "wait deadline policy is a deployment-level setting; set it in the global config or via XIRON_WAIT_DEADLINE_POLICY",
 		},
 		{
 			path:   "runtime.execution.maxLifetime",
-			reason: "execution max lifetime is a deployment-level setting; set it in the global config or via NEURON_EXECUTION_MAX_LIFETIME",
+			reason: "execution max lifetime is a deployment-level setting; set it in the global config or via XIRON_EXECUTION_MAX_LIFETIME",
 		},
 		{
 			path:   "runtime.execution.timerPoll",
-			reason: "timer polling is a deployment-level setting; set it in the global config or via NEURON_TIMER_POLL_INTERVAL / NEURON_TIMER_POLL_BATCH_SIZE",
+			reason: "timer polling is a deployment-level setting; set it in the global config or via XIRON_TIMER_POLL_INTERVAL / XIRON_TIMER_POLL_BATCH_SIZE",
 		},
 	}
 
 	deniedInGlobalFile = []deniedKey{
 		{
 			path:   "name",
-			reason: "assembly identity is project configuration; set it in neuron.config.*",
+			reason: "assembly identity is project configuration; set it in xiron.config.*",
 		},
 		{
 			path:   "version",
-			reason: "assembly identity is project configuration; set it in neuron.config.*",
+			reason: "assembly identity is project configuration; set it in xiron.config.*",
 		},
 		{
 			path:   "entry",
-			reason: "assembly declarations are project configuration; set them in neuron.config.*",
+			reason: "assembly declarations are project configuration; set them in xiron.config.*",
 		},
 		{
 			path:   "assemblies",
-			reason: "assembly declarations are project configuration; set them in neuron.config.*",
+			reason: "assembly declarations are project configuration; set them in xiron.config.*",
 		},
 	}
 )

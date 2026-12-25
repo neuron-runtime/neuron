@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/connection"
-	"github.com/neuron-runtime/neuron/shared/types/apitoken"
-	"github.com/neuron-runtime/neuron/shared/types/projectruntime"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/application/connection"
+	"github.com/xiron-runtime/xiron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/projectruntime"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 // TestR5_24_DuplicateSignalDeliveryCausesOneResume proves that retrying one

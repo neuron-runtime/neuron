@@ -1,11 +1,11 @@
 package manifest
 
-import "github.com/neuron-runtime/neuron/shared/types/core"
+import "github.com/xiron-runtime/xiron/shared/types/core"
 
 // Assembly is the canonical, source-language-neutral representation of a
-// Neuron assembly definition. Every authoring syntax (YAML, TypeScript,
+// Xiron assembly definition. Every authoring syntax (YAML, TypeScript,
 // JSON, future languages) compiles down to this structure, which is then
-// persisted to .neuron/manifest.json and consumed by the compiler to
+// persisted to .xiron/manifest.json and consumed by the compiler to
 // produce a core.Assembly.
 type Assembly struct {
 	APIVersion   string       `json:"apiVersion"`
@@ -52,7 +52,7 @@ type AssemblyResultField struct {
 
 // Metadata identifies a Assembly in the manifest.
 //
-// Name and Version are the identity; both are owned by neuron.config.* and
+// Name and Version are the identity; both are owned by xiron.config.* and
 // injected by ApplyIdentity. Description is deliberately not part of the
 // model: identity is configuration-owned only.
 type Metadata struct {
@@ -66,10 +66,10 @@ type Capability struct {
 	Version     string `json:"version,omitempty"`
 	Description string `json:"description,omitempty"`
 
-	// CapabilityRuntime is the runtime declaration for this capability: which
-	// runtime executes it, where that runtime comes from, and how N.O.R.E.
+	// Executor is the runtime declaration for this capability: which
+	// runtime executes it, where that runtime comes from, and how Xiron Engine
 	// should drive it.
-	CapabilityRuntime CapabilityRuntimeSpec `json:"capabilityRuntime"`
+	Executor ExecutorSpec `json:"executor"`
 
 	Params  []Port         `json:"params"`
 	Results []Port         `json:"results"`
@@ -87,9 +87,9 @@ type Port struct {
 	Rules    map[string]any `json:"rules,omitempty"`
 }
 
-// CapabilityRuntimeSpec identifies the runtime capability runtime required by a capability.
-type CapabilityRuntimeSpec struct {
-	// Name is the logical capability runtime identity (e.g. "example:echo").
+// ExecutorSpec identifies the runtime executor required by a capability.
+type ExecutorSpec struct {
+	// Name is the logical executor identity (e.g. "example:echo").
 	Name string `json:"name"`
 
 	// Version is the version requirement to resolve against the registry.
@@ -98,14 +98,14 @@ type CapabilityRuntimeSpec struct {
 	// Registry names the registry or distribution source to obtain the runtime from.
 	Registry string `json:"registry"`
 
-	// RuntimeConfig instructs N.O.R.E. how to execute this capability through
+	// RuntimeConfig instructs Xiron Engine how to execute this capability through
 	// this runtime. It is scoped to this capability's runtime invocation: two
 	// capabilities may declare the same runtime with different runtimeConfigs,
 	// while the runtime artifact itself is still resolved and installed once.
 	//
 	// RuntimeConfig is never capability input and is never passed to the
-	// capability runtime as params. A nil value means the author declared
-	// nothing and N.O.R.E. supplies every default.
+	// executor as params. A nil value means the author declared
+	// nothing and Xiron Engine supplies every default.
 	RuntimeConfig *core.RuntimeConfig `json:"runtimeConfig,omitempty"`
 }
 
@@ -143,15 +143,15 @@ type BindingValidation struct {
 	Message    string `json:"message"`
 }
 
-// CapabilityRuntimeRegistry locates an capability runtime implementation.
-type CapabilityRuntimeRegistry struct {
+// ExecutorRegistry locates an executor implementation.
+type ExecutorRegistry struct {
 	Name string `json:"name,omitempty"`
 	URL  string `json:"url"`
 }
 
-// CapabilityRuntimeRequirement is an indexed capability runtime dependency: a unique
-// capability runtime (by name/version/registry) and the capabilities that require it.
-type CapabilityRuntimeRequirement struct {
+// ExecutorRequirement is an indexed executor dependency: a unique
+// executor (by name/version/registry) and the capabilities that require it.
+type ExecutorRequirement struct {
 	Name         string   `json:"name"`
 	Version      string   `json:"version,omitempty"`
 	Registry     string   `json:"registry,omitempty"`

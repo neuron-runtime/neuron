@@ -1,4 +1,4 @@
-// Command blockingruntime is a stdio JSON capability runtime used by the
+// Command blockingruntime is a stdio JSON executor used by the
 // acceptance suite. It blocks for the requested duration and leaves a marker
 // file when execution has started, so a test can cancel an execution that is
 // certainly in flight.

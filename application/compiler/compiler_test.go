@@ -3,13 +3,13 @@ package compiler
 import (
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 func testManifest() *manifest.Assembly {
 	return &manifest.Assembly{
-		APIVersion: "neuron/v1",
+		APIVersion: "xiron/v1",
 		Kind:       "Assembly",
 		Metadata: manifest.Metadata{
 			Name:    "order-processing",
@@ -18,7 +18,7 @@ func testManifest() *manifest.Assembly {
 		Capabilities: []manifest.Capability{
 			{
 				Name: "validate",
-				CapabilityRuntime: manifest.CapabilityRuntimeSpec{
+				Executor: manifest.ExecutorSpec{
 					Name:     "set",
 					Version:  "latest",
 					Registry: "local",
@@ -29,7 +29,7 @@ func testManifest() *manifest.Assembly {
 			},
 			{
 				Name: "process",
-				CapabilityRuntime: manifest.CapabilityRuntimeSpec{
+				Executor: manifest.ExecutorSpec{
 					Name:     "set",
 					Version:  "latest",
 					Registry: "local",
@@ -71,7 +71,7 @@ func TestCompileBasic(t *testing.T) {
 	if svc.Metadata.ID != core.ID("validate") {
 		t.Errorf("capability ID = %q, want %q", svc.Metadata.ID, "validate")
 	}
-	if svc.Type != core.CapabilityRuntimeType("set") {
+	if svc.Type != core.ExecutorType("set") {
 		t.Errorf("capability type = %q, want %q", svc.Type, "set")
 	}
 	if svc.CapabilityConfigurations["foo"] != "bar" {
@@ -138,10 +138,10 @@ func TestInstanceKeyDefaultEnv(t *testing.T) {
 	}
 }
 
-func TestCapabilityRuntimeRequirements(t *testing.T) {
-	reqs := CapabilityRuntimeRequirements(testManifest().Capabilities)
+func TestExecutorRequirements(t *testing.T) {
+	reqs := ExecutorRequirements(testManifest().Capabilities)
 
-	// Two capabilities share the same capability runtime -> one requirement with both capabilities.
+	// Two capabilities share the same executor -> one requirement with both capabilities.
 	if len(reqs) != 1 {
 		t.Fatalf("requirements = %d, want 1", len(reqs))
 	}

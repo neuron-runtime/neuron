@@ -7,8 +7,8 @@ import (
 	"context"
 	"io"
 
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/application/language"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/application/language"
 )
 
 // Options controls a single build invocation.
@@ -22,12 +22,12 @@ type Options struct {
 	Entry string
 
 	// Name is the Assembly name declared by the project configuration
-	// (neuron.config.*). It is injected into the manifest identity by the
+	// (xiron.config.*). It is injected into the manifest identity by the
 	// build package after the builder returns; builders never apply it.
 	Name string
 
 	// Version is the Assembly version declared by the project configuration
-	// (neuron.config.*). Like Name it is injected by the build package
+	// (xiron.config.*). Like Name it is injected by the build package
 	// after the builder returns.
 	Version string
 

@@ -1,4 +1,4 @@
-// Command suspendruntime is a gRPC capability runtime used by the acceptance
+// Command suspendruntime is a gRPC executor used by the acceptance
 // suite. It suspends on the first invocation and completes on resume, allowing
 // tests to exercise durable wait, restart, signal delivery, timer recovery, and
 // ADR 0010 per-invocation identity through the real CLI/runtime path.
@@ -15,14 +15,14 @@ import (
 	"os"
 	"time"
 
-	capabilityruntime "github.com/neuron-runtime/neuron/packages/executor-sdks/golang"
-	v1 "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1"
+	executor "github.com/xiron-runtime/xiron/packages/executor-sdks/golang"
+	v1 "github.com/xiron-runtime/xiron/shared/protocol/executor/v1"
 )
 
 func main() {
-	err := capabilityruntime.Serve(capabilityruntime.Handler{
-		Initialize: func(ctx context.Context, protocol string, metadata map[string]string) (*capabilityruntime.InitializeResult, error) {
-			return &capabilityruntime.InitializeResult{
+	err := executor.Serve(executor.Handler{
+		Initialize: func(ctx context.Context, protocol string, metadata map[string]string) (*executor.InitializeResult, error) {
+			return &executor.InitializeResult{
 				ProtocolVersion: protocol,
 				Features:        []string{v1.SuspendFeature},
 			}, nil
@@ -34,7 +34,7 @@ func main() {
 	}
 }
 
-func execute(ctx context.Context, req capabilityruntime.ExecutionRequest) (*capabilityruntime.ExecutionResult, error) {
+func execute(ctx context.Context, req executor.ExecutionRequest) (*executor.ExecutionResult, error) {
 	if marker, ok := req.Params["marker"].(string); ok && marker != "" {
 		if err := writeMarker(marker, map[string]any{
 			"attempt_id":           req.AttemptID,
@@ -63,30 +63,30 @@ func execute(ctx context.Context, req capabilityruntime.ExecutionRequest) (*capa
 				return nil, err
 			}
 		}
-		return &capabilityruntime.ExecutionResult{Result: result}, nil
+		return &executor.ExecutionResult{Result: result}, nil
 	}
 
 	waitType, _ := req.Params["wait_type"].(string)
 	if waitType == "" {
-		waitType = capabilityruntime.WaitTypeSignal
+		waitType = executor.WaitTypeSignal
 	}
-	suspend := &capabilityruntime.SuspendOutcome{
+	suspend := &executor.SuspendOutcome{
 		CorrelationKey: stringParam(req.Params, "correlation_key"),
 		WaitType:       waitType,
 		ExpectedSignal: stringParam(req.Params, "expected_signal"),
 		PayloadSchema:  stringParam(req.Params, "payload_schema"),
 	}
-	if waitType == capabilityruntime.WaitTypeTimer {
+	if waitType == executor.WaitTypeTimer {
 		delayMS := int64(250)
 		if v, ok := req.Params["timer_delay_ms"].(float64); ok && v > 0 {
 			delayMS = int64(v)
 		}
 		suspend.DeadlineUnixMs = time.Now().Add(time.Duration(delayMS) * time.Millisecond).UnixMilli()
 	}
-	if suspend.ExpectedSignal == "" && waitType == capabilityruntime.WaitTypeSignal {
+	if suspend.ExpectedSignal == "" && waitType == executor.WaitTypeSignal {
 		suspend.ExpectedSignal = "approve"
 	}
-	return &capabilityruntime.ExecutionResult{Suspend: suspend}, nil
+	return &executor.ExecutionResult{Suspend: suspend}, nil
 }
 
 func writeMarker(path string, value any) error {

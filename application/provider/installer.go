@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/internal/artifact"
+	"github.com/xiron-runtime/xiron/application/internal/artifact"
 )
 
 // Installer installs provider artifacts into the store.
@@ -41,7 +41,7 @@ type Package struct {
 	// It wins over Artifact when both are set.
 	Source string
 	// Artifact locates a remote or file:// package (usually the canonical
-	// <name>-<version>-provider.neuron.tar.gz archive) the installer
+	// <name>-<version>-provider.xiron.tar.gz archive) the installer
 	// downloads before installation.
 	Artifact Artifact
 	// Digest, when set, is the expected content digest of the staged tree.

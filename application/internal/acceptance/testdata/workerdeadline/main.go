@@ -1,4 +1,4 @@
-// Command workerdeadline is a stdio JSON capability runtime used by the
+// Command workerdeadline is a stdio JSON executor used by the
 // acceptance suite. It extends the suspend fixture with an explicit deadline on
 // signal waits so deployment deadline policies can be exercised end to end. It
 // suspends on the first invocation and completes on resume, recording the resume

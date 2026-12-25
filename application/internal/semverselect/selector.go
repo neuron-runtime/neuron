@@ -1,5 +1,5 @@
 // Package semverselect resolves a version requirement against a set of
-// available versions. It is domain-neutral on purpose: capability runtime
+// available versions. It is domain-neutral on purpose: executor
 // resolution and provider resolution share one implementation, and callers
 // add their own domain context when wrapping returned errors.
 package semverselect

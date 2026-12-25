@@ -4,19 +4,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	core "github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	core "github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 // The compiler validates what an author declared and carries it through
 // unchanged. It never substitutes a value: deciding what an omission means
-// belongs to N.O.R.E., not to compilation.
+// belongs to Xiron Engine, not to compilation.
 
 func TestConvertCapabilityCarriesDeclaredRuntimeConfig(t *testing.T) {
 	capability, err := convertCapability(manifest.Capability{
 		Name: "step",
-		CapabilityRuntime: manifest.CapabilityRuntimeSpec{
-			Name: "neuron:core:set",
+		Executor: manifest.ExecutorSpec{
+			Name: "xiron:core:set",
 			RuntimeConfig: &core.RuntimeConfig{
 				Execution: &core.RuntimeExecution{Mode: core.RuntimeExecutionModeDetach, Timeout: "5s"},
 				Retry:     &core.RuntimeRetry{Policy: core.RetryPolicyFixed, MaxAttempts: 3},
@@ -40,13 +40,13 @@ func TestConvertCapabilityCarriesDeclaredRuntimeConfig(t *testing.T) {
 	}
 }
 
-// A capability with no declared runtime configuration must reach N.O.R.E.
+// A capability with no declared runtime configuration must reach Xiron Engine
 // undeclared, so the engine can distinguish "nothing declared" from "an empty
-// configuration". N.O.R.E. must never see a value the author did not write.
+// configuration". Xiron Engine must never see a value the author did not write.
 func TestConvertCapabilityLeavesUndeclaredRuntimeConfigNil(t *testing.T) {
 	capability, err := convertCapability(manifest.Capability{
-		Name:              "step",
-		CapabilityRuntime: manifest.CapabilityRuntimeSpec{Name: "neuron:core:set"},
+		Name:     "step",
+		Executor: manifest.ExecutorSpec{Name: "xiron:core:set"},
 	})
 	if err != nil {
 		t.Fatalf("convert: %v", err)
@@ -58,15 +58,15 @@ func TestConvertCapabilityLeavesUndeclaredRuntimeConfigNil(t *testing.T) {
 }
 
 func TestConvertCapabilityDoesNotAliasTheManifest(t *testing.T) {
-	// The compiler must not hand N.O.R.E. a pointer into the manifest, or a
+	// The compiler must not hand Xiron Engine a pointer into the manifest, or a
 	// later mutation on one side would silently change the other.
 	declared := &core.RuntimeConfig{
 		Execution: &core.RuntimeExecution{Timeout: "5s"},
 		Retry:     &core.RuntimeRetry{Policy: core.RetryPolicyFixed, MaxAttempts: 2},
 	}
 	capability, err := convertCapability(manifest.Capability{
-		Name:              "step",
-		CapabilityRuntime: manifest.CapabilityRuntimeSpec{Name: "neuron:core:set", RuntimeConfig: declared},
+		Name:     "step",
+		Executor: manifest.ExecutorSpec{Name: "xiron:core:set", RuntimeConfig: declared},
 	})
 	if err != nil {
 		t.Fatalf("convert: %v", err)
@@ -99,8 +99,8 @@ func TestConvertCapabilityRejectsInvalidRuntimeConfig(t *testing.T) {
 	for name, config := range cases {
 		t.Run(name, func(t *testing.T) {
 			_, err := convertCapability(manifest.Capability{
-				Name:              "step",
-				CapabilityRuntime: manifest.CapabilityRuntimeSpec{Name: "neuron:core:set", RuntimeConfig: config},
+				Name:     "step",
+				Executor: manifest.ExecutorSpec{Name: "xiron:core:set", RuntimeConfig: config},
 			})
 			if err == nil {
 				t.Fatal("an invalid runtime configuration must not compile")
@@ -116,8 +116,8 @@ func TestConvertCapabilityRejectsInvalidRuntimeConfig(t *testing.T) {
 // engine supplies the defaults.
 func TestConvertCapabilityAcceptsAnEmptyRuntimeConfig(t *testing.T) {
 	capability, err := convertCapability(manifest.Capability{
-		Name:              "step",
-		CapabilityRuntime: manifest.CapabilityRuntimeSpec{Name: "neuron:core:set", RuntimeConfig: &core.RuntimeConfig{}},
+		Name:     "step",
+		Executor: manifest.ExecutorSpec{Name: "xiron:core:set", RuntimeConfig: &core.RuntimeConfig{}},
 	})
 	if err != nil {
 		t.Fatalf("an empty runtime configuration must compile: %v", err)

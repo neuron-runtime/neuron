@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/provider"
-	"github.com/neuron-runtime/neuron/application/provider/source/local"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/provider"
+	"github.com/xiron-runtime/xiron/application/provider/source/local"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 func writeVersionDir(t *testing.T, root, name, version string, extra map[string]string) string {
@@ -29,7 +29,7 @@ func writeVersionDir(t *testing.T, root, name, version string, extra map[string]
 		Kind:         providertypes.Kind,
 		Metadata:     providertypes.ManifestMetadata{Name: name, Version: version},
 		Provider:     providertypes.ManifestProvider{ProtocolVersion: providertypes.ProtocolVersion},
-		RuntimeKinds: []string{capabilityrt.RuntimeKindProcess},
+		RuntimeKinds: []string{executorrt.RuntimeKindProcess},
 		Platforms:    map[string]providertypes.Platform{"linux-amd64": {}},
 	}
 	data, err := json.Marshal(m)
@@ -83,7 +83,7 @@ func TestPackagePrefersCanonicalArchive(t *testing.T) {
 		t.Fatalf("write archive: %v", err)
 	}
 	// A second archive carrying the suffix must lose to the exact name.
-	if err := os.WriteFile(filepath.Join(dir, "other-provider.neuron.tar.gz"), []byte("other"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "other-provider.xiron.tar.gz"), []byte("other"), 0o644); err != nil {
 		t.Fatalf("write other archive: %v", err)
 	}
 

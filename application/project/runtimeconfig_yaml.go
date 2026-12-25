@@ -7,25 +7,25 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	core "github.com/neuron-runtime/neuron/shared/types/core"
+	core "github.com/xiron-runtime/xiron/shared/types/core"
 )
 
-// UnmarshalYAML decodes a capability runtime declaration, rejecting any key
+// UnmarshalYAML decodes a executor declaration, rejecting any key
 // inside runtimeConfig that the canonical schema does not declare.
 //
 // runtimeConfig is the part of the authoring surface whose keys map directly onto
-// what N.O.R.E. enforces, so an unknown key there is almost always an author
+// what Xiron Engine enforces, so an unknown key there is almost always an author
 // believing they configured something the runtime will never honor — a resource
 // limit, a misspelled field, a field that belongs somewhere else. Dropping it
 // silently would turn a broken declaration into a successful build, so it is
 // rejected instead.
-func (s *CapabilityRuntimeSpec) UnmarshalYAML(value *yaml.Node) error {
+func (s *ExecutorSpec) UnmarshalYAML(value *yaml.Node) error {
 	if err := validateRuntimeConfigKeys(value); err != nil {
 		return err
 	}
 	// The alias avoids recursing back into this method while still decoding
 	// every declared field normally.
-	type declaration CapabilityRuntimeSpec
+	type declaration ExecutorSpec
 	return value.Decode((*declaration)(s))
 }
 

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/capabilityruntime/source/local"
-	"github.com/neuron-runtime/neuron/application/internal/artifact"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	"github.com/xiron-runtime/xiron/application/executor/source/local"
+	"github.com/xiron-runtime/xiron/application/internal/artifact"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 const (
@@ -22,7 +22,7 @@ const (
 	// encoding change, so an older cache record can never be reused.
 	buildCacheSchemaVersion = 1
 
-	buildCacheDirectory = "capability-runtimes"
+	buildCacheDirectory = "executors"
 	buildCacheFile      = "build-cache.json"
 )
 
@@ -46,10 +46,10 @@ var buildEnvironmentAllowlist = []string{
 	"GOOS",
 	"HOME",
 	"LOCALAPPDATA",
-	// In-repository capability runtime fixtures build their sources from this
+	// In-repository executor fixtures build their sources from this
 	// absolute testdata path. It carries no credentials and was available to
 	// build.command before the allowlist was introduced.
-	"NEURON_ACCEPTANCE_TESTDATA",
+	"XIRON_ACCEPTANCE_TESTDATA",
 	"PATHEXT",
 	"PATH",
 	"SystemRoot",
@@ -60,8 +60,8 @@ var buildEnvironmentAllowlist = []string{
 
 // buildEnvironment returns the exact environment for build.command: allowlisted
 // ambient values plus the two derived paths every local build needs. The legacy
-// NEURON_EXECUTOR_DIR alias is retained for scripts generated before the name
-// was corrected to NEURON_CAPABILITY_RUNTIME_DIR; both carry the same value.
+// XIRON_EXECUTOR_DIR alias is retained for scripts generated before the name
+// was corrected to XIRON_EXECUTOR_DIR; both carry the same value.
 func buildEnvironment(projectRoot, versionDir string) []string {
 	env := make([]string, 0, len(buildEnvironmentAllowlist)+3)
 	for _, name := range buildEnvironmentAllowlist {
@@ -70,9 +70,9 @@ func buildEnvironment(projectRoot, versionDir string) []string {
 		}
 	}
 	return append(env,
-		"NEURON_PROJECT_ROOT="+projectRoot,
-		"NEURON_CAPABILITY_RUNTIME_DIR="+versionDir,
-		"NEURON_EXECUTOR_DIR="+versionDir,
+		"XIRON_PROJECT_ROOT="+projectRoot,
+		"XIRON_EXECUTOR_DIR="+versionDir,
+		"XIRON_EXECUTOR_DIR="+versionDir,
 	)
 }
 
@@ -86,19 +86,19 @@ type buildCacheRecord struct {
 }
 
 // buildCachePath returns the project-local metadata path for one capability
-// runtime: <projectRoot>/.neuron/capability-runtimes/<type>/<version>/build-cache.json.
+// runtime: <projectRoot>/.xiron/executors/<type>/<version>/build-cache.json.
 func buildCachePath(projectRoot, typ, version string) (string, error) {
 	if strings.TrimSpace(projectRoot) == "" {
-		return "", fmt.Errorf("project root is required for the capability runtime build cache")
+		return "", fmt.Errorf("project root is required for the executor build cache")
 	}
-	if err := capabilityrt.ValidatePathSegment(version); err != nil {
-		return "", fmt.Errorf("capability runtime %s: cache version %q: %w", typ, version, err)
+	if err := executorrt.ValidatePathSegment(version); err != nil {
+		return "", fmt.Errorf("executor %s: cache version %q: %w", typ, version, err)
 	}
-	typePath, err := capabilityrt.TypePath(typ)
+	typePath, err := executorrt.TypePath(typ)
 	if err != nil {
-		return "", fmt.Errorf("capability runtime cache path: %w", err)
+		return "", fmt.Errorf("executor cache path: %w", err)
 	}
-	return filepath.Join(projectRoot, ".neuron", buildCacheDirectory, typePath, version, buildCacheFile), nil
+	return filepath.Join(projectRoot, ".xiron", buildCacheDirectory, typePath, version, buildCacheFile), nil
 }
 
 // readBuildCache reports whether the record at path matches fingerprint.
@@ -119,7 +119,7 @@ func readBuildCache(path, fingerprint string) bool {
 func writeBuildCache(path, fingerprint string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("create capability runtime cache directory: %w", err)
+		return fmt.Errorf("create executor cache directory: %w", err)
 	}
 	data, err := json.MarshalIndent(buildCacheRecord{
 		SchemaVersion: buildCacheSchemaVersion,
@@ -127,32 +127,32 @@ func writeBuildCache(path, fingerprint string) error {
 		BuiltAt:       time.Now().UTC(),
 	}, "", "  ")
 	if err != nil {
-		return fmt.Errorf("encode capability runtime cache record: %w", err)
+		return fmt.Errorf("encode executor cache record: %w", err)
 	}
 	tmp, err := os.CreateTemp(dir, ".build-cache-*.tmp")
 	if err != nil {
-		return fmt.Errorf("create capability runtime cache record: %w", err)
+		return fmt.Errorf("create executor cache record: %w", err)
 	}
 	tmpPath := tmp.Name()
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("write capability runtime cache record: %w", err)
+		return fmt.Errorf("write executor cache record: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("close capability runtime cache record: %w", err)
+		return fmt.Errorf("close executor cache record: %w", err)
 	}
 	// Remove-then-rename is required on Windows, where rename cannot replace an
 	// existing file. A cache record is advisory, so the brief gap only causes a
 	// rebuild.
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("replace capability runtime cache record: %w", err)
+		return fmt.Errorf("replace executor cache record: %w", err)
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
-		return fmt.Errorf("commit capability runtime cache record: %w", err)
+		return fmt.Errorf("commit executor cache record: %w", err)
 	}
 	return nil
 }
@@ -197,12 +197,12 @@ func (f *buildFingerprint) digest() string {
 //   - only the allowlisted environment variables
 //
 // Declared outputs (artifact.path, platform artifacts, canonical archives) and
-// the project's .neuron metadata directory are excluded so a build cannot
+// the project's .xiron metadata directory are excluded so a build cannot
 // invalidate its own cache. Symlinks are hashed as link targets and are never
 // followed, so a link cannot pull file contents from outside the tree.
 func computeBuildFingerprint(spec *local.VersionSpec, projectRoot string) (string, error) {
 	if spec == nil {
-		return "", fmt.Errorf("capability runtime spec is nil")
+		return "", fmt.Errorf("executor spec is nil")
 	}
 	root, err := filepath.Abs(spec.Root)
 	if err != nil {
@@ -216,7 +216,7 @@ func computeBuildFingerprint(spec *local.VersionSpec, projectRoot string) (strin
 	fp.add("project-root", filepath.ToSlash(projectRoot))
 	fp.add("version-dir", filepath.ToSlash(root))
 	fp.add("build-command", spec.BuildCommand)
-	fp.add("host-platform", capabilityrt.HostPlatform())
+	fp.add("host-platform", executorrt.HostPlatform())
 	fp.add("go-version", runtime.Version())
 	if spec.Manifest != nil {
 		fp.add("runtime-kind", spec.Manifest.Runtime.Type)
@@ -241,13 +241,13 @@ func computeBuildFingerprint(spec *local.VersionSpec, projectRoot string) (strin
 	if excludeOutputs {
 		outputs = declaredOutputPrefixes(spec)
 	}
-	neuronDir := ""
+	xironDir := ""
 	if strings.TrimSpace(projectRoot) != "" {
 		absProject, err := filepath.Abs(projectRoot)
 		if err != nil {
 			return "", err
 		}
-		neuronDir = filepath.Join(absProject, ".neuron")
+		xironDir = filepath.Join(absProject, ".xiron")
 	}
 
 	err = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
@@ -259,7 +259,7 @@ func computeBuildFingerprint(spec *local.VersionSpec, projectRoot string) (strin
 			return err
 		}
 		if info.IsDir() {
-			if neuronDir != "" && (abs == neuronDir || strings.HasPrefix(abs, neuronDir+string(os.PathSeparator))) {
+			if xironDir != "" && (abs == xironDir || strings.HasPrefix(abs, xironDir+string(os.PathSeparator))) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -273,7 +273,7 @@ func computeBuildFingerprint(spec *local.VersionSpec, projectRoot string) (strin
 			return nil
 		}
 		if excludeOutputs {
-			if absDir, _ := filepath.Abs(filepath.Dir(path)); absDir == root && strings.HasSuffix(info.Name(), capabilityrt.PackageArchiveSuffix) {
+			if absDir, _ := filepath.Abs(filepath.Dir(path)); absDir == root && strings.HasSuffix(info.Name(), executorrt.PackageArchiveSuffix) {
 				return nil
 			}
 		}
@@ -297,7 +297,7 @@ func computeBuildFingerprint(spec *local.VersionSpec, projectRoot string) (strin
 		return nil
 	})
 	if err != nil {
-		return "", fmt.Errorf("fingerprint capability runtime %s@%s inputs: %w", spec.Type, spec.Version, err)
+		return "", fmt.Errorf("fingerprint executor %s@%s inputs: %w", spec.Type, spec.Version, err)
 	}
 	return fp.digest(), nil
 }
@@ -326,7 +326,7 @@ func declaredOutputPrefixes(spec *local.VersionSpec) []string {
 			add(platform.Artifact)
 		}
 	}
-	add(capabilityrt.PackageArchiveName(spec.Type, spec.Version))
+	add(executorrt.PackageArchiveName(spec.Type, spec.Version))
 	return out
 }
 

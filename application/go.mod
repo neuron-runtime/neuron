@@ -1,4 +1,4 @@
-module github.com/neuron-runtime/neuron/application
+module github.com/xiron-runtime/xiron/application
 
 go 1.26.5
 
@@ -8,7 +8,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/coder/websocket v1.8.15
 	github.com/mattn/go-isatty v0.0.24
-	github.com/neuron-runtime/neuron/shared v0.0.0-20260905200234-63564fa7a003
+	github.com/xiron-runtime/xiron/shared v0.0.0-20260905200234-63564fa7a003
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	golang.org/x/sys v0.47.0
@@ -49,7 +49,7 @@ require (
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
 )
 
-// The shared module holds the canonical types and the capability runtime
+// The shared module holds the canonical types and the executor
 // protocol contract. It is resolved from the repository tree rather than a
 // published version so that a contract change and the consumer that depends on
 // it can never drift apart in a release.
@@ -58,4 +58,4 @@ require (
 // module only. It is intentionally NOT inherited by anything that imports this
 // module, and it is what makes `GOWORK=off go build ./...` a meaningful
 // verification step in CI rather than a check masked by the go.work file.
-replace github.com/neuron-runtime/neuron/shared => ../shared
+replace github.com/xiron-runtime/xiron/shared => ../shared

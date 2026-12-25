@@ -11,7 +11,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	shared "github.com/neuron-runtime/neuron/shared/protocol/websocket"
+	shared "github.com/xiron-runtime/xiron/shared/protocol/websocket"
 )
 
 func TestToWebSocketURL(t *testing.T) {
@@ -20,10 +20,10 @@ func TestToWebSocketURL(t *testing.T) {
 		path    string
 		want    string
 	}{
-		{"http://nore.local", "/v1/ws", "ws://nore.local/v1/ws"},
-		{"https://api.nore.example.com", "/v1/ws", "wss://api.nore.example.com/v1/ws"},
-		{"http://nore.local/", "/v1/ws", "ws://nore.local/v1/ws"},
-		{"https://api.nore.example.com/", "/v1/ws", "wss://api.nore.example.com/v1/ws"},
+		{"http://xiron-engine.local", "/v1/ws", "ws://xiron-engine.local/v1/ws"},
+		{"https://api.xiron-engine.example.com", "/v1/ws", "wss://api.xiron-engine.example.com/v1/ws"},
+		{"http://xiron-engine.local/", "/v1/ws", "ws://xiron-engine.local/v1/ws"},
+		{"https://api.xiron-engine.example.com/", "/v1/ws", "wss://api.xiron-engine.example.com/v1/ws"},
 	}
 	for _, tc := range cases {
 		got, err := toWebSocketURL(tc.baseURL, tc.path)
@@ -36,12 +36,12 @@ func TestToWebSocketURL(t *testing.T) {
 		}
 	}
 
-	if _, err := toWebSocketURL("ftp://nore", "/v1/ws"); err == nil {
+	if _, err := toWebSocketURL("ftp://xiron-engine", "/v1/ws"); err == nil {
 		t.Error("expected error for unsupported scheme")
 	}
 }
 
-// mockWebSocketServer speaks the neuron.v1 protocol: it accepts a
+// mockWebSocketServer speaks the xiron.v1 protocol: it accepts a
 // subscription, acknowledges it, and optionally publishes events.
 type mockWebSocketServer struct {
 	events []shared.Message
@@ -51,7 +51,7 @@ func newMockWebSocketServer(t *testing.T, publish []shared.Message) *httptest.Se
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-			Subprotocols:       []string{"neuron.v1"},
+			Subprotocols:       []string{"xiron.v1"},
 			InsecureSkipVerify: true,
 		})
 		if err != nil {
@@ -132,7 +132,7 @@ func TestWebSocketStreamSubscribeAndReceive(t *testing.T) {
 func TestWebSocketStreamSubscribeRejected(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-			Subprotocols:       []string{"neuron.v1"},
+			Subprotocols:       []string{"xiron.v1"},
 			InsecureSkipVerify: true,
 		})
 		if err != nil {
@@ -179,7 +179,7 @@ func TestHTTPTransportOpenWebSocketConcurrency(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Upgrade") != "" {
 			conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-				Subprotocols:       []string{"neuron.v1"},
+				Subprotocols:       []string{"xiron.v1"},
 				InsecureSkipVerify: true,
 			})
 			if err != nil {

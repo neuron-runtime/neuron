@@ -7,8 +7,8 @@ import (
 	"os"
 	"runtime"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // BootstrapRegistry is the install-record Source marker for artifacts
@@ -26,7 +26,7 @@ const FirstPartyVersion = "0.1.0"
 type FirstParty struct {
 	// Name is the provider identity (e.g. "process").
 	Name string
-	// Kind is the Capability Runtime runtime kind the provider hosts.
+	// Kind is the Executor runtime kind the provider hosts.
 	Kind string
 	// Platform is the platform key the descriptor-only artifact declares.
 	Platform string
@@ -37,8 +37,8 @@ type FirstParty struct {
 // provider is keyed to the portable wasm32-wasi platform.
 func FirstPartyProviders() []FirstParty {
 	return []FirstParty{
-		{Name: "process", Kind: capabilityrt.RuntimeKindProcess, Platform: runtime.GOOS + "-" + runtime.GOARCH},
-		{Name: "wasm", Kind: capabilityrt.RuntimeKindWasm, Platform: capabilityrt.PlatformWasm},
+		{Name: "process", Kind: executorrt.RuntimeKindProcess, Platform: runtime.GOOS + "-" + runtime.GOARCH},
+		{Name: "wasm", Kind: executorrt.RuntimeKindWasm, Platform: executorrt.PlatformWasm},
 	}
 }
 
@@ -92,7 +92,7 @@ func bootstrapOne(ctx context.Context, installer *Installer, fp FirstParty, vers
 		},
 		Provider:     providertypes.ManifestProvider{ProtocolVersion: providertypes.ProtocolVersion},
 		RuntimeKinds: []string{fp.Kind},
-		Protocols:    []string{capabilityrt.ProtocolV1, capabilityrt.ProtocolJSONV1},
+		Protocols:    []string{executorrt.ProtocolV1, executorrt.ProtocolJSONV1},
 		Platforms:    map[string]providertypes.Platform{fp.Platform: {}},
 	}
 	if err := m.Validate(); err != nil {

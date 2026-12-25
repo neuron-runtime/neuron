@@ -8,7 +8,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
-	shared "github.com/neuron-runtime/neuron/shared/protocol/websocket"
+	shared "github.com/xiron-runtime/xiron/shared/protocol/websocket"
 )
 
 // ErrWebSocketUnavailable is returned when a connection cannot establish a
@@ -16,7 +16,7 @@ import (
 var ErrWebSocketUnavailable = errors.New("websocket transport is not available")
 
 // WebSocketStream is a client-side WebSocket session used for real-time event
-// streaming from N.O.R.E. It speaks the neuron.v1 subprotocol with room-based
+// streaming from Xiron Engine It speaks the xiron.v1 subprotocol with room-based
 // subscriptions and structured JSON messages.
 type WebSocketStream struct {
 	conn *websocket.Conn

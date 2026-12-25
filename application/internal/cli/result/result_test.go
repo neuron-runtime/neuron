@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 func TestNewRequiresInstanceAndExecutionIDsAndSupportsJSON(t *testing.T) {

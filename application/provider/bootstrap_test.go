@@ -7,9 +7,9 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/provider"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/provider"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 func TestBootstrapInstallsDescriptorOnlyProviders(t *testing.T) {
@@ -27,8 +27,8 @@ func TestBootstrapInstallsDescriptorOnlyProviders(t *testing.T) {
 		kind     string
 		platform string
 	}{
-		"process": {capabilityrt.RuntimeKindProcess, runtime.GOOS + "-" + runtime.GOARCH},
-		"wasm":    {capabilityrt.RuntimeKindWasm, capabilityrt.PlatformWasm},
+		"process": {executorrt.RuntimeKindProcess, runtime.GOOS + "-" + runtime.GOARCH},
+		"wasm":    {executorrt.RuntimeKindWasm, executorrt.PlatformWasm},
 	}
 
 	for _, res := range results {

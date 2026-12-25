@@ -1,15 +1,15 @@
-// Package config produces the effective Neuron runtime configuration.
+// Package config produces the effective Xiron runtime configuration.
 //
 // Configuration is assembled from several layers, each overriding the one
 // below it:
 //
 //  1. built-in defaults
-//  2. global user configuration  (~/.config/neuron/config.yaml)
-//  3. project configuration       (neuron.config.json | neuron.config.yaml | neuron.config.yml)
-//  4. environment variables       (NEURON_*)
+//  2. global user configuration  (~/.config/xiron/config.yaml)
+//  3. project configuration       (xiron.config.json | xiron.config.yaml | xiron.config.yml)
+//  4. environment variables       (XIRON_*)
 //  5. command-line overrides      (Options.CLI)
 //
-// The rest of Neuron never touches Viper or the YAML representation. It only
+// The rest of Xiron never touches Viper or the YAML representation. It only
 // sees this typed Config, which is why the loader is the only file in this
 // package that depends on Viper.
 package config
@@ -18,13 +18,13 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
-// Config is the effective Neuron configuration.
+// Config is the effective Xiron configuration.
 type Config struct {
 	// Name is the project-level identity of the Assembly this project
-	// defines. It is owned by the project configuration (neuron.config.*) —
+	// defines. It is owned by the project configuration (xiron.config.*) —
 	// authored sources that also carry a name must agree with it.
 	Name string `yaml:"name,omitempty" mapstructure:"name"`
 
@@ -53,14 +53,14 @@ type Config struct {
 	// manifest. They have no meaning to the runtime itself.
 	Variables map[string]any `yaml:"variables,omitempty" mapstructure:"variables"`
 
-	Runtime            RuntimeConfig            `yaml:"runtime" mapstructure:"runtime"`
-	Daemon             DaemonConfig             `yaml:"daemon" mapstructure:"daemon"`
-	Storage            StorageConfig            `yaml:"storage" mapstructure:"storage"`
-	CapabilityRuntimes CapabilityRuntimesConfig `yaml:"capabilityRuntimes" mapstructure:"capabilityRuntimes"`
-	Providers          ProvidersConfig          `yaml:"providers" mapstructure:"providers"`
-	Inspector          InspectorConfig          `yaml:"inspector" mapstructure:"inspector"`
+	Runtime   RuntimeConfig   `yaml:"runtime" mapstructure:"runtime"`
+	Daemon    DaemonConfig    `yaml:"daemon" mapstructure:"daemon"`
+	Storage   StorageConfig   `yaml:"storage" mapstructure:"storage"`
+	Executors ExecutorsConfig `yaml:"executors" mapstructure:"executors"`
+	Providers ProvidersConfig `yaml:"providers" mapstructure:"providers"`
+	Inspector InspectorConfig `yaml:"inspector" mapstructure:"inspector"`
 
-	// Builtins bounds the built-in capability runtimes N.O.R.E. provides.
+	// Builtins bounds the built-in executors Xiron Engine provides.
 	// It can only narrow the limits compiled into the runtime.
 	Builtins BuiltinsConfig `yaml:"builtins,omitempty" mapstructure:"builtins"`
 
@@ -68,24 +68,24 @@ type Config struct {
 	Dev DevConfig `yaml:"dev,omitempty" mapstructure:"dev"`
 
 	// ProjectDir is the absolute path of the project root: the directory that
-	// owns the project configuration (neuron.config.*). It is computed during
+	// owns the project configuration (xiron.config.*). It is computed during
 	// Load and never read from a configuration file. Downstream consumers use
-	// it to resolve project-relative paths (implicit capability runtime roots, build
+	// it to resolve project-relative paths (implicit executor roots, build
 	// artifacts).
 	ProjectDir string `yaml:"-" mapstructure:"-"`
 
 	// ConfigFile is the absolute path of the effective project configuration
-	// file (neuron.config.json/yaml/yml) actually loaded, when one was found.
+	// file (xiron.config.json/yaml/yml) actually loaded, when one was found.
 	// It participates in build fingerprints and is never read from a file.
 	ConfigFile string `yaml:"-" mapstructure:"-"`
 
 	// Warnings surfaces non-fatal configuration notices (for example multiple
-	// neuron.config.* candidates found during discovery). It is never loaded
+	// xiron.config.* candidates found during discovery). It is never loaded
 	// from a configuration file.
 	Warnings []string `yaml:"-" mapstructure:"-"`
 }
 
-// RuntimeConfig holds N.O.R.E.-related runtime defaults.
+// RuntimeConfig holds Xiron Engine-related runtime defaults.
 type RuntimeConfig struct {
 	// Host is the interface the project runtime binds to. It defaults to
 	// "localhost": the project runtime is a local, loopback-first endpoint,
@@ -101,7 +101,7 @@ type RuntimeConfig struct {
 	Workers   WorkerConfig    `yaml:"workers"   mapstructure:"workers"`
 
 	// DetachedDrainTimeout is how long detached capability work may keep
-	// running after N.O.R.E. begins shutting down, as a duration string such as
+	// running after Xiron Engine begins shutting down, as a duration string such as
 	// "30s". Detached work outlives its caller by design, so the drain is
 	// bounded rather than unlimited. This is a local engine policy rather than a
 	// property of the registered assembly, so it is passed to the daemon and
@@ -123,7 +123,7 @@ const (
 // RuntimePort is the project runtime's port setting. The configuration file
 // accepts either the string "auto" or an integer port number; the loader
 // normalizes both (plus environment and CLI values of any of those types)
-// into this type before the rest of Neuron sees it, so no other layer has to
+// into this type before the rest of Xiron sees it, so no other layer has to
 // understand the union.
 type RuntimePort struct {
 	Mode RuntimePortMode `yaml:"mode" mapstructure:"mode"`
@@ -190,7 +190,7 @@ type ExecutionConfig struct {
 
 // TimerPollConfig bounds the scheduler's due-timer consumer. Durations are
 // authored as strings so they unmarshal from YAML and the CLI without custom
-// decoding; Load parses and bounds them once, before the rest of Neuron sees
+// decoding; Load parses and bounds them once, before the rest of Xiron sees
 // them.
 type TimerPollConfig struct {
 	// Interval is the poll cadence, for example "1s".
@@ -214,30 +214,30 @@ type RetentionConfig struct {
 	MaxArtifactsPerVersion int `yaml:"maxArtifactsPerVersion,omitempty" mapstructure:"maxArtifactsPerVersion"`
 }
 
-// WorkerConfig describes the capability runtime worker pool.
+// WorkerConfig describes the executor worker pool.
 type WorkerConfig struct {
 	Min int `yaml:"min,omitempty" mapstructure:"min"`
 	Max int `yaml:"max,omitempty" mapstructure:"max"`
 }
 
-// DaemonConfig controls the local N.O.R.E. daemon.
+// DaemonConfig controls the local Xiron Engine daemon.
 //
 // Daemon plumbing is engine-level configuration: it is rejected from project
-// configuration files (neuron.config.*), because users address the project
-// runtime through `neuron`, not through socket paths and PID files. The keys
+// configuration files (xiron.config.*), because users address the project
+// runtime through `xiron`, not through socket paths and PID files. The keys
 // remain readable on Config because command-line overrides (--remote,
-// --nore-path) and the machine-level global file still populate them during
+// --engine-path) and the machine-level global file still populate them during
 // the transition to the project runtime.
 type DaemonConfig struct {
-	// Endpoint, when non-empty, selects a remote N.O.R.E. over its
+	// Endpoint, when non-empty, selects a remote Xiron Engine over its
 	// daemon/socket. An empty value means the local Unix socket daemon.
 	Endpoint string `yaml:"endpoint,omitempty" mapstructure:"endpoint"`
 
 	// Socket is the local Unix socket the daemon listens on.
 	Socket string `yaml:"socket,omitempty" mapstructure:"socket"`
 
-	// NorePath overrides the daemon binary path.
-	NorePath string `yaml:"norePath,omitempty" mapstructure:"norePath"`
+	// EnginePath overrides the daemon binary path.
+	EnginePath string `yaml:"enginePath,omitempty" mapstructure:"enginePath"`
 
 	// PIDFile is where the daemon records its process id.
 	PIDFile string `yaml:"pidFile,omitempty" mapstructure:"pidFile"`
@@ -245,7 +245,7 @@ type DaemonConfig struct {
 
 // StorageConfig selects the storage driver and its root directory.
 //
-// Storage is internal: Neuron manages it and it cannot be set from a
+// Storage is internal: Xiron manages it and it cannot be set from a
 // configuration file. It remains on Config only so the daemon bootstrap can
 // derive its data directory and forward the selected driver to the runtime.
 type StorageConfig struct {
@@ -263,20 +263,20 @@ type StorageConfig struct {
 }
 
 // against. A capability only declares `type`/`version`; the registry resolution
-// assembly determines where the capability runtime comes from.
-type CapabilityRuntimesConfig struct {
-	// Registries lists the registry providers Neuron can resolve capability runtimes
+// assembly determines where the executor comes from.
+type ExecutorsConfig struct {
+	// Registries lists the registry providers Xiron can resolve executors
 	// against.
-	Registries []CapabilityRuntimeRegistry `yaml:"registries,omitempty" mapstructure:"registries"`
+	Registries []ExecutorRegistry `yaml:"registries,omitempty" mapstructure:"registries"`
 
-	// LocalRoots lists additional project-local capability runtime search roots,
-	// resolved against the project root. The project's own ./neuron/capabilityRuntimes
+	// LocalRoots lists additional project-local executor search roots,
+	// resolved against the project root. The project's own ./xiron/executors
 	// directory is always an implicit local root and does not need to be
 	// listed here.
 	LocalRoots []string `yaml:"localRoots,omitempty" mapstructure:"localRoots"`
 
-	// StoreDir is the local installed capability runtime directory. Defaults to
-	// ~/.neuron/capabilityRuntimes. Like storage, it is internal and rejected from
+	// StoreDir is the local installed executor directory. Defaults to
+	// ~/.xiron/executors. Like storage, it is internal and rejected from
 	// configuration files.
 	StoreDir string `yaml:"storeDir,omitempty" mapstructure:"storeDir"`
 
@@ -289,18 +289,18 @@ type CapabilityRuntimesConfig struct {
 func DefaultStoreDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".neuron/capabilityRuntimes"
+		return ".xiron/executors"
 	}
-	return filepath.Join(home, ".neuron", "capabilityRuntimes")
+	return filepath.Join(home, ".xiron", "executors")
 }
 
-// ProvidersConfig lists the registries Neuron can resolve provider artifacts
+// ProvidersConfig lists the registries Xiron can resolve provider artifacts
 // against. A provider requirement declares name/version; the registry
 // resolution determines where the provider artifact comes from. Providers are
-// machine-global: unlike capability runtime localRoots, there is no implicit
+// machine-global: unlike executor localRoots, there is no implicit
 // project root.
 type ProvidersConfig struct {
-	// Registries lists the registry providers Neuron can resolve provider
+	// Registries lists the registry providers Xiron can resolve provider
 	// artifacts against (github, local).
 	Registries []ProviderRegistry `yaml:"registries,omitempty" mapstructure:"registries"`
 
@@ -309,7 +309,7 @@ type ProvidersConfig struct {
 	LocalRoots []string `yaml:"localRoots,omitempty" mapstructure:"localRoots"`
 
 	// StoreDir is the local installed provider directory. Defaults to
-	// ~/.neuron/providers. Like storage and capabilityRuntimes.storeDir, it
+	// ~/.xiron/providers. Like storage and executors.storeDir, it
 	// is internal and rejected from configuration files.
 	StoreDir string `yaml:"storeDir,omitempty" mapstructure:"storeDir"`
 
@@ -324,9 +324,9 @@ type ProvidersConfig struct {
 func DefaultProviderStoreDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return ".neuron/providers"
+		return ".xiron/providers"
 	}
-	return filepath.Join(home, ".neuron", "providers")
+	return filepath.Join(home, ".xiron", "providers")
 }
 
 // ProviderRegistry identifies a source of provider artifacts.
@@ -335,8 +335,8 @@ type ProviderRegistry struct {
 	URL  string `yaml:"url,omitempty" mapstructure:"url"`
 }
 
-// CapabilityRuntimeRegistry identifies a source of capability runtime definitions.
-type CapabilityRuntimeRegistry struct {
+// ExecutorRegistry identifies a source of executor definitions.
+type ExecutorRegistry struct {
 	Name string `yaml:"name,omitempty" mapstructure:"name"`
 	URL  string `yaml:"url"            mapstructure:"url"`
 }
@@ -350,7 +350,7 @@ type InspectorConfig struct {
 // DevConfig carries developer-experience options. Everything here has a
 // sensible default and is optional to author.
 type DevConfig struct {
-	// MaxWorkers bounds how many local capability runtime build commands may run at
-	// once during `neuron build`. Defaults to 1 (sequential builds).
+	// MaxWorkers bounds how many local executor build commands may run at
+	// once during `xiron build`. Defaults to 1 (sequential builds).
 	MaxWorkers int `yaml:"maxWorkers,omitempty" mapstructure:"maxWorkers"`
 }

@@ -6,12 +6,12 @@
 //
 //	<root>/process/1.0.0/
 //	    provider.runtime.json
-//	    process-1.0.0-provider.neuron.tar.gz   <- optional canonical archive
+//	    process-1.0.0-provider.xiron.tar.gz   <- optional canonical archive
 //	    ...payload files...
 //
 // A source serves one or more roots. Multiple roots behave as one "local"
 // registry: names and versions are the union across roots. Unlike the
-// capability runtime local source, there is no project-relative implicit
+// executor local source, there is no project-relative implicit
 // root; every root is explicit configuration.
 package local
 
@@ -23,8 +23,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/provider"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	"github.com/xiron-runtime/xiron/application/provider"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // Registry serves provider packages laid out under one or more local roots.

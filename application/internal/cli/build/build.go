@@ -1,20 +1,20 @@
-// Package build implements `neuron build`, the single command that takes a
+// Package build implements `xiron build`, the single command that takes a
 // project from source to registered, runnable Assemblies:
 //
 //	project source (TypeScript or YAML)
-//	    → languages.Build          → .neuron/assemblies/<name>/manifest.json  (per Assembly)
-//	    → catalog.BuildLocal       → installed local capability runtimes (immutable store)
+//	    → languages.Build          → .xiron/assemblies/<name>/manifest.json  (per Assembly)
+//	    → catalog.BuildLocal       → installed local executors (immutable store)
 //	    → compiler.Compile         → core.Assembly
-//	    → resolve + freeze         → locked capability runtime set
+//	    → resolve + freeze         → locked executor set
 //	    → freeze providers         → locked provider identities (store-only)
-//	    → register                 → N.O.R.E.
-//	    → project.SaveBuildRecord  → .neuron/builds/<fingerprint>/build.json
+//	    → register                 → Xiron Engine
+//	    → project.SaveBuildRecord  → .xiron/builds/<fingerprint>/build.json
 //
 // A project may declare several Assemblies. Each is compiled, registered, and
 // persisted independently under its own identity while the project keeps one
-// immutable build record referencing all of them. `neuron run` and future
+// immutable build record referencing all of them. `xiron run` and future
 // commands read that record to address a registered Assembly and to select the
-// default one. `neuron register` is a deprecated alias of this command.
+// default one. `xiron register` is a deprecated alias of this command.
 package build
 
 import (
@@ -24,35 +24,35 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/build"
-	"github.com/neuron-runtime/neuron/application/capabilityruntime"
-	"github.com/neuron-runtime/neuron/application/client"
-	"github.com/neuron-runtime/neuron/application/compiler"
-	"github.com/neuron-runtime/neuron/application/compiler/manifest"
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/internal/cli/bootstrap"
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	"github.com/neuron-runtime/neuron/application/internal/cli/progress"
-	"github.com/neuron-runtime/neuron/application/internal/cli/utils"
-	"github.com/neuron-runtime/neuron/application/internal/providerctl"
-	"github.com/neuron-runtime/neuron/application/internal/runtimectl"
-	"github.com/neuron-runtime/neuron/application/language"
-	"github.com/neuron-runtime/neuron/application/project"
-	"github.com/neuron-runtime/neuron/application/provider"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
-	"github.com/neuron-runtime/neuron/shared/types/core"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/build"
+	"github.com/xiron-runtime/xiron/application/client"
+	"github.com/xiron-runtime/xiron/application/compiler"
+	"github.com/xiron-runtime/xiron/application/compiler/manifest"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/executor"
+	"github.com/xiron-runtime/xiron/application/internal/cli/bootstrap"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
+	"github.com/xiron-runtime/xiron/application/internal/cli/progress"
+	"github.com/xiron-runtime/xiron/application/internal/cli/utils"
+	"github.com/xiron-runtime/xiron/application/internal/providerctl"
+	"github.com/xiron-runtime/xiron/application/internal/runtimectl"
+	"github.com/xiron-runtime/xiron/application/language"
+	"github.com/xiron-runtime/xiron/application/project"
+	"github.com/xiron-runtime/xiron/application/provider"
+	"github.com/xiron-runtime/xiron/shared/types/core"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
-// Options carries the command-line surface of `neuron build`. The deprecated
-// `register` alias and `neuron run --build` both funnel through Options.
+// Options carries the command-line surface of `xiron build`. The deprecated
+// `register` alias and `xiron run --build` both funnel through Options.
 type Options struct {
 	// Verbose toggles project-build verbose output.
 	Verbose bool
 
-	// Force rebuilds local capability runtimes even when their cached inputs
+	// Force rebuilds local executors even when their cached inputs
 	// are unchanged and replaces registered Assemblies even when one exists.
 	Force bool
 
@@ -68,23 +68,23 @@ type Options struct {
 	Assembly string
 }
 
-// New returns the `neuron build` command. It takes a project from source to
+// New returns the `xiron build` command. It takes a project from source to
 // registered, runnable Assemblies: build each declared Assembly to its
-// canonical manifest, build and install any local capability runtimes, resolve
-// and freeze each Assembly's capability runtime set, and register it with
-// N.O.R.E. The outcome is persisted in an immutable build record under
-// .neuron/builds, which `neuron run` uses to address a registered Assembly.
+// canonical manifest, build and install any local executors, resolve
+// and freeze each Assembly's executor set, and register it with
+// Xiron Engine The outcome is persisted in an immutable build record under
+// .xiron/builds, which `xiron run` uses to address a registered Assembly.
 func New() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   command.Build,
-		Short: "Build the project and register its Assemblies with the Neuron runtime.",
+		Short: "Build the project and register its Assemblies with the Xiron runtime.",
 		Long: "Build every declared Assembly for the given authoring language, compile each " +
-			"manifest to a core.Assembly, build and install any local capability runtimes, " +
-			"resolve and freeze each Assembly's exact capability runtime set, and register the " +
-			"compiled Assemblies with the Neuron runtime. Unchanged local capability runtime " +
-			"inputs are reused from the project-local .neuron cache; --force rebuilds them and " +
-			"replaces registered Assemblies. The outcome is persisted in .neuron/builds, which " +
-			"`neuron run` uses to address a registered Assembly.",
+			"manifest to a core.Assembly, build and install any local executors, " +
+			"resolve and freeze each Assembly's exact executor set, and register the " +
+			"compiled Assemblies with the Xiron runtime. Unchanged local executor " +
+			"inputs are reused from the project-local .xiron cache; --force rebuilds them and " +
+			"replaces registered Assemblies. The outcome is persisted in .xiron/builds, which " +
+			"`xiron run` uses to address a registered Assembly.",
 		RunE: Handler,
 	}
 
@@ -92,13 +92,13 @@ func New() *cobra.Command {
 	f.StringP("lang", "l", "", "project authoring language (yaml, yml, typescript, ts)")
 	f.StringP("root", "r", "", "project root (defaults to the current directory)")
 	f.StringP("assembly", "a", "", "build only the named Assembly (default: all declared Assemblies)")
-	f.Bool("force", false, "rebuild local capability runtimes and replace registered Assemblies even when inputs are unchanged")
+	f.Bool("force", false, "rebuild local executors and replace registered Assemblies even when inputs are unchanged")
 
 	return cmd
 }
 
-// Handler is the shared `neuron build` implementation. The deprecated
-// `neuron register` alias forwards to it.
+// Handler is the shared `xiron build` implementation. The deprecated
+// `xiron register` alias forwards to it.
 func Handler(cmd *cobra.Command, args []string) error {
 	verbose, _ := cmd.Flags().GetBool("verbose")
 	force, _ := cmd.Flags().GetBool("force")
@@ -116,8 +116,8 @@ func Handler(cmd *cobra.Command, args []string) error {
 }
 
 // ExecuteWith runs the full build pipeline against the effective configuration
-// on ctx. It is the shared implementation used by `neuron build`, the
-// deprecated `neuron register` alias, and `neuron run --build`.
+// on ctx. It is the shared implementation used by `xiron build`, the
+// deprecated `xiron register` alias, and `xiron run --build`.
 func ExecuteWith(cmd *cobra.Command, opts Options) error {
 	ctx := cmd.Context()
 
@@ -143,7 +143,7 @@ func ExecuteWith(cmd *cobra.Command, opts Options) error {
 
 	declarations := cfg.EffectiveAssemblies()
 	if len(declarations) == 0 {
-		return fmt.Errorf("project declares no Assemblies: add an `assemblies` list to neuron.config.*")
+		return fmt.Errorf("project declares no Assemblies: add an `assemblies` list to xiron.config.*")
 	}
 
 	// Resolve and validate every declared entry path before building anything,
@@ -163,14 +163,14 @@ func ExecuteWith(cmd *cobra.Command, opts Options) error {
 		}
 	}
 
-	// Build and install any local capability runtimes declared by the project
-	// before resolution, so resolveFrozenCapabilityRuntimes operates on current
-	// artifacts. Local capability runtimes are shared across Assemblies.
+	// Build and install any local executors declared by the project
+	// before resolution, so resolveFrozenExecutors operates on current
+	// artifacts. Local executors are shared across Assemblies.
 	maxWorkers := cfg.Dev.MaxWorkers
 	if maxWorkers < 1 {
 		maxWorkers = 1
 	}
-	if err := buildLocalCapabilityRuntimes(ctx, cfg, root, opts.Force, maxWorkers, rep); err != nil {
+	if err := buildLocalExecutors(ctx, cfg, root, opts.Force, maxWorkers, rep); err != nil {
 		return err
 	}
 
@@ -235,10 +235,10 @@ func ExecuteWith(cmd *cobra.Command, opts Options) error {
 		// A rebuild without local sources must resolve from the artifacts frozen
 		// by the current build record. An explicit --force rebuild asks for fresh
 		// resolution instead, so it never reuses those pins.
-		var priorFrozen []capabilityrt.ResolvedCapabilityRuntime
+		var priorFrozen []executorrt.ResolvedExecutor
 		if !opts.Force && previous != nil {
 			if prior, ok := previous.FindAssembly(decl.Name); ok {
-				priorFrozen = prior.CapabilityRuntimes
+				priorFrozen = prior.Executors
 			}
 		}
 		result, resolved, providers, err := register(ctx, c, cfg, m, opts.Force, priorFrozen)
@@ -247,12 +247,12 @@ func ExecuteWith(cmd *cobra.Command, opts Options) error {
 		}
 
 		builds = append(builds, project.AssemblyBuild{
-			Name:               decl.Name,
-			ManifestPath:       relativeManifestPath(decl.Name),
-			Fingerprint:        fingerprint,
-			Key:                result.Key,
-			CapabilityRuntimes: resolved,
-			Providers:          providers,
+			Name:         decl.Name,
+			ManifestPath: relativeManifestPath(decl.Name),
+			Fingerprint:  fingerprint,
+			Key:          result.Key,
+			Executors:    resolved,
+			Providers:    providers,
 		})
 	}
 
@@ -281,7 +281,7 @@ func resolveAssemblyEntry(root string, lang language.Language, entry string) (st
 }
 
 // carryForward returns the previously built entry for an Assembly that a
-// selective build did not rebuild, so its manifest, frozen capability runtime
+// selective build did not rebuild, so its manifest, frozen executor
 // set, and identity are preserved byte-for-byte. ok is false when there is no
 // prior build to reuse, in which case the Assembly must be built so the new
 // project build record remains complete.
@@ -326,22 +326,22 @@ func projectFingerprint(root string, cfg config.Config, entries []string) (strin
 	return fingerprint, nil
 }
 
-// buildLocalCapabilityRuntimes materializes every local capability runtime under the project's
+// buildLocalExecutors materializes every local executor under the project's
 // local roots into the immutable store. Unchanged build inputs are reused from the
-// project-local .neuron cache; changed inputs and --force rerun build.command and
-// reinstall. A local capability runtime with neither a payload nor a build command is a
+// project-local .xiron cache; changed inputs and --force rerun build.command and
+// reinstall. A local executor with neither a payload nor a build command is a
 // hard error.
-func buildLocalCapabilityRuntimes(ctx context.Context, cfg config.Config, root string, force bool, maxWorkers int, rep *progress.Reporter) error {
-	// BuildLocal renders through its Status callback (one line per capability runtime
+func buildLocalExecutors(ctx context.Context, cfg config.Config, root string, force bool, maxWorkers int, rep *progress.Reporter) error {
+	// BuildLocal renders through its Status callback (one line per executor
 	// decision) so the shared Installer observer is not attached here; the
 	// observer is reserved for the registry-resolution step, which would
 	// otherwise double-report every local install.
 	catalog, err := runtimectl.BuildCatalog(runtimectl.CatalogConfig{
-		CapabilityRuntimesConfig: cfg.CapabilityRuntimes,
-		ProjectRoot:              root,
+		ExecutorsConfig: cfg.Executors,
+		ProjectRoot:     root,
 	})
 	if err != nil {
-		return fmt.Errorf("build capability runtime catalog: %w", err)
+		return fmt.Errorf("build executor catalog: %w", err)
 	}
 
 	if _, err := catalog.BuildLocal(ctx, runtimectl.BuildOptions{
@@ -350,14 +350,14 @@ func buildLocalCapabilityRuntimes(ctx context.Context, cfg config.Config, root s
 		ProjectRoot: root,
 		Status:      rep.Status,
 	}); err != nil {
-		return fmt.Errorf("build local capability runtimes: %w", err)
+		return fmt.Errorf("build local executors: %w", err)
 	}
 	return nil
 }
 
 // saveBuildRecord persists the build outcome together with the project
 // fingerprint that produced it. The record is written immutably to
-// .neuron/builds/<fingerprint>/build.json and the current pointer is updated
+// .xiron/builds/<fingerprint>/build.json and the current pointer is updated
 // atomically to point to the new build.
 func saveBuildRecord(root, fingerprint string, assemblies []project.AssemblyBuild) error {
 	record := project.BuildRecord{
@@ -378,11 +378,11 @@ func saveBuildRecord(root, fingerprint string, assemblies []project.AssemblyBuil
 }
 
 // register compiles one Assembly manifest, resolves and freezes its capability
-// runtime set and provider identities, and registers it with the Neuron runtime
+// runtime set and provider identities, and registers it with the Xiron runtime
 // through the shared client. It returns the registration response, the frozen
-// capability runtime set, and the frozen provider set used to serve
+// executor set, and the frozen provider set used to serve
 // executions.
-func register(ctx context.Context, c *client.Client, cfg config.Config, m *manifest.Assembly, force bool, priorFrozen []capabilityrt.ResolvedCapabilityRuntime) (*protocol.RegisterResponse, []capabilityrt.ResolvedCapabilityRuntime, []providertypes.ResolvedProvider, error) {
+func register(ctx context.Context, c *client.Client, cfg config.Config, m *manifest.Assembly, force bool, priorFrozen []executorrt.ResolvedExecutor) (*protocol.RegisterResponse, []executorrt.ResolvedExecutor, []providertypes.ResolvedProvider, error) {
 	// Compile the manifest into the runtime core.Assembly representation.
 	comp := compiler.New()
 	sys, err := comp.Compile(m)
@@ -399,16 +399,16 @@ func register(ctx context.Context, c *client.Client, cfg config.Config, m *manif
 
 	configs := buildExecutionConfigurations(cfg, m)
 
-	// Resolve the capability runtime requirements declared by capabilities and freeze the
-	// exact dependency set into the register payload, so N.O.R.E. can launch
+	// Resolve the executor requirements declared by capabilities and freeze the
+	// exact dependency set into the register payload, so Xiron Engine can launch
 	// Instances without resolving or installing anything itself.
-	resolved, err := resolveFrozenCapabilityRuntimes(ctx, cfg, configs.CapabilityRuntimeRequirements, priorFrozen, nil)
+	resolved, err := resolveFrozenExecutors(ctx, cfg, configs.ExecutorRequirements, priorFrozen, nil)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	configs.ResolvedCapabilityRuntimes = resolved
+	configs.ResolvedExecutors = resolved
 
-	// Freeze the provider identities hosting the frozen capability runtimes'
+	// Freeze the provider identities hosting the frozen executors'
 	// runtime kinds. This is strictly store-only: a normal build never
 	// downloads, installs, or silently updates a provider.
 	providers, err := freezeProviders(ctx, cfg, resolved)
@@ -447,23 +447,23 @@ func printRegistration(result protocol.RegisterResponse) {
 	}
 }
 
-// buildExecutionConfigurations assembles the N.O.R.E. payload from the
+// buildExecutionConfigurations assembles the Xiron Engine payload from the
 // effective configuration and the compiled manifest. The configuration, not
 // the manifest, is the single source of truth for registries, runtime,
-// storage, and inspector settings; the manifest contributes the capability runtime
+// storage, and inspector settings; the manifest contributes the executor
 // requirements indexed from its capabilities.
 func buildExecutionConfigurations(cfg config.Config, m *manifest.Assembly) compiler.ExecutionConfigurations {
-	registries := make([]manifest.CapabilityRuntimeRegistry, 0, len(cfg.CapabilityRuntimes.Registries))
-	for _, reg := range cfg.CapabilityRuntimes.Registries {
-		registries = append(registries, manifest.CapabilityRuntimeRegistry{
+	registries := make([]manifest.ExecutorRegistry, 0, len(cfg.Executors.Registries))
+	for _, reg := range cfg.Executors.Registries {
+		registries = append(registries, manifest.ExecutorRegistry{
 			Name: reg.Name,
 			URL:  reg.URL,
 		})
 	}
 
 	return compiler.ExecutionConfigurations{
-		CapabilityRuntimeRegistries:   registries,
-		CapabilityRuntimeRequirements: compiler.CapabilityRuntimeRequirements(m.Capabilities),
+		ExecutorRegistries:   registries,
+		ExecutorRequirements: compiler.ExecutorRequirements(m.Capabilities),
 		Runtime: manifest.RuntimeConfig{
 			Execution: manifest.RuntimeExecutionConfig{
 				Mode:    cfg.Runtime.Execution.Mode,
@@ -485,33 +485,33 @@ func buildExecutionConfigurations(cfg config.Config, m *manifest.Assembly) compi
 	}
 }
 
-// resolveFrozenCapabilityRuntimes resolves each capability runtime requirement through the wired
+// resolveFrozenExecutors resolves each executor requirement through the wired
 // catalog and freezes the results into the wire format persisted in a
 // Deployment. priorFrozen is the exact set recorded by the current build; it is
 // consulted only when a floating requirement can no longer reach the registry
 // that supplied the frozen artifact.
-func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, requirements []manifest.CapabilityRuntimeRequirement, priorFrozen []capabilityrt.ResolvedCapabilityRuntime, observer capabilityruntime.Observer) ([]capabilityrt.ResolvedCapabilityRuntime, error) {
+func resolveFrozenExecutors(ctx context.Context, cfg config.Config, requirements []manifest.ExecutorRequirement, priorFrozen []executorrt.ResolvedExecutor, observer executor.Observer) ([]executorrt.ResolvedExecutor, error) {
 	if len(requirements) == 0 {
 		return nil, nil
 	}
 
 	catalog, err := runtimectl.BuildCatalog(runtimectl.CatalogConfig{
-		CapabilityRuntimesConfig: cfg.CapabilityRuntimes,
-		ProjectRoot:              cfg.ProjectDir,
-		Observer:                 observer,
+		ExecutorsConfig: cfg.Executors,
+		ProjectRoot:     cfg.ProjectDir,
+		Observer:        observer,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("build capability runtime catalog: %w", err)
+		return nil, fmt.Errorf("build executor catalog: %w", err)
 	}
 
-	priorVersions := make(map[string]capabilityrt.ResolvedCapabilityRuntime, len(priorFrozen))
+	priorVersions := make(map[string]executorrt.ResolvedExecutor, len(priorFrozen))
 	for _, frozen := range priorFrozen {
 		priorVersions[frozen.Type] = frozen
 	}
 
-	capabilityRuntimeReqs := make([]capabilityruntime.Requirement, 0, len(requirements))
+	executorReqs := make([]executor.Requirement, 0, len(requirements))
 	for _, req := range requirements {
-		runtimeType := core.CapabilityRuntimeType(req.Name)
+		runtimeType := core.ExecutorType(req.Name)
 
 		// A reference to a built-in that does not exist is a mistake in the
 		// assembly. It is reported here, where the author can see it, rather
@@ -520,8 +520,8 @@ func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, req
 			return nil, err
 		}
 
-		// Built-in capability runtimes (neuron:core:*) run in-process inside
-		// N.O.R.E. and the legacy bare core names too; there is nothing to
+		// Built-in executors (xiron:core:*) run in-process inside
+		// Xiron Engine and the legacy bare core names too; there is nothing to
 		// resolve or install for them.
 		if core.IsCoreRuntimeType(runtimeType) {
 			continue
@@ -534,12 +534,12 @@ func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, req
 		if pinned := pinnedFrozenVersion(runtimeReq, catalog, priorVersions); pinned != "" {
 			runtimeReq.Version = pinned
 		}
-		capabilityRuntimeReqs = append(capabilityRuntimeReqs, runtimeReq)
+		executorReqs = append(executorReqs, runtimeReq)
 	}
 
-	env, err := catalog.Resolve(ctx, capabilityRuntimeReqs)
+	env, err := catalog.Resolve(ctx, executorReqs)
 	if err != nil {
-		return nil, fmt.Errorf("resolve capability runtimes: %w", err)
+		return nil, fmt.Errorf("resolve executors: %w", err)
 	}
 
 	// Record what the author asked for, not the version pinned from the build
@@ -549,8 +549,8 @@ func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, req
 		requested[req.Name] = req.Version
 	}
 
-	frozen := make([]capabilityrt.ResolvedCapabilityRuntime, 0, len(env.CapabilityRuntimes))
-	for _, installed := range env.CapabilityRuntimes {
+	frozen := make([]executorrt.ResolvedExecutor, 0, len(env.Executors))
+	for _, installed := range env.Executors {
 		frozen = append(frozen, *installed.Frozen(requested[installed.Type]))
 	}
 	return frozen, nil
@@ -561,7 +561,7 @@ func resolveFrozenCapabilityRuntimes(ctx context.Context, cfg config.Config, req
 // build can then resolve its already-installed artifact without local sources.
 // Available registries still decide the version, and a registry that never
 // supplied a frozen artifact still fails with the resolver's clear error.
-func pinnedFrozenVersion(req capabilityruntime.Requirement, catalog *runtimectl.Catalog, prior map[string]capabilityrt.ResolvedCapabilityRuntime) string {
+func pinnedFrozenVersion(req executor.Requirement, catalog *runtimectl.Catalog, prior map[string]executorrt.ResolvedExecutor) string {
 	if req.Version != "" || len(req.Registries) == 0 {
 		return ""
 	}
@@ -584,7 +584,7 @@ func pinnedFrozenVersion(req capabilityruntime.Requirement, catalog *runtimectl.
 	return frozen.ResolvedVersion
 }
 
-// freezeProviders maps the frozen capability runtime set's runtime kinds to
+// freezeProviders maps the frozen executor set's runtime kinds to
 // their installed provider identities and freezes them for the register
 // payload and the build record.
 //
@@ -592,9 +592,9 @@ func pinnedFrozenVersion(req capabilityruntime.Requirement, catalog *runtimectl.
 // installed host store and never downloaded, installed, or silently updated
 // during a normal build. A kind with no installed host fails with an
 // actionable error naming the development bootstrap and install commands.
-// Assemblies that use only in-process built-in capability runtimes freeze no
+// Assemblies that use only in-process built-in executors freeze no
 // providers at all.
-func freezeProviders(ctx context.Context, cfg config.Config, resolved []capabilityrt.ResolvedCapabilityRuntime) ([]providertypes.ResolvedProvider, error) {
+func freezeProviders(ctx context.Context, cfg config.Config, resolved []executorrt.ResolvedExecutor) ([]providertypes.ResolvedProvider, error) {
 	kinds := make([]string, 0, len(resolved))
 	for _, cr := range resolved {
 		kinds = append(kinds, cr.Runtime.Type)

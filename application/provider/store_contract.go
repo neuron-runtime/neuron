@@ -3,7 +3,7 @@ package provider
 import (
 	"context"
 
-	providertypes "github.com/neuron-runtime/neuron/shared/types/provider"
+	providertypes "github.com/xiron-runtime/xiron/shared/types/provider"
 )
 
 // Store is the installed provider catalog contract.

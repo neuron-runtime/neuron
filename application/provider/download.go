@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/neuron-runtime/neuron/application/internal/artifact"
+	"github.com/xiron-runtime/xiron/application/internal/artifact"
 )
 
 // Downloader fetches a package artifact into a local temporary file. It is
-// the provider-side equivalent of the capability runtime downloader: sources
+// the provider-side equivalent of the executor downloader: sources
 // describe where an artifact lives, the installer owns fetching and
 // verifying it before anything becomes visible in the store.
 type Downloader interface {
@@ -45,7 +45,7 @@ func (d *HTTPDownloader) Download(ctx context.Context, rawURL, expectSHA256 stri
 		return "", err
 	}
 
-	dir, err := os.MkdirTemp("", "neuron-provider-*")
+	dir, err := os.MkdirTemp("", "xiron-provider-*")
 	if err != nil {
 		_ = source.Close()
 		return "", err

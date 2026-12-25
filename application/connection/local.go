@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/neuron-runtime/neuron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/apitoken"
 )
 
-// Local is a connection to a local N.O.R.E. daemon over its Unix socket.
+// Local is a connection to a local Xiron Engine daemon over its Unix socket.
 //
 // The daemon publishes the API token it requires beside its socket, so a
 // client resolves the credential from the socket path. A daemon that is not
@@ -39,7 +39,7 @@ func NewLocal(socketPath string) *Local {
 	}
 
 	// The host is intentionally fake. The Unix socket determines the destination.
-	transport := NewHTTPTransport(client, "http://nore.local")
+	transport := NewHTTPTransport(client, "http://xiron-engine.local")
 	local := &Local{
 		Connection: New(transport),
 		socketPath: socketPath,
@@ -63,7 +63,7 @@ func (l *Local) LoadAPIToken() {
 //
 // The daemon publishes the token it requires beside its socket, so a client
 // given a socket path can authenticate without configuration. An explicit
-// NEURON_API_TOKEN wins, which is how a client authenticates against a remote
+// XIRON_API_TOKEN wins, which is how a client authenticates against a remote
 // endpoint that has no local token file.
 func LocalAPIToken(socketPath string) (string, bool) {
 	if token := strings.TrimSpace(os.Getenv(apitoken.EnvToken)); token != "" {

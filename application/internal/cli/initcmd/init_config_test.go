@@ -7,20 +7,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/application/config"
-	"github.com/neuron-runtime/neuron/application/project"
+	"github.com/xiron-runtime/xiron/application/config"
+	"github.com/xiron-runtime/xiron/application/project"
 	"gopkg.in/yaml.v3"
 )
 
 // scaffoldConfigPath is the project configuration every scaffold writes.
-const scaffoldConfigPath = "neuron.config.json"
+const scaffoldConfigPath = "xiron.config.json"
 
 // nonExistentGlobalPath keeps project-scaffold tests hermetic: config.Load
 // skips a global file that does not exist, so the developer's own
-// ~/.config/neuron/config.yaml never leaks into the assertions.
+// ~/.config/xiron/config.yaml never leaks into the assertions.
 const nonExistentGlobalPath = "/nonexistent/global.yaml"
 
-// scaffoldedConfig is the subset of neuron.config.json these tests assert on.
+// scaffoldedConfig is the subset of xiron.config.json these tests assert on.
 type scaffoldedConfig struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
@@ -32,7 +32,7 @@ type scaffoldedConfig struct {
 	} `json:"runtime"`
 }
 
-// parseScaffoldConfig reads and decodes the scaffolded neuron.config.json,
+// parseScaffoldConfig reads and decodes the scaffolded xiron.config.json,
 // failing the test when the file is missing or is not valid JSON.
 func parseScaffoldConfig(t *testing.T, root string) scaffoldedConfig {
 	t.Helper()
@@ -49,7 +49,7 @@ func parseScaffoldConfig(t *testing.T, root string) scaffoldedConfig {
 }
 
 // assertScaffoldIdentity checks the project identity and runtime endpoint the
-// scaffolded configuration must carry: neuron.config.* is the single source
+// scaffolded configuration must carry: xiron.config.* is the single source
 // of the Assembly identity.
 func assertScaffoldIdentity(t *testing.T, root, name string) {
 	t.Helper()
@@ -71,7 +71,7 @@ func assertScaffoldIdentity(t *testing.T, root, name string) {
 }
 
 // assertTypeScriptAuthorsNoIdentity checks that the scaffolded TypeScript
-// assembly authors no Assembly identity at all: neuron.config.* owns
+// assembly authors no Assembly identity at all: xiron.config.* owns
 // name/version, so a scaffold that repeats them would recreate the duplication
 // the shared build seam exists to remove.
 func assertTypeScriptAuthorsNoIdentity(t *testing.T, root, assemblyFile string) {
@@ -88,12 +88,12 @@ func assertTypeScriptAuthorsNoIdentity(t *testing.T, root, assemblyFile string) 
 		t.Errorf("%s must not author Assembly identity:\n%s", assemblyFile, source)
 	}
 	if strings.Contains(string(source), scaffoldAssemblyVersion) {
-		t.Errorf("%s must not author version %q; neuron.config.* is the only source:\n%s", assemblyFile, scaffoldAssemblyVersion, source)
+		t.Errorf("%s must not author version %q; xiron.config.* is the only source:\n%s", assemblyFile, scaffoldAssemblyVersion, source)
 	}
 }
 
 // assertConfigOwnsIdentity checks that the scaffolded YAML assembly authors
-// no Assembly identity at all: neuron.config.* owns name/version, so a
+// no Assembly identity at all: xiron.config.* owns name/version, so a
 // scaffold that repeats them would recreate the duplication the shared build
 // seam exists to remove.
 func assertConfigOwnsIdentity(t *testing.T, root, assemblyFile string) {
@@ -108,7 +108,7 @@ func assertConfigOwnsIdentity(t *testing.T, root, assemblyFile string) {
 		t.Fatalf("decode %s as an assembly file: %v\n%s", assemblyFile, err, source)
 	}
 	if af.Metadata.Name != "" || af.Metadata.Version != "" {
-		t.Errorf("%s authors assembly identity %+v; neuron.config.* must be the only source", assemblyFile, af.Metadata)
+		t.Errorf("%s authors assembly identity %+v; xiron.config.* must be the only source", assemblyFile, af.Metadata)
 	}
 }
 

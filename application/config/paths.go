@@ -6,13 +6,13 @@ import (
 	"strings"
 )
 
-// GlobalDir returns the machine/user-level Neuron configuration directory.
+// GlobalDir returns the machine/user-level Xiron configuration directory.
 func GlobalDir() (string, error) {
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(configDir, "neuron"), nil
+	return filepath.Join(configDir, "xiron"), nil
 }
 
 // GlobalConfigPath returns the path of the global configuration file.
@@ -24,38 +24,38 @@ func GlobalConfigPath() (string, error) {
 	return filepath.Join(dir, "config.yaml"), nil
 }
 
-// ProjectStateDir returns the project-local Neuron state directory.
+// ProjectStateDir returns the project-local Xiron state directory.
 func ProjectStateDir(projectRoot string) string {
-	return filepath.Join(projectRoot, ".neuron")
+	return filepath.Join(projectRoot, ".xiron")
 }
 
 // DefaultLocalSocket returns the default Unix socket for local clients.
 func DefaultLocalSocket() string {
-	if value := os.Getenv("NEURON_SOCKET"); value != "" {
+	if value := os.Getenv("XIRON_SOCKET"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "/tmp/neuron/nore.sock"
+		return "/tmp/xiron/xiron-engine.sock"
 	}
-	return filepath.Join(home, ".neuron", "nore.sock")
+	return filepath.Join(home, ".xiron", "xiron-engine.sock")
 }
 
 // DefaultDataDir returns the default persistent data directory.
 func DefaultDataDir() string {
-	if value := os.Getenv("NEURON_DATA_DIR"); value != "" {
+	if value := os.Getenv("XIRON_DATA_DIR"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "/tmp/neuron/data"
+		return "/tmp/xiron/data"
 	}
-	return filepath.Join(home, ".local", "share", "neuron")
+	return filepath.Join(home, ".local", "share", "xiron")
 }
 
 // DefaultPIDFile returns the default daemon PID file location.
 func DefaultPIDFile() string {
-	return filepath.Join(os.TempDir(), "nore.pid")
+	return filepath.Join(os.TempDir(), "xiron-engine.pid")
 }
 
 // Expand resolves a possibly-user-relative path into an absolute path.

@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	sharedtoken "github.com/neuron-runtime/neuron/shared/types/apitoken"
-	"github.com/neuron-runtime/neuron/shared/types/protocol"
+	sharedtoken "github.com/xiron-runtime/xiron/shared/types/apitoken"
+	"github.com/xiron-runtime/xiron/shared/types/protocol"
 )
 
 type Connection interface {
@@ -58,7 +58,7 @@ func (c *connection) Health(ctx context.Context) error {
 		return err
 	}
 	if response.Status < 200 || response.Status >= 300 {
-		return fmt.Errorf("nore health check failed: status=%d message=%s", response.Status, response.Message)
+		return fmt.Errorf("xiron-engine health check failed: status=%d message=%s", response.Status, response.Message)
 	}
 	return nil
 }
@@ -76,7 +76,7 @@ func (c *connection) Transport() Transport {
 type HTTPTransport struct {
 	client  *http.Client
 	baseURL string
-	// token is the N.O.R.E. API credential presented on every request. An
+	// token is the Xiron Engine API credential presented on every request. An
 	// empty token sends no credential, which only works against a daemon that
 	// runs unauthenticated.
 	token string
@@ -131,7 +131,7 @@ func (t *HTTPTransport) Do(ctx context.Context, method, path string, body any, o
 
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("nore request failed: %w", err)
+		return fmt.Errorf("xiron-engine request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -151,7 +151,7 @@ func (t *HTTPTransport) Do(ctx context.Context, method, path string, body any, o
 	return nil
 }
 
-// StatusError reports an HTTP response N.O.R.E. refused.
+// StatusError reports an HTTP response Xiron Engine refused.
 //
 // It exists so a caller can tell *why* a request was rejected without parsing the
 // message text. That distinction is load-bearing for cancellation: "there is no
@@ -170,7 +170,7 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
-	return fmt.Sprintf("nore returned HTTP %d: %s", e.Code, e.Message)
+	return fmt.Sprintf("xiron-engine returned HTTP %d: %s", e.Code, e.Message)
 }
 
 // statusErrorFrom builds the error for a rejected response. It prefers the
@@ -194,7 +194,7 @@ func statusErrorFrom(code int, body []byte) error {
 	return status
 }
 
-// StatusCode reports the HTTP status N.O.R.E. returned, or 0 when err did not
+// StatusCode reports the HTTP status Xiron Engine returned, or 0 when err did not
 // come from an HTTP status.
 func StatusCode(err error) int {
 	var status *StatusError
@@ -204,7 +204,7 @@ func StatusCode(err error) int {
 	return 0
 }
 
-// ResponseCode reports the stable protocol response code N.O.R.E. returned, or
+// ResponseCode reports the stable protocol response code Xiron Engine returned, or
 // an empty string when the error did not carry one.
 func ResponseCode(err error) string {
 	var status *StatusError
@@ -237,7 +237,7 @@ func (t *HTTPTransport) Stream(ctx context.Context, method, path string, body an
 
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("nore request failed: %w", err)
+		return fmt.Errorf("xiron-engine request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -293,7 +293,7 @@ func (t *HTTPTransport) OpenWebSocket(ctx context.Context, requestPath string) (
 	}
 
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
-		Subprotocols: []string{"neuron.v1"},
+		Subprotocols: []string{"xiron.v1"},
 		HTTPClient:   t.client,
 		HTTPHeader:   header,
 	})

@@ -1,5 +1,5 @@
-// Package builtins implements the `neuron builtins` command, which reports the
-// capability runtimes the runtime provides without installation.
+// Package builtins implements the `xiron builtins` command, which reports the
+// executors the runtime provides without installation.
 package builtins
 
 import (
@@ -9,12 +9,12 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/neuron-runtime/neuron/application/internal/cli/command"
-	"github.com/neuron-runtime/neuron/shared/types/core"
 	"github.com/spf13/cobra"
+	"github.com/xiron-runtime/xiron/application/internal/cli/command"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
-// New returns the `neuron builtins` command.
+// New returns the `xiron builtins` command.
 //
 // The command reports a contract that is compiled into the runtime, so it
 // needs neither a running runtime nor a project. It is the place an author
@@ -22,11 +22,11 @@ import (
 func New() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   command.Builtins,
-		Short: "Report the built-in capability runtimes",
-		Long: `Report the capability runtimes N.O.R.E. provides without installation.
+		Short: "Report the built-in executors",
+		Long: `Report the executors Xiron Engine provides without installation.
 
-A built-in capability runtime is part of the runtime: it is always available, it is
-never installed from a registry, and it is the capability runtime an assembly uses
+A built-in executor is part of the runtime: it is always available, it is
+never installed from a registry, and it is the executor an assembly uses
 when it names none.
 
 The command reports the contract of every built-in, or the contract of one built-in
@@ -84,7 +84,7 @@ func list(out io.Writer, verbose bool) error {
 
 // describe reports one built-in.
 func describe(out io.Writer, name string, verbose bool) error {
-	descriptor, ok := core.LookupBuiltin(core.CapabilityRuntimeType(canonical(name)))
+	descriptor, ok := core.LookupBuiltin(core.ExecutorType(canonical(name)))
 	if !ok {
 		return unknown(name)
 	}
@@ -156,7 +156,7 @@ func qualification(parameter core.BuiltinParameter) string {
 	}
 }
 
-// canonical turns a name into the canonical form of a core capability runtime,
+// canonical turns a name into the canonical form of a core executor,
 // so that a name that names a removed built-in is reported as removed rather
 // than as unknown.
 func canonical(name string) string {
@@ -170,9 +170,9 @@ func canonical(name string) string {
 // unknown reports a name that names no built-in.
 func unknown(name string) error {
 	canonicalName := canonical(name)
-	if err := core.UnknownBuiltinError(core.CapabilityRuntimeType(canonicalName)); err != nil {
+	if err := core.UnknownBuiltinError(core.ExecutorType(canonicalName)); err != nil {
 		return err
 	}
-	return fmt.Errorf("unknown built-in capability runtime %q; the built-in capability runtimes are %s",
+	return fmt.Errorf("unknown built-in executor %q; the built-in executors are %s",
 		name, strings.Join(core.BuiltinTypeNames(), ", "))
 }

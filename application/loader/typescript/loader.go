@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/neuron-runtime/neuron/application/process"
+	"github.com/xiron-runtime/xiron/application/process"
 )
 
 type TSLoader struct {
