@@ -330,9 +330,14 @@ func TestProcessCleanupQuarantineReconcilesOnlyFullyResolvedIncidents(t *testing
 	processCleanupIncidents.Unlock()
 
 	snapshot = ProcessCleanupQuarantine()
-	if snapshot.ContainmentHandles != 0 || len(snapshot.ContainmentQuarantines) != 0 {
-		t.Fatalf("fully resolved incident remained quarantined: %+v", snapshot)
+	for _, entry := range snapshot.ContainmentQuarantines {
+		if entry.IncidentID == resolvedID || entry.IncidentID == incompleteID {
+			t.Fatalf("fully resolved test incident remained quarantined: %+v (global snapshot: %+v)", entry, snapshot)
+		}
 	}
+	// The quarantine is process-wide. Other tests or independent pools may
+	// legitimately retain unresolved handles; reconciliation must remove only
+	// the two incidents whose complete proof sets were established above.
 	if resolvedHandle.closeCount() != 0 || incompleteHandle.closeCount() != 0 {
 		t.Fatal("reconciliation unexpectedly called Close on a handle already proven closed")
 	}
