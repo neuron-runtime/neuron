@@ -290,7 +290,7 @@ func DefaultStoreDir() string {
 	if value := os.Getenv("XIRON_EXECUTOR_STORE"); value != "" {
 		return value
 	}
-	if value := os.Getenv("NEURON_CAPABILITY_RUNTIME_STORE"); value != "" {
+	if value := os.Getenv("XIRON_CAPABILITY_RUNTIME_STORE"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
@@ -298,7 +298,7 @@ func DefaultStoreDir() string {
 		return ".xiron/executors"
 	}
 	current := filepath.Join(home, ".xiron", "executors")
-	legacy := filepath.Join(home, ".neuron", "capabilityRuntimes")
+	legacy := filepath.Join(home, ".xiron", "capabilityRuntimes")
 	return preferExistingDirectory(current, legacy)
 }
 
