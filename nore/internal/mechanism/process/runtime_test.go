@@ -1259,11 +1259,34 @@ func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 	retainWorkerGenerationPin(pin)
 
 	got := ProcessCleanupQuarantine()
-	if got.ContainmentHandles != before.ContainmentHandles+2 {
-		t.Fatalf("quarantined containment handles = %d, want %d (same-handle dedup, distinct-handle retention)", got.ContainmentHandles, before.ContainmentHandles+2)
+	incidentHandles := 0
+	for _, retained := range got.ContainmentQuarantines {
+		if retained.IncidentID == id {
+			incidentHandles++
+		}
 	}
-	if got.GenerationPins != before.GenerationPins+1 {
-		t.Fatalf("quarantined generation pins = %d, want %d", got.GenerationPins, before.GenerationPins+1)
+	if incidentHandles != 2 {
+		t.Fatalf("quarantined handles for incident %d = %d, want 2 (same-handle dedup, distinct-handle retention)", id, incidentHandles)
+	}
+	pinRetained := false
+	for _, retained := range got.GenerationPinQuarantines {
+		if retained.ID != 0 && retained.Reason != "" {
+			// The snapshot does not expose native identity; the exact pin
+			// is verified by checking its retained entry below under the lock.
+			pinRetained = true
+		}
+	}
+	retainedWorkerGenerationPins.Lock()
+	pinFound := false
+	for _, retained := range retainedWorkerGenerationPins.pins {
+		if retained.closer == pin {
+			pinFound = true
+			break
+		}
+	}
+	retainedWorkerGenerationPins.Unlock()
+	if !pinFound || !pinRetained {
+		t.Fatal("generation pin was not retained in the quarantine snapshot")
 	}
 	found := false
 	for i, gotID := range got.IncidentIDs {
@@ -1281,12 +1304,13 @@ func TestProcessCleanupQuarantineReportsStableIncidentSnapshot(t *testing.T) {
 	// Remove test-owned global references so this test does not affect later
 	// diagnostics or retain fixture resources for the rest of the test process.
 	retainedWorkerContainments.Lock()
-	for i, item := range retainedWorkerContainments.items {
-		if item.item.incidentID == id {
-			retainedWorkerContainments.items = append(retainedWorkerContainments.items[:i], retainedWorkerContainments.items[i+1:]...)
-			break
+	filtered := retainedWorkerContainments.items[:0]
+	for _, item := range retainedWorkerContainments.items {
+		if item.item.incidentID != id {
+			filtered = append(filtered, item)
 		}
 	}
+	retainedWorkerContainments.items = filtered
 	retainedWorkerContainments.Unlock()
 	retainedWorkerGenerationPins.Lock()
 	for i, candidate := range retainedWorkerGenerationPins.pins {
@@ -1588,20 +1612,16 @@ func TestCloseWorkerContainmentWithRetryHonorsCancelledContext(t *testing.T) {
 
 func TestPoolShutdownRetriesRetainedWorkerContainment(t *testing.T) {
 	pool := newWorkerPool(provider.Spec{Type: "example:retained-containment"}, capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler))
-	attempts := 0
-	containment := workerContainmentFunc(func() error {
-		attempts++
-		if attempts == 1 {
-			return errors.New("simulated transient cgroup cleanup failure")
-		}
-		return nil
-	})
+	containment := &retryableRetainedWorkerContainment{failures: 1}
 	if err := containment.Close(); err == nil {
 		t.Fatal("initial containment cleanup unexpectedly succeeded")
 	}
 	pool.retainWorkerContainment(containment)
 	pool.recordTeardownFailure(errors.New("startup rollback could not confirm containment cleanup"))
 	pool.shutdownWorkers(context.Background())
+	containment.mu.Lock()
+	attempts := containment.attempts
+	containment.mu.Unlock()
 	if attempts != 2 {
 		t.Fatalf("containment cleanup attempts = %d, want initial failure plus one shutdown retry", attempts)
 	}
@@ -3056,6 +3076,14 @@ type workerContainmentFunc func() error
 
 func (f workerContainmentFunc) Close() error { return f() }
 
+type pointerWorkerContainment struct {
+	close func() error
+}
+
+func (c *pointerWorkerContainment) Close() error {
+	return c.close()
+}
+
 type failingWorkerContainment struct{ err error }
 
 func (c failingWorkerContainment) Close() error { return c.err }
@@ -3168,13 +3196,13 @@ func TestStartingWorkerContainmentFailureRecoversDuringPoolRetirement(t *testing
 		// Startup has not published a process yet. The first containment
 		// close fails transiently; retirement owns the retained handle and
 		// must retry it before releasing the generation pin.
-		containment: workerContainmentFunc(func() error {
+		containment: &pointerWorkerContainment{close: func() error {
 			attempts++
 			if attempts == 1 {
 				return wantErr
 			}
 			return nil
-		}),
+		}},
 		logger: slog.New(slog.DiscardHandler),
 	}
 	gotErr := pool.closeStartingWorker(w, errors.New("worker initialization failed"))
