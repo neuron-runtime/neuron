@@ -227,24 +227,32 @@ func closeWorkerGenerationPinOnce(pin io.Closer, incidentIDs []uint64) error {
 	retainedWorkerGenerationPins.closed[pin] = struct{}{}
 	retainedWorkerGenerationPins.Unlock()
 
-	var closeErr error
-	func() {
-		defer close(closeDone)
-		closeErr = pin.Close()
-		if closeErr != nil {
-			retainedWorkerGenerationPins.Lock()
-			for i := range retainedWorkerGenerationPins.pins {
-				if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
-					retainedWorkerGenerationPins.pins[i].closeError = closeErr.Error()
-					retainedWorkerGenerationPins.pins[i].reason = "generation pin close failed; ownership outcome requires reconciliation"
-					break
-				}
+	closeErr := pin.Close()
+	retainedWorkerGenerationPins.Lock()
+	if closeErr != nil {
+		for i := range retainedWorkerGenerationPins.pins {
+			if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
+				retainedWorkerGenerationPins.pins[i].closeError = closeErr.Error()
+				retainedWorkerGenerationPins.pins[i].reason = "generation pin close failed; ownership outcome requires reconciliation"
+				break
 			}
-			retainedWorkerGenerationPins.Unlock()
-			return
 		}
-		releaseWorkerGenerationPinQuarantine(pin)
-	}()
+	} else {
+		// Publish successful removal and completion together under the same
+		// lock. Otherwise a racing stale owner can observe the tombstone after
+		// quarantine removal but before closeDone is closed and misclassify an
+		// in-flight success as a post-completion duplicate.
+		for i := 0; i < len(retainedWorkerGenerationPins.pins); {
+			if sameWorkerCloser(retainedWorkerGenerationPins.pins[i].closer, pin) {
+				copy(retainedWorkerGenerationPins.pins[i:], retainedWorkerGenerationPins.pins[i+1:])
+				retainedWorkerGenerationPins.pins = retainedWorkerGenerationPins.pins[:len(retainedWorkerGenerationPins.pins)-1]
+				continue
+			}
+			i++
+		}
+	}
+	close(closeDone)
+	retainedWorkerGenerationPins.Unlock()
 	if closeErr != nil {
 		return closeErr
 	}
