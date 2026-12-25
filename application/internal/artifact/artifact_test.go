@@ -678,3 +678,19 @@ func TestCopyFileRejectsSymlinkedSourceAndDestination(t *testing.T) {
 		}
 	})
 }
+
+
+func TestDigestTreeExcludingMetadata(t *testing.T) {
+	root := t.TempDir()
+	payload := filepath.Join(root, "bin", "runtime")
+	if err := os.MkdirAll(filepath.Dir(payload), 0o755); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(payload, []byte("immutable payload"), 0o755); err != nil { t.Fatal(err) }
+	before, err := DigestTree(root)
+	if err != nil { t.Fatalf("DigestTree before metadata: %v", err) }
+	if err := os.WriteFile(filepath.Join(root, "install.json"), []byte("{\"digest\":\"record\"}"), 0o644); err != nil { t.Fatal(err) }
+	after, err := DigestTreeExcluding(root, "install.json")
+	if err != nil { t.Fatalf("DigestTreeExcluding: %v", err) }
+	if after != before { t.Fatalf("payload digest changed after metadata: before=%s after=%s", before, after) }
+	if _, err := DigestTreeExcluding(root, "../runtime"); err == nil { t.Fatal("parent traversal exclusion accepted") }
+	if _, err := DigestTreeExcluding(root, "bin/../bin/runtime"); err == nil { t.Fatal("non-normalized exclusion accepted") }
+}
