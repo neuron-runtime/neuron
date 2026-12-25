@@ -1,6 +1,6 @@
 # Installation
 
-**One product, one binary.** The `xiron` CLI and the `nore` runtime ship together in a single archive. You install `xiron`, and the CLI locates and starts the bundled runtime for you — there is nothing else to install, start, or maintain.
+**One product, one archive.** The `xiron` CLI and Xiron Engine (`xiron-engine`) ship together in a single archive. You install `xiron`, and the CLI locates and starts the bundled runtime for you — there is nothing else to install, start, or maintain.
 
 There is no daemon to install and no service to manage. The CLI runs the Xiron runtime as needed: it starts a project runtime bound to loopback TCP, and later commands find it again through the project's runtime discovery record under `<project>/.xiron/runtime/`.
 
@@ -16,7 +16,7 @@ Release archives are published for the following platforms:
 | macOS | `amd64`, `arm64` |
 | Windows | `amd64` |
 
-Each archive contains both the `xiron` CLI and the `nore` runtime. On every platform the product is used the same way: you invoke `xiron`, and the CLI runs the runtime.
+Each archive contains both the `xiron` CLI and Xiron Engine (`xiron-engine`). On every platform the product is used the same way: you invoke `xiron`, and the CLI runs the runtime.
 
 ---
 
@@ -68,7 +68,7 @@ sudo mv xiron/xiron /usr/local/bin/xiron
 On Windows, add the extracted folder to your `PATH` environment variable, or move `xiron.exe` into a directory already on your `PATH`.
 
 > [!TIP]
-> Keep the `nore` binary next to `xiron` in the same directory. When the runtime is not found on the system `PATH`, the CLI falls back to a `nore` executable sitting beside itself — which is exactly the layout the release archive ships.
+> Keep `xiron-engine` next to `xiron` in the same directory. When Xiron Engine is not found on the system `PATH`, the CLI falls back to an `xiron-engine` executable sitting beside itself — which is exactly the layout the release archive ships.
 
 ### 4. Verify
 
@@ -97,7 +97,7 @@ cd xiron
 go build -o xiron ./application/cmd/xiron
 ```
 
-`application` and `nore` are separate Go modules in a workspace; the command above builds the CLI from within the workspace. The CLI locates the runtime by falling back to a `nore` executable in its own directory, a `nore` build inside the source tree, or the system `PATH`; you can pin a specific runtime explicitly with `--engine-path <path>`.
+`application` and `runtime` are separate Go modules in a workspace; the command above builds the CLI from within the workspace. The CLI locates Xiron Engine by falling back to an `xiron-engine` executable in its own directory, an `xiron-engine` build inside the source tree, or the system `PATH`; you can pin a specific runtime explicitly with `--engine-path <path>`.
 
 Install the built binary wherever you keep executables:
 
@@ -111,7 +111,7 @@ The CLI and the runtime are separate binaries. To build both for development:
 
 ```bash
 go build -o xiron ./application/cmd/xiron
-go build -o nore ./runtime/cmd/xiron-engine
+go build -o xiron-engine ./runtime/cmd/xiron-engine
 ```
 
 ### Version stamping
@@ -166,14 +166,14 @@ pnpm --dir examples/release_pipeline test
 pnpm --dir examples/release_pipeline build:runtimes
 
 cd examples/release_pipeline
-xiron --engine-path /path/to/nore provider build
-PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" xiron --engine-path /path/to/nore build
+xiron --engine-path /path/to/xiron-engine provider build
+PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" xiron --engine-path /path/to/xiron-engine build
 ```
 
 Start the project runtime in one terminal:
 
 ```bash
-PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" xiron --engine-path /path/to/nore
+PATH="$PWD/node_modules/.bin:$PWD/../../node_modules/.bin:$PATH" xiron --engine-path /path/to/xiron-engine
 ```
 
 In a second terminal, from `examples/release_pipeline`, run the default offline gate:
@@ -251,7 +251,7 @@ External modules must be resolvable through a configured registry. The shipped e
 <details>
 <summary><strong>The runtime cannot be found</strong></summary>
 
-The CLI looks for the `nore` runtime binary beside itself, then in the source tree, then on the system `PATH`. If none is found it reports `nore runtime not found`. Keep `nore` next to `xiron` as the release archive ships it, or pass `--engine-path <path>` to point at the runtime binary explicitly.
+The CLI looks for `xiron-engine` beside itself, then in the source tree, then on the system `PATH`. If none is found it reports `xiron-engine runtime not found`. Keep `xiron-engine` next to `xiron` as the release archive ships it, or pass `--engine-path <path>` to point at the runtime binary explicitly.
 
 </details>
 
