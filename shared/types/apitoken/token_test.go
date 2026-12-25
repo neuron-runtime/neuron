@@ -89,7 +89,7 @@ func TestReadMissingOrEmptyFile(t *testing.T) {
 	}
 }
 
-func TestTokenFromEnvironmentPrefersXironAndFallsBackToNeuron(t *testing.T) {
+func TestTokenFromEnvironmentPrefersXironAndFallsBackToXiron(t *testing.T) {
 	t.Setenv(EnvToken, "")
 	t.Setenv(LegacyEnvToken, " legacy-token ")
 	if got := TokenFromEnvironment(); got != "legacy-token" {
@@ -102,7 +102,7 @@ func TestTokenFromEnvironmentPrefersXironAndFallsBackToNeuron(t *testing.T) {
 	}
 }
 
-func TestTokenFileFromEnvironmentPrefersXironAndFallsBackToNeuron(t *testing.T) {
+func TestTokenFileFromEnvironmentPrefersXironAndFallsBackToXiron(t *testing.T) {
 	t.Setenv(EnvTokenFile, "")
 	t.Setenv(LegacyEnvTokenFile, " /legacy/token ")
 	if got := TokenFileFromEnvironment(); got != "/legacy/token" {
