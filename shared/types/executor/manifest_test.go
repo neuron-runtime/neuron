@@ -1,4 +1,4 @@
-package capabilityruntime
+package executor
 
 import (
 	"strings"
@@ -12,7 +12,7 @@ func TestPackageArchiveName(t *testing.T) {
 	}{
 		{"github:read", "1.2.0", "github-read-1.2.0" + PackageArchiveSuffix},
 		{"example:echo", "1.0.0", "example-echo-1.0.0" + PackageArchiveSuffix},
-		{"neuron-runtime/github:read", "v1.0.0", "neuron-runtime-github-read-v1.0.0" + PackageArchiveSuffix},
+		{"xiron-runtime/github:read", "v1.0.0", "xiron-runtime-github-read-v1.0.0" + PackageArchiveSuffix},
 		{"  github:read  ", " 2.0.0 ", "github-read-2.0.0" + PackageArchiveSuffix},
 	}
 	for _, tc := range cases {
@@ -70,7 +70,7 @@ func TestManifestValidateRejectsUnsafeFields(t *testing.T) {
 		mutate func(*Manifest)
 		want   string
 	}{
-		{"unsupported apiVersion", func(m *Manifest) { m.APIVersion = "neuron/v2" }, "apiVersion"},
+		{"unsupported apiVersion", func(m *Manifest) { m.APIVersion = "xiron/v2" }, "apiVersion"},
 		{"unsupported kind", func(m *Manifest) { m.Kind = "Other" }, "kind"},
 		{"missing name", func(m *Manifest) { m.Metadata.Name = "" }, "metadata.name is required"},
 		{"unsafe name", func(m *Manifest) { m.Metadata.Name = "../evil:read" }, "metadata.name"},
@@ -78,7 +78,7 @@ func TestManifestValidateRejectsUnsafeFields(t *testing.T) {
 		{"unsafe version", func(m *Manifest) { m.Metadata.Version = "../1.0.0" }, "metadata.version"},
 		{"missing runtime type", func(m *Manifest) { m.Runtime.Type = "" }, "runtime.type is required"},
 		{"unknown runtime type", func(m *Manifest) { m.Runtime.Type = "bare-metal" }, "unknown runtime.type"},
-		{"unknown protocol", func(m *Manifest) { m.Runtime.Protocol = "neuron/runtime-v99" }, "unknown runtime.protocol"},
+		{"unknown protocol", func(m *Manifest) { m.Runtime.Protocol = "xiron/runtime-v99" }, "unknown runtime.protocol"},
 		{"missing entrypoint", func(m *Manifest) { m.Runtime.Entrypoint = "" }, "runtime.entrypoint is required"},
 		{"absolute entrypoint", func(m *Manifest) { m.Runtime.Entrypoint = "/bin/echo" }, "runtime.entrypoint"},
 		{"traversal entrypoint", func(m *Manifest) { m.Runtime.Entrypoint = "bin/../echo" }, "runtime.entrypoint"},
@@ -152,7 +152,7 @@ func TestValidateReleaseSeparatesReleaseRules(t *testing.T) {
 		mutate func(*Manifest)
 		want   string
 	}{
-		{"base validation still applies", func(m *Manifest) { m.APIVersion = "neuron/v2" }, "apiVersion"},
+		{"base validation still applies", func(m *Manifest) { m.APIVersion = "xiron/v2" }, "apiVersion"},
 		{"no platforms", func(m *Manifest) { m.Platforms = nil }, "platforms are required"},
 		{"missing checksum", func(m *Manifest) {
 			m.Platforms = map[string]Platform{HostPlatform(): {Artifact: "echo"}}

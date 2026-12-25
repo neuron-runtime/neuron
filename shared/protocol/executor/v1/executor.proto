@@ -1,66 +1,66 @@
 syntax = "proto3";
 
-package neuron.capability_runtime.v1;
+package xiron.executor.v1;
 
-option go_package = "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1;capabilityruntimev1";
+option go_package = "github.com/xiron-runtime/xiron/shared/protocol/executor/v1;executorv1";
 // Pins the generated C# namespace so the .NET executor SDK and generated code
 // agree. Without it protoc derives one from the proto package, which produced
 // names the SDK does not reference.
-option csharp_namespace = "Neuron.Executor.Protocol.V1";
+option csharp_namespace = "Xiron.Executor.Protocol.V1";
 
-// CapabilityRuntimeService is the gRPC contract that capability runtime
-// processes implement. N.O.R.E. acts as the client; the capability runtime
+// ExecutorService is the gRPC contract that executor
+// processes implement. Xiron Engine acts as the client; the executor
 // process acts as the server. This protocol is language-independent:
-// capability runtime authors can implement it in Go, C#, Java, Rust, Python,
+// executor authors can implement it in Go, C#, Java, Rust, Python,
 // C++, or any language with gRPC support.
 //
 // The lifecycle is:
-//   1. N.O.R.E. starts the capability runtime process (or connects to one).
-//   2. N.O.R.E. calls Initialize to negotiate protocol version and exchange identity.
-//   3. N.O.R.E. calls Execute for each execution request.
-//   4. N.O.R.E. periodically calls Health to verify the runtime is alive.
-//   5. N.O.R.E. calls Shutdown for graceful termination.
-service CapabilityRuntimeService {
+//   1. Xiron Engine starts the executor process (or connects to one).
+//   2. Xiron Engine calls Initialize to negotiate protocol version and exchange identity.
+//   3. Xiron Engine calls Execute for each execution request.
+//   4. Xiron Engine periodically calls Health to verify the runtime is alive.
+//   5. Xiron Engine calls Shutdown for graceful termination.
+service ExecutorService {
   // Initialize negotiates the protocol version and exchanges capability
   // runtime identity.
-  // Called once per capability runtime process lifetime, before any Execute calls.
+  // Called once per executor process lifetime, before any Execute calls.
   rpc Initialize(InitializeRequest) returns (InitializeResponse);
 
   // Execute runs one capability execution and returns the result.
   // The runtime must process exactly one request per Execute call.
   rpc Execute(ExecuteRequest) returns (ExecuteResponse);
 
-  // Health reports whether the capability runtime is ready to accept requests.
+  // Health reports whether the executor is ready to accept requests.
   // Called periodically by the runtime backend to detect unresponsive workers.
   rpc Health(HealthRequest) returns (HealthResponse);
 
-  // Shutdown requests graceful termination. The capability runtime should
+  // Shutdown requests graceful termination. The executor should
   // complete any in-flight work and close. The runtime backend will
   // forcefully terminate the process if Shutdown does not complete within a deadline.
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
 }
 
-// InitializeRequest is sent by N.O.R.E. to negotiate the protocol and
-// exchange capability runtime identity.
+// InitializeRequest is sent by Xiron Engine to negotiate the protocol and
+// exchange executor identity.
 message InitializeRequest {
-  // protocol_version is the version of the capability runtime protocol the
-  // runtime backend supports (e.g. "neuron/capability-runtime-v1"). The
+  // protocol_version is the version of the executor protocol the
+  // runtime backend supports (e.g. "xiron/executor-v1"). The
   // runtime must reject incompatible versions.
   string protocol_version = 1;
 
-  // metadata carries capability runtime identity and configuration.
+  // metadata carries executor identity and configuration.
   map<string, string> metadata = 2;
 }
 
-// InitializeResponse is returned by the capability runtime after successful
+// InitializeResponse is returned by the executor after successful
 // initialization.
 message InitializeResponse {
-  // protocol_version is the version the capability runtime supports. The
+  // protocol_version is the version the executor supports. The
   // runtime backend must verify this matches or is compatible with the
   // requested version.
   string protocol_version = 1;
 
-  // features declares what this capability runtime supports.
+  // features declares what this executor supports.
   // Known values: "concurrent", "streaming", "cancellation", "suspend".
   //
   // "suspend" opts this runtime into the additive suspend/resume extension.
@@ -69,11 +69,11 @@ message InitializeResponse {
   // rejects a suspend outcome instead of treating it as an empty success.
   repeated string features = 2;
 
-  // metadata carries capability runtime specific identity information.
+  // metadata carries executor specific identity information.
   map<string, string> metadata = 3;
 }
 
-// ExecuteRequest carries one execution request to the capability runtime.
+// ExecuteRequest carries one execution request to the executor.
 message ExecuteRequest {
   // execution_id is a unique identifier for this execution. The capability
   // runtime may use it for logging and correlation.
@@ -83,7 +83,7 @@ message ExecuteRequest {
   // map to the capability's declared params.
   map<string, Value> params = 2;
 
-  // timeout_ms is the maximum time the capability runtime should spend on
+  // timeout_ms is the maximum time the executor should spend on
   // this execution. It should respect this deadline and return a timeout
   // error if exceeded. A value of 0 means no timeout.
   int64 timeout_ms = 3;
@@ -92,7 +92,7 @@ message ExecuteRequest {
   string correlation_id = 4;
 
   // attempt_id is the per-invocation attempt identifier. It enables
-  // idempotency handling in the capability runtime. Existing runtimes
+  // idempotency handling in the executor. Existing runtimes
   // receive an empty string; this field is optional.
   string attempt_id = 5;
 
@@ -180,9 +180,9 @@ message ResumeInput {
 // HealthRequest is sent periodically by the runtime backend.
 message HealthRequest {}
 
-// HealthResponse reports capability runtime health status.
+// HealthResponse reports executor health status.
 message HealthResponse {
-  // ready indicates the capability runtime can accept new requests.
+  // ready indicates the executor can accept new requests.
   bool ready = 1;
 
   // message provides optional human-readable health information.
@@ -203,7 +203,7 @@ message ShutdownRequest {
   int64 timeout_ms = 1;
 }
 
-// ShutdownResponse confirms the capability runtime is shutting down.
+// ShutdownResponse confirms the executor is shutting down.
 message ShutdownResponse {}
 
 // Value is a dynamic value that can represent any JSON-compatible type.

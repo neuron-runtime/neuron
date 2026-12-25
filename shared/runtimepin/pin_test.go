@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
 func TestSharedPinsCoexistAndExcludeCollector(t *testing.T) {
@@ -241,7 +241,7 @@ func TestResolveEntrypointRejectsSymlinkComponents(t *testing.T) {
 // The helper is killed without calling Lock.Close; a collector must remain
 // blocked while it is alive and become eligible after the kernel reaps it.
 func TestCrossProcessPinSurvivesUntilOwnerProcessExits(t *testing.T) {
-	if os.Getenv("NEURON_RUNTIMEPIN_HELPER") == "1" {
+	if os.Getenv("XIRON_RUNTIMEPIN_HELPER") == "1" {
 		t.Fatal("helper mode must be entered through TestRuntimePinSubprocessHelper")
 	}
 
@@ -250,9 +250,9 @@ func TestCrossProcessPinSurvivesUntilOwnerProcessExits(t *testing.T) {
 	readyPath := filepath.Join(dir, "ready")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestRuntimePinSubprocessHelper$")
 	cmd.Env = append(os.Environ(),
-		"NEURON_RUNTIMEPIN_HELPER=1",
-		"NEURON_RUNTIMEPIN_LOCK="+lockPath,
-		"NEURON_RUNTIMEPIN_READY="+readyPath,
+		"XIRON_RUNTIMEPIN_HELPER=1",
+		"XIRON_RUNTIMEPIN_LOCK="+lockPath,
+		"XIRON_RUNTIMEPIN_READY="+readyPath,
 	)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start pin-owning helper: %v", err)
@@ -307,11 +307,11 @@ func TestCrossProcessPinSurvivesUntilOwnerProcessExits(t *testing.T) {
 // TestCrossProcessPinSurvivesUntilOwnerProcessExits. It intentionally never
 // closes the pin; the parent terminates this process to exercise kernel cleanup.
 func TestRuntimePinSubprocessHelper(t *testing.T) {
-	if os.Getenv("NEURON_RUNTIMEPIN_HELPER") != "1" {
+	if os.Getenv("XIRON_RUNTIMEPIN_HELPER") != "1" {
 		return
 	}
-	lockPath := os.Getenv("NEURON_RUNTIMEPIN_LOCK")
-	readyPath := os.Getenv("NEURON_RUNTIMEPIN_READY")
+	lockPath := os.Getenv("XIRON_RUNTIMEPIN_LOCK")
+	readyPath := os.Getenv("XIRON_RUNTIMEPIN_READY")
 	if lockPath == "" || readyPath == "" {
 		t.Fatal("helper lock and readiness paths are required")
 	}
@@ -485,7 +485,7 @@ func TestDetachForTransferRejectsClosedLock(t *testing.T) {
 
 func writeGenerationPinFixture(t *testing.T, storeRoot, typ, version, digest string) string {
 	t.Helper()
-	typePath, err := capabilityrt.TypePath(typ)
+	typePath, err := executorrt.TypePath(typ)
 	if err != nil {
 		t.Fatalf("resolve capability type path: %v", err)
 	}
@@ -499,7 +499,7 @@ func writeGenerationPinFixture(t *testing.T, storeRoot, typ, version, digest str
 	if err != nil {
 		t.Fatalf("encode generation install record: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(generationDir, capabilityrt.InstallFile), record, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(generationDir, executorrt.InstallFile), record, 0o600); err != nil {
 		t.Fatalf("write generation install record: %v", err)
 	}
 	return generationDir
@@ -551,7 +551,7 @@ func TestAcquireGenerationRejectsMissingOrMismatchedInstallRecord(t *testing.T) 
 
 	t.Run("missing record", func(t *testing.T) {
 		root := t.TempDir()
-		typePath, err := capabilityrt.TypePath(typ)
+		typePath, err := executorrt.TypePath(typ)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -582,7 +582,7 @@ func TestAcquireGenerationRejectsMissingOrMismatchedInstallRecord(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(generationDir, capabilityrt.InstallFile), record, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(generationDir, executorrt.InstallFile), record, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := AcquireGeneration(context.Background(), root, typ, version, digest); err == nil {

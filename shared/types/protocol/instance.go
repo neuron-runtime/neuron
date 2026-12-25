@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 type InstanceKey struct {

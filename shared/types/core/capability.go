@@ -6,20 +6,20 @@ package core
 //
 // These values are user input to the capability. Built-in runtimes may merge
 // them into the capability's params. They are deliberately distinct from
-// RuntimeConfig, which instructs N.O.R.E. instead of the capability.
+// RuntimeConfig, which instructs Xiron Engine instead of the capability.
 type CapabilityConfigurations map[string]any
 
 type Capability struct {
 	Metadata Metadata
-	Type     CapabilityRuntimeType
+	Type     ExecutorType
 
 	// CapabilityConfigurations is user-authored configuration data handed to
 	// the capability as input.
 	CapabilityConfigurations CapabilityConfigurations
 
-	// RuntimeConfig instructs N.O.R.E. how to execute this capability through
-	// its declared Capability Runtime. It is never passed to the capability as
-	// input. A nil value means the author declared nothing and N.O.R.E. applies
+	// RuntimeConfig instructs Xiron Engine how to execute this capability through
+	// its declared Executor. It is never passed to the capability as
+	// input. A nil value means the author declared nothing and Xiron Engine applies
 	// its own defaults.
 	RuntimeConfig *RuntimeConfig
 

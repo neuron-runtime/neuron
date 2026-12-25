@@ -1,10 +1,10 @@
-package capabilityruntimev1
+package executorv1
 
-// SuspendFeature is the InitializeResponse.features value a capability runtime
+// SuspendFeature is the InitializeResponse.features value a executor
 // advertises to opt into the additive suspend/resume extension.
 //
 // It is declared here, beside the generated contract, so the Go SDK and the
-// N.O.R.E. client share one spelling of the negotiated feature.
+// Xiron Engine client share one spelling of the negotiated feature.
 const SuspendFeature = "suspend"
 
 // HasFeature reports whether features contains feature. Feature names are

@@ -30,7 +30,7 @@
 // The transport is selected automatically based on the environment provided
 // by Xiron Engine This means the same Executor binary works both as a long-lived
 // gRPC worker and as a one-shot stdin/stdout command.
-package capabilityruntime
+package executor
 
 import (
 	"context"

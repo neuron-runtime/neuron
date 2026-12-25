@@ -1,8 +1,8 @@
-// Package apitoken defines the credential contract between the neuron CLI and
-// the N.O.R.E. API.
+// Package apitoken defines the credential contract between the xiron CLI and
+// the Xiron Engine API.
 //
-// N.O.R.E.'s API can register assemblies, create instances, and execute
-// capability runtimes, which makes it an authority to run code. A local Unix
+// Xiron Engine's API can register assemblies, create instances, and execute
+// executors, which makes it an authority to run code. A local Unix
 // socket is reachable by every process on the machine, so the socket alone is a
 // convenience rather than a boundary. The API therefore requires a bearer
 // token, and both sides need to agree on three things:
@@ -29,10 +29,10 @@ const (
 	// EnvToken lets a client present the API token out of band, which is how a
 	// client authenticates against a remote TCP endpoint where the local token
 	// file is not available.
-	EnvToken = "NEURON_API_TOKEN"
+	EnvToken = "XIRON_API_TOKEN"
 
 	// EnvTokenFile overrides the token file path for clients and for the daemon.
-	EnvTokenFile = "NEURON_API_TOKEN_FILE"
+	EnvTokenFile = "XIRON_API_TOKEN_FILE"
 
 	// AuthorizationHeader carries the bearer credential on every request.
 	AuthorizationHeader = "Authorization"

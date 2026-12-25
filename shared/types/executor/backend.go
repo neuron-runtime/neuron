@@ -1,6 +1,6 @@
-package capabilityruntime
+package executor
 
-// Runtime kinds identify how a frozen capability runtime artifact is launched.
+// Runtime kinds identify how a frozen executor artifact is launched.
 // The value stored in Manifest.Runtime.Type and RuntimeInfo.Type is one of these
 // constants. The provider registry dispatches on it to select the provider that
 // hosts the artifact.
@@ -17,7 +17,7 @@ const (
 	// strong isolation. Reserved for future implementation.
 	RuntimeKindContainer = "container"
 
-	// RuntimeKindRemote runs the entrypoint on a remote capability runtime
+	// RuntimeKindRemote runs the entrypoint on a remote executor
 	// host. Reserved for future implementation.
 	RuntimeKindRemote = "remote"
 )

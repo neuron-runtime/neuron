@@ -1,18 +1,18 @@
-// Package capabilityruntime defines the wire contract shared between N.O.R.E.
-// and the Neuron CLI for distributing and executing external capability
+// Package executor defines the wire contract shared between Xiron Engine
+// and the Xiron CLI for distributing and executing external capability
 // runtime packages.
 //
 // The contract is deliberately minimal. It answers three questions:
 //
 //  1. What is this artifact? (runtime.json manifest)
 //  2. How do I talk to the running runtime?  (process/stdin protocol)
-//  3. What was resolved/frozen for a Deployment? (ResolvedCapabilityRuntime)
+//  3. What was resolved/frozen for a Deployment? (ResolvedExecutor)
 //
 // Registry, resolution, and installation machinery never lives here. Those
-// belong to application/capabilityruntime. This package only declares the
+// belong to application/executor. This package only declares the
 // schema both sides agree on so the runtime never needs to import registry
 // code.
-package capabilityruntime
+package executor
 
 import (
 	"encoding/hex"
@@ -21,53 +21,53 @@ import (
 	"strings"
 )
 
-// Protocol identifiers for the capability runtime handshake.
+// Protocol identifiers for the executor handshake.
 const (
 	// APIVersion is the schema version of every runtime.json manifest.
-	APIVersion = "neuron/v1"
+	APIVersion = "xiron/v1"
 
 	// Kind is the discriminant of every runtime.json manifest.
-	Kind = "CapabilityRuntime"
+	Kind = "Executor"
 
-	// ProtocolV1 is the canonical wire protocol spoken by capability runtime
+	// ProtocolV1 is the canonical wire protocol spoken by executor
 	// processes over gRPC (Unix domain sockets). Runtimes must declare this
 	// (or a newer compatible protocol) in their manifest runtime.protocol.
-	ProtocolV1 = "neuron/capability-runtime-v1"
+	ProtocolV1 = "xiron/executor-v1"
 
 	// ProtocolJSONV1 is the legacy stdin/stdout JSON protocol spoken by
-	// one-shot capability runtime processes and WASI modules (WASI has no
+	// one-shot executor processes and WASI modules (WASI has no
 	// socket interface, so gRPC is unavailable there). Runtimes that cannot
 	// host a gRPC server MUST declare this protocol in their manifest.
-	ProtocolJSONV1 = "neuron/capability-runtime-v1-json"
+	ProtocolJSONV1 = "xiron/executor-v1-json"
 
 	// ManifestFile is the mandatory manifest file inside every capability
-	// runtime package and every installed capability runtime directory.
+	// runtime package and every installed executor directory.
 	ManifestFile = "runtime.json"
 
 	// InstallFile is the installation record written into an installed
-	// capability runtime directory after a verified, atomic install.
+	// executor directory after a verified, atomic install.
 	InstallFile = "install.json"
 
-	// PlatformWasm is the portable platform key for WASM capability runtime
+	// PlatformWasm is the portable platform key for WASM executor
 	// artifacts in a manifest's platforms map. It names the platform by its
 	// execution boundary rather than a host GOOS-GOARCH pair, because a WASI
-	// module runs on any host. All other platform keys are Neuron-owned
+	// module runs on any host. All other platform keys are Xiron-owned
 	// GOOS-GOARCH ids (e.g. "linux-amd64") naming native process artifacts.
 	PlatformWasm = "wasm32-wasi"
 
-	// PackageArchiveSuffix is the canonical suffix of the capability runtime
+	// PackageArchiveSuffix is the canonical suffix of the executor
 	// package archive asset:
-	// <name>-<version>-capability-runtime.neuron.tar.gz. A package archive is
+	// <name>-<version>-executor.xiron.tar.gz. A package archive is
 	// a single immutable artifact containing runtime.json at its root plus
 	// every platform artifact referenced by the manifest. Registries prefer
 	// it over per-platform assets; the manifest inside the archive is
 	// authoritative.
-	PackageArchiveSuffix = "-capability-runtime.neuron.tar.gz"
+	PackageArchiveSuffix = "-executor.xiron.tar.gz"
 )
 
-// PackageArchiveName returns the canonical name of the capability runtime
+// PackageArchiveName returns the canonical name of the executor
 // package archive for a type and version:
-// <name>-<version>-capability-runtime.neuron.tar.gz with ':' and '/' replaced
+// <name>-<version>-executor.xiron.tar.gz with ':' and '/' replaced
 // by '-'. The name is informational only; the manifest inside the archive is
 // authoritative for identity and content.
 func PackageArchiveName(name, version string) string {
@@ -76,7 +76,7 @@ func PackageArchiveName(name, version string) string {
 }
 
 // Manifest is the runtime.json package manifest. It describes one immutable
-// capability runtime artifact: what it is, what launches it, which
+// executor artifact: what it is, what launches it, which
 // capabilities it can execute, and which platform binaries back it.
 type Manifest struct {
 	APIVersion   string              `json:"apiVersion"`
@@ -99,12 +99,12 @@ type Manifest struct {
 }
 
 // ManifestBuild is an optional authoring-time instruction for producing a
-// local capability runtime artifact. Distributed packages omit it.
+// local executor artifact. Distributed packages omit it.
 type ManifestBuild struct {
 	// Command is the shell command that produces the artifact declared by
 	// Artifact.Path. It runs in the package directory (the version
-	// directory), inheriting the parent environment plus NEURON_PROJECT_ROOT
-	// and NEURON_CAPABILITY_RUNTIME_DIR.
+	// directory), inheriting the parent environment plus XIRON_PROJECT_ROOT
+	// and XIRON_EXECUTOR_DIR.
 	Command string `json:"command,omitempty"`
 }
 
@@ -117,14 +117,14 @@ type ManifestArtifact struct {
 	Path string `json:"path,omitempty"`
 }
 
-// ManifestMetadata identifies the capability runtime artifact.
+// ManifestMetadata identifies the executor artifact.
 type ManifestMetadata struct {
 	Name        string `json:"name"`
 	Version     string `json:"version"`
 	Description string `json:"description,omitempty"`
 }
 
-// ManifestRuntime describes how the capability runtime is launched.
+// ManifestRuntime describes how the executor is launched.
 type ManifestRuntime struct {
 	// Type is the runtime backend kind: "process" today, "wasm", "container",
 	// "remote", ... in the future. The backend dispatches on this value.
@@ -135,13 +135,13 @@ type ManifestRuntime struct {
 	// resolves the artifact name before writing it.
 	Entrypoint string `json:"entrypoint"`
 
-	// Protocol is the wire protocol spoken by the capability runtime
-	// (neuron/capability-runtime-v1 for gRPC process runtimes,
-	// neuron/capability-runtime-v1-json for stdin/stdout JSON runtimes).
+	// Protocol is the wire protocol spoken by the executor
+	// (xiron/executor-v1 for gRPC process runtimes,
+	// xiron/executor-v1-json for stdin/stdout JSON runtimes).
 	Protocol string `json:"protocol,omitempty"`
 
 	// MaxWorkers bounds the number of concurrent worker processes the runtime
-	// backend may spawn for this capability runtime. A value of 0 means the
+	// backend may spawn for this executor. A value of 0 means the
 	// backend default. Only meaningful for backends with long-lived workers
 	// (process).
 	MaxWorkers int `json:"maxWorkers,omitempty"`
@@ -157,7 +157,7 @@ type Platform struct {
 	SHA256 string `json:"sha256,omitempty"`
 }
 
-// knownRuntimeKinds is the closed set of kinds a capability runtime manifest
+// knownRuntimeKinds is the closed set of kinds a executor manifest
 // may declare. Reserved kinds are valid schema values even on a build that
 // cannot host them yet; host support is checked separately at resolution time.
 func knownRuntimeKinds() map[string]struct{} {
@@ -169,7 +169,7 @@ func knownRuntimeKinds() map[string]struct{} {
 	}
 }
 
-// knownProtocols is the closed set of wire protocols a capability runtime may
+// knownProtocols is the closed set of wire protocols a executor may
 // declare. An omitted protocol keeps its legacy meaning and is left to the
 // hosting backend.
 func knownProtocols() map[string]struct{} {
@@ -208,69 +208,69 @@ func sortedPlatformKeys(platforms map[string]Platform) []string {
 // requirements are enforced by ValidateRelease.
 func (m *Manifest) Validate() error {
 	if m == nil {
-		return fmt.Errorf("capability runtime manifest is nil")
+		return fmt.Errorf("executor manifest is nil")
 	}
 	if m.APIVersion != APIVersion {
-		return fmt.Errorf("capability runtime manifest: unsupported apiVersion %q (want %q)", m.APIVersion, APIVersion)
+		return fmt.Errorf("executor manifest: unsupported apiVersion %q (want %q)", m.APIVersion, APIVersion)
 	}
 	if m.Kind != Kind {
-		return fmt.Errorf("capability runtime manifest: unsupported kind %q (want %q)", m.Kind, Kind)
+		return fmt.Errorf("executor manifest: unsupported kind %q (want %q)", m.Kind, Kind)
 	}
 	if m.Metadata.Name == "" {
-		return fmt.Errorf("capability runtime manifest: metadata.name is required")
+		return fmt.Errorf("executor manifest: metadata.name is required")
 	}
 	if _, err := ParseType(m.Metadata.Name); err != nil {
-		return fmt.Errorf("capability runtime manifest: metadata.name %q is invalid: %w", m.Metadata.Name, err)
+		return fmt.Errorf("executor manifest: metadata.name %q is invalid: %w", m.Metadata.Name, err)
 	}
 	if m.Metadata.Version == "" {
-		return fmt.Errorf("capability runtime manifest: metadata.version is required")
+		return fmt.Errorf("executor manifest: metadata.version is required")
 	}
 	if err := ValidatePathSegment(m.Metadata.Version); err != nil {
-		return fmt.Errorf("capability runtime manifest %s: metadata.version: %w", m.Metadata.Name, err)
+		return fmt.Errorf("executor manifest %s: metadata.version: %w", m.Metadata.Name, err)
 	}
 	if m.Runtime.Type == "" {
-		return fmt.Errorf("capability runtime manifest %s: runtime.type is required", m.Metadata.Name)
+		return fmt.Errorf("executor manifest %s: runtime.type is required", m.Metadata.Name)
 	}
 	if _, ok := knownRuntimeKinds()[m.Runtime.Type]; !ok {
-		return fmt.Errorf("capability runtime manifest %s: unknown runtime.type %q", m.Metadata.Name, m.Runtime.Type)
+		return fmt.Errorf("executor manifest %s: unknown runtime.type %q", m.Metadata.Name, m.Runtime.Type)
 	}
 	if m.Runtime.Protocol != "" {
 		if _, ok := knownProtocols()[m.Runtime.Protocol]; !ok {
-			return fmt.Errorf("capability runtime manifest %s: unknown runtime.protocol %q", m.Metadata.Name, m.Runtime.Protocol)
+			return fmt.Errorf("executor manifest %s: unknown runtime.protocol %q", m.Metadata.Name, m.Runtime.Protocol)
 		}
 	}
 	if m.Runtime.Entrypoint == "" {
-		return fmt.Errorf("capability runtime manifest %s: runtime.entrypoint is required", m.Metadata.Name)
+		return fmt.Errorf("executor manifest %s: runtime.entrypoint is required", m.Metadata.Name)
 	}
 	if err := validateRelativePath(m.Runtime.Entrypoint); err != nil {
-		return fmt.Errorf("capability runtime manifest %s: runtime.entrypoint: %w", m.Metadata.Name, err)
+		return fmt.Errorf("executor manifest %s: runtime.entrypoint: %w", m.Metadata.Name, err)
 	}
 	if len(m.Capabilities) == 0 {
-		return fmt.Errorf("capability runtime manifest %s: at least one capability is required", m.Metadata.Name)
+		return fmt.Errorf("executor manifest %s: at least one capability is required", m.Metadata.Name)
 	}
 	seenCapabilities := make(map[string]struct{}, len(m.Capabilities))
 	for i, capability := range m.Capabilities {
 		if strings.TrimSpace(capability) == "" {
-			return fmt.Errorf("capability runtime manifest %s: capabilities[%d] is empty", m.Metadata.Name, i)
+			return fmt.Errorf("executor manifest %s: capabilities[%d] is empty", m.Metadata.Name, i)
 		}
 		if _, ok := seenCapabilities[capability]; ok {
-			return fmt.Errorf("capability runtime manifest %s: duplicate capability %q", m.Metadata.Name, capability)
+			return fmt.Errorf("executor manifest %s: duplicate capability %q", m.Metadata.Name, capability)
 		}
 		seenCapabilities[capability] = struct{}{}
 	}
 	for _, platform := range sortedPlatformKeys(m.Platforms) {
 		artifact := m.Platforms[platform]
 		if err := ValidatePathSegment(platform); err != nil {
-			return fmt.Errorf("capability runtime manifest %s: platform key %q: %w", m.Metadata.Name, platform, err)
+			return fmt.Errorf("executor manifest %s: platform key %q: %w", m.Metadata.Name, platform, err)
 		}
 		if artifact.Artifact == "" {
-			return fmt.Errorf("capability runtime manifest %s: platforms[%q].artifact is required", m.Metadata.Name, platform)
+			return fmt.Errorf("executor manifest %s: platforms[%q].artifact is required", m.Metadata.Name, platform)
 		}
 		if err := validateRelativePath(artifact.Artifact); err != nil {
-			return fmt.Errorf("capability runtime manifest %s: platforms[%q].artifact: %w", m.Metadata.Name, platform, err)
+			return fmt.Errorf("executor manifest %s: platforms[%q].artifact: %w", m.Metadata.Name, platform, err)
 		}
 		if artifact.SHA256 != "" && !validChecksum(artifact.SHA256) {
-			return fmt.Errorf("capability runtime manifest %s: platforms[%q].sha256 %q is not a valid sha256", m.Metadata.Name, platform, artifact.SHA256)
+			return fmt.Errorf("executor manifest %s: platforms[%q].sha256 %q is not a valid sha256", m.Metadata.Name, platform, artifact.SHA256)
 		}
 	}
 	return nil
@@ -287,15 +287,15 @@ func (m *Manifest) ValidateRelease() error {
 		return err
 	}
 	if len(m.Platforms) == 0 {
-		return fmt.Errorf("capability runtime manifest %s: platforms are required for a release", m.Metadata.Name)
+		return fmt.Errorf("executor manifest %s: platforms are required for a release", m.Metadata.Name)
 	}
 	if m.Build != nil || m.Artifact != nil {
-		return fmt.Errorf("capability runtime manifest %s: build and artifact hints must be absent from a release manifest", m.Metadata.Name)
+		return fmt.Errorf("executor manifest %s: build and artifact hints must be absent from a release manifest", m.Metadata.Name)
 	}
 	hasWasm, hasNative := false, false
 	for _, platform := range sortedPlatformKeys(m.Platforms) {
 		if m.Platforms[platform].SHA256 == "" {
-			return fmt.Errorf("capability runtime manifest %s: platforms[%q].sha256 is required for a release", m.Metadata.Name, platform)
+			return fmt.Errorf("executor manifest %s: platforms[%q].sha256 is required for a release", m.Metadata.Name, platform)
 		}
 		if platform == PlatformWasm {
 			hasWasm = true
@@ -304,10 +304,10 @@ func (m *Manifest) ValidateRelease() error {
 		}
 	}
 	if m.Runtime.Type == RuntimeKindWasm && !hasWasm {
-		return fmt.Errorf("capability runtime manifest %s: wasm runtime requires a %q platform", m.Metadata.Name, PlatformWasm)
+		return fmt.Errorf("executor manifest %s: wasm runtime requires a %q platform", m.Metadata.Name, PlatformWasm)
 	}
 	if m.Runtime.Type != RuntimeKindWasm && !hasNative {
-		return fmt.Errorf("capability runtime manifest %s: %s runtime requires a native platform", m.Metadata.Name, m.Runtime.Type)
+		return fmt.Errorf("executor manifest %s: %s runtime requires a native platform", m.Metadata.Name, m.Runtime.Type)
 	}
 	return nil
 }
@@ -333,7 +333,7 @@ func (m *Manifest) BuildCommand() string {
 }
 
 // Sanitized returns a copy of the manifest safe to persist inside an
-// installed capability runtime: authoring-time build/artifact hints are
+// installed executor: authoring-time build/artifact hints are
 // stripped because an installed artifact has no build step. The runtime
 // contract only carries identity, runtime, capabilities, features, and
 // platforms.

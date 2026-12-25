@@ -1,6 +1,6 @@
-package capabilityruntime
+package executor
 
-// Request is the stdin payload handed to a one-shot capability runtime
+// Request is the stdin payload handed to a one-shot executor
 // process. Runtimes read a single JSON document from stdin, execute, and
 // write a single JSON Response document to stdout.
 type Request struct {
@@ -15,7 +15,7 @@ type Request struct {
 	Resume *ResumeInput `json:"resume,omitempty"`
 }
 
-// Response is the stdout payload produced by a one-shot capability runtime
+// Response is the stdout payload produced by a one-shot executor
 // process. Runtimes must write exactly one JSON Response document to stdout
 // and exit zero on success.
 type Response struct {
@@ -24,7 +24,7 @@ type Response struct {
 	Result map[string]any `json:"result"`
 
 	// Error, when present, records a controlled failure. The runtime may
-	// still exit zero after reporting an error this way; N.O.R.E. treats a
+	// still exit zero after reporting an error this way; Xiron Engine treats a
 	// non-empty Error as an execution failure and surfaces it downstream.
 	Error string `json:"error,omitempty"`
 
@@ -42,47 +42,47 @@ type Response struct {
 // boundaries are responsible for validating these untrusted fields before they
 // reach the execution domain.
 
-// Environment variables injected into a capability runtime process by the
+// Environment variables injected into a executor process by the
 // runtime backend.
 const (
 	// EnvProtocol declares the expected protocol version.
-	EnvProtocol = "NEURON_CAPABILITY_RUNTIME_PROTOCOL"
+	EnvProtocol = "XIRON_EXECUTOR_PROTOCOL"
 
-	// EnvType is the capability runtime type (logical name) being executed.
-	EnvType = "NEURON_CAPABILITY_RUNTIME_TYPE"
+	// EnvType is the executor type (logical name) being executed.
+	EnvType = "XIRON_EXECUTOR_TYPE"
 
-	// EnvVersion is the exact resolved version of the capability runtime.
-	EnvVersion = "NEURON_CAPABILITY_RUNTIME_VERSION"
+	// EnvVersion is the exact resolved version of the executor.
+	EnvVersion = "XIRON_EXECUTOR_VERSION"
 
 	// EnvDigest is the immutable artifact digest for the exact installed generation.
-	EnvDigest = "NEURON_CAPABILITY_RUNTIME_DIGEST"
+	EnvDigest = "XIRON_EXECUTOR_DIGEST"
 
 	// EnvGenerationPinFD identifies the inherited generation-pin file descriptor.
 	// The process provider sets it only for a worker whose artifact generation is pinned.
-	EnvGenerationPinFD = "NEURON_GENERATION_PIN_FD"
+	EnvGenerationPinFD = "XIRON_GENERATION_PIN_FD"
 
 	// EnvGenerationPinPath is the exact lock-file path corresponding to an inherited
 	// generation-pin descriptor. Workers compare descriptor identity with this path.
-	EnvGenerationPinPath = "NEURON_GENERATION_PIN_PATH"
+	EnvGenerationPinPath = "XIRON_GENERATION_PIN_PATH"
 
 	// EnvGenerationPinType, EnvGenerationPinVersion, and EnvGenerationPinDigest
 	// describe the immutable generation associated with EnvGenerationPinFD.
-	EnvGenerationPinType    = "NEURON_GENERATION_PIN_TYPE"
-	EnvGenerationPinVersion = "NEURON_GENERATION_PIN_VERSION"
-	EnvGenerationPinDigest  = "NEURON_GENERATION_PIN_DIGEST"
+	EnvGenerationPinType    = "XIRON_GENERATION_PIN_TYPE"
+	EnvGenerationPinVersion = "XIRON_GENERATION_PIN_VERSION"
+	EnvGenerationPinDigest  = "XIRON_GENERATION_PIN_DIGEST"
 
-	// EnvGenerationPinStoreRoot is the trusted capability-runtime store root.
+	// EnvGenerationPinStoreRoot is the trusted executor store root.
 	// SDK workers use it to independently acquire the exact generation lock
 	// when the operating system does not support descriptor lock transfer.
-	EnvGenerationPinStoreRoot = "NEURON_GENERATION_PIN_STORE_ROOT"
+	EnvGenerationPinStoreRoot = "XIRON_GENERATION_PIN_STORE_ROOT"
 
-	// EnvSocket is the Unix domain socket path a gRPC capability runtime must
-	// bind. The runtime creates the socket directory, so the capability runtime
+	// EnvSocket is the Unix domain socket path a gRPC executor must
+	// bind. The runtime creates the socket directory, so the executor
 	// never chooses this path itself.
-	EnvSocket = "NEURON_CAPABILITY_RUNTIME_SOCKET"
+	EnvSocket = "XIRON_EXECUTOR_SOCKET"
 
-	// EnvReady is the file a gRPC capability runtime creates once its server is
+	// EnvReady is the file a gRPC executor creates once its server is
 	// accepting connections. The runtime polls for this file rather than
 	// sleeping, so a slow start does not become a fixed startup delay.
-	EnvReady = "NEURON_CAPABILITY_RUNTIME_READY"
+	EnvReady = "XIRON_EXECUTOR_READY"
 )

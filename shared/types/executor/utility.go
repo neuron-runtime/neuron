@@ -1,4 +1,4 @@
-package capabilityruntime
+package executor
 
 import (
 	"fmt"
@@ -7,21 +7,21 @@ import (
 	"strings"
 )
 
-// NameSplit holds the structural components of a logical capability runtime name.
+// NameSplit holds the structural components of a logical executor name.
 //
 // A logical name is a ':' separated path whose first segment is the registry
 // owner and whose remaining segments are the functional path:
 //
 //	"github:read"                 -> Owner: "github", PathSegments: ["read"]
-//	"neuron-runtime:github:read"    -> Owner: "neuron-runtime", PathSegments: ["github", "read"]
+//	"xiron-runtime:github:read"    -> Owner: "xiron-runtime", PathSegments: ["github", "read"]
 //	"hashicorp:vault:auth"        -> Owner: "hashicorp", PathSegments: ["vault", "auth"]
 type NameSplit struct {
-	Owner        string   // e.g. "neuron-runtime"
+	Owner        string   // e.g. "xiron-runtime"
 	PathSegments []string // e.g. ["github", "read"]
 }
 
 // ValidatePathSegment reports whether segment is safe to use as one component
-// of a capability runtime name or store path. It is the single authoritative
+// of a executor name or store path. It is the single authoritative
 // path-safety rule shared by name parsing, manifest validation, and store path
 // resolution. Validation never rewrites the value: identity and the on-disk
 // layout must use the same string.
@@ -88,32 +88,32 @@ func isDriveSegment(segment string) bool {
 	return len(segment) == 2 || segment[2] == '/' || segment[2] == '\\'
 }
 
-// ParseType decomposes a logical capability runtime name such as "neuron-runtime:github:read"
+// ParseType decomposes a logical executor name such as "xiron-runtime:github:read"
 // or "github:read". The first segment is always the owner; at least one
 // functional segment must follow it. Every segment is checked with
 // ValidatePathSegment so the result can be joined into a store-relative path
 // without further containment checks.
-func ParseType(capabilityRuntimeType string) (*NameSplit, error) {
-	parts := strings.Split(capabilityRuntimeType, ":")
+func ParseType(executorType string) (*NameSplit, error) {
+	parts := strings.Split(executorType, ":")
 	if len(parts) < 2 {
-		return nil, fmt.Errorf("invalid capability runtime type format %q; must contain at least one ':' separator", capabilityRuntimeType)
+		return nil, fmt.Errorf("invalid executor type format %q; must contain at least one ':' separator", executorType)
 	}
 
 	owner := strings.TrimSpace(parts[0])
 	if owner == "" {
-		return nil, fmt.Errorf("invalid capability runtime type format %q; owner segment is empty", capabilityRuntimeType)
+		return nil, fmt.Errorf("invalid executor type format %q; owner segment is empty", executorType)
 	}
 	if err := ValidatePathSegment(owner); err != nil {
-		return nil, fmt.Errorf("invalid capability runtime type %q: owner: %w", capabilityRuntimeType, err)
+		return nil, fmt.Errorf("invalid executor type %q: owner: %w", executorType, err)
 	}
 
 	rest := make([]string, 0, len(parts)-1)
 	for i, seg := range parts[1:] {
 		if seg == "" {
-			return nil, fmt.Errorf("invalid capability runtime type format %q; empty path segment", capabilityRuntimeType)
+			return nil, fmt.Errorf("invalid executor type format %q; empty path segment", executorType)
 		}
 		if err := ValidatePathSegment(seg); err != nil {
-			return nil, fmt.Errorf("invalid capability runtime type %q: path segment %d: %w", capabilityRuntimeType, i, err)
+			return nil, fmt.Errorf("invalid executor type %q: path segment %d: %w", executorType, i, err)
 		}
 		rest = append(rest, seg)
 	}
@@ -128,15 +128,15 @@ func ParseType(capabilityRuntimeType string) (*NameSplit, error) {
 // path segments are hyphen-joined because GitHub has no nested repositories.
 //
 //	"github:read"              -> "github/read"
-//	"neuron-runtime:github:read" -> "neuron-runtime/github-read"
+//	"xiron-runtime:github:read" -> "xiron-runtime/github-read"
 func (n *NameSplit) ToGitHubRepo() string {
 	repoName := strings.Join(n.PathSegments, "-")
 	return fmt.Sprintf("%s/%s", n.Owner, repoName)
 }
 
 // ToLocalPath builds the multi-level fileassembly path segments used under the
-// capability runtime store. The ':' delimiters become directory separators, which is
-// both cross-platform safe and keeps related capability runtimes grouped by owner.
+// executor store. The ':' delimiters become directory separators, which is
+// both cross-platform safe and keeps related executors grouped by owner.
 // The NameSplit is expected to come from ParseType, which validates every
 // segment with ValidatePathSegment; a hand-built NameSplit is the caller's
 // responsibility.
@@ -145,9 +145,9 @@ func (n *NameSplit) ToLocalPath() string {
 }
 
 // TypePath converts a logical name directly to its store-relative path,
-// e.g. "neuron-runtime:github:read" -> "neuron-runtime/github/read".
-func TypePath(capabilityRuntimeType string) (string, error) {
-	split, err := ParseType(capabilityRuntimeType)
+// e.g. "xiron-runtime:github:read" -> "xiron-runtime/github/read".
+func TypePath(executorType string) (string, error) {
+	split, err := ParseType(executorType)
 	if err != nil {
 		return "", err
 	}
@@ -157,8 +157,8 @@ func TypePath(capabilityRuntimeType string) (string, error) {
 // NormalizeType rounds a logical name to its canonical ':' form. This lets
 // callers compare requirements across the repository naming and storage path
 // variations.
-func NormalizeType(capabilityRuntimeType string) (string, error) {
-	split, err := ParseType(capabilityRuntimeType)
+func NormalizeType(executorType string) (string, error) {
+	split, err := ParseType(executorType)
 	if err != nil {
 		return "", err
 	}
@@ -176,16 +176,16 @@ func joinSegments(segments []string) string {
 }
 
 // HostPlatform returns the GOOS-GOARCH key used to select a platform artifact
-// from an capability runtime manifest (e.g. "linux-amd64").
+// from an executor manifest (e.g. "linux-amd64").
 func HostPlatform() string {
 	return runtime.GOOS + "-" + runtime.GOARCH
 }
 
-// PlatformForRuntime returns the platform key under which an capability runtime of the
+// PlatformForRuntime returns the platform key under which an executor of the
 // given runtime kind is selected from a manifest's platforms map. WASM
 // modules are portable and use the single "wasm32-wasi" key; every other
 // kind binds the host's native GOOS-GOARCH key because a frozen artifact is
-// always installed and executed on the machine running N.O.R.E.
+// always installed and executed on the machine running Xiron Engine
 func PlatformForRuntime(runtimeType string) string {
 	if runtimeType == RuntimeKindWasm {
 		return PlatformWasm

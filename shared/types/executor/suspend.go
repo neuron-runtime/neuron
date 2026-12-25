@@ -1,4 +1,4 @@
-package capabilityruntime
+package executor
 
 import (
 	"encoding/json"
@@ -7,14 +7,14 @@ import (
 )
 
 // This file defines the additive suspend/resume fields of the stdin/stdout JSON
-// capability-runtime envelope. Request and Response (protocol.go) are otherwise
+// executor envelope. Request and Response (protocol.go) are otherwise
 // unchanged: both new fields are pointers tagged omitempty, so an old runtime
 // that never emits (or never reads) them observes byte-for-byte the same wire
 // it did before this extension. A runtime that predates suspend cannot emit a
 // Suspend, and a host that predates resume cannot emit a ResumeInput.
 
 // Wait type values carried on the wire. These mirror the gRPC SuspendOutcome
-// vocabulary in shared/protocol/capabilityruntime/v1; "deadline" is deliberately
+// vocabulary in shared/protocol/executor/v1; "deadline" is deliberately
 // absent because it is an engine-internal policy, not an executor choice.
 const (
 	WaitTypeSignal = "signal"
@@ -29,7 +29,7 @@ const (
 )
 
 // Bounds applied to executor-supplied suspend and resume metadata at the
-// transport boundary. Suspend metadata is untrusted: a capability runtime is
+// transport boundary. Suspend metadata is untrusted: a executor is
 // arbitrary code and its declarations are not permissions. These limits keep a
 // malicious or broken runtime from forcing unbounded allocation or handing an
 // oversized value to the durable wait store.
@@ -55,7 +55,7 @@ type Suspend struct {
 // ResumeInput is the additive resume input carried in Request. It is the JSON
 // envelope counterpart of the gRPC ResumeInput. DeliveryID is the client's
 // idempotency key: the transport carries it verbatim and never dedupes it, so
-// repeated delivery reaches the capability runtime unchanged.
+// repeated delivery reaches the executor unchanged.
 type ResumeInput struct {
 	Cause      string         `json:"cause,omitempty"`
 	SignalName string         `json:"signalName,omitempty"`
@@ -102,7 +102,7 @@ func ValidateSuspend(s *Suspend) error {
 }
 
 // ValidateResumeInput bounds untrusted resume input before it is handed to a
-// capability runtime. Resume inputs originate from the host's wait store rather
+// executor. Resume inputs originate from the host's wait store rather
 // than the executor, but they still cross a trust boundary and are bounded here
 // so a corrupt store record cannot expand into unbounded work.
 func ValidateResumeInput(r *ResumeInput) error {

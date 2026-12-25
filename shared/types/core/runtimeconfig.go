@@ -6,12 +6,12 @@ import (
 	"time"
 )
 
-// RuntimeConfig describes how N.O.R.E. should execute a single Capability
-// through the Capability Runtime it declares. It is an instruction to the
+// RuntimeConfig describes how Xiron Engine should execute a single Capability
+// through the Executor it declares. It is an instruction to the
 // runtime engine, not input to the capability:
 //
 //	params        = the data the capability is invoked with
-//	runtimeConfig = how N.O.R.E. handles that invocation
+//	runtimeConfig = how Xiron Engine handles that invocation
 //
 // A runtimeConfig belongs to the runtime declaration attached to one
 // capability, never to the assembly and never to the runtime artifact. Two
@@ -20,7 +20,7 @@ import (
 // keyed on runtime identity while the effective configuration is scoped to
 // each capability invocation.
 //
-// Every group and every field is optional. N.O.R.E. supplies the default for
+// Every group and every field is optional. Xiron Engine supplies the default for
 // anything an author leaves unset, so an author never has to declare a
 // runtimeConfig at all. This package deliberately declares no default values:
 // the schema defines what may be expressed, while the runtime engine decides
@@ -43,17 +43,17 @@ type RuntimeConfig struct {
 // RuntimeExecutionMode selects whether an invocation is awaited or detached.
 // It is distinct from the instance execution request mode in this package
 // (ExecutionModeWait/ExecutionModeDetach), which describes how an HTTP caller
-// waits for an assembly execution. This mode describes how N.O.R.E. waits for
+// waits for an assembly execution. This mode describes how Xiron Engine waits for
 // a single capability's result.
 type RuntimeExecutionMode string
 
 const (
-	// RuntimeExecutionModeWait blocks until the capability runtime returns a
+	// RuntimeExecutionModeWait blocks until the executor returns a
 	// result, then continues the execution plan.
 	RuntimeExecutionModeWait RuntimeExecutionMode = "wait"
 
 	// RuntimeExecutionModeDetach continues the execution plan without waiting
-	// for the capability's result. N.O.R.E. hands the capability and everything
+	// for the capability's result. Xiron Engine hands the capability and everything
 	// downstream of it to a separately tracked child execution that may outlive
 	// its caller. Detach is a lifecycle boundary, not a severed dependency: the
 	// capability keeps its bindings, contracts, and failure semantics, and the
@@ -64,7 +64,7 @@ const (
 // RuntimeExecution holds the invocation-level controls for one capability
 // execution.
 type RuntimeExecution struct {
-	// Mode selects wait or detach behavior. N.O.R.E. defaults this to wait.
+	// Mode selects wait or detach behavior. Xiron Engine defaults this to wait.
 	Mode RuntimeExecutionMode `json:"mode,omitempty" yaml:"mode,omitempty"`
 
 	// Timeout bounds a single invocation as a Go duration string such as
@@ -80,7 +80,7 @@ type RuntimeExecution struct {
 type RetryPolicy string
 
 const (
-	// RetryPolicyNone performs a single attempt. N.O.R.E. defaults to this.
+	// RetryPolicyNone performs a single attempt. Xiron Engine defaults to this.
 	RetryPolicyNone RetryPolicy = "none"
 
 	// RetryPolicyFixed waits the same initial backoff before every attempt.
@@ -96,7 +96,7 @@ const (
 // MaxAttempts counts total attempts, not additional retries: a value of 1
 // means the capability is invoked exactly once and never retried.
 type RuntimeRetry struct {
-	// Policy selects the backoff strategy. N.O.R.E. defaults this to none.
+	// Policy selects the backoff strategy. Xiron Engine defaults this to none.
 	Policy RetryPolicy `json:"policy,omitempty" yaml:"policy,omitempty"`
 
 	// MaxAttempts is the total number of invocations to attempt. Values below
@@ -148,7 +148,7 @@ func (c *RuntimeConfig) Clone() *RuntimeConfig {
 
 // IsEmpty reports whether a runtimeConfig declares nothing at all. An empty
 // declaration is semantically identical to declaring no runtimeConfig, because
-// N.O.R.E. resolves both to the same defaults. Callers that derive artifact
+// Xiron Engine resolves both to the same defaults. Callers that derive artifact
 // identity from declared content use this to keep an empty group from
 // registering as a meaningful change.
 func (c *RuntimeConfig) IsEmpty() bool {
@@ -160,7 +160,7 @@ func (c *RuntimeConfig) IsEmpty() bool {
 
 // Validate reports whether a declared runtimeConfig is well-formed. It only
 // checks what an author actually declared; it never reports missing values as
-// errors, because N.O.R.E. defaults every unset field.
+// errors, because Xiron Engine defaults every unset field.
 //
 // Validate belongs to the schema because it encodes which values are legal,
 // not what an omission means. Applications should call it at authoring and
@@ -231,7 +231,7 @@ func (r *RuntimeRetry) validate() error {
 // no author could reasonably hand-write.
 //
 // An empty duration is valid and yields a zero time.Duration: it is the
-// representation of "the author declared nothing", which N.O.R.E. resolves to
+// representation of "the author declared nothing", which Xiron Engine resolves to
 // its own default.
 func ParseRuntimeDuration(value string) (time.Duration, error) {
 	if value == "" {
@@ -251,7 +251,7 @@ func ParseRuntimeDuration(value string) (time.Duration, error) {
 //
 // These values are deliberately NOT fields of RuntimeConfig. RuntimeConfig is
 // authored per capability and participates in assembly identity; these are
-// operational settings owned by the deployment, applied by N.O.R.E. to waits
+// operational settings owned by the deployment, applied by Xiron Engine to waits
 // and their timers, and never written into an assembly. They live in the shared
 // contract so the process that forms a deployment and the engine that consumes
 // it validate the same strings without either importing the other's internals.

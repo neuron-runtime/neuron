@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 func TestHashRoundTripStableWithStructuredRefs(t *testing.T) {
@@ -12,8 +12,8 @@ func TestHashRoundTripStableWithStructuredRefs(t *testing.T) {
 		Metadata: core.Metadata{ID: "assembly_abc", Name: "order-processing", Version: "1.0.0"},
 		Specification: core.AssemblySpec{
 			Capabilities: []core.Capability{
-				{Metadata: core.Metadata{ID: "v", Name: "v"}, Type: "neuron:core:set"},
-				{Metadata: core.Metadata{ID: "p", Name: "p"}, Type: "neuron:core:set"},
+				{Metadata: core.Metadata{ID: "v", Name: "v"}, Type: "xiron:core:set"},
+				{Metadata: core.Metadata{ID: "p", Name: "p"}, Type: "xiron:core:set"},
 			},
 			Bindings: []core.Binding{{
 				Metadata: core.Metadata{ID: "binding_abc", Name: "v->p"},

@@ -1,10 +1,10 @@
 package protocol
 
 import (
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
-// RegisterRequest registers an assembly definition durably with N.O.R.E. It
+// RegisterRequest registers an assembly definition durably with Xiron Engine It
 // does not create or start an Instance; instances are created lazily on the
 // first execution request for the assembly's key.
 type RegisterRequest struct {
@@ -15,8 +15,8 @@ type RegisterRequest struct {
 	// empty the server derives the key from the assembly metadata.
 	Key InstanceKey `json:"key,omitempty"`
 
-	// ExecutionConfigurations carries opaque capability-runtime-requirement
-	// metadata that N.O.R.E. persists alongside the assembly for later runtime
+	// ExecutionConfigurations carries opaque executor-requirement
+	// metadata that Xiron Engine persists alongside the assembly for later runtime
 	// assembly.
 	ExecutionConfigurations any `json:"execution_configurations,omitempty"`
 

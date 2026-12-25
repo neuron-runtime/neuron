@@ -1,16 +1,16 @@
-// Package projectruntime defines the discovery contract between the neuron CLI
-// and a project-scoped N.O.R.E. process.
+// Package projectruntime defines the discovery contract between the xiron CLI
+// and a project-scoped Xiron Engine process.
 //
-// Bare `neuron` starts a child `nore --project` process bound to a loopback TCP
-// port, and a later `neuron run` has to find that endpoint without being told a
+// Bare `xiron` starts a child `xiron-engine --project` process bound to a loopback TCP
+// port, and a later `xiron run` has to find that endpoint without being told a
 // port and without a global daemon registry. The runtime therefore publishes a
-// small record under <projectRoot>/.neuron/runtime/, and this package owns the
-// record's shape and its read/write rules so the writer (the nore process) and
-// the reader (the neuron client) cannot drift apart.
+// small record under <projectRoot>/.xiron/runtime/, and this package owns the
+// record's shape and its read/write rules so the writer (the xiron-engine process) and
+// the reader (the xiron client) cannot drift apart.
 //
 // A session never overwrites another session's record: each runtime writes its
 // own file, named by its session id, and removes only that file. Discovery reads
-// the newest record for the project. Running several `neuron` sessions for the
+// the newest record for the project. Running several `xiron` sessions for the
 // same project therefore cannot corrupt each other's metadata.
 //
 // The record carries the API token for the loopback endpoint, so the files are
@@ -32,7 +32,7 @@ import (
 
 const (
 	// DirName is the per-project directory holding mutable project state.
-	DirName = ".neuron"
+	DirName = ".xiron"
 
 	// SessionsDirName is the directory of per-session discovery records inside
 	// DirName. One file per session keeps concurrent sessions from clobbering
@@ -85,7 +85,7 @@ type Record struct {
 	ExecutionOwner *bool `json:"executionOwner,omitempty"`
 }
 
-// Dir returns the .neuron directory for a project root.
+// Dir returns the .xiron directory for a project root.
 func Dir(projectRoot string) string {
 	return filepath.Join(projectRoot, DirName)
 }

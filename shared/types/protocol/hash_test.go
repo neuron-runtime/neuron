@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/types/core"
+	"github.com/xiron-runtime/xiron/shared/types/core"
 )
 
 func capability(id string, runtimeConfig ...*core.RuntimeConfig) core.Capability {
@@ -14,7 +14,7 @@ func capability(id string, runtimeConfig ...*core.RuntimeConfig) core.Capability
 	}
 	return core.Capability{
 		Metadata:      core.Metadata{ID: core.ID(id), Name: id, Version: "1.0.0"},
-		Type:          "neuron:core:set",
+		Type:          "xiron:core:set",
 		RuntimeConfig: config,
 	}
 }
@@ -139,7 +139,7 @@ func TestHashAssemblyDistinguishesRuntimeConfigFields(t *testing.T) {
 	}
 }
 
-func TestHashAssemblyKeepsPerCapabilityRuntimeConfigDistinct(t *testing.T) {
+func TestHashAssemblyKeepsPerExecutorConfigDistinct(t *testing.T) {
 	// The same runtime artifact may be shared by several capabilities, but each
 	// capability's runtimeConfig is its own. Two capabilities using the same
 	// runtime with different configurations must not collapse into one another.
@@ -161,7 +161,7 @@ func TestHashAssemblyKeepsPerCapabilityRuntimeConfigDistinct(t *testing.T) {
 		t.Fatalf("hash assembly: %v", err)
 	}
 	if first == second {
-		t.Fatal("per-capability runtimeConfig must be attributed to the capability that declares it")
+		t.Fatal("per-executorConfig must be attributed to the capability that declares it")
 	}
 }
 

@@ -1,4 +1,4 @@
-package capabilityruntime
+package executor
 
 import (
 	"strings"
@@ -84,11 +84,11 @@ func TestValidateRelativePath(t *testing.T) {
 // TestParseTypeUsesPathValidation verifies that the existing name API is the
 // gate for unsafe names without changing the representation of valid ones.
 func TestParseTypeUsesPathValidation(t *testing.T) {
-	split, err := ParseType("neuron-runtime:github:read")
+	split, err := ParseType("xiron-runtime:github:read")
 	if err != nil {
 		t.Fatalf("ParseType on a valid nested name: %v", err)
 	}
-	if split.Owner != "neuron-runtime" || strings.Join(split.PathSegments, "/") != "github/read" {
+	if split.Owner != "xiron-runtime" || strings.Join(split.PathSegments, "/") != "github/read" {
 		t.Errorf("ParseType changed valid name semantics: %+v", split)
 	}
 
@@ -119,12 +119,12 @@ func TestParseTypeUsesPathValidation(t *testing.T) {
 // TestTypePathUsesPathValidation proves store-relative paths cannot be built
 // from a name whose segments would escape the store root.
 func TestTypePathUsesPathValidation(t *testing.T) {
-	got, err := TypePath("neuron-runtime:github:read")
+	got, err := TypePath("xiron-runtime:github:read")
 	if err != nil {
 		t.Fatalf("TypePath on a valid name: %v", err)
 	}
-	if got != "neuron-runtime/github/read" {
-		t.Errorf("TypePath = %q, want neuron-runtime/github/read", got)
+	if got != "xiron-runtime/github/read" {
+		t.Errorf("TypePath = %q, want xiron-runtime/github/read", got)
 	}
 	for _, name := range []string{"../evil:read", "owner:../evil", "owner:bin/tool", "/owner:read"} {
 		if path, err := TypePath(name); err == nil {

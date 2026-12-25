@@ -6,7 +6,7 @@ import (
 )
 
 func TestTokenFilePath(t *testing.T) {
-	if got := TokenFilePath("/run/neuron/nore.sock"); got != "/run/neuron/nore.sock.token" {
+	if got := TokenFilePath("/run/xiron/xiron-engine.sock"); got != "/run/xiron/xiron-engine.sock.token" {
 		t.Fatalf("TokenFilePath = %q", got)
 	}
 	if got := TokenFilePath(""); got != "" {
@@ -32,7 +32,7 @@ func TestGenerateIsUniqueAndRandom(t *testing.T) {
 }
 
 func TestWriteAndReadAppliesOwnerOnlyPermissions(t *testing.T) {
-	path := t.TempDir() + "/nested/nore.sock.token"
+	path := t.TempDir() + "/nested/xiron-engine.sock.token"
 	token := "s3cret"
 
 	if err := Write(path, token); err != nil {
@@ -54,7 +54,7 @@ func TestWriteAndReadAppliesOwnerOnlyPermissions(t *testing.T) {
 }
 
 func TestWriteReplacesLoosePermissions(t *testing.T) {
-	path := t.TempDir() + "/nore.sock.token"
+	path := t.TempDir() + "/xiron-engine.sock.token"
 	if err := Write(path, "old"); err != nil {
 		t.Fatalf("Write: %v", err)
 	}

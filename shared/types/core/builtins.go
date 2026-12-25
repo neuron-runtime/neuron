@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Built-in capability runtimes are the capabilities N.O.R.E. provides without
+// Built-in executors are the capabilities Xiron Engine provides without
 // installation. They are declared here so the runtime, the compiler, and the
 // CLI describe the same set from one authoritative list.
 //
@@ -38,10 +38,10 @@ type BuiltinParameter struct {
 	Description string
 }
 
-// BuiltinDescriptor describes one built-in capability runtime.
+// BuiltinDescriptor describes one built-in executor.
 type BuiltinDescriptor struct {
 	// Name is the built-in's name within the core namespace, for example
-	// "http" for neuron:core:http.
+	// "http" for xiron:core:http.
 	Name string
 
 	// Summary is a one-line description of the built-in.
@@ -60,8 +60,8 @@ type BuiltinDescriptor struct {
 	Constraints []string
 }
 
-// Type returns the canonical capability runtime type of the built-in.
-func (d BuiltinDescriptor) Type() CapabilityRuntimeType {
+// Type returns the canonical executor type of the built-in.
+func (d BuiltinDescriptor) Type() ExecutorType {
 	return CoreName(d.Name)
 }
 
@@ -78,7 +78,7 @@ var builtinDescriptors = []BuiltinDescriptor{
 		Description: "set combines the capability's own configuration with the params bound to the " +
 			"invocation and returns the combination, with params overriding configuration. It is the " +
 			"default runtime for a capability that declares none, which makes it the way an assembly " +
-			"supplies a value set to a downstream capability without writing a capability runtime.",
+			"supplies a value set to a downstream capability without writing a executor.",
 		Parameters: []BuiltinParameter{
 			{
 				Name:        "format",
@@ -105,7 +105,7 @@ var builtinDescriptors = []BuiltinDescriptor{
 		Summary: "Makes an HTTP request",
 		Description: "http performs a single HTTP request and returns the status, the response headers, " +
 			"and the body. It is the general-purpose integration boundary: an author who needs to talk " +
-			"to an HTTP API should not have to write a capability runtime for it.",
+			"to an HTTP API should not have to write a executor for it.",
 		Parameters: []BuiltinParameter{
 			{
 				Name:        "url",
@@ -396,9 +396,9 @@ func BuiltinDescriptors() []BuiltinDescriptor {
 
 // LookupBuiltin returns the descriptor of the built-in named by t.
 //
-// t may be the canonical namespaced form (neuron:core:http) or the legacy
+// t may be the canonical namespaced form (xiron:core:http) or the legacy
 // bare form (http). The second result reports whether a built-in was found.
-func LookupBuiltin(t CapabilityRuntimeType) (BuiltinDescriptor, bool) {
+func LookupBuiltin(t ExecutorType) (BuiltinDescriptor, bool) {
 	name := builtinName(t)
 	if name == "" {
 		return BuiltinDescriptor{}, false
@@ -411,25 +411,25 @@ func LookupBuiltin(t CapabilityRuntimeType) (BuiltinDescriptor, bool) {
 	return BuiltinDescriptor{}, false
 }
 
-// IsBuiltinRuntimeType reports whether t names a built-in capability runtime
+// IsBuiltinRuntimeType reports whether t names a built-in executor
 // that exists.
 //
 // This is a different question from IsCoreRuntimeType. The core namespace
-// answers "is this capability runtime provided in-process by the runtime,
+// answers "is this executor provided in-process by the runtime,
 // and therefore never resolved or installed"; this answers "is there a
 // built-in with this name". A name in the core namespace that is not a
 // built-in is a reference to something that does not exist, and it must fail
 // where the reference is made rather than where the capability runs.
-func IsBuiltinRuntimeType(t CapabilityRuntimeType) bool {
+func IsBuiltinRuntimeType(t ExecutorType) bool {
 	_, ok := LookupBuiltin(t)
 	return ok
 }
 
-// BuiltinTypeNames returns the names of every built-in capability runtime,
+// BuiltinTypeNames returns the names of every built-in executor,
 // sorted.
 //
 // The names are the bare forms. The canonical namespaced form of a built-in
-// is neuron:core:<name>.
+// is xiron:core:<name>.
 func BuiltinTypeNames() []string {
 	names := make([]string, 0, len(builtinDescriptors))
 	for _, descriptor := range builtinDescriptors {
@@ -443,9 +443,9 @@ func BuiltinTypeNames() []string {
 // runtime, sorted.
 //
 // The canonical type is the name an assembly refers to a built-in by.
-func BuiltinTypes() []CapabilityRuntimeType {
+func BuiltinTypes() []ExecutorType {
 	names := BuiltinTypeNames()
-	types := make([]CapabilityRuntimeType, 0, len(names))
+	types := make([]ExecutorType, 0, len(names))
 	for _, name := range names {
 		types = append(types, CoreName(name))
 	}
@@ -463,12 +463,12 @@ func builtinTypeNames() []string {
 	return names
 }
 
-// builtinName extracts the built-in name from a capability runtime type.
+// builtinName extracts the built-in name from a executor type.
 //
 // It accepts the canonical namespaced form and the legacy bare form, and
 // returns an empty string for anything else, including a name in the core
 // namespace that is not a built-in.
-func builtinName(t CapabilityRuntimeType) string {
+func builtinName(t ExecutorType) string {
 	s := string(t)
 	if s == "" {
 		return ""
@@ -483,7 +483,7 @@ func builtinName(t CapabilityRuntimeType) string {
 	return ""
 }
 
-// RemovedBuiltin records a built-in capability runtime that no longer exists.
+// RemovedBuiltin records a built-in executor that no longer exists.
 //
 // The record exists for exactly one reason. An assembly authored before the
 // removal still references the name, and a reference to something that no
@@ -501,14 +501,14 @@ type RemovedBuiltin struct {
 	Replacement string
 }
 
-// removedBuiltins records the built-in capability runtimes that were removed,
+// removedBuiltins records the built-in executors that were removed,
 // with the reason each was removed and what supersedes it.
 var removedBuiltins = []RemovedBuiltin{
 	{
 		Name:   "ai",
 		Reason: "it returned a canned string rather than calling a provider, so it was a mock rather than a capability",
-		Replacement: "a capability runtime published for the AI provider you use, referenced from the " +
-			"assembly like any other external capability runtime",
+		Replacement: "a executor published for the AI provider you use, referenced from the " +
+			"assembly like any other external executor",
 	},
 	{
 		Name:        "delay",
@@ -522,7 +522,7 @@ var removedBuiltins = []RemovedBuiltin{
 	},
 }
 
-// RemovedBuiltins returns the built-in capability runtimes that were removed.
+// RemovedBuiltins returns the built-in executors that were removed.
 func RemovedBuiltins() []RemovedBuiltin {
 	removed := make([]RemovedBuiltin, len(removedBuiltins))
 	copy(removed, removedBuiltins)
@@ -533,7 +533,7 @@ func RemovedBuiltins() []RemovedBuiltin {
 //
 // t may be the canonical namespaced form or the legacy bare form. The second
 // result reports whether a removal was found.
-func LookupRemovedBuiltin(t CapabilityRuntimeType) (RemovedBuiltin, bool) {
+func LookupRemovedBuiltin(t ExecutorType) (RemovedBuiltin, bool) {
 	name := builtinName(t)
 	if name == "" {
 		return RemovedBuiltin{}, false
@@ -546,14 +546,14 @@ func LookupRemovedBuiltin(t CapabilityRuntimeType) (RemovedBuiltin, bool) {
 	return RemovedBuiltin{}, false
 }
 
-// IsRemovedBuiltinType reports whether t names a built-in capability runtime
+// IsRemovedBuiltinType reports whether t names a built-in executor
 // that was removed.
-func IsRemovedBuiltinType(t CapabilityRuntimeType) bool {
+func IsRemovedBuiltinType(t ExecutorType) bool {
 	_, ok := LookupRemovedBuiltin(t)
 	return ok
 }
 
-// UnknownBuiltinError describes a reference to a built-in capability runtime
+// UnknownBuiltinError describes a reference to a built-in executor
 // that does not exist.
 //
 // The error names the available built-ins so the author can correct the
@@ -561,21 +561,21 @@ func IsRemovedBuiltinType(t CapabilityRuntimeType) bool {
 // when the reference names a built-in that used to exist.
 //
 // It returns nil for a reference to a built-in that exists, and for a
-// reference that names an external capability runtime package, because such a
+// reference that names an external executor package, because such a
 // reference is resolved by the registry instead.
-func UnknownBuiltinError(t CapabilityRuntimeType) error {
+func UnknownBuiltinError(t ExecutorType) error {
 	if IsBuiltinRuntimeType(t) {
 		return nil
 	}
 
-	available := "available built-in capability runtimes are: " + strings.Join(builtinTypeNames(), ", ")
+	available := "available built-in executors are: " + strings.Join(builtinTypeNames(), ", ")
 
 	if removed, wasRemoved := LookupRemovedBuiltin(t); wasRemoved {
-		return fmt.Errorf("capability runtime %q does not exist: it was removed because %s; use %s instead. %s",
+		return fmt.Errorf("executor %q does not exist: it was removed because %s; use %s instead. %s",
 			t, removed.Reason, removed.Replacement, available)
 	}
 	if IsCoreNamespaceType(t) {
-		return fmt.Errorf("capability runtime %q does not exist. %s", t, available)
+		return fmt.Errorf("executor %q does not exist. %s", t, available)
 	}
 	return nil
 }
@@ -587,7 +587,7 @@ func UnknownBuiltinError(t CapabilityRuntimeType) error {
 // question from IsBuiltinRuntimeType. A name in the core namespace that is
 // not a built-in is a mistake in the assembly, and it must be reported as
 // such rather than being sent to the package registry.
-func IsCoreNamespaceType(t CapabilityRuntimeType) bool {
+func IsCoreNamespaceType(t ExecutorType) bool {
 	parts := strings.Split(string(t), ":")
 	return len(parts) == 3 && parts[0] == CoreOwner && parts[1] == CoreNamespace
 }
