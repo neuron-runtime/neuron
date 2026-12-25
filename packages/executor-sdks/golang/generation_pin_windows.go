@@ -1,6 +1,6 @@
 //go:build windows
 
-package capabilityruntime
+package executor
 
 import (
 	"context"

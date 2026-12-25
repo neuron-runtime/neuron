@@ -1,4 +1,4 @@
-package capabilityruntime
+package executor
 
 import (
 	"context"
