@@ -272,14 +272,14 @@ func TestLateWorkerReapFailurePreservesUnresolvedCleanupIncident(t *testing.T) {
 func TestProcessCleanupQuarantineReconcilesOnlyFullyResolvedIncidents(t *testing.T) {
 	resolvedID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424294, RuntimeType: "example:quarantine-reconcile-resolved",
-		State:                  ProcessCleanupIncidentRecovered,
+		State:         ProcessCleanupIncidentRecovered,
 		ProcessReaped: true, DescendantsConfirmed: true,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: true,
 	})
 	incompleteID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424295, RuntimeType: "example:quarantine-reconcile-incomplete",
-		State:                  ProcessCleanupIncidentFailed,
+		State:         ProcessCleanupIncidentFailed,
 		ProcessReaped: true, DescendantsConfirmed: false,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: true,
@@ -372,7 +372,7 @@ func TestProcessCleanupQuarantineReportsGenerationPinOwnership(t *testing.T) {
 func TestProcessCleanupQuarantineReleasesOnlySuccessfullyClosedHandles(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424290, RuntimeType: "example:quarantine-release",
-		State: ProcessCleanupIncidentFailed,
+		State:         ProcessCleanupIncidentFailed,
 	})
 	otherID := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424291, RuntimeType: "example:quarantine-release-other",
@@ -410,12 +410,12 @@ func TestProcessCleanupQuarantineReleasesOnlySuccessfullyClosedHandles(t *testin
 func TestProcessCleanupQuarantineCorrelatesContainmentRecoveryState(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424280, RuntimeType: "example:containment-quarantine",
-		State: ProcessCleanupIncidentAwaitingContainment,
+		State:         ProcessCleanupIncidentAwaitingContainment,
 		ProcessReaped: true, GenerationPinDescriptorClosed: true,
 		SocketDirectoryRemoved: true, ContainmentClosed: false,
 		ContainmentAttempts: 3,
-		LastAttemptAt: time.Now().UTC().Add(-time.Second),
-		ContainmentError: "native job still reports active processes",
+		LastAttemptAt:       time.Now().UTC().Add(-time.Second),
+		ContainmentError:    "native job still reports active processes",
 	})
 	closer := &countingGenerationPin{}
 	retainWorkerContainmentQuarantine([]retainedWorkerContainment{{incidentID: id, closer: closer}})
