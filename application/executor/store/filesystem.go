@@ -87,6 +87,51 @@ func (s *FileassemblyStore) VerifyInstalled(ctx context.Context, installed *exec
 	}
 	return nil
 }
+
+func (s *FileassemblyStore) VerifyInstalled(ctx context.Context, installed *executor.Installed) error {
+	if installed == nil {
+		return fmt.Errorf("%w: installed executor is nil", executor.ErrNotFound)
+	}
+	expected, err := s.installedDir(installed.Type, installed.Version, installed.Digest)
+	if err != nil {
+		return err
+	}
+	if filepath.Clean(installed.RootDir) != filepath.Clean(expected) {
+		return fmt.Errorf("%w: installed executor path does not match its content identity", executor.ErrManifestInvalid)
+	}
+	pin, err := s.AcquireGenerationPin(ctx, installed.Type, installed.Version, installed.Digest, runtimepin.Shared)
+	if err != nil {
+		return fmt.Errorf("pin installed executor %s@%s: %w", installed.Type, installed.Version, err)
+	}
+	defer pin.Close()
+	info, err := os.Lstat(expected)
+	if err != nil {
+		return fmt.Errorf("inspect installed executor %s@%s: %w", installed.Type, installed.Version, err)
+	}
+	if isPathSymlinkOrReparse(expected, info) || !info.IsDir() {
+		return fmt.Errorf("%w: installed executor root is not a regular directory", executor.ErrManifestInvalid)
+	}
+	recordPath := filepath.Join(expected, executorrt.InstallFile)
+	recordInfo, err := os.Lstat(recordPath)
+	if err != nil || isPathSymlinkOrReparse(recordPath, recordInfo) || !recordInfo.Mode().IsRegular() {
+		return fmt.Errorf("%w: installed executor record is not a regular file", executor.ErrManifestInvalid)
+	}
+	record, err := executor.ReadInstallRecord(recordPath)
+	if err != nil {
+		return fmt.Errorf("read installed executor record: %w", err)
+	}
+	if record.Type != installed.Type || record.Version != installed.Version || record.Digest != installed.Digest {
+		return fmt.Errorf("%w: installed executor record identity mismatch", executor.ErrManifestInvalid)
+	}
+	actual, err := artifact.DigestTreeExcluding(expected, executorrt.InstallFile)
+	if err != nil {
+		return fmt.Errorf("hash installed executor %s@%s: %w", installed.Type, installed.Version, err)
+	}
+	if actual != installed.Digest {
+		return fmt.Errorf("%w: installed executor %s@%s has digest %s but content hashes to %s", executor.ErrIntegrityConflict, installed.Type, installed.Version, installed.Digest, actual)
+	}
+	return nil
+}
 // generation pin. The install record is excluded because it stores the digest
 // of the payload itself. A caller-supplied Installed value is never trusted to
 // select an arbitrary path inside or outside the store.
