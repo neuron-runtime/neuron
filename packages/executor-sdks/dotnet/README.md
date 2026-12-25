@@ -25,7 +25,7 @@ Xiron.Executor  (namespace Xiron.Executor)
 Requirements:
 
 - .NET SDK 10.0 or newer (`net10.0`)
-- The canonical gRPC contract in `shared/protocol/capabilityruntime/v1/executor.proto`, referenced (not copied) by the SDK project
+- The canonical gRPC contract in `shared/protocol/executor/v1/executor.proto`, referenced (not copied) by the SDK project
 
 ---
 
@@ -223,7 +223,7 @@ On the way back, numeric protobuf values that are whole numbers are returned as 
 
 Xiron ships executor SDKs for Go and .NET only; there is no TypeScript executor SDK.
 
-The gRPC contract lives once in `shared/protocol/capabilityruntime/v1/executor.proto`. This SDK references that file via `Grpc.Tools` — it is never copied, so the wire contract has a single source of truth.
+The gRPC contract lives once in `shared/protocol/executor/v1/executor.proto`. This SDK references that file via `Grpc.Tools` — it is never copied, so the wire contract has a single source of truth.
 
 > [!NOTE]
 > Validation performed for this SDK: `dotnet test packages/executor-sdks/dotnet/Xiron.Executor.slnx --no-restore` passed 38 tests (`net10.0`). No .NET-specific end-to-end conformance against a running Xiron Engine host, timer poll, or restart scenario has been run; the SDK tests cover protocol mapping and validation only.
@@ -236,8 +236,8 @@ The gRPC contract lives once in `shared/protocol/capabilityruntime/v1/executor.p
 | ------------------ | -------------------------------------------------------- |
 | Implementation     | `packages/executor-sdks/dotnet/`                              |
 | Go SDK (parity)    | [packages/executor-sdks/golang](../../../packages/executor-sdks/golang/README.md) |
-| gRPC schema        | `shared/protocol/capabilityruntime/v1/executor.proto`  |
-| Contract types     | `shared/types/capabilityruntime`                                  |
+| gRPC schema        | `shared/protocol/executor/v1/executor.proto`  |
+| Contract types     | `shared/types/executor`                                  |
 | Process runtime    | [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#the-process-provider) |
 | Capability runtime model | [docs/MODULES.md](../../../docs/MODULES.md)            |
 
