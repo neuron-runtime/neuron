@@ -307,103 +307,57 @@ func TestEnvUnlessSetKeepsExplicitFlag(t *testing.T) {
 	}
 }
 
-func TestEnvValuePrefersXironAndFallsBackToLegacyXironName(t *testing.T) {
+func TestEnvValueReadsCanonicalXironVariable(t *testing.T) {
 	t.Setenv("XIRON_TEST_SETTING", "xiron-value")
-	t.Setenv("XIRON_TEST_SETTING", "legacy-value")
-	if got := envValue("XIRON_TEST_SETTING", "XIRON_TEST_SETTING"); got != "xiron-value" {
-		t.Fatalf("envValue with both names = %q, want Xiron value", got)
-	}
-
-	t.Setenv("XIRON_TEST_SETTING", "")
-	if got := envValue("XIRON_TEST_SETTING", "XIRON_TEST_SETTING"); got != "legacy-value" {
-		t.Fatalf("envValue with only legacy name = %q, want legacy fallback", got)
+	if got := envValue("XIRON_TEST_SETTING"); got != "xiron-value" {
+		t.Fatalf("envValue = %q, want Xiron value", got)
 	}
 }
 
-func TestEnvUnlessSetWithLegacyKeepsFlagAndPrefersXiron(t *testing.T) {
-	t.Setenv("XIRON_EXECUTION_DURABILITY", instance.DurabilityHistory)
-	t.Setenv("XIRON_EXECUTION_DURABILITY", instance.DurabilityNone)
-
-	if got := envUnlessSetWithLegacy(true, instance.DurabilityDurable, "XIRON_EXECUTION_DURABILITY", "XIRON_EXECUTION_DURABILITY"); got != instance.DurabilityDurable {
-		t.Fatalf("explicit flag value = %q, want %q", got, instance.DurabilityDurable)
-	}
-	if got := envUnlessSetWithLegacy(false, "", "XIRON_EXECUTION_DURABILITY", "XIRON_EXECUTION_DURABILITY"); got != instance.DurabilityHistory {
-		t.Fatalf("Xiron environment value = %q, want %q", got, instance.DurabilityHistory)
-	}
-
-	t.Setenv("XIRON_EXECUTION_DURABILITY", "")
-	if got := envUnlessSetWithLegacy(false, "", "XIRON_EXECUTION_DURABILITY", "XIRON_EXECUTION_DURABILITY"); got != instance.DurabilityNone {
-		t.Fatalf("legacy environment fallback = %q, want %q", got, instance.DurabilityNone)
-	}
-}
-
-func TestDefaultEnginePathsPreferXironEnvironmentNames(t *testing.T) {
+func TestDefaultEnginePathsUseCanonicalXironEnvironment(t *testing.T) {
 	t.Setenv("XIRON_SOCKET", "/run/xiron/engine.sock")
-	t.Setenv("XIRON_SOCKET", "/run/legacy/engine.sock")
 	if got := defaultSocket(); got != "/run/xiron/engine.sock" {
 		t.Fatalf("defaultSocket = %q, want Xiron override", got)
 	}
-
 	t.Setenv("XIRON_DATA_DIR", "/var/lib/xiron")
-	t.Setenv("XIRON_DATA_DIR", "/var/lib/legacy-xiron")
 	if got := defaultDataDir(); got != "/var/lib/xiron" {
 		t.Fatalf("defaultDataDir = %q, want Xiron override", got)
 	}
-
 	t.Setenv("XIRON_EXECUTOR_STORE", "/var/lib/xiron/executors")
-	t.Setenv("XIRON_CAPABILITY_RUNTIME_STORE", "/var/lib/legacy-xiron/capabilityRuntimes")
 	if got := defaultExecutorStore(); got != "/var/lib/xiron/executors" {
 		t.Fatalf("defaultExecutorStore = %q, want Xiron override", got)
 	}
 }
 
-func TestDefaultEnginePathsRetainLegacyEnvironmentFallback(t *testing.T) {
-	t.Setenv("XIRON_SOCKET", "")
-	t.Setenv("XIRON_SOCKET", "/run/legacy/engine.sock")
-	if got := defaultSocket(); got != "/run/legacy/engine.sock" {
-		t.Fatalf("defaultSocket legacy fallback = %q", got)
-	}
-
-	t.Setenv("XIRON_DATA_DIR", "")
-	t.Setenv("XIRON_DATA_DIR", "/var/lib/legacy-xiron")
-	if got := defaultDataDir(); got != "/var/lib/legacy-xiron" {
-		t.Fatalf("defaultDataDir legacy fallback = %q", got)
-	}
-
-	t.Setenv("XIRON_EXECUTOR_STORE", "")
-	t.Setenv("XIRON_CAPABILITY_RUNTIME_STORE", "/var/lib/legacy-xiron/capabilityRuntimes")
-	if got := defaultExecutorStore(); got != "/var/lib/legacy-xiron/capabilityRuntimes" {
-		t.Fatalf("defaultExecutorStore legacy fallback = %q", got)
-	}
-}
-
-func TestTokenPathForPrefersXironAndFallsBackToLegacyName(t *testing.T) {
-	t.Setenv(apitoken.EnvTokenFile, "/run/xiron/api.token")
-	t.Setenv("XIRON_API_TOKEN_FILE", "/run/legacy/api.token")
-	if got := tokenPathFor("/run/xiron/engine.sock"); got != "/run/xiron/api.token" {
-		t.Fatalf("tokenPathFor = %q, want Xiron override", got)
-	}
-
-	t.Setenv(apitoken.EnvTokenFile, "")
-	if got := tokenPathFor("/run/xiron/engine.sock"); got != "/run/legacy/api.token" {
-		t.Fatalf("tokenPathFor legacy fallback = %q", got)
-	}
-}
-
-func TestDefaultEnginePathsReuseLegacyDirectoriesUntilXironIsInitialized(t *testing.T) {
+func TestDefaultEnginePathsUseXironDefaults(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	t.Setenv("XIRON_DATA_DIR", "")
+	t.Setenv("XIRON_SOCKET", "")
 	t.Setenv("XIRON_DATA_DIR", "")
 	t.Setenv("XIRON_EXECUTOR_STORE", "")
-	t.Setenv("XIRON_CAPABILITY_RUNTIME_STORE", "")
 
-	legacyData := filepath.Join(home, ".xiron", "nore")
-	legacyStore := filepath.Join(home, ".xiron", "capabilityRuntimes")
-	if err := os.MkdirAll(legacyData, 0o700); err != nil {
-		t.Fatalf("create legacy data directory: %v", err)
+	if got, want := defaultSocket(), filepath.Join(home, ".xiron", "xiron-engine.sock"); got != want {
+		t.Fatalf("defaultSocket = %q, want %q", got, want)
 	}
+	if got, want := defaultDataDir(), filepath.Join(home, ".local", "share", "xiron"); got != want {
+		t.Fatalf("defaultDataDir = %q, want %q", got, want)
+	}
+	if got, want := defaultExecutorStore(), filepath.Join(home, ".xiron", "executors"); got != want {
+		t.Fatalf("defaultExecutorStore = %q, want %q", got, want)
+	}
+}
+
+func TestTokenPathForUsesCanonicalXironEnvironment(t *testing.T) {
+	t.Setenv(apitoken.EnvTokenFile, "/run/xiron/api.token")
+	if got := tokenPathFor("/run/xiron/engine.sock"); got != "/run/xiron/api.token" {
+		t.Fatalf("tokenPathFor = %q, want Xiron override", got)
+	}
+	t.Setenv(apitoken.EnvTokenFile, "")
+	if got, want := tokenPathFor("/run/xiron/engine.sock"), apitoken.TokenFilePath("/run/xiron/engine.sock"); got != want {
+		t.Fatalf("tokenPathFor = %q, want derived path %q", got, want)
+	}
+}
 	if err := os.MkdirAll(legacyStore, 0o700); err != nil {
 		t.Fatalf("create legacy executor store: %v", err)
 	}
