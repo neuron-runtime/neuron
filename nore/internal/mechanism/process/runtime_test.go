@@ -1050,6 +1050,33 @@ func TestContainmentRecoveryBatchReportsInvalidUncorrelatedHandles(t *testing.T)
 	}
 }
 
+func TestPoolShutdownRetainsGenerationPinForInvalidUncorrelatedContainment(t *testing.T) {
+	pin := &countingGenerationPin{}
+	pool := newWorkerPool(
+		provider.Spec{Type: "example:uncorrelated-containment-shutdown"},
+		capabilityrt.ProtocolV1, 1, slog.New(slog.DiscardHandler), pin,
+	)
+	handle := &retryableWorkerContainment{failures: 100}
+	pool.retainedContainments = []retainedWorkerContainment{
+		{closer: handle, incidentID: 0},
+		{closer: handle, incidentID: 0},
+	}
+
+	pool.shutdownWorkers(context.Background())
+	if pool.shutdownErr == nil {
+		t.Fatal("pool shutdown reported success after rejecting an aliased uncorrelated containment batch")
+	}
+	if got := pin.closeCount(); got != 0 {
+		t.Fatalf("generation pin Close calls = %d, want zero while containment ownership is unresolved", got)
+	}
+	if got := handle.attempts; got != 0 {
+		t.Fatalf("invalid batch invoked native containment close %d times, want zero", got)
+	}
+	if snapshot := ProcessCleanupQuarantine(); snapshot.ContainmentHandles == 0 || snapshot.GenerationPins == 0 {
+		t.Fatalf("unresolved uncorrelated containment and generation pin were not retained: %+v", snapshot)
+	}
+}
+
 func TestContainmentRecoveryBatchClosesSameIncidentHandleOnlyOnce(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424273, RuntimeType: "example:deduplicated-recovery-batch",
