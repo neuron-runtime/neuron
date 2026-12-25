@@ -531,7 +531,7 @@ func TestWorkerContainmentRecoveryOwnershipRejectsCrossIncidentAliasing(t *testi
 func TestProcessCleanupIncidentContainmentProofCannotBeRevoked(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424259, RuntimeType: "example:monotonic-containment-proof",
-		State: ProcessCleanupIncidentRecovering,
+		State:         ProcessCleanupIncidentRecovering,
 		ProcessReaped: true, DescendantsConfirmed: false,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: false,
@@ -572,7 +572,7 @@ func TestProcessCleanupIncidentContainmentProofCannotBeRevoked(t *testing.T) {
 func TestProcessCleanupIncidentReapProofCannotBeRevoked(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424260, RuntimeType: "example:monotonic-reap-proof",
-		State: ProcessCleanupIncidentRecovered,
+		State:         ProcessCleanupIncidentRecovered,
 		ProcessReaped: true, DescendantsConfirmed: true,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 		ContainmentClosed: true,
