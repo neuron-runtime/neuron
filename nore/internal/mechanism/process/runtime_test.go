@@ -739,7 +739,7 @@ func TestShutdownContainmentRoundKeepsIncidentRecoverableAfterPartialSuccess(t *
 		}
 	}
 	if got == nil || got.State != ProcessCleanupIncidentRecovered ||
-		!processCleanupIncidentResolved(*got) || got.ContainmentAttempts != 6 {
+		!processCleanupIncidentResolved(*got) || got.ContainmentAttempts != 7 {
 		t.Fatalf("incident did not resolve after remaining handle closed: %+v", got)
 	}
 }
@@ -808,7 +808,7 @@ func TestRetainedContainmentRecoveryWaitsForEveryHandle(t *testing.T) {
 		}
 	}
 	if incident == nil || incident.State != ProcessCleanupIncidentRecovered ||
-		!processCleanupIncidentResolved(*incident) || incident.ContainmentAttempts != 6 {
+		!processCleanupIncidentResolved(*incident) || incident.ContainmentAttempts != 7 {
 		t.Fatalf("incident was not reconciled after all native handles closed: %+v", incident)
 	}
 	first.mu.Lock()
@@ -984,8 +984,8 @@ func TestLateReapRecoveryCoordinatesIndependentContainmentIncident(t *testing.T)
 	lateHandle.mu.Lock()
 	lateAttempts := lateHandle.attempts
 	lateHandle.mu.Unlock()
-	if lateAttempts != 1 {
-		t.Fatalf("duplicate late-reap handle close attempts = %d, want 1", lateAttempts)
+	if lateAttempts != 2 {
+		t.Fatalf("duplicate late-reap handle close attempts = %d, want the bounded retry pair (not duplicate batch processing)", lateAttempts)
 	}
 }
 
@@ -1011,13 +1011,29 @@ func TestRecoveryContainmentNormalizationRejectsAliasedOwnership(t *testing.T) {
 	}
 }
 
+type successfulContextWorkerContainment struct {
+	mu       sync.Mutex
+	attempts int
+}
+
+func (c *successfulContextWorkerContainment) Close() error {
+	return c.CloseContext(context.Background())
+}
+
+func (c *successfulContextWorkerContainment) CloseContext(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.attempts++
+	return nil
+}
+
 func TestContainmentRecoveryBatchClosesSameIncidentHandleOnlyOnce(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424273, RuntimeType: "example:deduplicated-recovery-batch",
 		State: ProcessCleanupIncidentRecovering, ProcessReaped: true,
 		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
 	})
-	handle := &retryableWorkerContainment{}
+	handle := &successfulContextWorkerContainment{}
 	pending, failures := closeWorkerContainmentRecoveryBatch(context.Background(), []retainedWorkerContainment{
 		{closer: handle, incidentID: id},
 		{closer: handle, incidentID: id},
