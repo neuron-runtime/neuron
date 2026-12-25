@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/xiron-runtime/xiron/application/internal/artifact"
 	executorrt "github.com/xiron-runtime/xiron/shared/types/executor"
 )
 
@@ -22,8 +23,7 @@ import (
 const (
 	directEchoSourceDir   = "../../../../examples/executors/echo"
 	directEngineSourceDir = "../../../../runtime/cmd/xiron-engine"
-	directXironSourceDir  = "../../../cmd/xiron"
-	directTestDigest      = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+	directXironSourceDir  = "../../../cmd/xiron" 
 )
 
 var directE2E struct {
@@ -92,30 +92,34 @@ func TestMain(m *testing.M) {
 	// fixtures laid out the way `xiron add` installs them.
 	home := filepath.Join(dir, "home")
 	store := filepath.Join(home, ".xiron", "executors")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 
 	install := func(typ, entry, runtimeKind, src string) error {
 		path, err := executorrt.TypePath(typ)
 		if err != nil {
 			return err
 		}
-		artifactDir := filepath.Join(store, path, "1.0.0", strings.TrimPrefix(directTestDigest, "sha256:"))
-		if err := os.MkdirAll(artifactDir, 0o755); err != nil {
-			return err
-		}
+		stage, err := os.MkdirTemp(store, ".fixture-*")
+		if err != nil { return err }
+		defer os.RemoveAll(stage)
 		data, err := os.ReadFile(src)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(artifactDir, entry), data, 0o755); err != nil {
-			return err
-		}
+		if err != nil { return err }
+		if err := os.WriteFile(filepath.Join(stage, entry), data, 0o755); err != nil { return err }
+		digest, err := artifact.DigestTree(stage)
+		if err != nil { return err }
+		artifactDir := filepath.Join(store, path, "1.0.0", strings.TrimPrefix(digest, "sha256:"))
+		if err := os.MkdirAll(filepath.Dir(artifactDir), 0o755); err != nil { return err }
+		if err := os.Rename(stage, artifactDir); err != nil { return err }
 
 		// The store resolves an installed artifact by reading its install.json
 		// record, so a fixture is only "installed" once that record exists.
 		record := map[string]any{
 			"type":     typ,
 			"version":  "1.0.0",
-			"digest":   directTestDigest,
+			"digest":   digest,
 			"registry": "local",
 			"rootDir":  artifactDir,
 			"runtime": map[string]any{
