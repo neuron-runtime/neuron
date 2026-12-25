@@ -22,7 +22,7 @@ func GlobalConfigPath() (string, error) {
 		return "", err
 	}
 	current := filepath.Join(configDir, "xiron", "config.yaml")
-	legacy := filepath.Join(configDir, "neuron", "config.yaml")
+	legacy := filepath.Join(configDir, "xiron", "config.yaml")
 	if fileExists(legacy) && !fileExists(current) {
 		return legacy, nil
 	}
@@ -39,7 +39,7 @@ func DefaultLocalSocket() string {
 	if value := os.Getenv("XIRON_SOCKET"); value != "" {
 		return value
 	}
-	if value := os.Getenv("NEURON_SOCKET"); value != "" {
+	if value := os.Getenv("XIRON_SOCKET"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
@@ -54,7 +54,7 @@ func DefaultDataDir() string {
 	if value := os.Getenv("XIRON_DATA_DIR"); value != "" {
 		return value
 	}
-	if value := os.Getenv("NEURON_DATA_DIR"); value != "" {
+	if value := os.Getenv("XIRON_DATA_DIR"); value != "" {
 		return value
 	}
 	home, err := os.UserHomeDir()
@@ -62,7 +62,7 @@ func DefaultDataDir() string {
 		return "/tmp/xiron/data"
 	}
 	current := filepath.Join(home, ".local", "share", "xiron")
-	legacy := filepath.Join(home, ".neuron", "nore")
+	legacy := filepath.Join(home, ".xiron", "nore")
 	return preferExistingDirectory(current, legacy)
 }
 
