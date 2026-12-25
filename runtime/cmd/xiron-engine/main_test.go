@@ -389,3 +389,43 @@ func TestTokenPathForPrefersXironAndFallsBackToLegacyName(t *testing.T) {
 		t.Fatalf("tokenPathFor legacy fallback = %q", got)
 	}
 }
+
+func TestDefaultEnginePathsReuseLegacyDirectoriesUntilXironIsInitialized(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XIRON_DATA_DIR", "")
+	t.Setenv("NEURON_DATA_DIR", "")
+	t.Setenv("XIRON_EXECUTOR_STORE", "")
+	t.Setenv("NEURON_CAPABILITY_RUNTIME_STORE", "")
+
+	legacyData := filepath.Join(home, ".neuron", "nore")
+	legacyStore := filepath.Join(home, ".neuron", "capabilityRuntimes")
+	if err := os.MkdirAll(legacyData, 0o700); err != nil {
+		t.Fatalf("create legacy data directory: %v", err)
+	}
+	if err := os.MkdirAll(legacyStore, 0o700); err != nil {
+		t.Fatalf("create legacy executor store: %v", err)
+	}
+	if got := defaultDataDir(); got != legacyData {
+		t.Fatalf("defaultDataDir = %q, want existing legacy directory %q", got, legacyData)
+	}
+	if got := defaultExecutorStore(); got != legacyStore {
+		t.Fatalf("defaultExecutorStore = %q, want existing legacy directory %q", got, legacyStore)
+	}
+
+	currentData := filepath.Join(home, ".local", "share", "xiron")
+	currentStore := filepath.Join(home, ".xiron", "executors")
+	if err := os.MkdirAll(currentData, 0o700); err != nil {
+		t.Fatalf("create current data directory: %v", err)
+	}
+	if err := os.MkdirAll(currentStore, 0o700); err != nil {
+		t.Fatalf("create current executor store: %v", err)
+	}
+	if got := defaultDataDir(); got != currentData {
+		t.Fatalf("defaultDataDir after Xiron initialization = %q, want %q", got, currentData)
+	}
+	if got := defaultExecutorStore(); got != currentStore {
+		t.Fatalf("defaultExecutorStore after Xiron initialization = %q, want %q", got, currentStore)
+	}
+}
