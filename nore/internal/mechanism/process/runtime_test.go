@@ -1034,10 +1034,10 @@ func TestContainmentRecoveryBatchReportsInvalidUncorrelatedHandles(t *testing.T)
 	handle := &retryableWorkerContainment{}
 	pending, failures := closeWorkerContainmentRecoveryBatch(context.Background(), []retainedWorkerContainment{
 		{closer: handle, incidentID: 0},
-		{closer: handle, incidentID: 0},
+		{closer: handle, incidentID: 1},
 	})
 	if len(pending) != 2 {
-		t.Fatalf("invalid uncorrelated batch retained handles = %d, want both original references", len(pending))
+		t.Fatalf("cross-incident aliased batch retained handles = %d, want both original references", len(pending))
 	}
 	if failures[0] == nil {
 		t.Fatal("invalid uncorrelated batch did not expose a batch-level failure")
@@ -1059,7 +1059,7 @@ func TestPoolShutdownRetainsGenerationPinForInvalidUncorrelatedContainment(t *te
 	handle := &retryableWorkerContainment{failures: 100}
 	retained := []retainedWorkerContainment{
 		{closer: handle, incidentID: 0},
-		{closer: handle, incidentID: 0},
+		{closer: handle, incidentID: 1},
 	}
 	pool.retainedContainments = append([]retainedWorkerContainment(nil), retained...)
 	defer func() {
@@ -1078,7 +1078,7 @@ func TestPoolShutdownRetainsGenerationPinForInvalidUncorrelatedContainment(t *te
 	attempts := handle.attempts
 	handle.mu.Unlock()
 	if attempts != 0 {
-		t.Fatalf("invalid batch invoked native containment close %d times, want zero", attempts)
+		t.Fatalf("cross-incident aliased batch invoked native containment close %d times, want zero", attempts)
 	}
 	if snapshot := ProcessCleanupQuarantine(); snapshot.ContainmentHandles == 0 || snapshot.GenerationPins == 0 {
 		t.Fatalf("unresolved uncorrelated containment and generation pin were not retained: %+v", snapshot)
