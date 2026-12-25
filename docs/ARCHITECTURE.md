@@ -14,7 +14,7 @@ Xiron is a runtime for building and operating complex software systems from comp
 >
 > - **New to Xiron** — [The core idea](#the-core-idea), [The canonical pipeline](#the-canonical-pipeline), [What lives where](#what-lives-where).
 > - **Authoring an assembly** — [Assembly definition](#assembly-definition), [Authoring surfaces](#authoring-surfaces), [Building & loading](#building--loading).
-> - **Understanding the runtime** — [Xiron Engine at a glance](#nore-at-a-glance), [The execution model](#the-execution-model), [Executing one capability](#executing-one-capability), [Waiting and signals](#waiting-and-signals).
+> - **Understanding the runtime** — [Xiron Engine at a glance](#xiron-engine-at-a-glance), [The execution model](#the-execution-model), [Executing one capability](#executing-one-capability), [Waiting and signals](#waiting-and-signals).
 > - **Implementing or hosting Executors** — [The Executor contract](#the-executor-contract), [The process runtime](#the-process-provider), [The WASM runtime](#the-wasm-runtime).
 
 ---
@@ -130,7 +130,7 @@ The repository is a monorepo organized into strictly separated Go modules:
 | Path | Responsibility |
 | --- | --- |
 | `application/` | The `xiron` CLI — authoring, building, module resolution, client, daemon bootstrap |
-| `nore/` | Xiron Engine — the Xiron Operational Runtime Engine |
+| `runtime/` | Xiron Engine — the Xiron Operational Runtime Engine |
 | `shared/` | Canonical types, Executor contract, version — agreed on by both Go modules |
 | `packages/assembly-sdks/typescript/` | `@xiron/sdk` — TypeScript assembly-definition language |
 | `packages/executor-sdks/golang/` | Go SDK for authoring Xiron modules (Executors) |
@@ -139,7 +139,7 @@ The repository is a monorepo organized into strictly separated Go modules:
 | `docs/` | Getting started, architecture, installation, and module docs |
 | `scripts/` | Workspace development and release helpers |
 
-The important fact: `application` and `nore` are **separate Go modules** that only agree through the canonical types and protocol contracts in `shared`. The CLI never reaches into the runtime's internals; the runtime never reads YAML or TypeScript.
+The important fact: `application` and `runtime` are **separate Go modules** that only agree through the canonical types and protocol contracts in `shared`. The CLI never reaches into the runtime's internals; the runtime never reads YAML or TypeScript.
 
 ```mermaid
 flowchart LR
@@ -152,7 +152,7 @@ flowchart LR
         PRO[Executor protocol]
         VER[version]
     end
-    subgraph nore["nore module"]
+    subgraph runtime["runtime module"]
         NOR[Xiron Engine]
     end
     CLI -. reads canonical .-> CAN
@@ -161,7 +161,7 @@ flowchart LR
     NOR -. implements .-> PRO
 ```
 
-The version reported by `xiron version` and `nore --version` comes from a single source, `shared/version`, stamped at build time via `-ldflags`.
+The version reported by `xiron version` and `xiron-engine --version` comes from a single source, `shared/version`, stamped at build time via `-ldflags`.
 
 ---
 
@@ -361,7 +361,7 @@ The canonical manifest is compiled by the CLI; Xiron Engine receives the compile
 | Backend | Backup | Restore |
 | --- | --- | --- |
 | **SQLite** | Offline copy of the database file (`<path>/xiron-engine.db`) while Xiron Engine is stopped. Optionally checkpoint the WAL before copying to produce a consistent single-file snapshot: `sqlite3 <db> "PRAGMA wal_checkpoint(TRUNCATE)"`. | Place the backup file at the target path and start Xiron Engine The SQLite driver will open the database and apply any pending WAL migrations automatically. |
-| **PostgreSQL** | `pg_dump -Fc <dsn> > nore.backup.dump` while Xiron Engine is stopped. This produces a custom-format dump that preserves schemas, data, and ownership. | `pg_restore -d <dsn> nore.backup.dump`. The target database must have the same or compatible schema version. |
+| **PostgreSQL** | `pg_dump -Fc <dsn> > xiron-engine.backup.dump` while Xiron Engine is stopped. This produces a custom-format dump that preserves schemas, data, and ownership. | `pg_restore -d <dsn> xiron-engine.backup.dump`. The target database must have the same or compatible schema version. |
 
 ### Upgrade path from existing SQLite DB
 
@@ -377,7 +377,7 @@ Xiron uses schema version tracking via a `schema_migrations` table to determine 
 1. **Ensure Xiron Engine is stopped** — do not attempt an online migration.
 2. **Run the migration framework** against the existing SQLite database to bring it to the current schema version. The `migrate.Migrate` function applies pending migrations in order, recording each in `schema_migrations`.
 3. **Verify the `schema_migrations` table** reflects the target version. For SQLite, query: `SELECT * FROM schema_migrations ORDER BY version DESC LIMIT 1;`
-4. **Start Xiron Engine** The binary will refuse to start if the schema version is newer than this binary understands (see `ErrNewerSchema` in `nore/internal/storage/migrate`). If the schema is exactly at the current version, Xiron Engine will start normally.
+4. **Start Xiron Engine** The binary will refuse to start if the schema version is newer than this binary understands (see `ErrNewerSchema` in `runtime/internal/storage/migrate`). If the schema is exactly at the current version, Xiron Engine will start normally.
 5. **If the previous schema is ahead of this binary's supported maximum**, the startup will fail with a precise error naming the current maximum supported version. In that case, apply compatible migrations backward (or forward via an intermediate binary) before restarting.
 
 The storage configuration remains **machine-level, not project-configured**. It is set via `storage.driver` (or `XIRON_STORAGE_DRIVER` / `--storage-driver` CLI flag) at deployment time and is rejected from project configuration files so an assembly never embeds database settings.
@@ -392,8 +392,8 @@ Users requiring optimized prefix listings for large datasets should consider the
 
 ```mermaid
 flowchart TB
-    subgraph nore
-        cmd[cmd/nore<br/>daemon entrypoint]
+    subgraph runtime
+        cmd[runtime/cmd/xiron-engine<br/>daemon entrypoint]
         api[api<br/>HTTP/JSON API]
         inst[instance<br/>lifecycle manager]
         exec[execution<br/>state machine · scheduler · engine]
@@ -421,7 +421,7 @@ flowchart TB
 
 | Package | Responsibility |
 | --- | --- |
-| `cmd/nore` | Daemon entry point — flags, listeners, token, shutdown |
+| `runtime/cmd/xiron-engine` | Daemon entry point — flags, listeners, token, shutdown |
 | `api` | HTTP/JSON API — transport only: validates requests, calls the instance manager and assembly repository, serializes responses and streams. Never interprets assembly semantics |
 | `instance` | Lifecycle — create/remove/clear, restoration on startup, registry of live instances |
 | `execution` | State machine — scheduler transitions, snapshotting, wait-for-completion, the Executor engine that drives module calls, and the execution store (in-memory, write-through to storage) |
@@ -453,8 +453,8 @@ A provider owns starting the Executor, connecting to it, health checking, execut
 
 Xiron Engine is the runtime process. The `xiron` CLI starts it for you; direct operation is not required for normal use. It runs in two modes:
 
-- **Project runtime** — the normal mode, started by bare `xiron` for the current project (`nore --project`). It binds loopback TCP (`runtime.host`, default `localhost`; `runtime.port`, default auto) and writes a discovery record under `<project>/.xiron/runtime/`, so later CLI commands and `xiron run` find the same endpoint.
-- **Standalone daemon** — started without a project. It binds a Unix domain socket (`~/.xiron/xiron-engine.sock`, mode `0600`) by default and uses `~/.xiron/nore` as its data directory. Flows that run outside a project context (for example `xiron build` registration) use this mode.
+- **Project runtime** — the normal mode, started by bare `xiron` for the current project (`xiron-engine --project`). It binds loopback TCP (`runtime.host`, default `localhost`; `runtime.port`, default auto) and writes a discovery record under `<project>/.xiron/runtime/`, so later CLI commands and `xiron run` find the same endpoint.
+- **Standalone daemon** — started without a project. It binds a Unix domain socket (`~/.xiron/xiron-engine.sock`, mode `0600`) by default and uses `~/.local/share/xiron` as its data directory. Flows that run outside a project context (for example `xiron build` registration) use this mode.
 
 A TCP listener refuses to start without an API token; local clients obtain the token from the socket's token file when possible. The process runs in the foreground and shuts down cleanly on `SIGINT`/`SIGTERM`.
 
@@ -556,7 +556,7 @@ The contract lives in `shared/types/provider` (the two Go modules agree on it th
 - `Instance` — `Execute`, `Health`, `Close`;
 - a typed `provider.Error` that normalizes a missing provider, an unsupported runtime kind, an unsupported protocol, a platform mismatch, an incompatible provider contract version, and an unavailable provider.
 
-A single registry (`nore/internal/mechanism.Registry`) owns the providers and the instances they launch. Providers register the kinds they declare:
+A single registry (`runtime/internal/mechanism.Registry`) owns the providers and the instances they launch. Providers register the kinds they declare:
 
 ```go
 reg := mechanism.New()
@@ -570,7 +570,7 @@ reg.Register(wasmRuntime)         // declares the "wasm" kind
 
 The registry does not track launched instances. Whether two launches share one underlying runtime is the provider's decision and each provider shares differently: the process provider keeps one refcounted worker pool per Executor, the WASM provider keeps its compiled modules and sandbox engine on the provider itself, and the legacy JSON transport holds nothing between executions. `Close` releases what a provider holds for the whole process, once at shutdown.
 
-In the running process there is a single **shared** registry, built lazily and shared by every instance (`nore/internal/plugin.sharedRuntimes`):
+In the running process there is a single **shared** registry, built lazily and shared by every instance (`runtime/internal/plugin.sharedRuntimes`):
 
 - the WASM provider owns process-global compiled-module state that every WASM adapter must share;
 - the process provider tracks its worker pools by Executor identity, so two instances of the same assembly legitimately share one pool per Executor.
@@ -590,15 +590,15 @@ There are two ways a capability type gets a Executor.
 | `xiron:core:command` | Runs a local program with cwd confinement, env allowlist, and process-group termination |
 | `xiron:core:filesystem` | Reads files and lists directories, confined to the project root and extra roots |
 
-They are registered by `RegisterCoreRuntimes` in `nore/internal/registry`, under both the canonical namespaced name (`xiron:core:set`, …) and the legacy bare name.
+They are registered by `RegisterCoreRuntimes` in `runtime/internal/registry`, under both the canonical namespaced name (`xiron:core:set`, …) and the legacy bare name.
 
 **External Executors.** Anything else is hosted by a provider. An external Executor is an installed artifact (a native binary or a WASM module) that speaks one of the two declared wire protocols. External Executors are declared as requirements in an assembly, resolved to exact versions at register time, frozen into the deployment as `ResolvedExecutor` records, and launched by the matching provider when the assembly becomes an instance.
 
-The distinction is decided in `nore/internal/plugin.RegisterResolvedExecutors`: a frozen Executor is only registered if no core Executor already exists for the same capability type. **Core Executors always win.**
+The distinction is decided in `runtime/internal/plugin.RegisterResolvedExecutors`: a frozen Executor is only registered if no core Executor already exists for the same capability type. **Core Executors always win.**
 
 ## The adapter boundary
 
-`nore/internal/plugin` is the boundary between frozen Executor records and the providers. It owns no process, socket, or WASM machinery itself. It only maps a `ResolvedExecutor` onto the contract Xiron Engine's Executor engine consumes.
+`runtime/internal/plugin` is the boundary between frozen Executor records and the providers. It owns no process, socket, or WASM machinery itself. It only maps a `ResolvedExecutor` onto the contract Xiron Engine's Executor engine consumes.
 
 `NewAdapter` reads the frozen record's runtime kind and builds a `provider.Spec`:
 
@@ -625,7 +625,7 @@ flowchart LR
 
 **Register.** `xiron build` builds the project, compiles it to an assembly, resolves every Executor requirement against the configured catalogs, installs what is missing, and freezes the exact resolutions into the deployment. The deployment never resolves or installs again. Frozen records are `ResolvedExecutor` values: type, requested constraint, exact resolved version, registry, digest, runtime info, and the absolute install root.
 
-**Instance creation.** An instance of the assembly is created on demand through `Manager.GetOrCreate` (`nore/internal/instance`). The manager reads the durable registered assembly, decodes the frozen Executor set from the opaque `ExecutionConfigurations` payload, and constructs the instance. Construction:
+**Instance creation.** An instance of the assembly is created on demand through `Manager.GetOrCreate` (`runtime/internal/instance`). The manager reads the durable registered assembly, decodes the frozen Executor set from the opaque `ExecutionConfigurations` payload, and constructs the instance. Construction:
 
 1. builds the event bus, execution store, scheduler, Executor engine, and analytics,
 2. registers the core in-process Executors,
@@ -826,7 +826,7 @@ Live events are streamed over the WebSocket endpoint (`WS /v1/ws`); the SSE stre
 
 The event bus is the single source of truth for state transitions, and it has two independent consumers: the **live** subscribers (API streams) and the **persister** (durable log). Because persistence is asynchronous, an event published at time *T* may reach the store slightly *after* *T*. A client that subscribes to live events at exactly *T* would therefore miss that event — it is neither in the live subscription nor in the store yet.
 
-The rule that keeps streaming lossless, implemented in `nore/internal/stream`:
+The rule that keeps streaming lossless, implemented in `runtime/internal/stream`:
 
 1. subscribe to live events first, then take a history snapshot — everything in the snapshot and everything after the subscription is covered;
 2. emit live events as they arrive, deduplicated by event ID;
@@ -842,7 +842,7 @@ The providers are the only place launch machinery lives. Both implement the same
 
 ## The process provider
 
-**The process provider** (`nore/internal/mechanism/process`) hosts external Executors as OS child processes. It declares the runtime kind `process`.
+**The process provider** (`runtime/internal/mechanism/process`) hosts external Executors as OS child processes. It declares the runtime kind `process`.
 
 It supports two transports, selected by the frozen record's declared protocol:
 
@@ -947,7 +947,7 @@ The transport is decided entirely by the frozen record's `protocol`:
 
 ## The WASM runtime
 
-**The WASM provider** (`nore/internal/mechanism/wasm`) hosts external Executors as `wasm32-wasi` WebAssembly modules, implemented on top of **wazero**, the pure-Go WASI runtime. It is registered for the runtime kind `wasm`.
+**The WASM provider** (`runtime/internal/mechanism/wasm`) hosts external Executors as `wasm32-wasi` WebAssembly modules, implemented on top of **wazero**, the pure-Go WASI runtime. It is registered for the runtime kind `wasm`.
 
 ### Why not gRPC
 
@@ -1009,7 +1009,7 @@ From there the normal evolution holds: the artifact is distributed through a reg
 
 ## Persistence
 
-Xiron Engine persists registered assemblies, instance metadata, execution snapshots, and the event log through one backend-neutral contract, `storage.Store`. Generic runtime packages depend only on that contract. Concrete drivers live under `nore/internal/storage/<driver>`; only the composition root (`cmd/nore`) imports one, so the execution, event, instance, assembly, and planner packages cannot acquire a backend dependency.
+Xiron Engine persists registered assemblies, instance metadata, execution snapshots, and the event log through one backend-neutral contract, `storage.Store`. Generic runtime packages depend only on that contract. Concrete drivers live under `runtime/internal/storage/<driver>`; only the composition root (`runtime/cmd/xiron-engine`) imports one, so the execution, event, instance, assembly, and planner packages cannot acquire a backend dependency.
 
 SQLite is the default driver. `--storage-driver` selects a registered driver, and its default comes from `XIRON_STORAGE_PROVIDER`; the CLI forwards the effective internal storage provider to the runtime as that flag. Storage configuration itself is engine-owned and is rejected from project files. `storage.Open` performs the whole lifecycle: validate the driver, construct it, run migrations, and `Ping`. An unknown driver or a failed open aborts startup with an actionable error; there is no silent fallback to another backend. A store is passed to runtime components as `storage.Store`; no component constructs its own backend.
 
@@ -1017,7 +1017,7 @@ The contract has explicit failure semantics. Missing records are `storage.ErrNot
 
 ### Transactions
 
-`storage.Store.WithTx(ctx, fn)` runs `fn` against a `storage.Tx` that exposes the same Get/Put/Delete/List operations bound to one transaction. Returning an error or a cancelled context rolls back. A plain `Store` operation attempted while a transaction is active returns `ErrTransactionActive`; a nested `WithTx` returns `ErrNestedTransaction` rather than joining or deadlocking. Store and transaction concurrency rules are part of the contract suite (`nore/internal/storage/storagetest`), not an assumption about SQLite.
+`storage.Store.WithTx(ctx, fn)` runs `fn` against a `storage.Tx` that exposes the same Get/Put/Delete/List operations bound to one transaction. Returning an error or a cancelled context rolls back. A plain `Store` operation attempted while a transaction is active returns `ErrTransactionActive`; a nested `WithTx` returns `ErrNestedTransaction` rather than joining or deadlocking. Store and transaction concurrency rules are part of the contract suite (`runtime/internal/storage/storagetest`), not an assumption about SQLite.
 
 Transactions are required when one logical operation writes more than one key:
 
@@ -1040,7 +1040,7 @@ Three guarantees are separate and must not be conflated:
 
 ### R3-16 detached-plus-fan-in rule
 
-Under fan-in, a detached branch may not participate in a join. A detached capability runs in a separately tracked execution that the parent never waits for; if a predecessor from a detached scope feeds into a join with multiple incoming bindings, the join can never become satisfied. Linear chains with a single predecessor from a detached scope are allowed — the downstream capability runs inside the detached scope and is handled by `buildDetachedScopes` (`nore/internal/planner/detach.go`). This rule is enforced during compilation in `nore/internal/planner/compiler.go:154-160`, where the planner rejects any binding from a detached capability to a join point (multiple incoming bindings). The intent is to prevent an unsatisfiable join state that would result from mixing detached scope ownership with fan-in convergence.
+Under fan-in, a detached branch may not participate in a join. A detached capability runs in a separately tracked execution that the parent never waits for; if a predecessor from a detached scope feeds into a join with multiple incoming bindings, the join can never become satisfied. Linear chains with a single predecessor from a detached scope are allowed — the downstream capability runs inside the detached scope and is handled by `buildDetachedScopes` (`runtime/internal/planner/detach.go`). This rule is enforced during compilation in `runtime/internal/planner/compiler.go:154-160`, where the planner rejects any binding from a detached capability to a join point (multiple incoming bindings). The intent is to prevent an unsatisfiable join state that would result from mixing detached scope ownership with fan-in convergence.
 
 Persistence does not imply durable execution. Xiron Engine keeps live executions in memory and writes snapshots through to storage, so live work is fast and completed history survives a restart. Saving a snapshot is not the same as recording a resumable transition and dispatch intent.
 
@@ -1058,7 +1058,7 @@ The policy surface names three modes, configured at `runtime.execution.durabilit
 
 All three modes are wired through the CLI, daemon, and project launch paths. Instance CLI commands prefer a discovered live project runtime over the build daemon when no explicit remote endpoint is configured, so a command addresses the runtime that owns a recovered execution. Recovery restores pending and running root executions, recorded joins, detached tasks, durable retry waits, and suspended waits against the execution's immutable artifact; snapshots carry wait state and the execution deadline. A resumed or retried invocation carries a fresh attempt ID while the logical operation ID is stable across restarts; Executors must deduplicate on the logical operation ID together with the delivery ID, never on the attempt ID. The capability-level suspend/resume contract and the state machine that resumes restored waits are implemented and tested at their boundaries.
 
-The store (`nore/internal/execution/store.go`) exposes a bounded, owner-fenced, instance-filtered claim over a `dispatch_ready/` ready index, and durable instances run an instance-scoped poll loop over bounded due-wait and deadline indexes. A consumer-local reconciler (`nore/internal/execution/reconciler`) claims bounded per-instance batches with a fresh fencing token per pass, releases each claim before publishing `CapabilityReady` on its own instance bus, and never completes intents; failed publishes leave intents discoverable. End-to-end restart, duplicate-delivery, authorization, worker-occupancy, and deadline-policy acceptance tests pass, and the final Phase 5 validation gate (T-032) passed after T-081 (`./scripts/script.sh` printed `All modules built and tested successfully.`). PostgreSQL parity remains unverified without a test DSN.
+The store (`runtime/internal/execution/store.go`) exposes a bounded, owner-fenced, instance-filtered claim over a `dispatch_ready/` ready index, and durable instances run an instance-scoped poll loop over bounded due-wait and deadline indexes. A consumer-local reconciler (`runtime/internal/execution/reconciler`) claims bounded per-instance batches with a fresh fencing token per pass, releases each claim before publishing `CapabilityReady` on its own instance bus, and never completes intents; failed publishes leave intents discoverable. End-to-end restart, duplicate-delivery, authorization, worker-occupancy, and deadline-policy acceptance tests pass, and the final Phase 5 validation gate (T-032) passed after T-081 (`./scripts/script.sh` printed `All modules built and tested successfully.`). PostgreSQL parity remains unverified without a test DSN.
 
 ### Store ownership and fencing
 
@@ -1118,7 +1118,7 @@ the runtime API token.
 
 ### Execution policy
 
-Wait and timer behavior is also governed by deployment-level settings under `runtime.execution`. These are operational settings owned by the deployment, not by an assembly: project configuration rejects the key, and values are supplied through global configuration, `XIRON_*` environment variables, or `nore` flags before being forwarded to Xiron Engine They never enter assembly identity and never turn a non-durable execution into a durable one.
+Wait and timer behavior is also governed by deployment-level settings under `runtime.execution`. These are operational settings owned by the deployment, not by an assembly: project configuration rejects the key, and values are supplied through global configuration, `XIRON_*` environment variables, or `xiron-engine` flags before being forwarded to Xiron Engine They never enter assembly identity and never turn a non-durable execution into a durable one.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
