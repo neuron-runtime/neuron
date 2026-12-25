@@ -1,4 +1,4 @@
-package capabilityruntime
+package executor
 
 import (
 	v1 "github.com/xiron-runtime/xiron/shared/protocol/executor/v1"
