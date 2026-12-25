@@ -8,8 +8,8 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/coder/websocket v1.8.15
 	github.com/mattn/go-isatty v0.0.24
-	github.com/xiron-runtime/xiron/shared v0.0.0-20260905200234-63564fa7a003
 	github.com/spf13/cobra v1.10.2
+	github.com/xiron-runtime/xiron/shared v0.0.0-20260905200234-63564fa7a003
 	github.com/spf13/viper v1.21.0
 	golang.org/x/sys v0.47.0
 	golang.org/x/term v0.45.0
