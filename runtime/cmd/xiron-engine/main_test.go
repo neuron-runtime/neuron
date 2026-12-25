@@ -307,7 +307,6 @@ func TestEnvUnlessSetKeepsExplicitFlag(t *testing.T) {
 	}
 }
 
-
 func TestEnvValuePrefersXironAndFallsBackToLegacyNeuronName(t *testing.T) {
 	t.Setenv("XIRON_TEST_SETTING", "xiron-value")
 	t.Setenv("NEURON_TEST_SETTING", "legacy-value")
