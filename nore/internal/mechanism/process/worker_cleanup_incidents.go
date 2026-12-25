@@ -104,7 +104,7 @@ func updateProcessCleanupIncidentReapResult(id uint64, processReaped, descendant
 		if descendantsConfirmed {
 			incident.DescendantsConfirmed = true
 		}
-	} else if waitErr != nil {
+	} else if !incident.ProcessReaped && waitErr != nil {
 		incident.ReapError = waitErr.Error()
 		if incident.State == ProcessCleanupIncidentAwaitingReap ||
 			incident.State == ProcessCleanupIncidentRecoveringReap {
