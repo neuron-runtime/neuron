@@ -297,61 +297,61 @@ func TestVerifyDurableBackendSkipsNonDurableModes(t *testing.T) {
 }
 
 func TestEnvUnlessSetKeepsExplicitFlag(t *testing.T) {
-	t.Setenv("NEURON_EXECUTION_DURABILITY", instance.DurabilityNone)
+	t.Setenv("XIRON_EXECUTION_DURABILITY", instance.DurabilityNone)
 
-	if got := envUnlessSet(true, instance.DurabilityDurable, "NEURON_EXECUTION_DURABILITY"); got != instance.DurabilityDurable {
+	if got := envUnlessSet(true, instance.DurabilityDurable, "XIRON_EXECUTION_DURABILITY"); got != instance.DurabilityDurable {
 		t.Errorf("explicit flag value = %q, want %q", got, instance.DurabilityDurable)
 	}
-	if got := envUnlessSet(false, "", "NEURON_EXECUTION_DURABILITY"); got != instance.DurabilityNone {
+	if got := envUnlessSet(false, "", "XIRON_EXECUTION_DURABILITY"); got != instance.DurabilityNone {
 		t.Errorf("environment value = %q, want %q", got, instance.DurabilityNone)
 	}
 }
 
-func TestEnvValuePrefersXironAndFallsBackToLegacyNeuronName(t *testing.T) {
+func TestEnvValuePrefersXironAndFallsBackToLegacyXironName(t *testing.T) {
 	t.Setenv("XIRON_TEST_SETTING", "xiron-value")
-	t.Setenv("NEURON_TEST_SETTING", "legacy-value")
-	if got := envValue("XIRON_TEST_SETTING", "NEURON_TEST_SETTING"); got != "xiron-value" {
+	t.Setenv("XIRON_TEST_SETTING", "legacy-value")
+	if got := envValue("XIRON_TEST_SETTING", "XIRON_TEST_SETTING"); got != "xiron-value" {
 		t.Fatalf("envValue with both names = %q, want Xiron value", got)
 	}
 
 	t.Setenv("XIRON_TEST_SETTING", "")
-	if got := envValue("XIRON_TEST_SETTING", "NEURON_TEST_SETTING"); got != "legacy-value" {
+	if got := envValue("XIRON_TEST_SETTING", "XIRON_TEST_SETTING"); got != "legacy-value" {
 		t.Fatalf("envValue with only legacy name = %q, want legacy fallback", got)
 	}
 }
 
 func TestEnvUnlessSetWithLegacyKeepsFlagAndPrefersXiron(t *testing.T) {
 	t.Setenv("XIRON_EXECUTION_DURABILITY", instance.DurabilityHistory)
-	t.Setenv("NEURON_EXECUTION_DURABILITY", instance.DurabilityNone)
+	t.Setenv("XIRON_EXECUTION_DURABILITY", instance.DurabilityNone)
 
-	if got := envUnlessSetWithLegacy(true, instance.DurabilityDurable, "XIRON_EXECUTION_DURABILITY", "NEURON_EXECUTION_DURABILITY"); got != instance.DurabilityDurable {
+	if got := envUnlessSetWithLegacy(true, instance.DurabilityDurable, "XIRON_EXECUTION_DURABILITY", "XIRON_EXECUTION_DURABILITY"); got != instance.DurabilityDurable {
 		t.Fatalf("explicit flag value = %q, want %q", got, instance.DurabilityDurable)
 	}
-	if got := envUnlessSetWithLegacy(false, "", "XIRON_EXECUTION_DURABILITY", "NEURON_EXECUTION_DURABILITY"); got != instance.DurabilityHistory {
+	if got := envUnlessSetWithLegacy(false, "", "XIRON_EXECUTION_DURABILITY", "XIRON_EXECUTION_DURABILITY"); got != instance.DurabilityHistory {
 		t.Fatalf("Xiron environment value = %q, want %q", got, instance.DurabilityHistory)
 	}
 
 	t.Setenv("XIRON_EXECUTION_DURABILITY", "")
-	if got := envUnlessSetWithLegacy(false, "", "XIRON_EXECUTION_DURABILITY", "NEURON_EXECUTION_DURABILITY"); got != instance.DurabilityNone {
+	if got := envUnlessSetWithLegacy(false, "", "XIRON_EXECUTION_DURABILITY", "XIRON_EXECUTION_DURABILITY"); got != instance.DurabilityNone {
 		t.Fatalf("legacy environment fallback = %q, want %q", got, instance.DurabilityNone)
 	}
 }
 
 func TestDefaultEnginePathsPreferXironEnvironmentNames(t *testing.T) {
 	t.Setenv("XIRON_SOCKET", "/run/xiron/engine.sock")
-	t.Setenv("NEURON_SOCKET", "/run/legacy/engine.sock")
+	t.Setenv("XIRON_SOCKET", "/run/legacy/engine.sock")
 	if got := defaultSocket(); got != "/run/xiron/engine.sock" {
 		t.Fatalf("defaultSocket = %q, want Xiron override", got)
 	}
 
 	t.Setenv("XIRON_DATA_DIR", "/var/lib/xiron")
-	t.Setenv("NEURON_DATA_DIR", "/var/lib/legacy-neuron")
+	t.Setenv("XIRON_DATA_DIR", "/var/lib/legacy-xiron")
 	if got := defaultDataDir(); got != "/var/lib/xiron" {
 		t.Fatalf("defaultDataDir = %q, want Xiron override", got)
 	}
 
 	t.Setenv("XIRON_EXECUTOR_STORE", "/var/lib/xiron/executors")
-	t.Setenv("NEURON_CAPABILITY_RUNTIME_STORE", "/var/lib/legacy-neuron/capabilityRuntimes")
+	t.Setenv("XIRON_CAPABILITY_RUNTIME_STORE", "/var/lib/legacy-xiron/capabilityRuntimes")
 	if got := defaultExecutorStore(); got != "/var/lib/xiron/executors" {
 		t.Fatalf("defaultExecutorStore = %q, want Xiron override", got)
 	}
@@ -359,27 +359,27 @@ func TestDefaultEnginePathsPreferXironEnvironmentNames(t *testing.T) {
 
 func TestDefaultEnginePathsRetainLegacyEnvironmentFallback(t *testing.T) {
 	t.Setenv("XIRON_SOCKET", "")
-	t.Setenv("NEURON_SOCKET", "/run/legacy/engine.sock")
+	t.Setenv("XIRON_SOCKET", "/run/legacy/engine.sock")
 	if got := defaultSocket(); got != "/run/legacy/engine.sock" {
 		t.Fatalf("defaultSocket legacy fallback = %q", got)
 	}
 
 	t.Setenv("XIRON_DATA_DIR", "")
-	t.Setenv("NEURON_DATA_DIR", "/var/lib/legacy-neuron")
-	if got := defaultDataDir(); got != "/var/lib/legacy-neuron" {
+	t.Setenv("XIRON_DATA_DIR", "/var/lib/legacy-xiron")
+	if got := defaultDataDir(); got != "/var/lib/legacy-xiron" {
 		t.Fatalf("defaultDataDir legacy fallback = %q", got)
 	}
 
 	t.Setenv("XIRON_EXECUTOR_STORE", "")
-	t.Setenv("NEURON_CAPABILITY_RUNTIME_STORE", "/var/lib/legacy-neuron/capabilityRuntimes")
-	if got := defaultExecutorStore(); got != "/var/lib/legacy-neuron/capabilityRuntimes" {
+	t.Setenv("XIRON_CAPABILITY_RUNTIME_STORE", "/var/lib/legacy-xiron/capabilityRuntimes")
+	if got := defaultExecutorStore(); got != "/var/lib/legacy-xiron/capabilityRuntimes" {
 		t.Fatalf("defaultExecutorStore legacy fallback = %q", got)
 	}
 }
 
 func TestTokenPathForPrefersXironAndFallsBackToLegacyName(t *testing.T) {
 	t.Setenv(apitoken.EnvTokenFile, "/run/xiron/api.token")
-	t.Setenv("NEURON_API_TOKEN_FILE", "/run/legacy/api.token")
+	t.Setenv("XIRON_API_TOKEN_FILE", "/run/legacy/api.token")
 	if got := tokenPathFor("/run/xiron/engine.sock"); got != "/run/xiron/api.token" {
 		t.Fatalf("tokenPathFor = %q, want Xiron override", got)
 	}
@@ -395,12 +395,12 @@ func TestDefaultEnginePathsReuseLegacyDirectoriesUntilXironIsInitialized(t *test
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XIRON_DATA_DIR", "")
-	t.Setenv("NEURON_DATA_DIR", "")
+	t.Setenv("XIRON_DATA_DIR", "")
 	t.Setenv("XIRON_EXECUTOR_STORE", "")
-	t.Setenv("NEURON_CAPABILITY_RUNTIME_STORE", "")
+	t.Setenv("XIRON_CAPABILITY_RUNTIME_STORE", "")
 
-	legacyData := filepath.Join(home, ".neuron", "nore")
-	legacyStore := filepath.Join(home, ".neuron", "capabilityRuntimes")
+	legacyData := filepath.Join(home, ".xiron", "nore")
+	legacyStore := filepath.Join(home, ".xiron", "capabilityRuntimes")
 	if err := os.MkdirAll(legacyData, 0o700); err != nil {
 		t.Fatalf("create legacy data directory: %v", err)
 	}
