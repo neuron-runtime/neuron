@@ -1069,8 +1069,11 @@ func TestPoolShutdownRetainsGenerationPinForInvalidUncorrelatedContainment(t *te
 	if got := pin.closeCount(); got != 0 {
 		t.Fatalf("generation pin Close calls = %d, want zero while containment ownership is unresolved", got)
 	}
-	if got := handle.attempts; got != 0 {
-		t.Fatalf("invalid batch invoked native containment close %d times, want zero", got)
+	handle.mu.Lock()
+	attempts := handle.attempts
+	handle.mu.Unlock()
+	if attempts != 0 {
+		t.Fatalf("invalid batch invoked native containment close %d times, want zero", attempts)
 	}
 	if snapshot := ProcessCleanupQuarantine(); snapshot.ContainmentHandles == 0 || snapshot.GenerationPins == 0 {
 		t.Fatalf("unresolved uncorrelated containment and generation pin were not retained: %+v", snapshot)
