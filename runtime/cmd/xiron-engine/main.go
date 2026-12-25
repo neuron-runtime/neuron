@@ -557,7 +557,9 @@ func defaultDataDir() string {
 	if err != nil {
 		return "/tmp/xiron/data"
 	}
-	return filepath.Join(home, ".local", "share", "xiron")
+	current := filepath.Join(home, ".local", "share", "xiron")
+	legacy := filepath.Join(home, ".neuron", "nore")
+	return preferExistingDirectory(current, legacy)
 }
 
 func defaultExecutorStore() string {
@@ -568,7 +570,19 @@ func defaultExecutorStore() string {
 	if err != nil {
 		return ".xiron/executors"
 	}
-	return filepath.Join(home, ".xiron", "executors")
+	current := filepath.Join(home, ".xiron", "executors")
+	legacy := filepath.Join(home, ".neuron", "capabilityRuntimes")
+	return preferExistingDirectory(current, legacy)
+}
+
+func preferExistingDirectory(current, legacy string) string {
+	if info, err := os.Stat(current); err == nil && info.IsDir() {
+		return current
+	}
+	if info, err := os.Stat(legacy); err == nil && info.IsDir() {
+		return legacy
+	}
+	return current
 }
 
 // runProjectMode runs Xiron Engine as a foreground project runtime with auto port
