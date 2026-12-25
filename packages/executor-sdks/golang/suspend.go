@@ -1,7 +1,7 @@
 package capabilityruntime
 
 import (
-	v1 "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1"
+	v1 "github.com/xiron-runtime/xiron/shared/protocol/capabilityruntime/v1"
 )
 
 // WaitType values for SuspendOutcome.WaitType.
@@ -25,7 +25,7 @@ const (
 	ResumeCauseDeadline = "deadline"
 )
 
-// SuspendOutcome asks N.O.R.E. to suspend the capability until a signal or
+// SuspendOutcome asks Xiron Engine to suspend the capability until a signal or
 // timer fires.
 //
 // Suspend is not a stackful continuation. The invocation ends, and a later
@@ -113,7 +113,7 @@ type ExecutionResult struct {
 	// error as an execution failure.
 	Error string
 
-	// Suspend, when non-nil, asks N.O.R.E. to suspend the capability instead
+	// Suspend, when non-nil, asks Xiron Engine to suspend the capability instead
 	// of completing it. Result and Error must be empty when Suspend is set.
 	Suspend *SuspendOutcome
 }

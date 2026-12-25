@@ -15,10 +15,10 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
 )
 
-const generationPinReadyEventEnv = "NEURON_GENERATION_PIN_READY_EVENT"
+const generationPinReadyEventEnv = "XIRON_GENERATION_PIN_READY_EVENT"
 const generationPinReadyTimeout = 15 * time.Second
 
 // notifyGenerationPinRetained completes the Windows parent/child ownership
@@ -52,7 +52,7 @@ func notifyGenerationPinRetained() error {
 // confirmed. This propagates pin ownership, not process containment.
 func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) error {
 	if cmd == nil {
-		return errors.New("capability runtime: command is nil")
+		return errors.New("Executor: command is nil")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -64,20 +64,20 @@ func startCommandWithGenerationPinContext(ctx context.Context, cmd *exec.Cmd) er
 	retained := inheritedGenerationPin != nil
 	inheritedGenerationPinMu.Unlock()
 	if !retained {
-		return errors.New("capability runtime: no generation pin is retained")
+		return errors.New("Executor: no generation pin is retained")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	root := os.Getenv(capabilityrt.EnvGenerationPinStoreRoot)
 	if root == "" {
-		return errors.New("capability runtime: generation pin store root is unavailable for Windows subprocess propagation")
+		return errors.New("Executor: generation pin store root is unavailable for Windows subprocess propagation")
 	}
 	var nonce [16]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return fmt.Errorf("create generation-pin readiness token: %w", err)
 	}
-	eventName := "Local\\NeuronGenerationPin-" + hex.EncodeToString(nonce[:])
+	eventName := "Local\\XironGenerationPin-" + hex.EncodeToString(nonce[:])
 	eventNamePtr, err := syscall.UTF16PtrFromString(eventName)
 	if err != nil {
 		return fmt.Errorf("encode generation-pin readiness event name: %w", err)

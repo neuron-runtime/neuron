@@ -1,8 +1,8 @@
 using System.Text;
-using Neuron.Executor.Conversion;
-using Neuron.Executor.Protocol.V1;
+using Xiron.Executor.Conversion;
+using Xiron.Executor.Protocol.V1;
 
-namespace Neuron.Executor.Tests;
+namespace Xiron.Executor.Tests;
 
 public class ValueConverterTests
 {
@@ -34,7 +34,7 @@ public class ValueConverterTests
     {
         var input = new Dictionary<string, object?>
         {
-            ["title"] = "Neuron",
+            ["title"] = "Xiron",
             ["wordCount"] = 12L,
             ["valid"] = true,
             ["nested"] = new Dictionary<string, object?> { ["items"] = new object?[] { 1L, "two", null } },
@@ -44,7 +44,7 @@ public class ValueConverterTests
 
         Assert.IsType<Dictionary<string, object?>>(decoded);
         var map = (Dictionary<string, object?>)decoded!;
-        Assert.Equal("Neuron", map["title"]);
+        Assert.Equal("Xiron", map["title"]);
         Assert.Equal(12L, map["wordCount"]);
         Assert.Equal(true, map["valid"]);
 

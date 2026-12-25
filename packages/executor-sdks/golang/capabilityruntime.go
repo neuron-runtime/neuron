@@ -1,7 +1,7 @@
-// Package capability runtime provides the Go SDK for implementing Neuron capability runtimes.
+// Package Executor provides the Go SDK for implementing Xiron Executors.
 //
-// CapabilityRuntime authors implement the Handler interface and call Serve to start
-// their capability runtime. The SDK handles protocol negotiation, transport setup, and
+// Executor authors implement the Handler interface and call Serve to start
+// their Executor. The SDK handles protocol negotiation, transport setup, and
 // lifecycle management.
 //
 // Example:
@@ -22,13 +22,13 @@
 //
 // The SDK supports two transports:
 //
-//  1. gRPC over Unix domain sockets (when NEURON_CAPABILITY_RUNTIME_SOCKET is set —
+//  1. gRPC over Unix domain sockets (when XIRON_EXECUTOR_SOCKET is set —
 //     the long-lived worker mode used by the process runtime backend)
-//  2. stdin/stdout JSON (when NEURON_CAPABILITY_RUNTIME_SOCKET is not set — the
-//     one-shot mode used by WASM capability runtimes and single-execution processes)
+//  2. stdin/stdout JSON (when XIRON_EXECUTOR_SOCKET is not set — the
+//     one-shot mode used by WASM Executors and single-execution processes)
 //
 // The transport is selected automatically based on the environment provided
-// by N.O.R.E. This means the same capability runtime binary works both as a long-lived
+// by Xiron Engine This means the same Executor binary works both as a long-lived
 // gRPC worker and as a one-shot stdin/stdout command.
 package capabilityruntime
 
@@ -38,18 +38,18 @@ import (
 	"os"
 	"sync"
 
-	v1 "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	v1 "github.com/xiron-runtime/xiron/shared/protocol/capabilityruntime/v1"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
 	"google.golang.org/grpc"
 )
 
-// Handler implements the business logic of a capability runtime. It is the contract
-// that capability runtime authors implement. The SDK wraps it with the gRPC transport
+// Handler implements the business logic of a Executor. It is the contract
+// that Executor authors implement. The SDK wraps it with the gRPC transport
 // and lifecycle management.
 type Handler struct {
 	// Initialize is called once per process lifetime after the gRPC connection
 	// is established. It negotiates the protocol version and returns the
-	// capability runtime's capabilities.
+	// Executor's capabilities.
 	Initialize func(ctx context.Context, protocol string, metadata map[string]string) (*InitializeResult, error)
 
 	// Execute runs one execution and returns the result. The params are the
@@ -59,7 +59,7 @@ type Handler struct {
 
 	// ExecuteWithRequest, when set, supersedes Execute. It receives the full
 	// request, including the resume input of a suspended capability, and may
-	// return an ExecutionResult whose Suspend field asks N.O.R.E. to suspend
+	// return an ExecutionResult whose Suspend field asks Xiron Engine to suspend
 	// the capability.
 	//
 	// A handler that returns Suspend must advertise v1.SuspendFeature
@@ -67,7 +67,7 @@ type Handler struct {
 	// explicitly rather than returning an empty success.
 	ExecuteWithRequest func(ctx context.Context, req ExecutionRequest) (*ExecutionResult, error)
 
-	// Health reports whether the capability runtime is ready to accept requests.
+	// Health reports whether the Executor is ready to accept requests.
 	// It is called periodically by the runtime.
 	Health func(ctx context.Context) error
 
@@ -76,51 +76,51 @@ type Handler struct {
 	Shutdown func(ctx context.Context) error
 }
 
-// InitializeResult carries the capability runtime's response to protocol negotiation.
+// InitializeResult carries the Executor's response to protocol negotiation.
 type InitializeResult struct {
-	// ProtocolVersion is the protocol version the capability runtime supports.
+	// ProtocolVersion is the protocol version the Executor supports.
 	ProtocolVersion string
 
-	// Features declared by the capability runtime.
+	// Features declared by the Executor.
 	Features []string
 
-	// Metadata carries capability runtime-specific identity information.
+	// Metadata carries Executor-specific identity information.
 	Metadata map[string]string
 }
 
-// Serve starts the capability runtime. The transport is selected automatically:
+// Serve starts the Executor. The transport is selected automatically:
 //
-//   - if NEURON_CAPABILITY_RUNTIME_SOCKET is set, the capability runtime starts a gRPC server
+//   - if XIRON_EXECUTOR_SOCKET is set, the Executor starts a gRPC server
 //     listening on the Unix domain socket and signals readiness by writing
-//     the NEURON_CAPABILITY_RUNTIME_READY file
-//   - otherwise, the capability runtime runs in stdin/stdout JSON mode
+//     the XIRON_EXECUTOR_READY file
+//   - otherwise, the Executor runs in stdin/stdout JSON mode
 //
-// Serve blocks until the capability runtime is shut down (either via gRPC Shutdown or
+// Serve blocks until the Executor is shut down (either via gRPC Shutdown or
 // process termination). It never returns nil; an error is always returned,
 // or a sentinel error indicating normal shutdown.
 func Serve(h Handler) error {
 	if h.Initialize == nil || (h.Execute == nil && h.ExecuteWithRequest == nil) {
-		return fmt.Errorf("capability runtime: Handler.Initialize and one of Handler.Execute or Handler.ExecuteWithRequest are required")
+		return fmt.Errorf("Executor: Handler.Initialize and one of Handler.Execute or Handler.ExecuteWithRequest are required")
 	}
 
 	if socketPath := os.Getenv(capabilityrt.EnvSocket); socketPath != "" {
 		if err := retainInheritedGenerationPin(); err != nil {
-			return fmt.Errorf("capability runtime: retain generation pin: %w", err)
+			return fmt.Errorf("Executor: retain generation pin: %w", err)
 		}
 		return serveGRPC(socketPath, h)
 	}
 	if os.Getenv(capabilityrt.EnvGenerationPinFD) != "" || os.Getenv(capabilityrt.EnvGenerationPinStoreRoot) != "" {
-		return fmt.Errorf("capability runtime: generation pin metadata requires the gRPC worker transport")
+		return fmt.Errorf("Executor: generation pin metadata requires the gRPC worker transport")
 	}
 
 	return serveStdio(h)
 }
 
-// serveGRPC starts the capability runtime as a gRPC server on a Unix domain socket.
+// serveGRPC starts the Executor as a gRPC server on a Unix domain socket.
 func serveGRPC(socketPath string, h Handler) error {
 	listener, err := newSocketListener(socketPath)
 	if err != nil {
-		return fmt.Errorf("capability runtime: open listener: %w", err)
+		return fmt.Errorf("Executor: open listener: %w", err)
 	}
 
 	server := newGRPCServer(h)
@@ -129,13 +129,13 @@ func serveGRPC(socketPath string, h Handler) error {
 	server.onShutdown = func() {
 		grpcShutdownCh <- struct{}{}
 	}
-	v1.RegisterCapabilityRuntimeServiceServer(srv, server)
+	v1.RegisterExecutorServiceServer(srv, server)
 
-	// Signal readiness so N.O.R.E. can connect.
-	if readyFile := os.Getenv("NEURON_CAPABILITY_RUNTIME_READY"); readyFile != "" {
+	// Signal readiness so Xiron Engine can connect.
+	if readyFile := os.Getenv("XIRON_EXECUTOR_READY"); readyFile != "" {
 		if err := touchFile(readyFile); err != nil {
 			listener.Close()
-			return fmt.Errorf("capability runtime: signal readiness: %w", err)
+			return fmt.Errorf("Executor: signal readiness: %w", err)
 		}
 	}
 
@@ -146,15 +146,15 @@ func serveGRPC(socketPath string, h Handler) error {
 
 	select {
 	case err := <-errCh:
-		return fmt.Errorf("capability runtime: serve: %w", err)
+		return fmt.Errorf("Executor: serve: %w", err)
 	case <-grpcShutdownCh:
 		srv.GracefulStop()
 		return nil
 	}
 }
 
-// serveStdio runs the capability runtime in stdin/stdout JSON mode. This is the
-// one-shot protocol used by WASM capability runtimes and legacy process capability runtimes.
+// serveStdio runs the Executor in stdin/stdout JSON mode. This is the
+// one-shot protocol used by WASM Executors and legacy process Executors.
 func serveStdio(h Handler) error {
 	req, err := readRequestFromStdin()
 	if err != nil {
@@ -234,7 +234,7 @@ func validateSuspendOutcome(outcome handlerOutcome) string {
 // sdkServer is the internal gRPC server implementation that adapts the
 // Handler to the protobuf capability contract.
 type sdkServer struct {
-	v1.UnimplementedCapabilityRuntimeServiceServer
+	v1.UnimplementedExecutorServiceServer
 	handler    Handler
 	onShutdown func()
 
@@ -328,7 +328,7 @@ func (s *sdkServer) Execute(ctx context.Context, req *v1.ExecuteRequest) (*v1.Ex
 	if outcome.suspend != nil {
 		if !s.supportsSuspend() {
 			return &v1.ExecuteResponse{
-				Error: "unsupported_suspend_outcome: capability runtime did not advertise the \"suspend\" feature during Initialize",
+				Error: "unsupported_suspend_outcome: Executor did not advertise the \"suspend\" feature during Initialize",
 			}, nil
 		}
 		return &v1.ExecuteResponse{
@@ -346,7 +346,7 @@ func (s *sdkServer) Execute(ctx context.Context, req *v1.ExecuteRequest) (*v1.Ex
 	return resp, nil
 }
 
-// Health reports capability runtime health.
+// Health reports Executor health.
 func (s *sdkServer) Health(ctx context.Context, req *v1.HealthRequest) (*v1.HealthResponse, error) {
 	if s.handler.Health != nil {
 		if err := s.handler.Health(ctx); err != nil {

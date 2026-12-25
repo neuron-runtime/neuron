@@ -1,4 +1,4 @@
-namespace Neuron.Executor;
+namespace Xiron.Executor;
 
 /// <summary>
 /// The result of one executor execution.
@@ -19,7 +19,7 @@ public sealed class ExecutionResult
     public string? Error { get; init; }
 
     /// <summary>
-    /// When set, asks N.O.R.E. to suspend the capability instead of completing
+    /// When set, asks Xiron Engine to suspend the capability instead of completing
     /// it. <see cref="Result"/> must be empty and <see cref="Error"/> must be
     /// unset when <see cref="Suspend"/> is set.
     /// </summary>

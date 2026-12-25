@@ -1,4 +1,4 @@
-namespace Neuron.Executor;
+namespace Xiron.Executor;
 
 /// <summary>
 /// Carries the executor's response to protocol negotiation.
@@ -7,7 +7,7 @@ public sealed class InitializeResult
 {
     /// <summary>
     /// The protocol version the executor supports. When empty, the SDK
-    /// reports the canonical <c>neuron/capability-runtime-v1</c> protocol.
+    /// reports the canonical <c>xiron/executor-v1</c> protocol.
     /// </summary>
     public string ProtocolVersion { get; init; } = string.Empty;
 

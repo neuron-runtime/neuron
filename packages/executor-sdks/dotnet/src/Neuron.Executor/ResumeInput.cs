@@ -1,4 +1,4 @@
-namespace Neuron.Executor;
+namespace Xiron.Executor;
 
 /// <summary>
 /// Carries the reason a suspended capability is being resumed.

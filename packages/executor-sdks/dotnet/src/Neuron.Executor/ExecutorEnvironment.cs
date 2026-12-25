@@ -1,7 +1,7 @@
-namespace Neuron.Executor;
+namespace Xiron.Executor;
 
 /// <summary>
-/// Reads the executor transport environment injected by the N.O.R.E. process
+/// Reads the executor transport environment injected by the Xiron Engine process
 /// runtime, mirroring the semantics of <see cref="ExecutorConstants"/>.
 /// </summary>
 internal static class ExecutorEnvironment

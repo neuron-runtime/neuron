@@ -9,16 +9,16 @@ import (
 	"testing"
 	"time"
 
-	v1 "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	v1 "github.com/xiron-runtime/xiron/shared/protocol/capabilityruntime/v1"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
 
 // startConformanceServer hosts handler through the real gRPC transport and
 // returns a client wired to it. Tests exercise the same boundary a runtime
-// author uses: Serve plus the generated capability-runtime contract.
-func startConformanceServer(t *testing.T, handler Handler) v1.CapabilityRuntimeServiceClient {
+// author uses: Serve plus the generated executor contract.
+func startConformanceServer(t *testing.T, handler Handler) v1.ExecutorServiceClient {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -36,7 +36,7 @@ func startConformanceServer(t *testing.T, handler Handler) v1.CapabilityRuntimeS
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("capability runtime did not signal readiness")
+			t.Fatal("Executor did not signal readiness")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -46,9 +46,9 @@ func startConformanceServer(t *testing.T, handler Handler) v1.CapabilityRuntimeS
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 	)
 	if err != nil {
-		t.Fatalf("dial capability runtime: %v", err)
+		t.Fatalf("dial Executor: %v", err)
 	}
-	client := v1.NewCapabilityRuntimeServiceClient(conn)
+	client := v1.NewExecutorServiceClient(conn)
 
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -57,7 +57,7 @@ func startConformanceServer(t *testing.T, handler Handler) v1.CapabilityRuntimeS
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
-			t.Errorf("capability runtime did not shut down")
+			t.Errorf("Executor did not shut down")
 		}
 		_ = conn.Close()
 	})
@@ -65,7 +65,7 @@ func startConformanceServer(t *testing.T, handler Handler) v1.CapabilityRuntimeS
 	return client
 }
 
-func initialize(t *testing.T, client v1.CapabilityRuntimeServiceClient) *v1.InitializeResponse {
+func initialize(t *testing.T, client v1.ExecutorServiceClient) *v1.InitializeResponse {
 	t.Helper()
 	resp, err := client.Initialize(context.Background(), &v1.InitializeRequest{
 		ProtocolVersion: capabilityrt.ProtocolV1,
@@ -76,7 +76,7 @@ func initialize(t *testing.T, client v1.CapabilityRuntimeServiceClient) *v1.Init
 	return resp
 }
 
-func execute(t *testing.T, client v1.CapabilityRuntimeServiceClient, req *v1.ExecuteRequest) *v1.ExecuteResponse {
+func execute(t *testing.T, client v1.ExecutorServiceClient, req *v1.ExecuteRequest) *v1.ExecuteResponse {
 	t.Helper()
 	resp, err := client.Execute(context.Background(), req)
 	if err != nil {

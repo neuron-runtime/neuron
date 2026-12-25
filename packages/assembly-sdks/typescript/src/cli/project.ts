@@ -10,7 +10,7 @@ export type Project = {
 export function discoverProject(cwd: string = process.cwd()): Project {
   const root = resolve(cwd);
 
-  const outputFile = resolve(root, ".neuron", "manifest.json")
+  const outputFile = resolve(root, ".xiron", "manifest.json")
 
   return {
     root,

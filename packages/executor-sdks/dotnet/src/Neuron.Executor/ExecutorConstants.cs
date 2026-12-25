@@ -1,4 +1,4 @@
-namespace Neuron.Executor;
+namespace Xiron.Executor;
 
 /// <summary>
 /// Protocol identifiers and environment variables of the executor wire
@@ -9,10 +9,10 @@ namespace Neuron.Executor;
 public static class ExecutorConstants
 {
     /// <summary>Canonical wire protocol spoken over gRPC (Unix domain sockets).</summary>
-    public const string ProtocolV1 = "neuron/capability-runtime-v1";
+    public const string ProtocolV1 = "xiron/executor-v1";
 
     /// <summary>Legacy stdin/stdout JSON protocol (not implemented by this SDK).</summary>
-    public const string ProtocolJSONV1 = "neuron/capability-runtime-v1-json";
+    public const string ProtocolJSONV1 = "xiron/executor-v1-json";
 
     /// <summary>
     /// The InitializeResponse.features value an executor advertises to opt into
@@ -36,17 +36,17 @@ public static class ExecutorConstants
     public const string ResumeCauseDeadline = "deadline";
 
     /// <summary>Declares the protocol version the runtime expects.</summary>
-    public const string EnvProtocol = "NEURON_CAPABILITY_RUNTIME_PROTOCOL";
+    public const string EnvProtocol = "XIRON_EXECUTOR_PROTOCOL";
 
     /// <summary>The executor type (logical name) being executed.</summary>
-    public const string EnvType = "NEURON_CAPABILITY_RUNTIME_TYPE";
+    public const string EnvType = "XIRON_EXECUTOR_TYPE";
 
     /// <summary>The exact resolved version of the executor.</summary>
-    public const string EnvVersion = "NEURON_CAPABILITY_RUNTIME_VERSION";
+    public const string EnvVersion = "XIRON_EXECUTOR_VERSION";
 
     /// <summary>Unix socket path the runtime expects the gRPC server to bind.</summary>
-    public const string EnvSocket = "NEURON_CAPABILITY_RUNTIME_SOCKET";
+    public const string EnvSocket = "XIRON_EXECUTOR_SOCKET";
 
     /// <summary>File the executor writes once its gRPC server accepts connections.</summary>
-    public const string EnvReady = "NEURON_CAPABILITY_RUNTIME_READY";
+    public const string EnvReady = "XIRON_EXECUTOR_READY";
 }

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/neuron-runtime/neuron/shared/runtimepin"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	"github.com/xiron-runtime/xiron/shared/runtimepin"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
 )
 
 // TestSDKAcquiresGenerationPinFromStoreRoot exercises the path-based handoff

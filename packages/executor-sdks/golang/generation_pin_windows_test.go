@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neuron-runtime/neuron/shared/runtimepin"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	"github.com/xiron-runtime/xiron/shared/runtimepin"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
 )
 
 const (
-	windowsPinHelperEnv = "NEURON_TEST_SDK_GENERATION_PIN_HELPER"
-	windowsPinReadyEnv  = "NEURON_TEST_SDK_GENERATION_PIN_READY"
-	windowsPinRootEnv   = "NEURON_TEST_SDK_GENERATION_PIN_ROOT"
-	windowsPinExitEnv   = "NEURON_TEST_SDK_GENERATION_PIN_EXIT_BEFORE_RETAIN"
+	windowsPinHelperEnv = "XIRON_TEST_SDK_GENERATION_PIN_HELPER"
+	windowsPinReadyEnv  = "XIRON_TEST_SDK_GENERATION_PIN_READY"
+	windowsPinRootEnv   = "XIRON_TEST_SDK_GENERATION_PIN_ROOT"
+	windowsPinExitEnv   = "XIRON_TEST_SDK_GENERATION_PIN_EXIT_BEFORE_RETAIN"
 )
 
 // TestSDKWindowsGenerationPinHelper is run as a child process by the test

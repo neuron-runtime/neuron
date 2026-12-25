@@ -1,9 +1,9 @@
-module github.com/neuron-runtime/neuron/packages/executor-sdks/golang
+module github.com/xiron-runtime/xiron/packages/executor-sdks/golang
 
 go 1.26.5
 
 require (
-	github.com/neuron-runtime/neuron/shared v0.0.0-00010101000000-000000000000
+	github.com/xiron-runtime/xiron/shared v0.0.0-00010101000000-000000000000
 	golang.org/x/sys v0.47.0
 	google.golang.org/grpc v1.83.2
 )
@@ -18,7 +18,7 @@ require (
 // PUBLISH BLOCKER: this module is not yet consumable outside this repository.
 //
 // A `replace` directive is honoured only in the main module, so downstream
-// `go get github.com/neuron-runtime/neuron/packages/executor-sdks/golang`
+// `go get github.com/xiron-runtime/xiron/packages/executor-sdks/golang`
 // resolves `shared` through the module proxy and fails while this line exists.
 // Before the first public release of this SDK both of the following must
 // happen together:
@@ -29,4 +29,4 @@ require (
 //     delete this replace directive.
 //
 // Nothing in this repository should depend on step 1 having happened yet.
-replace github.com/neuron-runtime/neuron/shared => ../../../shared
+replace github.com/xiron-runtime/xiron/shared => ../../../shared

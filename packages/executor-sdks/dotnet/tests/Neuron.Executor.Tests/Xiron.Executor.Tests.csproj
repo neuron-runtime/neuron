@@ -1,12 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <RootNamespace>Neuron.Executor.Tests</RootNamespace>
+    <RootNamespace>Xiron.Executor.Tests</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../src/Neuron.Executor/Neuron.Executor.csproj" />
+    <ProjectReference Include="../../src/Xiron.Executor/Xiron.Executor.csproj" />
   </ItemGroup>
 
   <ItemGroup>

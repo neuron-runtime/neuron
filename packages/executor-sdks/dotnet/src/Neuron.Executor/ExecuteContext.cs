@@ -1,4 +1,4 @@
-namespace Neuron.Executor;
+namespace Xiron.Executor;
 
 /// <summary>
 /// Per-execution context passed alongside the input of an execution.

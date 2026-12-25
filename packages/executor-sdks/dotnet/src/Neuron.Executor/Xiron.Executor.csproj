@@ -2,10 +2,10 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <RootNamespace>Neuron.Executor</RootNamespace>
-    <PackageId>Neuron.Executor</PackageId>
-    <Title>Neuron.Executor</Title>
-    <Description>.NET SDK for building Neuron executors implementing the neuron/executor-v1 gRPC protocol.</Description>
+    <RootNamespace>Xiron.Executor</RootNamespace>
+    <PackageId>Xiron.Executor</PackageId>
+    <Title>Xiron.Executor</Title>
+    <Description>.NET SDK for building Xiron executors implementing the xiron/executor-v1 gRPC protocol.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -21,7 +21,7 @@
     to an executor without generating the proto again.
   -->
   <ItemGroup>
-    <Protobuf Include="../../../../../shared/protocol/capabilityruntime/v1/capability_runtime.proto" GrpcServices="Both" />
+    <Protobuf Include="../../../../../shared/protocol/capabilityruntime/v1/executor.proto" GrpcServices="Both" />
   </ItemGroup>
 
   <ItemGroup>

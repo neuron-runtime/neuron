@@ -1,13 +1,13 @@
 import { describe, it, expect } from "vitest";
 import { set, http, command, filesystem } from "../src/core.js";
 
-describe("built-in capability runtimes", () => {
+describe("built-in Executors", () => {
   it("declares every built-in with the core namespace and no version", () => {
     const runtimes = [set("values"), http("call"), command("run"), filesystem("read")];
 
     for (const capability of runtimes) {
-      const runtime = capability.toManifest().capabilityRuntime;
-      expect(runtime.name.startsWith("neuron:core:")).toBe(true);
+      const runtime = capability.toManifest().executor;
+      expect(runtime.name.startsWith("xiron:core:")).toBe(true);
       expect(runtime.version).toBeUndefined();
       expect(runtime.registry).toBeUndefined();
     }
@@ -16,11 +16,11 @@ describe("built-in capability runtimes", () => {
   it("declares the built-ins the runtime provides", () => {
     const runtimes = [set("values"), http("call"), command("run"), filesystem("read")];
 
-    expect(runtimes.map((c) => c.toManifest().capabilityRuntime.name)).toEqual([
-      "neuron:core:set",
-      "neuron:core:http",
-      "neuron:core:command",
-      "neuron:core:filesystem",
+    expect(runtimes.map((c) => c.toManifest().executor.name)).toEqual([
+      "xiron:core:set",
+      "xiron:core:http",
+      "xiron:core:command",
+      "xiron:core:filesystem",
     ]);
   });
 

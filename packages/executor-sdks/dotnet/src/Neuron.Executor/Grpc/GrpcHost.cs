@@ -4,11 +4,11 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace Neuron.Executor.Grpc;
+namespace Xiron.Executor.Grpc;
 
 /// <summary>
 /// Builds the gRPC host that listens on a Unix domain socket using HTTP/2,
-/// the transport N.O.R.E. connects to for <c>neuron/capability-runtime-v1</c>.
+/// the transport Xiron Engine connects to for <c>xiron/executor-v1</c>.
 /// </summary>
 internal static class GrpcHost
 {

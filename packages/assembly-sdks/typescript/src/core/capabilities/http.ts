@@ -78,7 +78,7 @@ export function http<TBody = unknown>(
     name: string
 ): CapabilityDefinition<HttpParamsType, HttpResultType<TBody>, "typed", "typed"> {
     return Capability(name)
-        .runtime({ name: "neuron:core:http" })
+        .runtime({ name: "xiron:core:http" })
         .paramsSchema<HttpParamsType>()
         .resultSchema<HttpResultType<TBody>>();
 }

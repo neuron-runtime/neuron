@@ -27,7 +27,7 @@ describe("Assembly", () => {
     const sys = Assembly().run(a.withParams({}));
 
     const manifest = sys.toManifest();
-    expect(manifest.apiVersion).toBe("neuron/v1");
+    expect(manifest.apiVersion).toBe("xiron/v1");
     expect(manifest.kind).toBe("Assembly");
     expect(manifest.capabilities).toHaveLength(1);
     expect(manifest.capabilities[0]!.name).toBe("a");
@@ -597,7 +597,7 @@ describe("Assembly with full ecommerce pipeline", () => {
 
     const manifest = sys.toManifest();
 
-    expect(manifest.apiVersion).toBe("neuron/v1");
+    expect(manifest.apiVersion).toBe("xiron/v1");
     expect(manifest.kind).toBe("Assembly");
     expect(manifest.capabilities).toHaveLength(8);
     expect(manifest.bindings).toHaveLength(7);

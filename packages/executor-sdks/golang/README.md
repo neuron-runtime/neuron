@@ -1,13 +1,13 @@
 # `executor-go`
 
-The official **Go SDK for building Neuron capability runtimes**. Implement a capability as a plain Go `Handler`; the SDK handles protocol negotiation, Unix domain socket setup, readiness signaling, and lifecycle management.
+The official **Go SDK for building Xiron Executors**. Implement a capability as a plain Go `Handler`; the SDK handles protocol negotiation, Unix domain socket setup, readiness signaling, and lifecycle management.
 
-A capability runtime is a program that exposes the Neuron execution contract: an input map in, an output map (or a controlled error) out.
+A Executor is a program that exposes the Xiron execution contract: an input map in, an output map (or a controlled error) out.
 
 ```mermaid
 flowchart LR
-    S[Neuron Capability<br/>content.document-metadata] --> C[Capability Runtime Contract<br/>runtime.json]
-    C --> G[Go Capability Runtime<br/>Handler + Serve]
+    S[Xiron Capability<br/>content.document-metadata] --> C[Executor Contract<br/>runtime.json]
+    C --> G[Go Executor<br/>Handler + Serve]
     G --> P[Process Runtime<br/>gRPC worker]
     G --> W[WASM Runtime<br/>JSON over stdio]
 ```
@@ -24,14 +24,14 @@ flowchart LR
 ## Module
 
 ```text
-github.com/neuron-runtime/neuron/packages/executor-sdks/golang
+github.com/xiron-runtime/xiron/packages/executor-sdks/golang
 ```
 
 Requirements:
 
 - Go 1.26 or newer
 - `google.golang.org/grpc`
-- the shared Neuron contract module `github.com/neuron-runtime/neuron/shared`
+- the shared Xiron contract module `github.com/xiron-runtime/xiron/shared`
 
 ---
 
@@ -39,12 +39,12 @@ Requirements:
 
 ## Success on both runtimes
 
-The same Go source works in both execution modes the Neuron runtime supports, selected automatically at startup from the environment the runtime provides:
+The same Go source works in both execution modes the Xiron runtime supports, selected automatically at startup from the environment the runtime provides:
 
-- as a **long-lived gRPC worker** speaking `neuron/capability-runtime-v1` over a Unix domain socket, and
-- as a **one-shot command** speaking `neuron/capability-runtime-v1-json` on stdin/stdout.
+- as a **long-lived gRPC worker** speaking `xiron/executor-v1` over a Unix domain socket, and
+- as a **one-shot command** speaking `xiron/executor-v1-json` on stdin/stdout.
 
-You never select the mode yourself. Write the capability runtime once, declare it once in `runtime.json`, and the same source serves the `process` and `wasm` runtime backends — see [One source, two runtimes](#one-source-two-runtimes).
+You never select the mode yourself. Write the Executor once, declare it once in `runtime.json`, and the same source serves the `process` and `wasm` runtime backends — see [One source, two runtimes](#one-source-two-runtimes).
 
 ---
 
@@ -78,7 +78,7 @@ Output:
 }
 ```
 
-This is a production-shaped capability runtime — real input structure, real output structure, structured errors for malformed input. An `echo` handler shows the mechanics; this shows a capability.
+This is a production-shaped Executor — real input structure, real output structure, structured errors for malformed input. An `echo` handler shows the mechanics; this shows a capability.
 
 ---
 
@@ -86,7 +86,7 @@ This is a production-shaped capability runtime — real input structure, real ou
 
 ## The Handler contract
 
-A capability runtime is implemented as an `executor.Handler` with `Initialize`, `Execute`, an optional `ExecuteWithRequest`, `Health`, and `Shutdown` callbacks:
+A Executor is implemented as an `executor.Handler` with `Initialize`, `Execute`, an optional `ExecuteWithRequest`, `Health`, and `Shutdown` callbacks:
 
 
 | Callback             | When it runs                           | Responsibility                                                        |
@@ -110,7 +110,7 @@ type Handler struct {
 
 `Serve` requires `Initialize` and at least one execution callback — `Execute` or `ExecuteWithRequest`; a handler missing `Initialize` or both execution callbacks is rejected at startup. When set, `ExecuteWithRequest` supersedes `Execute`.
 
-`InitializeResult` carries the capability runtime's side of the negotiation:
+`InitializeResult` carries the Executor's side of the negotiation:
 
 ```go
 type InitializeResult struct {
@@ -120,13 +120,13 @@ type InitializeResult struct {
 }
 ```
 
-Return the protocol version you support in `ProtocolVersion`. A known protocol is mirrored back; when left empty, the SDK fills in the canonical value (`neuron/capability-runtime-v1`). The constants live in `shared/types/capabilityruntime`. Declare `v1.SuspendFeature` (`"suspend"`, from `shared/protocol/capabilityruntime/v1`) in `Features` only if the capability can return a suspend outcome.
+Return the protocol version you support in `ProtocolVersion`. A known protocol is mirrored back; when left empty, the SDK fills in the canonical value (`xiron/executor-v1`). The constants live in `shared/types/capabilityruntime`. Declare `v1.SuspendFeature` (`"suspend"`, from `shared/protocol/capabilityruntime/v1`) in `Features` only if the capability can return a suspend outcome.
 
 ---
 
 
 
-## A complete capability runtime
+## A complete Executor
 
 ```go
 package main
@@ -137,17 +137,17 @@ import (
 	"log"
 	"strings"
 
-	executor "github.com/neuron-runtime/neuron/packages/executor-sdks/golang"
-	shadexec "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	executor "github.com/xiron-runtime/xiron/packages/executor-sdks/golang"
+	shadexec "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
 )
 
-// Document is the capability runtime's input contract.
+// Document is the Executor's input contract.
 type Document struct {
 	Name    string `json:"name"`
 	Content string `json:"content"`
 }
 
-// Metadata is the capability runtime's output contract.
+// Metadata is the Executor's output contract.
 type Metadata struct {
 	Title          string   `json:"title"`
 	Headings       []string `json:"headings"`
@@ -224,7 +224,7 @@ func main() {
 }
 ```
 
-`Serve` blocks until the capability runtime is shut down. It returns `nil` after a graceful stop (or in one-shot JSON mode after one request) and an error otherwise.
+`Serve` blocks until the Executor is shut down. It returns `nil` after a graceful stop (or in one-shot JSON mode after one request) and an error otherwise.
 
 > [!TIP]
 > Keep the business logic (`extractMetadata`) separate from the handler glue. The pure function is unit-testable without the SDK, and the handler stays a thin protocol adapter.
@@ -233,15 +233,15 @@ func main() {
 
 ## Suspending and resuming a capability
 
-Suspend is an additive, opt-in v1 extension. A capability that needs external input can return an `ExecutionResult` with `Suspend` set instead of a result; N.O.R.E. records a durable wait and later invokes the capability again with the same logical operation ID, a new attempt ID, and a resume input. It is not a stackful continuation: reconstruct state from `req.Params` and deduplicate on the logical operation ID together with the delivery ID — the client-supplied idempotency key — never on the attempt ID, which is new on every resume or retry.
+Suspend is an additive, opt-in v1 extension. A capability that needs external input can return an `ExecutionResult` with `Suspend` set instead of a result; Xiron Engine records a durable wait and later invokes the capability again with the same logical operation ID, a new attempt ID, and a resume input. It is not a stackful continuation: reconstruct state from `req.Params` and deduplicate on the logical operation ID together with the delivery ID — the client-supplied idempotency key — never on the attempt ID, which is new on every resume or retry.
 
 ```go
 import (
     "context"
     "log"
 
-    executor "github.com/neuron-runtime/neuron/packages/executor-sdks/golang"
-    v1 "github.com/neuron-runtime/neuron/shared/protocol/capabilityruntime/v1"
+    executor "github.com/xiron-runtime/xiron/packages/executor-sdks/golang"
+    v1 "github.com/xiron-runtime/xiron/shared/protocol/capabilityruntime/v1"
 )
 
 func main() {
@@ -276,7 +276,7 @@ Rules enforced by the SDK:
 Handlers that implement only `Execute` keep the original wire behavior; absent `resume`/`suspend` fields preserve the pre-extension protocol.
 
 > [!NOTE]
-> Suspend support in this SDK requires the gRPC process transport. In one-shot stdin/stdout mode (the WASM path), returning a suspend outcome produces `unsupported_suspend_outcome: the stdin/stdout JSON transport cannot carry a suspend outcome`. The N.O.R.E. WASM runtime itself decodes the additive JSON fields, but this SDK's stdio mode does not emit or consume them.
+> Suspend support in this SDK requires the gRPC process transport. In one-shot stdin/stdout mode (the WASM path), returning a suspend outcome produces `unsupported_suspend_outcome: the stdin/stdout JSON transport cannot carry a suspend outcome`. The Xiron Engine WASM runtime itself decodes the additive JSON fields, but this SDK's stdio mode does not emit or consume them.
 
 ---
 
@@ -287,11 +287,11 @@ Handlers that implement only `Execute` keep the original wire behavior; absent `
 The SDK picks the transport at startup by inspecting the environment it was launched with:
 ```mermaid
 flowchart TD
-    A[capability runtime launched by Neuron] --> B{NEURON_CAPABILITY_RUNTIME_SOCKET set?}
-    B -->|yes| C[gRPC worker<br/>neuron/capability-runtime-v1]
-    C --> D[create readiness file<br/>NEURON_CAPABILITY_RUNTIME_READY]
+    A[Executor launched by Xiron] --> B{XIRON_EXECUTOR_SOCKET set?}
+    B -->|yes| C[gRPC worker<br/>xiron/executor-v1]
+    C --> D[create readiness file<br/>XIRON_EXECUTOR_READY]
     D --> F[long-lived worker pool]
-    B -->|no| E[one-shot JSON<br/>neuron/capability-runtime-v1-json]
+    B -->|no| E[one-shot JSON<br/>xiron/executor-v1-json]
     E --> G[read request on stdin<br/>write response on stdout]
     G --> H[exit after one request]
 ```
@@ -302,17 +302,17 @@ flowchart TD
 
 | Variable                          | When set / meaning                                                                                   |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `NEURON_CAPABILITY_RUNTIME_SOCKET`   | Path of the Unix domain socket. If set, the capability runtime starts a gRPC server listening there  |
-| `NEURON_CAPABILITY_RUNTIME_READY`    | Path of a file to create once the server is accepting connections (the launcher waits for this file) |
-| `NEURON_CAPABILITY_RUNTIME_PROTOCOL` | The execution protocol the runtime expects (informational; read via `os.Getenv`)                     |
-| `NEURON_CAPABILITY_RUNTIME_TYPE`     | The logical capability runtime type, e.g. `content:document-metadata` (informational)                |
-| `NEURON_CAPABILITY_RUNTIME_VERSION`  | The resolved capability runtime version (informational)                                             |
+| `XIRON_EXECUTOR_SOCKET`   | Path of the Unix domain socket. If set, the Executor starts a gRPC server listening there  |
+| `XIRON_EXECUTOR_READY`    | Path of a file to create once the server is accepting connections (the launcher waits for this file) |
+| `XIRON_EXECUTOR_PROTOCOL` | The execution protocol the runtime expects (informational; read via `os.Getenv`)                     |
+| `XIRON_EXECUTOR_TYPE`     | The logical Executor type, e.g. `content:document-metadata` (informational)                |
+| `XIRON_EXECUTOR_VERSION`  | The resolved Executor version (informational)                                             |
 
 
 Decisions made from this environment:
 
-- If `NEURON_CAPABILITY_RUNTIME_SOCKET` is set, the capability runtime runs as a gRPC worker on the Unix domain socket at that path and signals readiness by creating the file at `NEURON_CAPABILITY_RUNTIME_READY` once the server is accepting connections.
-- If it is not set, the capability runtime runs as a one-shot stdin/stdout command: it reads a single JSON request from stdin, writes a single JSON response to stdout, and exits. This is the mode a WASI module (and any legacy command) always uses, since WASI has no socket interface.
+- If `XIRON_EXECUTOR_SOCKET` is set, the Executor runs as a gRPC worker on the Unix domain socket at that path and signals readiness by creating the file at `XIRON_EXECUTOR_READY` once the server is accepting connections.
+- If it is not set, the Executor runs as a one-shot stdin/stdout command: it reads a single JSON request from stdin, writes a single JSON response to stdout, and exits. This is the mode a WASI module (and any legacy command) always uses, since WASI has no socket interface.
 
 The SDK cleans up a stale socket file from a crashed process before listening, so a restart never fails because an old socket file is still present.
 
@@ -350,14 +350,14 @@ GOOS=$(go env GOOS) GOARCH=$(go env GOARCH) go build -o document-metadata .
 GOOS=wasip1 GOARCH=wasm go build -o document-metadata.wasm .
 ```
 
-Two manifests, one pair of binaries. The process binary declares the gRPC protocol (`neuron/capability-runtime-v1`) under the host's platform key; the WASM module declares the JSON protocol (`neuron/capability-runtime-v1-json`) under the portable `wasm32-wasi` key:
+Two manifests, one pair of binaries. The process binary declares the gRPC protocol (`xiron/executor-v1`) under the host's platform key; the WASM module declares the JSON protocol (`xiron/executor-v1-json`) under the portable `wasm32-wasi` key:
 
 ```json
 {
-  "apiVersion": "neuron/v1",
-  "kind": "CapabilityRuntime",
+  "apiVersion": "xiron/v1",
+  "kind": "Executor",
   "metadata": { "name": "content:document-metadata", "version": "1.0.0" },
-  "runtime": { "type": "process", "entrypoint": "document-metadata", "protocol": "neuron/capability-runtime-v1" },
+  "runtime": { "type": "process", "entrypoint": "document-metadata", "protocol": "xiron/executor-v1" },
   "capabilities": ["document.metadata.extract"],
   "platforms": { "linux-amd64": { "artifact": "document-metadata", "sha256": "..." } }
 }
@@ -365,19 +365,19 @@ Two manifests, one pair of binaries. The process binary declares the gRPC protoc
 
 ```json
 {
-  "apiVersion": "neuron/v1",
-  "kind": "CapabilityRuntime",
+  "apiVersion": "xiron/v1",
+  "kind": "Executor",
   "metadata": { "name": "content:document-metadata", "version": "1.0.0" },
-  "runtime": { "type": "wasm", "entrypoint": "document-metadata.wasm", "protocol": "neuron/capability-runtime-v1-json" },
+  "runtime": { "type": "wasm", "entrypoint": "document-metadata.wasm", "protocol": "xiron/executor-v1-json" },
   "capabilities": ["document.metadata.extract"],
   "platforms": { "wasm32-wasi": { "artifact": "document-metadata.wasm" } }
 }
 ```
 
 > [!NOTE]
-> `capabilities` describes what the capability runtime *claims* to provide; it is metadata, not permission. Actual permissions are enforced by the runtime at the execution boundary.
+> `capabilities` describes what the Executor *claims* to provide; it is metadata, not permission. Actual permissions are enforced by the runtime at the execution boundary.
 
-To distribute both artifacts as one versioned unit, pack each pair into a canonical capability runtime package archive (`<name>-<version>-capability-runtime.neuron.tar.gz`: `runtime.json` plus the platform artifact at the archive root). Registries prefer the archive over per-platform assets and reconcile the inner manifest at install time.
+To distribute both artifacts as one versioned unit, pack each pair into a canonical Executor package archive (`<name>-<version>-executor.xiron.tar.gz`: `runtime.json` plus the platform artifact at the archive root). Registries prefer the archive over per-platform assets and reconcile the inner manifest at install time.
 
 ---
 
@@ -385,7 +385,7 @@ To distribute both artifacts as one versioned unit, pack each pair into a canoni
 
 ## Smoke-testing locally
 
-You do not need the Neuron runtime to exercise the JSON path. A one-shot capability runtime reads a single `{"input": {...}}` document on stdin and writes `{"output": {...}}` to stdout:
+You do not need the Xiron runtime to exercise the JSON path. A one-shot Executor reads a single `{"input": {...}}` document on stdin and writes `{"output": {...}}` to stdout:
 
 ```text
 printf '{"input":{"document":{"name":"report.md","content":"# Q3 Revenue\n\nRevenue increased by 18%."}}}' | ./document-metadata
@@ -399,16 +399,16 @@ printf '{"input":{"document":{"name":"report.md","content":"# Q3 Revenue\n\nReve
 ## Capability runtimes are language-independent
 
 > [!IMPORTANT]
-> A Capability Runtime is a runtime implementation of a Capability contract. It is **not** required to be written in Go, nor compiled to WASM.
+> A Executor is a runtime implementation of a Capability contract. It is **not** required to be written in Go, nor compiled to WASM.
 >
-> The implementation may be written in Go, .NET, Java, Rust, Python, another language, or authored as a WebAssembly module, whatever speaks the declared protocol. `executor-go` is one implementation SDK for building capability runtimes; it is never a requirement.
+> The implementation may be written in Go, .NET, Java, Rust, Python, another language, or authored as a WebAssembly module, whatever speaks the declared protocol. `executor-go` is one implementation SDK for building Executors; it is never a requirement.
 
-Neuron ships executor SDKs for Go and .NET only; there is no TypeScript executor SDK.
+Xiron ships executor SDKs for Go and .NET only; there is no TypeScript executor SDK.
 
 The two declared protocols are language-neutral:
 
-- `neuron/capability-runtime-v1` — gRPC: implement `CapabilityRuntimeService` from the proto schema in `shared/protocol/capabilityruntime/v1/capability_runtime.proto` in any language with gRPC support.
-- `neuron/capability-runtime-v1-json` — one-shot: read one JSON request from stdin, write one JSON response to stdout, and exit.
+- `xiron/executor-v1` — gRPC: implement `ExecutorService` from the proto schema in `shared/protocol/capabilityruntime/v1/executor.proto` in any language with gRPC support.
+- `xiron/executor-v1-json` — one-shot: read one JSON request from stdin, write one JSON response to stdout, and exit.
 
 ---
 
@@ -420,12 +420,12 @@ The two declared protocols are language-neutral:
 | Resource           | Path                                                     |
 | ------------------ | -------------------------------------------------------- |
 | Implementation     | `packages/executor-sdks/golang/`                                  |
-| gRPC schema        | `shared/protocol/capabilityruntime/v1/capability_runtime.proto`  |
+| gRPC schema        | `shared/protocol/capabilityruntime/v1/executor.proto`  |
 | Contract types     | `shared/types/capabilityruntime`                                  |
 | Process runtime    | [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#the-process-provider) |
 | WASM runtime       | [docs/ARCHITECTURE.md](../../../docs/ARCHITECTURE.md#the-wasm-runtime)     |
 | Capability runtime model | [docs/MODULES.md](../../../docs/MODULES.md)            |
-| Reference capability runtime | `examples/capability-runtimes/echo` (single source, native + WASI) |
+| Reference Executor | `examples/executors/echo` (single source, native + WASI) |
 
 
 
@@ -437,14 +437,14 @@ MIT — see the repository `[LICENSE](../../../LICENSE)` for terms.
 
 ## Installed-generation pin ownership
 
-When N.O.R.E. launches a gRPC worker from an installed capability-runtime
+When Xiron Engine launches a gRPC worker from an installed executor
 generation, it passes the worker an independent generation-pin descriptor and
 the exact type, version, and digest identity. The Go SDK validates that
 descriptor and identity during `Serve` startup and retains the handle for the
 worker process lifetime. A malformed or mismatched descriptor causes startup
 to fail.
 
-This protects the direct worker if the N.O.R.E. manager exits abruptly. It does
+This protects the direct worker if the Xiron Engine manager exits abruptly. It does
 not automatically transfer the pin to subprocesses created by a capability
 runtime. A descendant that continues accessing installed files after the
 worker exits needs its own independently retained pin or guaranteed

@@ -8,13 +8,13 @@ import { isPlainObject } from "../json.js";
 import { buildCmdHandler, type BuildIO } from "./build.js";
 
 const HELP_TEXT = `
-Neuron SDK
+Xiron SDK
 
 Usage:
-  neuron-sdk <command> [options]
+  xiron-sdk <command> [options]
 
 Commands:
-  build     Compile the project into a manifest (.neuron/manifest.json)
+  build     Compile the project into a manifest (.xiron/manifest.json)
             Options:
               --path <path>   Specify the target project directory
               --entry <file>  Assembly entry file (defaults to index.ts)
@@ -120,7 +120,7 @@ export async function readSdkVersion(): Promise<string> {
       const parsed: unknown = JSON.parse(await readFile(candidate, "utf8"));
       if (
         isPlainObject(parsed) &&
-        parsed.name === "@neuronruntime/sdk" &&
+        parsed.name === "@xiron/sdk" &&
         typeof parsed.version === "string" &&
         parsed.version.length > 0
       ) {
@@ -138,7 +138,7 @@ export async function readSdkVersion(): Promise<string> {
     code: "VERSION_READ_FAILED",
     message: "Could not read the SDK version from package.json.",
     path: "package.json",
-    hint: "Reinstall @neuronruntime/sdk so its package.json is present beside the CLI build.",
+    hint: "Reinstall @xiron/sdk so its package.json is present beside the CLI build.",
   });
 }
 
@@ -168,14 +168,14 @@ export async function runCli(argv: readonly string[], io: CliIO = defaultIO): Pr
           code: "INVALID_ARGUMENT",
           message: `Unknown command: "${command}"`,
           path: "command",
-          hint: "Run neuron-sdk help for the supported commands.",
+          hint: "Run xiron-sdk help for the supported commands.",
         });
     }
   } catch (error) {
     if (format === "json") {
       io.err(formatDiagnostic(error, "json"));
     } else {
-      io.err("Neuron SDK error");
+      io.err("Xiron SDK error");
       io.err(formatDiagnostic(error, "text"));
     }
     io.fail(1);

@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neuron-runtime/neuron/shared/runtimepin"
-	capabilityrt "github.com/neuron-runtime/neuron/shared/types/capabilityruntime"
+	"github.com/xiron-runtime/xiron/shared/runtimepin"
+	capabilityrt "github.com/xiron-runtime/xiron/shared/types/capabilityruntime"
 )
 
 func setGenerationPinIdentity(t *testing.T, typ, version, digest string) {
@@ -198,12 +198,12 @@ func TestRetainInheritedGenerationPinRequiresExpectedPath(t *testing.T) {
 }
 
 const (
-	unixPinWorkerHelperEnv = "NEURON_TEST_UNIX_GENERATION_PIN_HELPER"
-	unixPinWorkerReadyEnv  = "NEURON_TEST_UNIX_GENERATION_PIN_READY"
-	unixPinHostHelperEnv   = "NEURON_TEST_UNIX_GENERATION_PIN_HOST_HELPER"
-	unixPinHostReadyEnv    = "NEURON_TEST_UNIX_GENERATION_PIN_HOST_READY"
-	unixPinHostWorkerReady = "NEURON_TEST_UNIX_GENERATION_PIN_HOST_WORKER_READY"
-	unixPinHostLockPathEnv = "NEURON_TEST_UNIX_GENERATION_PIN_HOST_LOCK_PATH"
+	unixPinWorkerHelperEnv = "XIRON_TEST_UNIX_GENERATION_PIN_HELPER"
+	unixPinWorkerReadyEnv  = "XIRON_TEST_UNIX_GENERATION_PIN_READY"
+	unixPinHostHelperEnv   = "XIRON_TEST_UNIX_GENERATION_PIN_HOST_HELPER"
+	unixPinHostReadyEnv    = "XIRON_TEST_UNIX_GENERATION_PIN_HOST_READY"
+	unixPinHostWorkerReady = "XIRON_TEST_UNIX_GENERATION_PIN_HOST_WORKER_READY"
+	unixPinHostLockPathEnv = "XIRON_TEST_UNIX_GENERATION_PIN_HOST_LOCK_PATH"
 )
 
 // TestSDKUnixGenerationPinWorkerHelper is executed in a separate process to

@@ -26,7 +26,7 @@ function sampleManifest(): Record<string, unknown> {
 }
 
 async function withProject(run: (root: string) => Promise<void>): Promise<void> {
-  const root = await mkdtemp(join(tmpdir(), "neuron-sdk-cli-"));
+  const root = await mkdtemp(join(tmpdir(), "xiron-sdk-cli-"));
   try {
     await run(root);
   } finally {
@@ -91,7 +91,7 @@ describe("runCli", () => {
     for (const argv of [["help"], ["-h"], []]) {
       const { io, out, err, codes } = createIO();
       await runCli(argv, io);
-      expect(out.join("\n")).toContain("Neuron SDK");
+      expect(out.join("\n")).toContain("Xiron SDK");
       expect(out.join("\n")).toContain("--format");
       expect(err).toEqual([]);
       expect(codes).toEqual([]);
@@ -113,7 +113,7 @@ describe("runCli", () => {
     const { io, err, codes } = createIO();
     await runCli(["bogus"], io);
 
-    expect(err[0]).toBe("Neuron SDK error");
+    expect(err[0]).toBe("Xiron SDK error");
     expect(err[1]).toContain("Unknown command");
     expect(codes).toEqual([1]);
   });
@@ -122,7 +122,7 @@ describe("runCli", () => {
     await withProject(async (root) => {
       const manifest = sampleManifest();
       const entry = join(root, "index.ts");
-      const output = join(root, ".neuron", "manifest.json");
+      const output = join(root, ".xiron", "manifest.json");
       await writeFile(entry, `export default ${JSON.stringify(manifest)};\n`);
 
       const { io, out, err, codes } = createIO();
@@ -171,8 +171,8 @@ describe("runCli", () => {
 
   it("does not write an invalid manifest over an existing one", async () => {
     await withProject(async (root) => {
-      const output = join(root, ".neuron", "manifest.json");
-      await mkdir(join(root, ".neuron"), { recursive: true });
+      const output = join(root, ".xiron", "manifest.json");
+      await mkdir(join(root, ".xiron"), { recursive: true });
       await writeFile(output, "previous valid manifest");
       const invalid = { ...sampleManifest(), kind: "NotAssembly" };
       const entry = join(root, "index.ts");

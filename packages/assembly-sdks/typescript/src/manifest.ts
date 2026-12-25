@@ -1,7 +1,7 @@
 import type { RuntimeConfig } from "./capability.js";
 
 export interface AssemblyManifest {
-  apiVersion: "neuron/v1";
+  apiVersion: "xiron/v1";
   kind: "Assembly";
   variables?: Record<string, unknown>;
   capabilities: CapabilityManifest[];
@@ -37,7 +37,7 @@ export interface AssemblyResultFieldManifest {
 export interface CapabilityManifest {
   name: string;
 
-  capabilityRuntime: CapabilityRuntimeManifest;
+  executor: ExecutorManifest;
 
   params: PortManifest[];
   results: PortManifest[];
@@ -46,25 +46,25 @@ export interface CapabilityManifest {
 }
 
 /**
- * CapabilityRuntimeManifest is the runtime a capability is executed through,
- * plus the configuration N.O.R.E. uses to drive that single invocation.
+ * ExecutorManifest is the runtime a capability is executed through,
+ * plus the configuration Xiron Engine uses to drive that single invocation.
  *
  * The runtime identity (name, version, registry) is what resolution and
  * installation deduplicate on, so several capabilities may share one resolved
  * artifact. `runtimeConfig` is not part of that identity: it stays attached to
  * the capability whose invocation it governs.
  *
- * A built-in capability runtime (the `neuron:core:` namespace) runs in-process
+ * A built-in Executor (the `xiron:core:` namespace) runs in-process
  * and is never resolved or installed, so it carries no version and no
  * registry. Those two are absent rather than empty for such a runtime.
  */
-export interface CapabilityRuntimeManifest {
+export interface ExecutorManifest {
   name: string;
   version?: string;
   registry?: string;
   /**
-   * How N.O.R.E. executes this capability through this runtime. Absent means
-   * the author declared nothing and N.O.R.E. supplies every default. It is
+   * How Xiron Engine executes this capability through this runtime. Absent means
+   * the author declared nothing and Xiron Engine supplies every default. It is
    * never capability input and never reaches the runtime as params.
    */
   runtimeConfig?: RuntimeConfig;
@@ -73,7 +73,7 @@ export interface CapabilityRuntimeManifest {
 // PortManifest describes a single typed slot on the capability boundary:
 // a parameter (input) or a result (output). The manifest stays a purely
 // source-language-neutral Assembly description; project-level runtime
-// configuration is owned by the neuron.config.* project configuration and
+// configuration is owned by the xiron.config.* project configuration and
 // assembled by the CLI (`application/internal/cli/register`).
 export interface PortManifest {
   name: string;

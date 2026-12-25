@@ -1,7 +1,7 @@
-namespace Neuron.Executor;
+namespace Xiron.Executor;
 
 /// <summary>
-/// Asks N.O.R.E. to suspend the capability until a signal or timer fires.
+/// Asks Xiron Engine to suspend the capability until a signal or timer fires.
 /// </summary>
 /// <remarks>
 /// Suspend is not a stackful continuation. The invocation ends, and a later

@@ -2,12 +2,12 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using Grpc.Net.Client;
-using Neuron.Executor.Conversion;
-using Neuron.Executor.Protocol.V1;
-using ProtoResumeInput = Neuron.Executor.Protocol.V1.ResumeInput;
-using SdkSuspendOutcome = Neuron.Executor.SuspendOutcome;
+using Xiron.Executor.Conversion;
+using Xiron.Executor.Protocol.V1;
+using ProtoResumeInput = Xiron.Executor.Protocol.V1.ResumeInput;
+using SdkSuspendOutcome = Xiron.Executor.SuspendOutcome;
 
-namespace Neuron.Executor.Tests;
+namespace Xiron.Executor.Tests;
 
 public class GrpcServerTests : IAsyncLifetime
 {
@@ -19,7 +19,7 @@ public class GrpcServerTests : IAsyncLifetime
 
     public GrpcServerTests()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "neuron-executor-tests", Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(Path.GetTempPath(), "xiron-executor-tests", Guid.NewGuid().ToString("N"));
         _socketPath = Path.Combine(dir, "executor.sock");
         _readyFile = Path.Combine(dir, "ready");
     }
@@ -69,11 +69,11 @@ public class GrpcServerTests : IAsyncLifetime
         var client = await ConnectAsync();
         var response = await client.InitializeAsync(new InitializeRequest
         {
-            ProtocolVersion = "neuron/capability-runtime-v1",
+            ProtocolVersion = "xiron/executor-v1",
             Metadata = { ["executor_type"] = "example:echo", ["executor_version"] = "1.0.0" },
         });
 
-        Assert.Equal("neuron/capability-runtime-v1", response.ProtocolVersion);
+        Assert.Equal("xiron/executor-v1", response.ProtocolVersion);
 
         await RequestShutdownAsync(client);
     }
@@ -89,7 +89,7 @@ public class GrpcServerTests : IAsyncLifetime
         });
 
         var client = await ConnectAsync();
-        await client.InitializeAsync(new InitializeRequest { ProtocolVersion = "neuron/capability-runtime-v1" });
+        await client.InitializeAsync(new InitializeRequest { ProtocolVersion = "xiron/executor-v1" });
 
         var request = new ExecuteRequest
         {
@@ -128,7 +128,7 @@ public class GrpcServerTests : IAsyncLifetime
         });
 
         var client = await ConnectAsync();
-        await client.InitializeAsync(new InitializeRequest { ProtocolVersion = "neuron/capability-runtime-v1" });
+        await client.InitializeAsync(new InitializeRequest { ProtocolVersion = "xiron/executor-v1" });
 
         var response = await client.ExecuteAsync(new ExecuteRequest { ExecutionId = "exec-1" });
 
@@ -676,7 +676,7 @@ public class GrpcServerTests : IAsyncLifetime
         }
     }
 
-    private async Task<CapabilityRuntimeService.CapabilityRuntimeServiceClient> ConnectAsync()
+    private async Task<ExecutorService.ExecutorServiceClient> ConnectAsync()
     {
         AppContext.SetSwitch("System.Net.Http.SocketsHttpHandler.Http2UnencryptedSupport", true);
 
@@ -703,10 +703,10 @@ public class GrpcServerTests : IAsyncLifetime
             new GrpcChannelOptions { HttpHandler = handler });
         _channels.Add(channel);
 
-        return new CapabilityRuntimeService.CapabilityRuntimeServiceClient(channel);
+        return new ExecutorService.ExecutorServiceClient(channel);
     }
 
-    private async Task RequestShutdownAsync(CapabilityRuntimeService.CapabilityRuntimeServiceClient client)
+    private async Task RequestShutdownAsync(ExecutorService.ExecutorServiceClient client)
     {
         await client.ShutdownAsync(new ShutdownRequest());
         await Task.WhenAny(_serverTask ?? Task.CompletedTask, Task.Delay(TimeSpan.FromSeconds(10)));

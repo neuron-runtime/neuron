@@ -60,7 +60,7 @@ export type CommandResultType = {
  */
 export function command(name: string): CapabilityDefinition<CommandParamsType, CommandResultType, "typed", "typed"> {
     return Capability(name)
-        .runtime({ name: "neuron:core:command" })
+        .runtime({ name: "xiron:core:command" })
         .paramsSchema<CommandParamsType>()
         .resultSchema<CommandResultType>();
 }

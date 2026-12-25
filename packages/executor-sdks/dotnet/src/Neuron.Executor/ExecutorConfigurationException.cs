@@ -1,9 +1,9 @@
-namespace Neuron.Executor;
+namespace Xiron.Executor;
 
 /// <summary>
 /// Thrown when the executor process environment does not satisfy the
-/// <c>neuron/capability-runtime-v1</c> transport contract, for example when it is
-/// launched without <c>NEURON_CAPABILITY_RUNTIME_SOCKET</c>.
+/// <c>xiron/executor-v1</c> transport contract, for example when it is
+/// launched without <c>XIRON_EXECUTOR_SOCKET</c>.
 /// </summary>
 public sealed class ExecutorConfigurationException : Exception
 {

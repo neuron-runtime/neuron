@@ -1,12 +1,12 @@
 using Grpc.Core;
-using Neuron.Executor.Conversion;
-using Neuron.Executor.Protocol.V1;
-using ProtoResumeInput = Neuron.Executor.Protocol.V1.ResumeInput;
-using ProtoSuspendOutcome = Neuron.Executor.Protocol.V1.SuspendOutcome;
-using SdkResumeInput = Neuron.Executor.ResumeInput;
-using SdkSuspendOutcome = Neuron.Executor.SuspendOutcome;
+using Xiron.Executor.Conversion;
+using Xiron.Executor.Protocol.V1;
+using ProtoResumeInput = Xiron.Executor.Protocol.V1.ResumeInput;
+using ProtoSuspendOutcome = Xiron.Executor.Protocol.V1.SuspendOutcome;
+using SdkResumeInput = Xiron.Executor.ResumeInput;
+using SdkSuspendOutcome = Xiron.Executor.SuspendOutcome;
 
-namespace Neuron.Executor.Grpc;
+namespace Xiron.Executor.Grpc;
 
 /// <summary>
 /// Coordinates graceful shutdown. The gRPC Shutdown handler signals the
@@ -27,12 +27,12 @@ internal sealed class ShutdownCoordinator
 
 /// <summary>
 /// Adapts the <see cref="ExecutorHandler"/> to the generated
-/// <see cref="CapabilityRuntimeService.CapabilityRuntimeServiceBase"/> contract. The failure
+/// <see cref="ExecutorService.ExecutorServiceBase"/> contract. The failure
 /// semantics mirror <c>packages/executor-sdks/golang/executor.go</c>: an exception from
 /// Execute becomes a controlled failure in the response; an exception from
 /// Initialize or Shutdown becomes a transport failure.
 /// </summary>
-internal sealed class GrpcExecutorService : CapabilityRuntimeService.CapabilityRuntimeServiceBase
+internal sealed class GrpcExecutorService : ExecutorService.ExecutorServiceBase
 {
     private readonly ExecutorHandler _handler;
     private readonly ShutdownCoordinator _shutdown;
@@ -115,7 +115,7 @@ internal sealed class GrpcExecutorService : CapabilityRuntimeService.CapabilityR
             {
                 return new ExecuteResponse
                 {
-                    Error = "unsupported_suspend_outcome: capability runtime did not advertise the \"suspend\" feature during Initialize",
+                    Error = "unsupported_suspend_outcome: Executor did not advertise the \"suspend\" feature during Initialize",
                 };
             }
 

@@ -1,3 +1,3 @@
 using System.Runtime.CompilerServices;
 
-[assembly: InternalsVisibleTo("Neuron.Executor.Tests")]
+[assembly: InternalsVisibleTo("Xiron.Executor.Tests")]

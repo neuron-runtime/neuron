@@ -1,23 +1,23 @@
 using Microsoft.Extensions.Hosting;
-using Neuron.Executor.Grpc;
+using Xiron.Executor.Grpc;
 
-namespace Neuron.Executor;
+namespace Xiron.Executor;
 
 /// <summary>
 /// Starts an executor and runs it until the runtime requests shutdown.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Executors run as long-lived worker processes. The N.O.R.E. process runtime
-/// launches the binary with a Unix socket path in <c>NEURON_CAPABILITY_RUNTIME_SOCKET</c>,
-/// waits for the ready file named in <c>NEURON_CAPABILITY_RUNTIME_READY</c>, performs the
+/// Executors run as long-lived worker processes. The Xiron Engine process runtime
+/// launches the binary with a Unix socket path in <c>XIRON_EXECUTOR_SOCKET</c>,
+/// waits for the ready file named in <c>XIRON_EXECUTOR_READY</c>, performs the
 /// Initialize handshake, leases executions, and finally requests graceful
 /// termination with Shutdown.
 /// </para>
 /// <para>
-/// This SDK implements the <c>neuron/capability-runtime-v1</c> gRPC transport only. The
-/// legacy <c>neuron/capability-runtime-v1-json</c> stdin/stdout transport is deliberately
-/// not provided; attempting to run without <c>NEURON_CAPABILITY_RUNTIME_SOCKET</c> or with
+/// This SDK implements the <c>xiron/executor-v1</c> gRPC transport only. The
+/// legacy <c>xiron/executor-v1-json</c> stdin/stdout transport is deliberately
+/// not provided; attempting to run without <c>XIRON_EXECUTOR_SOCKET</c> or with
 /// an unsupported declared protocol fails fast with an explicit error.
 /// </para>
 /// </remarks>
@@ -57,7 +57,7 @@ public static class ExecutorServer
             throw new ExecutorConfigurationException(
                 $"{ExecutorConstants.EnvSocket} is not set; the {ExecutorConstants.ProtocolV1} " +
                 "transport requires a Unix domain socket. This executor must be launched by " +
-                "the N.O.R.E. process runtime.");
+                "the Xiron Engine process runtime.");
         }
 
         PrepareSocketPath(socketPath);

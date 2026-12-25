@@ -1,4 +1,4 @@
-namespace Neuron.Executor.Tests;
+namespace Xiron.Executor.Tests;
 
 public class HandlerValidationTests : IDisposable
 {
@@ -53,8 +53,8 @@ public class HandlerValidationTests : IDisposable
             Execute = (_, _, _) => new ValueTask<ExecutionResult>(new ExecutionResult()),
         };
 
-        Environment.SetEnvironmentVariable(ExecutorConstants.EnvSocket, "/tmp/neuron-test.sock");
-        Environment.SetEnvironmentVariable(ExecutorConstants.EnvProtocol, "neuron/capability-runtime-v1-json");
+        Environment.SetEnvironmentVariable(ExecutorConstants.EnvSocket, "/tmp/xiron-test.sock");
+        Environment.SetEnvironmentVariable(ExecutorConstants.EnvProtocol, "xiron/executor-v1-json");
 
         await Assert.ThrowsAsync<ExecutorConfigurationException>(() => ExecutorServer.RunAsync(handler));
     }
@@ -62,7 +62,7 @@ public class HandlerValidationTests : IDisposable
     [Fact]
     public async Task RunAsync_Accepts_Unset_Protocol_As_Canonical()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "neuron-executor-host", Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(Path.GetTempPath(), "xiron-executor-host", Guid.NewGuid().ToString("N"));
         var socket = Path.Combine(dir, "executor.sock");
         var ready = Path.Combine(dir, "ready");
 
