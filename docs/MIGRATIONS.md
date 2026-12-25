@@ -21,12 +21,8 @@
 Existing SQLite databases created before the versioned migration framework are compatible: migration v1 uses `CREATE TABLE IF NOT EXISTS` and the framework will record it in `schema_migrations` on first run.
 
 
-## Xiron rename compatibility
+## Xiron runtime paths
 
-The default SQLite location is now `~/.local/share/xiron/xiron-engine.db`. If that directory has not been initialized and the legacy `~/.xiron/nore` directory exists, Xiron Engine continues using the legacy directory so durable executions are not abandoned. Once the Xiron data directory exists, it takes precedence. The legacy directory is not deleted automatically.
+Xiron Engine stores its SQLite database at `~/.local/share/xiron/xiron-engine.db`. Executor artifacts are stored under `~/.xiron/executors`. Global configuration is read from `~/.config/xiron/config.yaml`; project state is stored under `.xiron/`.
 
-The Executor store follows the same rule: `~/.xiron/executors` takes precedence, with `~/.xiron/capabilityRuntimes` used only when the Xiron store has not yet been initialized. Existing global configuration at `~/.config/xiron/config.yaml` is read when `~/.config/xiron/config.yaml` does not yet exist.
-
-New `XIRON_*` environment variables take precedence. Existing `XIRON_*` names remain supported as fallbacks for settings that had a corresponding legacy variable. This applies both to Xiron Engine launch settings and to application configuration loaded from global/project configuration layers. The documented short forms for execution durability, wait deadline policy, maximum lifetime, and timer polling are accepted in both namespaces; when both namespaces are set, the XIRON value wins.
-
-Remote and local CLI clients also accept `XIRON_API_TOKEN` and `XIRON_API_TOKEN_FILE` as fallbacks for `XIRON_API_TOKEN` and `XIRON_API_TOKEN_FILE`. The XIRON variables take precedence when both are set. These token variables are client-side credential sources; they do not replace the daemon's token-file or `--token` configuration.
+Runtime and client configuration uses only the `XIRON_*` environment namespace. Legacy environment variables, directories, and token-file aliases are not supported. Configure the Xiron paths and credentials explicitly when deploying a new version.
