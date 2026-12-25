@@ -336,3 +336,18 @@ Verify a published release with `npm view @xiron/sdk version` (plus `dist.attest
 | **Getting started** | The full run-through — [docs/GETTING_STARTED.md](./GETTING_STARTED.md) |
 | **CLI reference** | Every `xiron` command and flag — [application/README.md](../application/README.md) |
 | **Modules & Executors** | The unified module model — [docs/MODULES.md](./MODULES.md) |
+
+
+## Migrating from Neuron
+
+Xiron prefers these locations:
+
+- Global configuration: `~/.config/xiron/config.yaml`
+- Project state: `<project>/.xiron/`
+- Engine data: `~/.local/share/xiron/`
+- Installed Executors: `~/.xiron/executors/`
+- Local Engine socket: `~/.xiron/xiron-engine.sock`
+
+To avoid abandoning existing state, Xiron reads `~/.config/neuron/config.yaml`, `~/.neuron/nore`, and `~/.neuron/capabilityRuntimes` when the corresponding Xiron location has not yet been initialized. If both old and new locations exist, the Xiron location wins. Xiron does not automatically delete or rewrite legacy data.
+
+Use the `XIRON_*` environment namespace for new deployments. Existing `NEURON_*` variables remain fallbacks during the rename transition; when both are set, the Xiron variable takes precedence.
