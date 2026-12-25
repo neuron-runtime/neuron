@@ -730,6 +730,47 @@ func TestGenerationPinCloseFailureIsTerminalAndNeverRetried(t *testing.T) {
 	}
 }
 
+func TestConcurrentGenerationPinCloseWaiterObservesTerminalFailure(t *testing.T) {
+	closeErr := errors.New("generation pin unlock failed")
+	pin := &generationPinCloseFailure{
+		err:          closeErr,
+		closeStarted: make(chan struct{}),
+		closeRelease: make(chan struct{}),
+	}
+	firstResult := make(chan error, 1)
+	go func() { firstResult <- closeWorkerGenerationPinOnce(pin, nil) }()
+	<-pin.closeStarted
+
+	secondResult := make(chan error, 1)
+	go func() { secondResult <- closeWorkerGenerationPinOnce(pin, nil) }()
+	select {
+	case err := <-secondResult:
+		t.Fatalf("concurrent close waiter returned before the owning Close completed: %v", err)
+	case <-time.After(10 * time.Millisecond):
+	}
+	close(pin.closeRelease)
+
+	if err := <-firstResult; !errors.Is(err, closeErr) {
+		t.Fatalf("owning close result = %v, want %v", err, closeErr)
+	}
+	if err := <-secondResult; !errors.Is(err, errWorkerGenerationPinCloseAlreadyAttempted) {
+		t.Fatalf("concurrent waiter result = %v, want terminal ownership error", err)
+	}
+	if got := pin.closeCalls(); got != 1 {
+		t.Fatalf("concurrent failed Close calls = %d, want exactly one", got)
+	}
+	var found bool
+	for _, item := range ProcessCleanupQuarantine().GenerationPinQuarantines {
+		if item.CloseAttempted && item.CloseError == closeErr.Error() {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("failed close was not retained with its terminal error in generation-pin quarantine")
+	}
+}
+
 func TestGenerationPinCloseHasOneConcurrentOwner(t *testing.T) {
 	pin := &generationPinCloseFailure{}
 	const contenders = 32
