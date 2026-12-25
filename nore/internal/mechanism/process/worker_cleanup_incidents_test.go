@@ -527,3 +527,44 @@ func TestWorkerContainmentRecoveryOwnershipRejectsCrossIncidentAliasing(t *testi
 	}
 	releaseWorkerContainmentRecovery([]retainedWorkerContainment{second})
 }
+
+func TestProcessCleanupIncidentContainmentProofCannotBeRevoked(t *testing.T) {
+	id := recordProcessCleanupIncident(ProcessCleanupIncident{
+		PID: 424259, RuntimeType: "example:monotonic-containment-proof",
+		State: ProcessCleanupIncidentRecovering,
+		ProcessReaped: true, DescendantsConfirmed: false,
+		GenerationPinDescriptorClosed: true, SocketDirectoryRemoved: true,
+		ContainmentClosed: false,
+	})
+	updateProcessCleanupContainmentResult(id, true, nil)
+
+	var recovered ProcessCleanupIncident
+	found := false
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID == id {
+			recovered, found = incident, true
+			break
+		}
+	}
+	if !found || recovered.State != ProcessCleanupIncidentRecovered || !recovered.ContainmentClosed {
+		t.Fatalf("incident did not reach recovered state after complete proof: %+v", recovered)
+	}
+
+	// A delayed failure from an obsolete cleanup owner must not revoke a
+	// successful native close or turn a fully resolved incident back to failed.
+	updateProcessCleanupContainmentResult(id, false, errors.New("stale close failure"))
+
+	for _, incident := range ProcessCleanupIncidents() {
+		if incident.ID != id {
+			continue
+		}
+		if incident.State != ProcessCleanupIncidentRecovered || !incident.ContainmentClosed {
+			t.Fatalf("stale failure revoked confirmed cleanup proof: %+v", incident)
+		}
+		if incident.ContainmentError != "" || !incident.CompletedAt.Equal(recovered.CompletedAt) {
+			t.Fatalf("stale failure changed terminal diagnostics: before=%+v after=%+v", recovered, incident)
+		}
+		return
+	}
+	t.Fatal("cleanup incident was not retained")
+}
