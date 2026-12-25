@@ -1030,6 +1030,26 @@ func (c *successfulContextWorkerContainment) CloseContext(context.Context) error
 	return nil
 }
 
+func TestContainmentRecoveryBatchReportsInvalidUncorrelatedHandles(t *testing.T) {
+	handle := &retryableWorkerContainment{}
+	pending, failures := closeWorkerContainmentRecoveryBatch(context.Background(), []retainedWorkerContainment{
+		{closer: handle, incidentID: 0},
+		{closer: handle, incidentID: 0},
+	})
+	if len(pending) != 2 {
+		t.Fatalf("invalid uncorrelated batch retained handles = %d, want both original references", len(pending))
+	}
+	if failures[0] == nil {
+		t.Fatal("invalid uncorrelated batch did not expose a batch-level failure")
+	}
+	handle.mu.Lock()
+	attempts := handle.attempts
+	handle.mu.Unlock()
+	if attempts != 0 {
+		t.Fatalf("invalid uncorrelated batch invoked native CloseContext %d times, want zero", attempts)
+	}
+}
+
 func TestContainmentRecoveryBatchClosesSameIncidentHandleOnlyOnce(t *testing.T) {
 	id := recordProcessCleanupIncident(ProcessCleanupIncident{
 		PID: 424273, RuntimeType: "example:deduplicated-recovery-batch",
