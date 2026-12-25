@@ -1126,6 +1126,21 @@ func TestExecutionAdmissionHandsOffSlotsInFIFOOrder(t *testing.T) {
 	admission.release()
 }
 
+type gatedErrContext struct {
+	context.Context
+	calls   atomic.Int32
+	checked chan struct{}
+	proceed chan struct{}
+}
+
+func (c *gatedErrContext) Err() error {
+	if c.calls.Add(1) == 2 {
+		close(c.checked)
+		<-c.proceed
+	}
+	return c.Context.Err()
+}
+
 func TestExecutionAdmissionCancellationAfterGrantReturnsSlot(t *testing.T) {
 	admission := newExecutionAdmission(1)
 	if err := admission.acquire(context.Background()); err != nil {
@@ -1133,9 +1148,15 @@ func TestExecutionAdmissionCancellationAfterGrantReturnsSlot(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	gated := &gatedErrContext{
+		Context: ctx,
+		checked: make(chan struct{}),
+		proceed: make(chan struct{}),
+	}
 	result := make(chan error, 1)
 	go func() {
-		result <- admission.acquire(ctx)
+		result <- admission.acquire(gated)
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -1153,9 +1174,17 @@ func TestExecutionAdmissionCancellationAfterGrantReturnsSlot(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
-	// Grant the queued slot and cancel before the waiter is scheduled to resume.
+	// Grant the queued slot. The context wrapper pauses the waiter's
+	// post-grant cancellation check so cancellation is guaranteed to happen
+	// after ownership transfers but before acquire returns.
 	admission.release()
+	select {
+	case <-gated.checked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("granted waiter did not reach its cancellation check")
+	}
 	cancel()
+	close(gated.proceed)
 	select {
 	case err := <-result:
 		if !errors.Is(err, context.Canceled) {
