@@ -98,8 +98,10 @@ jobs:
       - name: Test Windows artifact CAS and installer reuse
         working-directory: application
         run: |
-          go test ./internal/artifact -run '^TestFileCAS'
-          go test ./executor -run '^TestInstallerReusesVerifiedArchiveCASWithoutDownloadingAgain
+          go test ./internal/artifact -run TestFileCAS
+          go test ./executor -run TestInstallerReusesVerifiedArchiveCASWithoutDownloadingAgain
+          go test ./provider/store
+          go test ./provider -run TestProviderInstallerReusesVerifiedArchiveCASAcrossVersions
 
       - name: Test Xiron Engine portable runtime lookup
         working-directory: runtime
