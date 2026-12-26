@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/xiron-runtime/xiron/application/executor"
-	"github.com/xiron-runtime/xiron/application/internal/artifact"
 	execstore "github.com/xiron-runtime/xiron/application/executor/store"
+	"github.com/xiron-runtime/xiron/application/internal/artifact"
 )
 
 func TestInstallerDoesNotReuseTamperedContentAddressedHit(t *testing.T) {
@@ -49,7 +49,6 @@ func TestInstallerDoesNotReuseTamperedContentAddressedHit(t *testing.T) {
 	}
 }
 
-
 type countingDownloader struct {
 	inner executor.Downloader
 	calls int
@@ -71,8 +70,8 @@ func TestInstallerReusesVerifiedArchiveCASWithoutDownloadingAgain(t *testing.T) 
 	pkg := &executor.Package{
 		Type: "example:archive-cache", Version: "1.0.0", Registry: "local",
 		Artifact: executor.Artifact{
-			URL: "file://" + filepath.Join(root, "runtime-bin"),
-			Name: "runtime-bin",
+			URL:    "file://" + filepath.Join(root, "runtime-bin"),
+			Name:   "runtime-bin",
 			SHA256: manifest.Platforms[executor.HostPlatform()].SHA256,
 		},
 		Manifest: installerManifestBytes(t, manifest),
