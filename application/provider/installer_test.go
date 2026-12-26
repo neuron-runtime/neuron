@@ -376,7 +376,6 @@ func TestInstallRejectsSymlinkFromCustomDownloader(t *testing.T) {
 	}
 }
 
-
 type countingProviderDownloader struct {
 	inner provider.Downloader
 	calls int
