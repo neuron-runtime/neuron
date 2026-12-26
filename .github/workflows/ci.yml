@@ -95,6 +95,10 @@ jobs:
         working-directory: application
         run: go test ./executor/store
 
+      - name: Test Windows artifact CAS and installer reuse
+        working-directory: application
+        run: go test ./internal/artifact ./executor ./provider
+
       - name: Test Xiron Engine portable runtime lookup
         working-directory: runtime
         run: go test ./internal/plugin
