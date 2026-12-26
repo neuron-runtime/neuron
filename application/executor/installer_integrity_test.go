@@ -3,6 +3,7 @@ package executor_test
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,7 +23,7 @@ func TestInstallerDoesNotReuseTamperedContentAddressedHit(t *testing.T) {
 	pkg := &executor.Package{
 		Type: "example:integrity", Version: "1.0.0", Registry: "local",
 		Artifact: executor.Artifact{
-			URL:    "file://" + filepath.Join(root, "runtime-bin"),
+			URL:    (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(root, "runtime-bin"))}).String(),
 			Name:   "runtime-bin",
 			SHA256: manifest.Platforms[executor.HostPlatform()].SHA256,
 		},
