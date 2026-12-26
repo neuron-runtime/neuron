@@ -82,21 +82,41 @@ func TestInstallerReusesVerifiedArchiveCASWithoutDownloadingAgain(t *testing.T) 
 	if downloader.calls != 1 {
 		t.Fatalf("download calls after initial install = %d, want 1", downloader.calls)
 	}
-	result, err := installer.Install(context.Background(), pkg)
+	// A second Executor version with identical package bytes must reuse the
+	// same CAS object without another download while retaining the historical
+	// .artifact entry in its installed tree.
+	manifest.Metadata.Version = "1.0.1"
+	pkg2 := *pkg
+	pkg2.Version = "1.0.1"
+	pkg2.Manifest = installerManifestBytes(t, manifest)
+	result, err := installer.Install(context.Background(), &pkg2)
 	if err != nil {
-		t.Fatalf("repeat install: %v", err)
+		t.Fatalf("install second version from CAS: %v", err)
 	}
-	if !result.AlreadyPresent {
-		t.Fatal("repeat install did not report the existing immutable generation")
+	if result.AlreadyPresent {
+		t.Fatal("second version unexpectedly resolved to an existing install")
 	}
 	if downloader.calls != 1 {
-		t.Fatalf("download calls after repeat install = %d, want cached hit with no second download", downloader.calls)
+		t.Fatalf("download calls after second version = %d, want one shared archive download", downloader.calls)
 	}
 	cas, err := artifact.NewFileCAS(filepath.Join(store.Root(), ".objects", "archives"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found, err := cas.Lookup(context.Background(), pkg.Artifact.SHA256); err != nil || !found {
+	object, found, err := cas.Lookup(context.Background(), pkg.Artifact.SHA256)
+	if err != nil || !found {
 		t.Fatalf("archive CAS lookup = found %v, err %v; want verified object", found, err)
+	}
+	stagedArtifact := filepath.Join(result.Installed.RootDir, ".artifact")
+	artifactInfo, err := os.Stat(stagedArtifact)
+	if err != nil {
+		t.Fatalf("second installed version lost .artifact payload: %v", err)
+	}
+	objectInfo, err := os.Stat(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(artifactInfo, objectInfo) {
+		t.Fatal("installed .artifact is not a hard link to the immutable CAS object")
 	}
 }
