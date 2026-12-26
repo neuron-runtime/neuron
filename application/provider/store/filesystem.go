@@ -220,7 +220,6 @@ func (s *FileSystemStore) listVersionDirs(base string) []string {
 	return dirs
 }
 
-
 // providerDigestDirectoryName keeps the canonical digest in install metadata
 // while using a portable, colon-free path segment on Windows and Unix.
 func providerDigestDirectoryName(digest string) (string, error) {
