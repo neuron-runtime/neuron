@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -406,7 +407,7 @@ func TestProviderInstallerReusesVerifiedArchiveCASAcrossVersions(t *testing.T) {
 	}
 	first, err := installer.Install(context.Background(), &provider.Package{
 		Name: "acme:cached", Version: "1.0.0", Registry: "local", Manifest: manifestV1,
-		Artifact: provider.Artifact{URL: "file://" + payload, Name: "payload.bin", SHA256: digest},
+		Artifact: provider.Artifact{URL: (&url.URL{Scheme: "file", Path: filepath.ToSlash(payload)}).String(), Name: "payload.bin", SHA256: digest},
 	})
 	if err != nil {
 		t.Fatalf("first provider install: %v", err)
@@ -422,7 +423,7 @@ func TestProviderInstallerReusesVerifiedArchiveCASAcrossVersions(t *testing.T) {
 	}
 	second, err := installer.Install(context.Background(), &provider.Package{
 		Name: "acme:cached", Version: "1.0.1", Registry: "local", Manifest: manifestV2,
-		Artifact: provider.Artifact{URL: "file://" + filepath.Join(srcV2, "payload.bin"), Name: "payload.bin", SHA256: digest},
+		Artifact: provider.Artifact{URL: (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(srcV2, "payload.bin"))}).String(), Name: "payload.bin", SHA256: digest},
 	})
 	if err != nil {
 		t.Fatalf("second provider install: %v", err)
