@@ -5,9 +5,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
-	"strings"
 )
 
 func TestFileCASPublishesAndReusesVerifiedObjects(t *testing.T) {
