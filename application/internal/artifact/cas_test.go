@@ -1,0 +1,155 @@
+package artifact
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"strings"
+)
+
+func TestFileCASPublishesAndReusesVerifiedObjects(t *testing.T) {
+	cas, err := NewFileCAS(filepath.Join(t.TempDir(), "cas"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "archive.tar.gz")
+	if err := os.WriteFile(source, []byte("immutable archive payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := DigestFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, reused, err := cas.EnsureFile(context.Background(), source, digest)
+	if err != nil {
+		t.Fatalf("first EnsureFile: %v", err)
+	}
+	if reused {
+		t.Fatal("first publication unexpectedly reported reuse")
+	}
+	if _, err := os.Stat(first); err != nil {
+		t.Fatalf("published object missing: %v", err)
+	}
+	second, reused, err := cas.EnsureFile(context.Background(), source, digest)
+	if err != nil {
+		t.Fatalf("second EnsureFile: %v", err)
+	}
+	if !reused || second != first {
+		t.Fatalf("second EnsureFile = (%q, reused=%v), want same verified object", second, reused)
+	}
+	got, found, err := cas.Lookup(context.Background(), digest)
+	if err != nil || !found || got != first {
+		t.Fatalf("Lookup = (%q, %v, %v)", got, found, err)
+	}
+}
+
+func TestFileCASRejectsAndQuarantinesCorruption(t *testing.T) {
+	cas, err := NewFileCAS(filepath.Join(t.TempDir(), "cas"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "archive")
+	if err := os.WriteFile(source, []byte("original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	digest, _ := DigestFile(source)
+	object, _, err := cas.EnsureFile(context.Background(), source, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(object, []byte("tampered"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := cas.Lookup(context.Background(), digest); found || !errors.Is(err, ErrChecksumMismatch) {
+		t.Fatalf("Lookup corrupted object = (found=%v, err=%v), want checksum failure", found, err)
+	}
+	repaired, reused, err := cas.EnsureFile(context.Background(), source, digest)
+	if err != nil {
+		t.Fatalf("repair EnsureFile: %v", err)
+	}
+	if reused || repaired != object {
+		t.Fatalf("repair = (%q, reused=%v), want republished object", repaired, reused)
+	}
+	if got, err := DigestFile(repaired); err != nil || got != digest {
+		t.Fatalf("repaired digest = %q, err=%v", got, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(cas.Root(), ".quarantine"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("quarantine entries = %d, err=%v; want one", len(entries), err)
+	}
+}
+
+func TestFileCASConcurrentWritersConverge(t *testing.T) {
+	cas, err := NewFileCAS(filepath.Join(t.TempDir(), "cas"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "archive")
+	if err := os.WriteFile(source, make([]byte, 256*1024), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	digest, _ := DigestFile(source)
+	const writers = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, writers)
+	paths := make(chan string, writers)
+	for n := 0; n < writers; n++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			path, _, err := cas.EnsureFile(context.Background(), source, digest)
+			if err != nil {
+				errs <- err
+				return
+			}
+			paths <- path
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	close(paths)
+	for err := range errs {
+		t.Errorf("concurrent EnsureFile: %v", err)
+	}
+	var first string
+	count := 0
+	for path := range paths {
+		count++
+		if first == "" {
+			first = path
+		} else if path != first {
+			t.Errorf("writer published divergent paths %q and %q", first, path)
+		}
+	}
+	if count != writers {
+		t.Fatalf("successful writers = %d, want %d", count, writers)
+	}
+	if got, err := DigestFile(first); err != nil || got != digest {
+		t.Fatalf("converged object digest = %q, err=%v", got, err)
+	}
+}
+
+func TestFileCASRejectsWrongDigestAndSymlinkSource(t *testing.T) {
+	cas, err := NewFileCAS(filepath.Join(t.TempDir(), "cas"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(t.TempDir(), "archive")
+	if err := os.WriteFile(source, []byte("payload"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cas.EnsureFile(context.Background(), source, "sha256:"+strings.Repeat("0", 64)); !errors.Is(err, ErrChecksumMismatch) {
+		t.Fatalf("wrong digest error = %v, want ErrChecksumMismatch", err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(source, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, _, err := cas.EnsureFile(context.Background(), link, ""); !errors.Is(err, ErrManifestInvalid) {
+		t.Fatalf("symlink source error = %v, want ErrManifestInvalid", err)
+	}
+}
