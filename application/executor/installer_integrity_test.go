@@ -71,7 +71,7 @@ func TestInstallerReusesVerifiedArchiveCASWithoutDownloadingAgain(t *testing.T) 
 	pkg := &executor.Package{
 		Type: "example:archive-cache", Version: "1.0.0", Registry: "local",
 		Artifact: executor.Artifact{
-			URL:    "file://" + filepath.Join(root, "runtime-bin"),
+			URL:    (&url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(root, "runtime-bin"))}).String(),
 			Name:   "runtime-bin",
 			SHA256: manifest.Platforms[executor.HostPlatform()].SHA256,
 		},
