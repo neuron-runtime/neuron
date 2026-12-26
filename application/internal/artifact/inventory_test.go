@@ -1,0 +1,61 @@
+package artifact
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestFileCASInventoryReportsVerifiedCorruptAndUnsafeEntries(t *testing.T) {
+	root := t.TempDir()
+	cas, err := NewFileCAS(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validSource := filepath.Join(t.TempDir(), "valid")
+	if err := os.WriteFile(validSource, []byte("valid object"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	validDigest, err := DigestFile(validSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cas.EnsureFile(context.Background(), validSource, validDigest); err != nil {
+		t.Fatal(err)
+	}
+	corruptPath := filepath.Join(root, "sha256", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	if err := os.WriteFile(corruptPath, []byte("not the named digest"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sha256", "not-a-digest"), []byte("unknown"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	objects, err := cas.Inventory(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := map[ObjectState]int{}
+	for _, object := range objects {
+		states[object.State]++
+	}
+	if states[ObjectVerified] != 1 || states[ObjectCorrupt] != 1 || states[ObjectUnsafe] != 1 {
+		t.Fatalf("inventory states = %#v; want one verified, corrupt, and unsafe object", states)
+	}
+	if _, err := os.Stat(corruptPath); err != nil {
+		t.Fatalf("inventory must be read-only; corrupt object was changed: %v", err)
+	}
+}
+
+func TestFileCASInventoryHonorsCancellation(t *testing.T) {
+	cas, err := NewFileCAS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := cas.Inventory(ctx); err == nil {
+		t.Fatal("Inventory with canceled context unexpectedly succeeded")
+	}
+}
