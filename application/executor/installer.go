@@ -274,7 +274,12 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 			return lookupErr
 		}
 		if found {
-			dst = cachedPath
+			// Stage a hard link rather than copying the object bytes. The
+			// installed-tree contract retains .artifact, and the store root
+			// and staging directory share a filesystem by construction.
+			if err := os.Link(cachedPath, dst); err != nil {
+				return fmt.Errorf("link verified archive cache object into install stage: %w", err)
+			}
 			cacheHit = true
 		}
 	}
@@ -325,11 +330,9 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 		// cache only after transport checks have succeeded. Subsequent installs
 		// can use the verified digest hit without another network or file copy.
 		if !cacheHit {
-			cachedPath, _, err := cache.EnsureFile(ctx, dst, pkg.Artifact.SHA256)
-			if err != nil {
+			if _, _, err := cache.EnsureFile(ctx, dst, pkg.Artifact.SHA256); err != nil {
 				return fmt.Errorf("cache downloaded executor artifact: %w", err)
 			}
-			dst = cachedPath
 		}
 
 		if IsArchive(dst) {
