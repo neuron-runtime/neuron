@@ -97,7 +97,633 @@ jobs:
 
       - name: Test Windows artifact CAS and installer reuse
         working-directory: application
-        run: go test ./internal/artifact ./executor ./provider
+        run: |
+          go test ./internal/artifact -run '^TestFileCAS'
+          go test ./executor -run '^TestInstallerReusesVerifiedArchiveCASWithoutDownloadingAgain
+
+      - name: Test Xiron Engine portable runtime lookup
+        working-directory: runtime
+        run: go test ./internal/plugin
+
+      - name: Test Windows worker Job Object descendant containment
+        working-directory: runtime
+        run: go test ./internal/mechanism/process -run 'TestWindows(Job|Failed|Worker)' -count=1
+
+      - name: Test Windows SDK generation pin lifecycle
+        working-directory: packages/executor-sdks/golang
+        run: go test . -run TestSDKWindowsGenerationPinSurvivesHostLockClose -count=1
+
+  module-integrity:
+    name: Module integrity (outside the workspace)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      # The go.work file silently substitutes the local shared module for the
+      # declared requirement, so every workspace-mode build passes even when
+      # go.sum cannot be verified. Building each module with GOWORK=off is the
+      # only check that actually exercises module resolution and checksums.
+      - name: Build each module standalone
+        run: |
+          set -euo pipefail
+          for module in shared application runtime packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::GOWORK=off go build ./... ($module)"
+            (cd "$module" && GOWORK=off go build ./...)
+            echo "::endgroup::"
+          done
+
+      - name: Verify module files are tidy
+        run: |
+          set -euo pipefail
+          for module in shared application runtime packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::go mod tidy is a no-op ($module)"
+            (cd "$module" && GOWORK=off go mod tidy && git diff --exit-code -- go.mod go.sum)
+            echo "::endgroup::"
+          done
+
+  sdk:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.33.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK
+        run: pnpm --filter @xiron/sdk build
+
+      - name: Test SDK
+        run: pnpm --filter @xiron/sdk test
+
+      - name: Typecheck SDK
+        run: pnpm --filter @xiron/sdk typecheck
+
+      - name: Typecheck flagship example
+        run: pnpm --dir examples/release_pipeline typecheck
+
+      - name: Test flagship manifest contracts
+        run: pnpm --dir examples/release_pipeline test
+
+      - name: Build flagship local runtime catalog
+        run: pnpm --dir examples/release_pipeline build
+
+      - name: Build Xiron and Xiron Engine binaries
+        run: |
+          cd runtime
+          go build -o "$RUNNER_TEMP/xiron-engine" ./cmd/xiron-engine
+          cd ../application
+          go mod download
+          go build -o "$RUNNER_TEMP/xiron" ./cmd/xiron
+
+      - name: Register flagship assemblies using local registry only
+        run: |
+          cat > "$RUNNER_TEMP/xiron-sdk" <<'EOF'
+          #!/usr/bin/env bash
+          exec node "$GITHUB_WORKSPACE/packages/assembly-sdks/typescript/dist/cli/command.js" "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/xiron-sdk"
+          cd examples/release_pipeline
+          "$RUNNER_TEMP/xiron" provider build
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" build
+
+      - name: Execute offline flagship release gate
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" > "$RUNNER_TEMP/flagship-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local engine_pid
+            engine_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$engine_pid" ]]; then
+              kill "$engine_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$engine_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$engine_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-runtime.log"
+              echo "Xiron runtime exited before the Assembly smoke test" >&2
+              exit 1
+            fi
+            if "$RUNNER_TEMP/xiron" run release-gate --format json > "$RUNNER_TEMP/release-gate-result.json" 2> "$RUNNER_TEMP/release-gate-error.log"; then
+              cat "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"approved":[[:space:]]*true' "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"release_id":[[:space:]]*"xiron-2026.12.07"' "$RUNNER_TEMP/release-gate-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-gate-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-runtime.log" >&2
+          echo "release-gate Assembly did not become executable" >&2
+          exit 1
+
+      - name: Dispatch simulated publish Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" > "$RUNNER_TEMP/flagship-publish-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local engine_pid
+            engine_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$engine_pid" ]]; then
+              kill "$engine_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$engine_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$engine_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-publish-runtime.log"
+              exit 1
+            fi
+            if "$RUNNER_TEMP/xiron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json" 2> "$RUNNER_TEMP/release-publish-error.log"; then
+              cat "$RUNNER_TEMP/release-publish-result.json"
+              grep -q 'deployment_dispatched' "$RUNNER_TEMP/release-publish-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-publish-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-publish-runtime.log" >&2
+          exit 1
+
+      - name: Execute opt-in public REST Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" > "$RUNNER_TEMP/flagship-rest-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local engine_pid
+            engine_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$engine_pid" ]]; then
+              kill "$engine_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$engine_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$engine_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-rest-runtime.log"
+              exit 1
+            fi
+            if grep -q "Xiron project runtime started" "$RUNNER_TEMP/flagship-rest-runtime.log"; then
+              break
+            fi
+            sleep 1
+          done
+          timeout 45s "$RUNNER_TEMP/xiron" run upstream-status --format json > "$RUNNER_TEMP/upstream-status-result.json"
+          cat "$RUNNER_TEMP/upstream-status-result.json"
+          jq -e '(.http_status == 200 and .body.full_name == "xiron-runtime/xiron") or (.http_status == 403 and (.body.message // "" | test("rate limit"; "i")))' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
+
+      - name: Verify durable execution recovery after forced restart
+        run: |
+          set -euo pipefail
+          pnpm --dir examples/assembly_sdk_e2e typecheck
+          pnpm --dir examples/assembly_sdk_e2e build:local-runtime
+          cd examples/assembly_sdk_e2e
+          export PATH="$RUNNER_TEMP:$PATH"
+          "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" build
+          "$RUNNER_TEMP/xiron" daemon stop
+          bash test/durable-restart.sh "$RUNNER_TEMP/xiron" "$RUNNER_TEMP/xiron-engine"
+
+      - name: Typecheck durable execution example
+        run: pnpm --filter durable_execution_ts typecheck
+
+      - name: Run full development validation script
+        run: ./scripts/script.sh
+
+  release-validation:
+    name: Release build matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build and package all release targets
+        run: ./scripts/release.sh --version v0.0.0-ci --out "$RUNNER_TEMP/dist"
+
+      - name: Measure CI release candidate corpus
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dist/v0.0.0-ci"
+          args=()
+          while IFS= read -r -d '' file; do
+            relative="${file#"$root"/}"
+            label="${relative//\//__}"
+            args+=(--input "ci-release:${label}=${file}")
+          done < <(find "$root" -maxdepth 1 -type f -print0 | sort -z)
+          if [[ ${#args[@]} -lt 10 ]]; then
+            echo "expected at least five release archives (two CLI arguments each)" >&2
+            exit 1
+          fi
+          python scripts/measure_resource_corpus.py "${args[@]}" \
+            --output "$RUNNER_TEMP/resource-corpus-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); group=report["groups"]["ci-release"]; assert group["sample_count"] >= 5; assert group["metrics"]["archive_bytes"]["count"] >= 5' "$RUNNER_TEMP/resource-corpus-report.json"
+
+      - name: Upload resource measurement report
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiron-ci-resource-measurements
+          path: ${{ runner.temp }}/resource-corpus-report.json
+          if-no-files-found: error
+
+      - name: Upload packaged artifacts (CI preview)
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiron-ci-preview
+          path: ${{ runner.temp }}/dist/v0.0.0-ci
+          if-no-files-found: error
+
+  resource-corpus-audit:
+    name: V1 resource corpus audit tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test read-only corpus measurement
+        run: python -m unittest discover -s scripts -p 'test_measure_resource_corpus.py' -v
+
+      - name: Smoke-test JSON report generation
+        run: |
+          set -euo pipefail
+          python scripts/measure_resource_corpus.py \
+            --input repository-fixture:release-control=examples/release_pipeline/fixtures/release.json \
+            --input repository-fixture:module-contract=schemas/fixtures/module.source.valid.json \
+            --output "$RUNNER_TEMP/resource-corpus-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); assert report["schema_version"] == 1; assert report["overall"]["sample_count"] == 2' "$RUNNER_TEMP/resource-corpus-report.json"
+
+          go test ./provider/store
+          go test ./provider -run '^TestProviderInstallerReusesVerifiedArchiveCASAcrossVersions
+
+      - name: Test Xiron Engine portable runtime lookup
+        working-directory: runtime
+        run: go test ./internal/plugin
+
+      - name: Test Windows worker Job Object descendant containment
+        working-directory: runtime
+        run: go test ./internal/mechanism/process -run 'TestWindows(Job|Failed|Worker)' -count=1
+
+      - name: Test Windows SDK generation pin lifecycle
+        working-directory: packages/executor-sdks/golang
+        run: go test . -run TestSDKWindowsGenerationPinSurvivesHostLockClose -count=1
+
+  module-integrity:
+    name: Module integrity (outside the workspace)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      # The go.work file silently substitutes the local shared module for the
+      # declared requirement, so every workspace-mode build passes even when
+      # go.sum cannot be verified. Building each module with GOWORK=off is the
+      # only check that actually exercises module resolution and checksums.
+      - name: Build each module standalone
+        run: |
+          set -euo pipefail
+          for module in shared application runtime packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::GOWORK=off go build ./... ($module)"
+            (cd "$module" && GOWORK=off go build ./...)
+            echo "::endgroup::"
+          done
+
+      - name: Verify module files are tidy
+        run: |
+          set -euo pipefail
+          for module in shared application runtime packages/executor-sdks/golang examples/release_pipeline/runtimes; do
+            echo "::group::go mod tidy is a no-op ($module)"
+            (cd "$module" && GOWORK=off go mod tidy && git diff --exit-code -- go.mod go.sum)
+            echo "::endgroup::"
+          done
+
+  sdk:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.33.0"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build SDK
+        run: pnpm --filter @xiron/sdk build
+
+      - name: Test SDK
+        run: pnpm --filter @xiron/sdk test
+
+      - name: Typecheck SDK
+        run: pnpm --filter @xiron/sdk typecheck
+
+      - name: Typecheck flagship example
+        run: pnpm --dir examples/release_pipeline typecheck
+
+      - name: Test flagship manifest contracts
+        run: pnpm --dir examples/release_pipeline test
+
+      - name: Build flagship local runtime catalog
+        run: pnpm --dir examples/release_pipeline build
+
+      - name: Build Xiron and Xiron Engine binaries
+        run: |
+          cd runtime
+          go build -o "$RUNNER_TEMP/xiron-engine" ./cmd/xiron-engine
+          cd ../application
+          go mod download
+          go build -o "$RUNNER_TEMP/xiron" ./cmd/xiron
+
+      - name: Register flagship assemblies using local registry only
+        run: |
+          cat > "$RUNNER_TEMP/xiron-sdk" <<'EOF'
+          #!/usr/bin/env bash
+          exec node "$GITHUB_WORKSPACE/packages/assembly-sdks/typescript/dist/cli/command.js" "$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/xiron-sdk"
+          cd examples/release_pipeline
+          "$RUNNER_TEMP/xiron" provider build
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" build
+
+      - name: Execute offline flagship release gate
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" > "$RUNNER_TEMP/flagship-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local engine_pid
+            engine_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$engine_pid" ]]; then
+              kill "$engine_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$engine_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$engine_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-runtime.log"
+              echo "Xiron runtime exited before the Assembly smoke test" >&2
+              exit 1
+            fi
+            if "$RUNNER_TEMP/xiron" run release-gate --format json > "$RUNNER_TEMP/release-gate-result.json" 2> "$RUNNER_TEMP/release-gate-error.log"; then
+              cat "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"approved":[[:space:]]*true' "$RUNNER_TEMP/release-gate-result.json"
+              grep -q '"release_id":[[:space:]]*"xiron-2026.12.07"' "$RUNNER_TEMP/release-gate-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-gate-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-runtime.log" >&2
+          echo "release-gate Assembly did not become executable" >&2
+          exit 1
+
+      - name: Dispatch simulated publish Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" > "$RUNNER_TEMP/flagship-publish-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local engine_pid
+            engine_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$engine_pid" ]]; then
+              kill "$engine_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$engine_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$engine_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-publish-runtime.log"
+              exit 1
+            fi
+            if "$RUNNER_TEMP/xiron" run release-publish --params '{"target":"staging"}' --format json > "$RUNNER_TEMP/release-publish-result.json" 2> "$RUNNER_TEMP/release-publish-error.log"; then
+              cat "$RUNNER_TEMP/release-publish-result.json"
+              grep -q 'deployment_dispatched' "$RUNNER_TEMP/release-publish-result.json"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/release-publish-error.log" >&2
+          cat "$RUNNER_TEMP/flagship-publish-runtime.log" >&2
+          exit 1
+
+      - name: Execute opt-in public REST Assembly
+        run: |
+          set -euo pipefail
+          cd examples/release_pipeline
+          PATH="$RUNNER_TEMP:$PATH" "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" > "$RUNNER_TEMP/flagship-rest-runtime.log" 2>&1 &
+          runtime_pid=$!
+          cleanup() {
+            local engine_pid
+            engine_pid="$(pgrep -P "$runtime_pid" | head -n 1 || true)"
+            if [[ -n "$engine_pid" ]]; then
+              kill "$engine_pid" 2>/dev/null || true
+              for attempt in $(seq 1 10); do
+                if ! kill -0 "$engine_pid" 2>/dev/null; then break; fi
+                sleep 0.2
+              done
+              kill -9 "$engine_pid" 2>/dev/null || true
+            fi
+            kill "$runtime_pid" 2>/dev/null || true
+            wait "$runtime_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$runtime_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/flagship-rest-runtime.log"
+              exit 1
+            fi
+            if grep -q "Xiron project runtime started" "$RUNNER_TEMP/flagship-rest-runtime.log"; then
+              break
+            fi
+            sleep 1
+          done
+          timeout 45s "$RUNNER_TEMP/xiron" run upstream-status --format json > "$RUNNER_TEMP/upstream-status-result.json"
+          cat "$RUNNER_TEMP/upstream-status-result.json"
+          jq -e '(.http_status == 200 and .body.full_name == "xiron-runtime/xiron") or (.http_status == 403 and (.body.message // "" | test("rate limit"; "i")))' "$RUNNER_TEMP/upstream-status-result.json" >/dev/null
+
+      - name: Verify durable execution recovery after forced restart
+        run: |
+          set -euo pipefail
+          pnpm --dir examples/assembly_sdk_e2e typecheck
+          pnpm --dir examples/assembly_sdk_e2e build:local-runtime
+          cd examples/assembly_sdk_e2e
+          export PATH="$RUNNER_TEMP:$PATH"
+          "$RUNNER_TEMP/xiron" --engine-path "$RUNNER_TEMP/xiron-engine" build
+          "$RUNNER_TEMP/xiron" daemon stop
+          bash test/durable-restart.sh "$RUNNER_TEMP/xiron" "$RUNNER_TEMP/xiron-engine"
+
+      - name: Typecheck durable execution example
+        run: pnpm --filter durable_execution_ts typecheck
+
+      - name: Run full development validation script
+        run: ./scripts/script.sh
+
+  release-validation:
+    name: Release build matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.5"
+          cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build and package all release targets
+        run: ./scripts/release.sh --version v0.0.0-ci --out "$RUNNER_TEMP/dist"
+
+      - name: Measure CI release candidate corpus
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/dist/v0.0.0-ci"
+          args=()
+          while IFS= read -r -d '' file; do
+            relative="${file#"$root"/}"
+            label="${relative//\//__}"
+            args+=(--input "ci-release:${label}=${file}")
+          done < <(find "$root" -maxdepth 1 -type f -print0 | sort -z)
+          if [[ ${#args[@]} -lt 10 ]]; then
+            echo "expected at least five release archives (two CLI arguments each)" >&2
+            exit 1
+          fi
+          python scripts/measure_resource_corpus.py "${args[@]}" \
+            --output "$RUNNER_TEMP/resource-corpus-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); group=report["groups"]["ci-release"]; assert group["sample_count"] >= 5; assert group["metrics"]["archive_bytes"]["count"] >= 5' "$RUNNER_TEMP/resource-corpus-report.json"
+
+      - name: Upload resource measurement report
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiron-ci-resource-measurements
+          path: ${{ runner.temp }}/resource-corpus-report.json
+          if-no-files-found: error
+
+      - name: Upload packaged artifacts (CI preview)
+        uses: actions/upload-artifact@v4
+        with:
+          name: xiron-ci-preview
+          path: ${{ runner.temp }}/dist/v0.0.0-ci
+          if-no-files-found: error
+
+  resource-corpus-audit:
+    name: V1 resource corpus audit tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test read-only corpus measurement
+        run: python -m unittest discover -s scripts -p 'test_measure_resource_corpus.py' -v
+
+      - name: Smoke-test JSON report generation
+        run: |
+          set -euo pipefail
+          python scripts/measure_resource_corpus.py \
+            --input repository-fixture:release-control=examples/release_pipeline/fixtures/release.json \
+            --input repository-fixture:module-contract=schemas/fixtures/module.source.valid.json \
+            --output "$RUNNER_TEMP/resource-corpus-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1], encoding="utf-8")); assert report["schema_version"] == 1; assert report["overall"]["sample_count"] == 2' "$RUNNER_TEMP/resource-corpus-report.json"
+
 
       - name: Test Xiron Engine portable runtime lookup
         working-directory: runtime
