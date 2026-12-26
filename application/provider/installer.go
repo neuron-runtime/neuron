@@ -193,20 +193,46 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 	}
 
 	if strings.TrimSpace(pkg.Artifact.URL) != "" {
-		if i.Downloader == nil {
-			return fmt.Errorf("provider %s@%s: artifact %s requires a downloader", pkg.Name, pkg.Version, pkg.Artifact.URL)
+		if i.Store == nil {
+			return fmt.Errorf("provider store is nil")
 		}
-		downloaded, err := i.Downloader.Download(ctx, pkg.Artifact.URL, pkg.Artifact.SHA256)
+		cache, err := artifact.NewFileCAS(filepath.Join(i.Store.Root(), ".objects", "archives"))
 		if err != nil {
 			return err
 		}
-		defer os.RemoveAll(filepath.Dir(downloaded))
+		downloaded := ""
+		cacheHit := false
+		if strings.TrimSpace(pkg.Artifact.SHA256) != "" {
+			cachedPath, found, lookupErr := cache.Lookup(ctx, pkg.Artifact.SHA256)
+			if lookupErr != nil && !errors.Is(lookupErr, artifact.ErrChecksumMismatch) {
+				return lookupErr
+			}
+			if found {
+				downloaded = cachedPath
+				cacheHit = true
+			}
+		}
+		if !cacheHit {
+			if i.Downloader == nil {
+				return fmt.Errorf("provider %s@%s: artifact %s requires a downloader", pkg.Name, pkg.Version, pkg.Artifact.URL)
+			}
+			downloaded, err = i.Downloader.Download(ctx, pkg.Artifact.URL, pkg.Artifact.SHA256)
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(filepath.Dir(downloaded))
+		}
 		info, err := os.Lstat(downloaded)
 		if err != nil {
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 			return fmt.Errorf("%w: downloaded provider artifact %q is not a regular file", artifact.ErrManifestInvalid, downloaded)
+		}
+		if !cacheHit {
+			if _, _, err := cache.EnsureFile(ctx, downloaded, pkg.Artifact.SHA256); err != nil {
+				return fmt.Errorf("cache downloaded provider artifact: %w", err)
+			}
 		}
 		if artifact.IsArchive(downloaded) {
 			return artifact.ExtractTarGz(downloaded, stage)
