@@ -263,8 +263,25 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 		return fmt.Errorf("no downloader configured")
 	}
 
-	if err := i.Downloader.Download(ctx, pkg.Artifact.URL, dst); err != nil {
+	cache, err := artifact.NewFileCAS(filepath.Join(i.Store.Root(), ".objects", "archives"))
+	if err != nil {
 		return err
+	}
+	cacheHit := false
+	if strings.TrimSpace(pkg.Artifact.SHA256) != "" {
+		cachedPath, found, lookupErr := cache.Lookup(ctx, pkg.Artifact.SHA256)
+		if lookupErr != nil && !errors.Is(lookupErr, artifact.ErrChecksumMismatch) {
+			return lookupErr
+		}
+		if found {
+			dst = cachedPath
+			cacheHit = true
+		}
+	}
+	if !cacheHit {
+		if err := i.Downloader.Download(ctx, pkg.Artifact.URL, dst); err != nil {
+			return err
+		}
 	}
 
 	info, err := os.Lstat(dst)
@@ -288,20 +305,31 @@ func (i *Installer) materialize(ctx context.Context, pkg *Package, stage string)
 		}
 
 		// SHA256SUMS verification: if a SHA256SUMS file is present alongside
-		// the artifact, read and enforce it. Local authoring artifacts may omit
-		// SHA256SUMS (no error when absent); GitHub-sourced artifacts must have
-		// it and will fail installation if it is missing or mismatched.
+		// the downloaded artifact, read and enforce it. Local authoring
+		// artifacts may omit SHA256SUMS; GitHub artifacts without an embedded
+		// checksum must provide it.
 		sumsPath := filepath.Join(filepath.Dir(dst), "SHA256SUMS")
-		if _, err := os.Stat(sumsPath); err == nil {
-			if pkg.Registry == "github" {
-				if err := enforceSHA256SUMS(dst, sumsPath, pkg); err != nil {
-					return err
+		if !cacheHit {
+			if _, err := os.Stat(sumsPath); err == nil {
+				if pkg.Registry == "github" {
+					if err := enforceSHA256SUMS(dst, sumsPath, pkg); err != nil {
+						return err
+					}
 				}
+			} else if pkg.Registry == "github" && pkg.Artifact.SHA256 == "" {
+				return fmt.Errorf("%w: GitHub-sourced package %s@%s has no SHA256SUMS and no embedded checksum", ErrChecksumMismatch, pkg.Type, pkg.Version)
 			}
-		} else if pkg.Registry == "github" && pkg.Artifact.SHA256 == "" {
-			// GitHub-sourced package without SHA256SUMS and without an explicit
-			// SHA256 in the artifact: we cannot verify integrity; fail cleanly.
-			return fmt.Errorf("%w: GitHub-sourced package %s@%s has no SHA256SUMS and no embedded checksum", ErrChecksumMismatch, pkg.Type, pkg.Version)
+		}
+
+		// Promote downloaded package bytes into the shared immutable archive
+		// cache only after transport checks have succeeded. Subsequent installs
+		// can use the verified digest hit without another network or file copy.
+		if !cacheHit {
+			cachedPath, _, err := cache.EnsureFile(ctx, dst, pkg.Artifact.SHA256)
+			if err != nil {
+				return fmt.Errorf("cache downloaded executor artifact: %w", err)
+			}
+			dst = cachedPath
 		}
 
 		if IsArchive(dst) {
